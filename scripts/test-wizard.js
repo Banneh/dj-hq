@@ -12,7 +12,8 @@
  * - U7: a restarted wizard shows the saved SoundCloud answer;
  *
  * - U12: a SoundCloud answer a joined sync brought is not asked again, also when the wizard was drawn before the
- *   sync status arrived (the real syncTake of web/sync.js);
+ *   sync status arrived (the real syncTake of web/sync.js); while no status has arrived (the first poll failed:
+ *   the real syncPoll) a saved answer is shown, not asked, and nothing is posted over it;
  * - U8: with SoundCloud off the tour's sample data and its step texts leave SoundCloud out;
  *
  * Nothing is read but the web folder: no server, no data folder, no music file. Prints one line per test and
@@ -89,6 +90,7 @@ function page({ sync = false } = {}) {
       r = { status: 200, json: P.state };
     } else if (method === 'POST' && p === '/api/library') r = P.library ? P.library(body) : { status: 200, json: P.state };
     else if (method === 'POST' && p === '/api/prefs') r = { status: 200, json: {} };
+    else if (method === 'GET' && p === '/api/sync/status' && P.syncStatus) r = P.syncStatus();
     else r = { status: 404, json: { error: 'not found' } };
     const text = JSON.stringify(r.json);
     return { status: r.status, ok: r.status < 300, json: async () => J.parse(text), text: async () => text, headers: { get: () => 'application/json' } };
@@ -299,6 +301,75 @@ test('U12-f: the wizard stored its own answer with sync on: the question stays i
   assert.strictEqual(P.calls.filter(c => c.path === '/api/settings').length, 1, 'the wizard asked and stored the answer');
   P.sync();
   assert.strictEqual(P.run('wzSteps().includes(3)'), true, 'its own answer is not a synced one');
+});
+
+/** the first /api/sync/status answers 503 (the real syncPoll swallows it): the wizard resumed at the SoundCloud step
+ *  with a saved No, drawn as the shell draws it */
+async function statusFailed(syncStatus) {
+  const P = page({ sync: true });
+  P.syncStatus = () => syncStatus.next();
+  P.set('PREFS', { setupPending: true });
+  P.set('DATA', view({ settings: { sc_choice: true, sc_enabled: false } }));
+  P.run(`__P.draws = 0; render = () => { __P.draws++; PAGES.welcome.body(); };
+         WZ = wzFresh(); render(); WZ.step = 3; render();`);
+  await P.run('syncPoll()');
+  P.run('clearTimeout(SYNC.timer)');
+  return P;
+}
+const answers = (...list) => ({ next: () => (list.length > 1 ? list.shift() : list[0]) });
+const BUSY = { status: 503, json: { error: 'busy' } };
+const STATUS = on => ({ status: 200, json: { enabled: on, state: 'idle' } });
+test('U12-g: the first sync status fails with a saved No: the question is shown held and Yes posts nothing', async () => {
+  const P = await statusFailed(answers(BUSY));
+  P.run('WZ.sc = true;');   // as a click on Yes would set it, if the page took it
+  assert.strictEqual(await P.run('WZ_SAVE[3](WZ)'), true);
+  assert.strictEqual(P.calls.filter(c => c.path === '/api/settings').length, 0, 'the saved answer is not overwritten');
+  assert.strictEqual(P.run('syncKnown()'), false, 'a failed poll leaves the status unknown');
+  assert.strictEqual(P.run('wzHeldSc()'), true);
+  assert.strictEqual(P.run('wzSteps().includes(3)'), true, 'the step is there, showing the saved answer');
+  P.run('WZ.sc = null;');
+  assert.strictEqual(P.run('wzReady()'), true);
+  const html = P.run('wzScHtml().body');
+  assert.ok(/id="wz-sc-no"[^>]*aria-checked="true"[^>]*disabled/.test(html), 'the saved No is shown, not offered for change');
+  assert.ok(/id="wz-sc-yes"[^>]*aria-checked="false"[^>]*disabled/.test(html));
+});
+test('U12-h: the status arrives later with sync off: the page is drawn again and the question works as before', async () => {
+  const P = await statusFailed(answers(BUSY, STATUS(false)));
+  const draws = P.run('__P.draws');
+  await P.run('syncPoll()');
+  P.run('clearTimeout(SYNC.timer)');
+  assert.strictEqual(P.run('syncKnown()'), true);
+  assert.strictEqual(P.run('wzHeldSc()'), false);
+  assert.strictEqual(P.run('__P.draws'), draws + 1, 'the page is drawn again, the question is open');
+  assert.ok(!/disabled/.test(P.run('wzScHtml().body')));
+  P.run('WZ.sc = true;');
+  assert.strictEqual(await P.run('WZ_SAVE[3](WZ)'), true);
+  const posts = P.calls.filter(c => c.path === '/api/settings');
+  assert.strictEqual(posts.length, 1, 'with sync off the wizard asks and stores the answer');
+  assert.strictEqual(posts[0].body.sc_enabled, true);
+});
+test('U12-i: the status arrives later with sync on: the step is skipped and nothing is posted', async () => {
+  const P = await statusFailed(answers(BUSY, STATUS(true)));
+  const draws = P.run('__P.draws');
+  await P.run('syncPoll()');
+  P.run('clearTimeout(SYNC.timer)');
+  assert.strictEqual(P.run('wzSteps().includes(3)'), false);
+  assert.strictEqual(P.run('__P.draws'), draws + 1);
+  P.run('WZ.sc = true;');
+  assert.strictEqual(await P.run('WZ_SAVE[3](WZ)'), true);
+  assert.strictEqual(P.calls.filter(c => c.path === '/api/settings').length, 0);
+});
+test('U12-j: a server without sync (404) is a known answer: the question is open as before', async () => {
+  const P = await statusFailed(answers({ status: 404, json: { error: 'not found' } }));
+  assert.strictEqual(P.run('syncKnown()'), true);
+  assert.strictEqual(P.run('wzHeldSc()'), false);
+  assert.ok(!/disabled/.test(P.run('wzScHtml().body')));
+});
+test('U12-k: the wizard stored its own answer while the status is unknown: it stays editable', async () => {
+  const P = await statusFailed(answers(BUSY));
+  P.run('WZ.scOwn = true;');
+  assert.strictEqual(P.run('wzHeldSc()'), false, 'an answer this wizard stored is not a synced one');
+  assert.ok(!/disabled/.test(P.run('wzScHtml().body')));
 });
 
 // ---------------- U8: the sample data keeps the SoundCloud switch ----------------

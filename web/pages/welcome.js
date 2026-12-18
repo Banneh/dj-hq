@@ -97,7 +97,7 @@ const wzFresh = () => ({
   picks: {}, subs: {}, added: [], done: {}, errs: {}, typed: '', scan: null,
   sc: null, url: '', urlErr: null,
   scOwn: false,                // this wizard stored the SoundCloud answer (wzSaveSc): not one a joined sync brought
-  scAsked: null,               // whether the SoundCloud step applied when the page was drawn last (wzSyncTaken)
+  scAsked: null,               // how the SoundCloud step applied when the page was drawn last (wzScMode, wzSyncTaken)
   resumed: false,              // what an earlier run of the wizard saved is in (wzResume)
   inboxOpen: false, inboxTyped: '',   // the typed downloads folder (setup.js)
   busy: false,
@@ -117,12 +117,20 @@ const wzRbFound = d => !!d && !d.error && d.driver !== false && !!(d.db_found ||
 /** a joined sync brought the SoundCloud answer: the settings hold it, and it is not asked again, whatever `WZ.sc`
  *  holds (the first draw comes before the sync status, so a resume may have filled it) */
 const wzSyncedSc = () => !WZ.scOwn && typeof syncOn === 'function' && syncOn() && !!(DATA && DATA.settings && DATA.settings.sc_choice);
-/** the SoundCloud question: not without the SoundCloud view, and not when a joined sync brought the answer */
-const wzScStep = () => !!APP.sc && !wzSyncedSc();
-/** a sync status arrived (sync.js syncTake), after the page was drawn without it: draw again when that moves
- *  the SoundCloud question in or out of the steps */
+/** the sync's state is not known yet (sync.js syncKnown): the first status has not arrived, or its poll failed. A
+ *  missing status is not "sync off": a joined sync may already hold the answer. */
+const wzSyncUnknown = () => typeof syncKnown === 'function' && !syncKnown();
+/** a saved SoundCloud answer that is not shown for change while the sync's state is unknown, so the step cannot
+ *  overwrite what a joined sync shares; not the answer this wizard stored itself */
+const wzHeldSc = () => !WZ.scOwn && wzSyncUnknown() && !!(DATA && DATA.settings && DATA.settings.sc_choice);
+/** how the SoundCloud step applies: 'skip' (not without the SoundCloud view, not when a joined sync brought the
+ *  answer), 'held' (a saved answer shown, not asked: wzHeldSc), 'ask' */
+const wzScMode = () => !APP.sc || wzSyncedSc() ? 'skip' : wzHeldSc() ? 'held' : 'ask';
+const wzScStep = () => wzScMode() !== 'skip';
+/** a sync status arrived (sync.js syncTake), after the page was drawn without it: draw again when that changes
+ *  the SoundCloud step (in or out of the steps, or from held to asked) */
 function wzSyncTaken() {
-  if (typeof wzActive === 'function' && wzActive() && WZ.step && WZ.scAsked !== wzScStep()) render();
+  if (typeof wzActive === 'function' && wzActive() && WZ.step && WZ.scAsked !== wzScMode()) render();
 }
 /** the numbered steps this install goes through */
 function wzSteps() {
@@ -143,7 +151,7 @@ function wzResume() {
   // roots), the basics (DATA.settings)
   if (WZ.sc === null && !wzSyncedSc() && DATA && DATA.settings && DATA.settings.sc_choice) WZ.sc = DATA.settings.sc_enabled !== false;
 }
-const wzReady = () => !(WZ.step === 1 && !WZ.det) && !(WZ.step === 3 && WZ.sc === null);
+const wzReady = () => !(WZ.step === 1 && !WZ.det) && !(WZ.step === 3 && WZ.sc === null && !wzHeldSc());
 
 /* ---------- the folders ---------- */
 const wzPathKey = p => String(p || '').replace(/\\/g, '/').replace(/(.)\/+$/, '$1');
@@ -246,9 +254,12 @@ function wzFoldersHtml() {
 }
 
 function wzScHtml() {
-  const choice = (v, yes) => `<button type="button" role="radio" id="wz-sc-${v}" data-wz-sc="${v}" aria-checked="${WZ.sc === yes}" class="${WZ.sc === yes ? 'on' : ''}">${esc(t('welcome.sc.' + v))}</button>`;
+  const held = wzHeldSc();   // the saved answer is shown as it is, not offered for change (the sync's state is unknown)
+  const val = held ? DATA.settings.sc_enabled !== false : WZ.sc;
+  const choice = (v, yes) => `<button type="button" role="radio" id="wz-sc-${v}" data-wz-sc="${v}" aria-checked="${val === yes}" class="${val === yes ? 'on' : ''}"${held ? ' disabled' : ''}>${esc(t('welcome.sc.' + v))}</button>`;
   const err = WZ.urlErr ? (WZ.urlErr.key ? t(WZ.urlErr.key) : errText(WZ.urlErr)) : '';
-  const more = WZ.sc === true ? `<div class="field wz-url">
+  const more = held ? `<p class="wz-note" id="wz-sc-held" role="status">${th('welcome.sc.held')}</p>`
+    : WZ.sc === true ? `<div class="field wz-url">
         <label for="wz-url">${esc(t('welcome.field.url'))}</label>
         <input id="wz-url" class="input${err ? ' wl-invalid' : ''}" value="${esc(WZ.url)}" placeholder="${esc(t('welcome.field.urlExample'))}" spellcheck="false" autocomplete="off" autocapitalize="off">
         ${err ? `<div class="wl-err" id="wz-url-err">${wlErrHtml(err)}</div>` : `<div class="hint">${th('welcome.sc.urlOptional')}</div>`}
@@ -301,7 +312,7 @@ function wzKeepFocus() {
 function wzFirstControl(root) {
   const one = sel => root.querySelector(sel);
   if (WZ.step === 0) return one('#wz-start');
-  if (WZ.step === 3) return one('[data-wz-sc][aria-checked="true"]') || one('#wz-sc-yes');
+  if (WZ.step === 3 && !wzHeldSc()) return one('[data-wz-sc][aria-checked="true"]') || one('#wz-sc-yes');
   const usable = [...root.querySelectorAll('#wz-form .su-card input, #wz-form .su-card select, #wz-form .su-card button')]
     .find(el => !el.disabled && el.getClientRects().length);
   return usable || one('#wz-title');
@@ -431,7 +442,9 @@ async function wzSaveFolders(w) {
  *  whose read fails leaves nothing behind, so a corrected link of either kind is a new add, and No, Back and
  *  Finish have nothing to clean up. */
 async function wzSaveSc(w) {
-  if (wzSyncedSc()) return true;   // the status came while the question was open: the synced answer stands, nothing is posted
+  // the status came while the question was open (the synced answer stands), or has not come and an answer is saved
+  // (a joined sync may hold it): nothing is posted
+  if (wzSyncedSc() || wzHeldSc()) return true;
   const url = w.sc ? w.url.trim() : '';
   w.urlErr = null;
   if (url && !wlLooksLikeSoundCloud(url)) { w.urlErr = { key: 'welcome.field.errNotSc' }; w.want = 'wz-url'; return false; }
@@ -486,7 +499,7 @@ function wzWire(root) {
     b.disabled = false;
   });
   // SoundCloud
-  on('[data-wz-sc]', 'onclick', e => { WZ.sc = e.currentTarget.dataset.wzSc === 'yes'; WZ.urlErr = null; render(); });
+  on('[data-wz-sc]', 'onclick', e => { if (wzHeldSc()) return; WZ.sc = e.currentTarget.dataset.wzSc === 'yes'; WZ.urlErr = null; render(); });
   on('#wz-url', 'oninput', e => { WZ.url = e.target.value; if (WZ.urlErr) { WZ.urlErr = null; render(); } });
   if (WZ.step === 4) wzBasicsWire(form);
   if (WZ.busy) form.querySelectorAll('input, button, select').forEach(el => { el.disabled = true; });
@@ -499,7 +512,7 @@ PAGES.welcome = {
     wzKeepFocus();
     if (!WZ.step) return wzWelcomeHtml();
     const steps = wzSteps();
-    WZ.scAsked = wzScStep();
+    WZ.scAsked = wzScMode();
     if (!steps.includes(WZ.step)) WZ.step = steps.find(n => n > WZ.step) || 4;   // a step that turned out not to apply
     return wzStepHtml(steps);
   },

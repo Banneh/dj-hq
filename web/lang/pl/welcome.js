@@ -61,6 +61,7 @@ I18N.add('pl', 'welcome', {
     noHint: 'DJ HQ nie będzie łączyć się z SoundCloud. Możesz to włączyć później w Ustawieniach, w grupie Integracje.',
     urlOptional: 'Opcjonalnie. Playlisty możesz dodać później.',
     signIn: 'Zaloguj się na stronie Discover, żeby zobaczyć polubienia.',
+    held: 'Twoja odpowiedź jest już zapisana. DJ HQ sprawdza, czy synchronizacja przekazuje ją z innego komputera.',
   },
 
   // the folder + link fields (the Add a library dialog; the link also in the wizard)

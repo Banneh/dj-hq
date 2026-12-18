@@ -61,6 +61,7 @@ I18N.add('en', 'welcome', {
     noHint: 'DJ HQ will not connect to SoundCloud. You can turn it on later in Settings, Integrations.',
     urlOptional: 'Optional. You can add playlists later.',
     signIn: 'Sign in on the Discover page to see your likes.',
+    held: 'Your answer is already saved. DJ HQ is checking whether sync shares it from another computer.',
   },
 
   // the folder + link fields (the Add a library dialog; the link also in the wizard)
