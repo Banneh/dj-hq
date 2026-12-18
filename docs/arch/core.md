@@ -79,7 +79,8 @@ has no artist), `ScTransport` via
 `setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`; `likedIdsCached`
 and `likesSay` give status its `liked`, null when the list can't tell).
 
-**music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts).
+**music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts; it also holds the files
+from the background reads, `holdFiles`, see duplicates).
 
 **local scan** — `LocalFile {name, base, path, dur, fmt:[codec,sr,bits], tags:[artist,title,genre], key,
 pic, tagv, info?, id3?, wext?}`. `scanCollection(away?)` walks every root (subfolders per root), caches in
@@ -161,11 +162,14 @@ with the line), so the row leaves the old pin in one step. Every other gone row 
 FP_WIN, FP_LAG, FP_SAME=0.75`; cache `FP` persisted to `<DATA_DIR>/fingerprints.json` (`fpLoad`,
 `fpSaveSoon`, `fpOf` checks size+mtime); `soundPrint` (ffmpeg raw s16le), `fingerprintFile` (cached), `fpSimilarity`
 (worst window's best lag correlation), `FP_PAIRS` memo, `DUP_JOB {running, done, total}` + `fpQueue`
-(3 workers in background), `dupGroups(files)` (only files of equal length ±1 s and >20 s compared;
+(3 workers in background; each ffmpeg read goes through `readUnheld`), `dupGroups(files)` (only files of equal length ±1 s and >20 s compared;
 union-find) → `{groups, pending}`. A fingerprint is not enough to call two files one recording for a rename:
 `soundsLike` (is a backup surely of the recording a file is) compares all of both (`soundParts`: decoded at the file's
 sample rate, the whole band, every quarter of a second; they may differ by a rounding step or two), and answers false
-when a file can't be decoded whole.
+when a file can't be decoded whole. A run that changes files holds them (`fileLease` → `holdFiles`, counted in `HELD`):
+the reads of them in `READING` are stopped and have ended before the run goes on, and none starts until it lets go (the
+stopped fingerprint is not kept; the next view queues it again). ffmpeg opens a file without letting others delete it,
+so on Windows a rename, replace or delete of a file being read fails with EBUSY.
 
 **buildView / collectionView** — `buildView(lib?, {plans?})`: THE view every route returns (tracks,
 counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `convert_rules`, `addons`,

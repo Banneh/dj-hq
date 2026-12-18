@@ -1881,10 +1881,15 @@ let SYNC: SyncHooks = {};
 const GONE_SINCE = new Map<string, number>();
 export function setSyncHooks(h: SyncHooks): void { SYNC = { ...SYNC, ...h }; }
 const NO_LEASE: FileLease = { release() {}, check() {} };
-/** the leases for a file operation on these paths (syncmusic.ts); one that holds nothing without sync */
-export function fileLease(paths: (string | null | undefined)[], op: string, o?: LeaseOptions): Promise<FileLease> {
+/** the leases for a file operation on these paths (syncmusic.ts; one that holds nothing without sync), and
+ *  the files held from the background reads (holdFiles) until the lease is released */
+export async function fileLease(paths: (string | null | undefined)[], op: string, o?: LeaseOptions): Promise<FileLease> {
   const list = paths.filter((p): p is string => typeof p === "string" && !!p);
-  return SYNC.guard && list.length ? SYNC.guard(list, op, o) : Promise.resolve(NO_LEASE);
+  const letGo = await holdFiles(list);
+  try {
+    const l = SYNC.guard && list.length ? await SYNC.guard(list, op, o) : NO_LEASE;
+    return { check: () => l.check(), release: () => { try { l.release(); } finally { letGo(); } } };
+  } catch (e) { letGo(); throw e; }
 }
 /** the files DJ HQ just moved or renamed inside the collection, for the other computers (never throws) */
 function movedFiles(pairs: { from: string; to: string; kind: MoveKind }[]): void {
@@ -4074,24 +4079,61 @@ function fpOf(p: string): Fingerprint | null {
   try { const st = fs.statSync(p); if (st.size === c.size && Math.floor(st.mtimeMs) === c.mtime) return c.fp; } catch { /* gone */ }
   return null;
 }
-/** ffmpeg's raw output (the decoded PCM) */
-export function runRaw(args: string[], timeoutMs: number): Promise<Buffer> {
+/** ffmpeg's raw output (the decoded PCM); `onChild` gets the process (to stop it) */
+export function runRaw(args: string[], timeoutMs: number, onChild?: (child: ChildProcess) => void): Promise<Buffer> {
   return new Promise((resolve) => {
     const child = execFile(FFMPEG, args, { timeout: timeoutMs, maxBuffer: 160 * 1024 * 1024, encoding: "buffer" }, (_e, out) => {
       CHILDREN.delete(child);
       resolve(Buffer.isBuffer(out) ? out : Buffer.alloc(0));
     });
     CHILDREN.add(child);
+    onChild?.(child);
   });
+}
+// A run that changes files holds them (fileLease): the background reads stop at once and start none of
+// them until it lets go. ffmpeg opens a file without letting others delete it, and Windows then refuses
+// to rename, replace or delete that file (EBUSY) while it is being read.
+const readKey = (p: string) => path.resolve(p).normalize("NFC");
+/** path -> how many runs hold it now */
+const HELD = new Map<string, number>();
+/** path -> the background read of it running now (the duplicate fingerprints): stop it, and `done` once it has ended */
+const READING = new Map<string, { stop: () => void; done: Promise<unknown> }>();
+const isHeld = (p: string) => HELD.has(readKey(p));
+/** Hold these files from the background reads: the ones reading them now are stopped and have ended
+ *  when this answers. Answers the release (once is enough; again does nothing). */
+async function holdFiles(paths: string[]): Promise<() => void> {
+  const keys = [...new Set(paths.map(readKey))];
+  for (const k of keys) HELD.set(k, (HELD.get(k) || 0) + 1);
+  const busy = keys.flatMap((k) => READING.get(k) || []);
+  for (const r of busy) r.stop();
+  await Promise.all(busy.map((r) => r.done));
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    for (const k of keys) { const n = (HELD.get(k) || 1) - 1; if (n > 0) HELD.set(k, n); else HELD.delete(k); }
+  };
+}
+/** ffmpeg's raw output of a background read of `p`, which a run holding `p` stops; null when held (now or meanwhile) */
+async function readUnheld(p: string, args: string[], timeoutMs: number): Promise<Buffer | null> {
+  if (isHeld(p)) return null;
+  const k = readKey(p);
+  let child: ChildProcess | null = null;
+  const done = runRaw(args, timeoutMs, (c) => { child = c; });
+  const mine = { stop: () => { try { child?.kill(); } catch { /* gone */ } }, done };
+  READING.set(k, mine);
+  try { const raw = await done; return isHeld(p) ? null : raw; }
+  finally { if (READING.get(k) === mine) READING.delete(k); }
 }
 async function fingerprintFile(p: string, dur: number): Promise<void> {
   const st = fs.statSync(p);
   const fp = await soundPrint(p, dur);
+  if (!fp) return;   // held by a run that changes it: made again once it is shown
   FP.set(p, { size: st.size, mtime: Math.floor(st.mtimeMs), fp });
   fpSaveSoon();
 }
-/** the fingerprint of a file's sound, computed now */
-async function soundPrint(p: string, dur: number): Promise<Fingerprint> {
+/** the fingerprint of a file's sound, computed now; null when a run holds the file (holdFiles) */
+async function soundPrint(p: string, dur: number): Promise<Fingerprint | null> {
   const lp = (x: Float32Array, fc: number) => {
     const a = 1 - Math.exp(-2 * Math.PI * fc / FP_SR), y = new Float32Array(x.length);
     let v = 0;
@@ -4100,8 +4142,9 @@ async function soundPrint(p: string, dur: number): Promise<Fingerprint> {
   };
   const fp: Fingerprint = [];
   for (const at of [0.25, 0.5, 0.75].map((x) => Math.max(0, dur * x - FP_WIN / 2))) {
-    const raw = await runRaw(["-v", "error", "-nostdin", "-ss", at.toFixed(2), "-t", String(FP_WIN), "-i", p, "-map", "0:a:0",
+    const raw = await readUnheld(p, ["-v", "error", "-nostdin", "-ss", at.toFixed(2), "-t", String(FP_WIN), "-i", p, "-map", "0:a:0",
       "-ac", "1", "-ar", String(FP_SR), "-f", "s16le", "-"], 60000);
+    if (!raw) return null;
     const n0 = Math.floor(raw.length / 2), x = new Float32Array(n0);
     for (let i = 0; i < n0; i++) x[i] = raw.readInt16LE(i * 2);
     const low = lp(lp(x, 150), 150), l300 = lp(x, 300), l2k = lp(x, 2000), l3k = lp(x, 3000);
@@ -4196,7 +4239,7 @@ function fpQueue(todo: LocalFile[]): void {
   const list = [...todo];
   const worker = async () => {
     for (let f = list.shift(); f; f = list.shift()) {
-      try { await fingerprintFile(f.path, f.dur); } catch { /* unreadable: left out */ }
+      if (!isHeld(f.path)) try { await fingerprintFile(f.path, f.dur); } catch { /* unreadable: left out */ }
       DUP_JOB.done++;
     }
   };
@@ -8675,4 +8718,4 @@ export async function setEdit(data: any): Promise<any> {
 
 /** the auto-matcher's pieces for scripts/test-match.js (and Find all's cap for scripts/test-find.js): pure functions over the state that is
  *  loaded (they only read STATE.edits), nothing is scanned or written */
-export const matchInternals = { FIND_ALL, matchFiles, trackMatchNames, MATCH_DOUBT, MATCH_CACHE, extraName, HISTORY, writeTags };
+export const matchInternals = { FIND_ALL, matchFiles, trackMatchNames, MATCH_DOUBT, MATCH_CACHE, extraName, HISTORY, writeTags, READING, readUnheld };

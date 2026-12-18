@@ -851,6 +851,50 @@ testAsync("a run over more files than the history holds keeps every line its Und
   } finally { limit.keys = full; }
 });
 
+// ffmpeg opens a file without letting others delete it: on Windows a rename, replace or delete of a file the duplicate
+// fingerprints are reading fails (EBUSY), so a run's lease stops those reads first and starts none until it lets go
+testAsync("a run's files are held from the duplicate fingerprints: their reads stop before it changes them", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const a = fold("Vera Lind - Held.wav", 70, 700), b = fold("Vera Lind - Held Too.wav", 70, 701);
+  const { READING: reading, readUnheld } = core.matchInternals, keyOf = (p) => path.resolve(p).normalize("NFC");
+  const busy = () => [a, b].filter((p) => reading.has(keyOf(p)));
+  const until = async (ok, what) => {
+    for (const end = Date.now() + 60000; !ok(); await new Promise((r) => setTimeout(r, 20)))
+      if (Date.now() > end) throw new Error("timed out waiting for " + what);
+  };
+  const pending = async () => { core.collDirty(); return (await core.collectionView()).dups_pending; };
+  await until(() => !core.DUP_JOB.running, "the fingerprints of earlier tests");
+  // a read in flight (at the file's own pace: it lasts its 70 s) is stopped by the lease, and has ended when it is given
+  const slow = readUnheld(a, ["-v", "error", "-nostdin", "-re", "-i", a, "-f", "s16le", "-"], 120000);
+  assert.deepStrictEqual(busy(), [a]);
+  const started = Date.now();
+  let lease = await core.fileLease([a, b], "test");
+  try {
+    assert.deepStrictEqual(busy(), []);
+    assert.strictEqual(await slow, null);
+    assert.ok(Date.now() - started < 30000);
+    const moved = a.replace(/\.wav$/, " (moved).wav");
+    fs.renameSync(a, moved); fs.renameSync(moved, a);
+    // held: the view queues them (one length) but the job reads neither, and keeps no fingerprint of them
+    await looseSetup();
+    await until(() => !core.DUP_JOB.running, "the fingerprints while held");
+    assert.deepStrictEqual(busy(), []);
+    assert.ok(await pending() > 0);
+    assert.strictEqual(await readUnheld(b, ["-v", "error", "-nostdin", "-i", b, "-f", "s16le", "-"], 60000), null);
+  } finally { lease.release(); }
+  lease.release();   // a second release lets go of nothing more
+  // two runs holding one file: it stays held until both let go
+  lease = await core.fileLease([a], "test");
+  const other = await core.fileLease([a], "test");
+  lease.release();
+  assert.strictEqual(await readUnheld(a, ["-v", "error", "-nostdin", "-t", "1", "-i", a, "-f", "s16le", "-"], 60000), null);
+  other.release();
+  assert.ok((await readUnheld(a, ["-v", "error", "-nostdin", "-t", "1", "-i", a, "-f", "s16le", "-"], 60000)).length > 0);
+  // once let go, the next view fingerprints them
+  for (let i = 0; i < 5 && await pending(); i++) await until(() => !core.DUP_JOB.running, "the fingerprints after the release");
+  assert.strictEqual(await pending(), 0);
+});
+
 // every moved file looks its row up in the playlist it goes into; matching all the others for that made Move all
 // several times slower with many playlists
 testAsync("moving a download in matches the active playlist only", async () => {

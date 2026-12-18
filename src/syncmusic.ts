@@ -521,7 +521,7 @@ export async function resolveAudioConflicts(data: any): Promise<any> {
   if (!asked.length) throw core.appError("bad_request", "no conflict copy given");
   const known = new Map((await audioConflicts()).items.map((c) => [c.path, c]));
   const done: { path: string; action: string }[] = [], errors: string[] = [], error_items: core.ErrorItem[] = [], undo: core.HistRef[] = [];
-  const lease = await guard(asked.flatMap((a) => [a.path, known.get(a.path)?.original || ""]).filter(Boolean), "conflicts");
+  const lease = await core.fileLease(asked.flatMap((a) => [a.path, known.get(a.path)?.original || ""]).filter(Boolean), "conflicts");
   try {
     for (const a of asked) {
       const c = known.get(a.path);
