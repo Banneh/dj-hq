@@ -47,13 +47,87 @@ let BACKED_UP_SESSION = false;
 /** the first playlist edit of a session takes its own copy of master.db and masterPlaylists6.xml together */
 let BACKED_UP_PL = false;
 
-/** the master.db of this computer's rekordbox 6 / 7 (DJHQ_RB_DB overrides it in tests;
- *  never in the packaged app) */
-export function masterDbPath(): string {
+/** what `resolveMasterDb` reads: all file access goes through it, so the rules are testable on any OS */
+export interface MasterEnv {
+  platform: string; home: string; appData: string;
+  /** the text of a file, or null when it isn't there or can't be read */
+  readFile: (p: string) => string | null;
+  /** what a path is, or null when it isn't there */
+  kind: (p: string) => "file" | "dir" | null;
+}
+
+/** the options file of rekordbox's background agent; it holds `db-path`, the full path of master.db
+ *  (location and format as pyrekordbox reads them, unverified on a real install) */
+function optionsFile(env: Pick<MasterEnv, "platform" | "home" | "appData">): string {
+  if (env.platform === "win32") return path.win32.join(env.appData, "Pioneer", "rekordboxAgent", "storage", "options.json");
+  return path.posix.join(env.home, "Library", "Application Support", "Pioneer", "rekordboxAgent", "storage", "options.json");
+}
+
+/** where rekordbox 6 / 7 keeps master.db: its default place, or the file `db-path` in the agent's
+ *  options file names when that file exists (also a folder that holds a master.db). `moved`: the
+ *  database is not in the default place. Anything unreadable falls back to the default. */
+export function resolveMasterDb(env: MasterEnv): { path: string; moved: boolean; defaultPath: string } {
+  const win = env.platform === "win32";
+  const P = win ? path.win32 : path.posix;
+  const defaultPath = win ? P.join(env.appData, "Pioneer", "rekordbox", "master.db") : P.join(env.home, "Library", "Pioneer", "rekordbox", "master.db");
+  const dflt = { path: defaultPath, moved: false, defaultPath };
+  try {
+    const text = env.readFile(optionsFile(env));
+    if (text === null) return dflt;
+    const opts = JSON.parse(text)?.options;
+    let value: unknown;
+    if (Array.isArray(opts)) value = opts.find((x) => Array.isArray(x) && x[0] === "db-path")?.[1];
+    else if (opts && typeof opts === "object") value = opts["db-path"];
+    if (typeof value !== "string" || !value || !P.isAbsolute(value)) return dflt;
+    const v = P.normalize(value);
+    let candidate: string | null = null;
+    const k = env.kind(v);
+    if (k === "file") candidate = v;
+    else if (k === "dir") {
+      const m = P.join(v, "master.db");
+      if (env.kind(m) === "file") candidate = m;
+    }
+    if (!candidate) return dflt;
+    const same = (a: string, b: string) => (win ? P.normalize(a).toLowerCase() === P.normalize(b).toLowerCase() : P.normalize(a) === P.normalize(b));
+    return { path: candidate, moved: !same(candidate, defaultPath), defaultPath };
+  } catch { return dflt; }
+}
+
+/** the options file's text, read again only when its mtime or size change (`masterStamp` asks often) */
+const OPTIONS_CACHE = new Map<string, { sig: string; text: string }>();
+function cachedRead(p: string): string | null {
+  let sig: string;
+  try { const s = fs.statSync(p); sig = s.mtimeMs + "|" + s.size; } catch { OPTIONS_CACHE.delete(p); return null; }
+  const hit = OPTIONS_CACHE.get(p);
+  if (hit && hit.sig === sig) return hit.text;
+  try {
+    const text = fs.readFileSync(p, "utf8");
+    OPTIONS_CACHE.set(p, { sig, text });
+    return text;
+  } catch { OPTIONS_CACHE.delete(p); return null; }
+}
+
+const realKind = (p: string): "file" | "dir" | null => {
+  try { const s = fs.statSync(p); return s.isFile() ? "file" : s.isDirectory() ? "dir" : null; } catch { return null; }
+};
+
+/** the master.db in use and whether it is away from the default place. DJHQ_RB_DB (tests; never in the
+ *  packaged app) wins and then nothing real is read: no options file, no home folder */
+function resolved(): { path: string; moved: boolean; defaultPath: string } {
   const test = !__dirname.includes("app.asar") && process.env.DJHQ_RB_DB;
-  if (test) return test;
-  if (process.platform === "win32") return path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "Pioneer", "rekordbox", "master.db");
-  return path.join(os.homedir(), "Library", "Pioneer", "rekordbox", "master.db");
+  if (test) return { path: test, moved: false, defaultPath: test };
+  const home = os.homedir();
+  return resolveMasterDb({
+    platform: process.platform, home,
+    appData: process.env.APPDATA || path.join(home, "AppData", "Roaming"),
+    readFile: cachedRead, kind: realKind,
+  });
+}
+
+/** the master.db of this computer's rekordbox 6 / 7: the default place, or where the agent's options
+ *  file says it was moved (DJHQ_RB_DB overrides it in tests; never in the packaged app) */
+export function masterDbPath(): string {
+  return resolved().path;
 }
 
 /** the sqlcipher driver, loaded lazily: a missing or ABI-mismatched native module turns the
