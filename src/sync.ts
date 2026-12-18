@@ -1747,10 +1747,10 @@ function startTimers(): void {
   if (!CFG?.enabled) return;
   POLL_TIMER = setInterval(() => { void poll(); }, POLL_MS);
   POLL_TIMER.unref?.();
-  // a hint only: watching a cloud folder is unreliable (network mounts, Linux)
+  // a hint only: watching a cloud folder is unreliable (network mounts)
   try {
     let t: NodeJS.Timeout | null = null;
-    WATCHER = fs.watch(CFG.dir, { recursive: PLATFORM !== "linux" }, () => {
+    WATCHER = fs.watch(CFG.dir, { recursive: true }, () => {
       if (APPLYING) return;
       if (t) clearTimeout(t);
       t = setTimeout(() => { t = null; if (!RUNNING) void poll(); }, WATCH_MS);

@@ -96,7 +96,7 @@ I18N.add('pl', 'guide', {
 
   inbox: {
     title: 'Pobrane',
-    lead: 'DJ HQ obserwuje twój folder Pobrane. Pliki audio w nim są porównywane z playlistą tak samo jak pliki w twojej kolekcji, a te, które pasują do utworu, pojawiają się tutaj.',
+    lead: 'DJ HQ obserwuje twój folder Pobrane. Pliki audio w nim są porównywane z playlistą tak samo jak pliki w twojej kolekcji, a te, które pasują do utworu, pojawiają się tutaj. Bez playlisty każde nowe pobranie jest na liście, gotowe do przeniesienia do kolekcji.',
     s1: {
       h: 'Przenoszenie plików',
       i1: { name: 'Wiersz', text: 'Do którego utworu należy plik, czy jego długość zgadza się z pozycją na playliście i czy jest to plik MP3.' },
@@ -139,7 +139,7 @@ I18N.add('pl', 'guide', {
 
   prepare: {
     title: 'Przygotuj na odtwarzacz',
-    lead: 'Idź po krokach od góry do dołu. Każdy pokazuje, ile plików zostało, a podświetlony przycisk to następny krok. Zapisz tagi, Zmień nazwy plików i Konwertuj pliki obejmują też pliki bez playlisty, które leżą razem z plikami playlisty. Linia pod tytułem podaje twój odtwarzacz, a <b>Zmień</b> wybiera inny.',
+    lead: 'Idź po krokach od góry do dołu. Każdy pokazuje, ile plików zostało, a podświetlony przycisk to następny krok. Zapisz tagi, Zmień nazwy plików i Konwertuj pliki obejmują też pliki bez playlisty, które leżą razem z plikami playlisty. Linia pod tytułem podaje twój odtwarzacz, a <b>Zmień</b> wybiera inny. W całej kolekcji kroki obejmują tylko zaznaczone pliki albo wybrany folder.',
     s1: {
       h: 'Kroki',
       i1: { name: 'Docelowy odtwarzacz', text: 'Co czyta każdy odtwarzacz, według instrukcji Pioneera. Każdy odtwarza MP3, AAC, WAV i AIFF. XDJ-700, XDJ-1000 i CDJ-2000NXS przyjmują tylko 16-bitowe WAV i AIFF do 48 kHz i nie czytają FLAC ani ALAC; pozostałe przyjmują 24 bity. XDJ-XZ i XDJ-RX3 dodają FLAC, a XDJ-1000MK2 FLAC i ALAC, wszystkie do 48 kHz. CDJ-2000NXS2, CDJ-3000 i OPUS-QUAD odtwarzają wszystkie te formaty do 96 kHz, a CDJ-3000X przyjmuje też pliki 32-bitowe. Nie masz pewności? Wybierz najbardziej wymagający: co on przyjmie, zagra wszędzie.' },

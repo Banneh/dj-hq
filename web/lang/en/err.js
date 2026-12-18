@@ -157,7 +157,6 @@ I18N.add('en', 'err', {
   sync_timeout: 'the sync folder didn’t answer in time; the cloud drive may be busy or offline',
   sync_folder_none: 'choose a folder (its full path)',
   sync_folder_root: 'a whole disk can’t be the sync folder; choose a folder on it',
-  sync_folder_gvfs: 'this is a GNOME online accounts folder, whose file names aren’t the files’ real names; use the cloud drive’s own app instead (or Insync, rclone)',
   sync_folder_data_dir: 'this is DJ HQ’s own data folder, a folder in it or one around it; choose a folder of your cloud drive',
   root_in_sync_folder: '{dir} is in the sync folder ({folder}) or holds it; keep music folders apart from the sync folder',
   sync_folder_in_collection: 'this folder is in a music folder of your collection or holds one; choose a folder apart from your music',

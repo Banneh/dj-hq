@@ -4,9 +4,9 @@
  * order of MODS, then the physical key (KeyboardEvent.code); a delete modifier (mod.hotDel,
  * mod.memDel) is modifiers only.
  *
- * Mod is the primary modifier: Cmd on a Mac, Ctrl on Windows and Linux, so one set of keys works on
- * every computer (the set is shared between computers). Ctrl and Meta are the physical keys that are
- * not the primary one there: Control on a Mac, the Windows / Super key elsewhere.
+ * Mod is the primary modifier: Cmd on a Mac, Ctrl on Windows, so one set of keys works on every
+ * computer (the set is shared between computers). Ctrl and Meta are the physical keys that are not
+ * the primary one there: Control on a Mac, the Windows key on Windows.
  *
  * Format 1 (DJ HQ 3.7 and older, a set without "$v") named the physical modifiers of the computer
  * that saved it: 'Meta+KeyM' was Cmd+M on a Mac, 'Ctrl+KeyM' Ctrl+M on Windows. migrateKeys turns

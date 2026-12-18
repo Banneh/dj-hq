@@ -5,7 +5,7 @@
  *
  *  Detection is a table of places per OS (RULES), read through an injected file system and
  *  environment, so every OS's rules run in tests on any OS. It is a suggestion only: the user can
- *  always pick a folder by hand (on Linux that is the main way). Nothing here writes anything.
+ *  always pick a folder by hand. Nothing here writes anything.
  *
  *  checkSyncFolder() says whether a folder may hold the sync documents. */
 import * as path from "path";
@@ -83,9 +83,7 @@ type Take =
    *  drives inside: those), else Backup and Sync's folder (it is My Drive itself) */
   | "gdrive_folder"
   /** Dropbox's info.json: the folders it names (personal, business) */
-  | "dropbox_info"
-  /** ~/Insync: <account>/<cloud folder> */
-  | "insync";
+  | "dropbox_info";
 export interface Rule { os: string[]; where: Where; take: Take; provider?: Provider; label?: string; }
 
 /** Where each OS keeps them. Order matters only for the labels of duplicates (first wins). */
@@ -94,10 +92,10 @@ export const RULES: Rule[] = [
   { os: ["darwin"], where: { home: ["Library", "CloudStorage"] }, take: "cloudstorage" },
   { os: ["darwin"], where: { home: ["Library", "Mobile Documents", "com~apple~CloudDocs"] }, take: "self", provider: "icloud", label: "iCloud Drive" },
   // Dropbox says where its folders are (any OS); the older default places too
-  { os: ["darwin", "linux"], where: { home: [".dropbox", "info.json"] }, take: "dropbox_info" },
+  { os: ["darwin"], where: { home: [".dropbox", "info.json"] }, take: "dropbox_info" },
   { os: ["win32"], where: { env: "APPDATA", sub: ["Dropbox", "info.json"] }, take: "dropbox_info" },
   { os: ["win32"], where: { env: "LOCALAPPDATA", sub: ["Dropbox", "info.json"] }, take: "dropbox_info" },
-  { os: ["darwin", "win32", "linux"], where: { home: ["Dropbox"] }, take: "self", provider: "dropbox", label: "Dropbox" },
+  { os: ["darwin", "win32"], where: { home: ["Dropbox"] }, take: "self", provider: "dropbox", label: "Dropbox" },
   // Google Drive: older macOS clients (a volume, or Backup and Sync's folder that is My Drive)
   { os: ["darwin"], where: { abs: "/Volumes" }, take: "gdrive_volumes" },
   { os: ["darwin"], where: { home: ["Google Drive"] }, take: "gdrive_folder", provider: "gdrive", label: "Google Drive" },
@@ -109,11 +107,6 @@ export const RULES: Rule[] = [
   { os: ["win32"], where: { drives: true }, take: "gdrive_volumes" },
   { os: ["win32"], where: { home: ["My Drive"] }, take: "self", provider: "gdrive", label: "Google Drive – My Drive" },
   { os: ["win32"], where: { home: ["Google Drive"] }, take: "gdrive_folder", provider: "gdrive", label: "Google Drive" },
-  // Linux: the common clients' default folders (rclone and other mounts: picked by hand)
-  { os: ["linux"], where: { home: ["Insync"] }, take: "insync" },
-  { os: ["linux"], where: { home: ["OneDrive"] }, take: "self", provider: "onedrive", label: "OneDrive" },
-  { os: ["linux"], where: { home: ["Nextcloud"] }, take: "self", provider: "nextcloud", label: "Nextcloud" },
-  { os: ["linux"], where: { home: ["Google Drive"] }, take: "self", provider: "gdrive", label: "Google Drive" },
 ];
 
 // ---------------- detection ----------------
@@ -221,12 +214,6 @@ export async function candidates(o: DetectOptions = {}): Promise<CloudRoot[]> {
             const p = (v as any)?.path;
             if (typeof p === "string") await add({ provider: "dropbox", label: kind === "business" ? "Dropbox (business)" : "Dropbox", path: P.normalize(p) });
           }
-        } else if (r.take === "insync") {
-          for (const acct of await dirs(at)) for (const n of await dirs(P.join(at, acct))) {
-            const provider: Provider = /onedrive/i.test(n) ? "onedrive" : /dropbox/i.test(n) ? "dropbox"
-              : isSharedDrives(n) ? "gdrive-shared" : "gdrive";
-            await add({ provider, label: `Insync – ${n} (${acct})`, path: P.join(at, acct, n), account: acct });
-          }
         }
       }
     } catch { /* a rule that can't be read finds nothing */ }
@@ -312,15 +299,13 @@ export type SyncFolderCheck = { ok: true; warnings: string[]; cloud: CloudRoot |
  *  not an absolute path (sync_folder_none), a disk's root (sync_folder_root), DJ HQ's data
  *  folder, in it or holding it (sync_folder_data_dir), in a collection folder or holding one
  *  (sync_folder_in_collection: a music folder may be in a cloud drive, but not with the sync
- *  documents inside it or around it), a GNOME online-accounts mount (sync_folder_gvfs: its file
- *  names aren't the files' names). Warnings: not_cloud (not in a known cloud folder: fine for
+ *  documents inside it or around it). Warnings: not_cloud (not in a known cloud folder: fine for
  *  a folder picked by hand), data_dir_in_cloud. Paths only; whether it exists is syncdir's. */
 export function checkSyncFolder(dir: string, o: { dataDir: string; roots: string[]; cloud?: CloudRoot[]; platform?: string }): SyncFolderCheck {
   const platform = o.platform || process.platform, P = pathOf(platform);
   if (typeof dir !== "string" || !dir.trim() || !P.isAbsolute(dir)) return { ok: false, code: "sync_folder_none" };
   const d = P.resolve(dir);
   if (P.parse(d).root === d || P.parse(d).root === d + P.sep) return { ok: false, code: "sync_folder_root" };
-  if (/\/gvfs\/google-drive:|\/\.gvfs\//.test(d.replace(/\\/g, "/"))) return { ok: false, code: "sync_folder_gvfs" };
   if (o.dataDir && (within(d, o.dataDir, platform) || within(o.dataDir, d, platform))) return { ok: false, code: "sync_folder_data_dir" };
   for (const r of o.roots || []) if (r && (within(d, r, platform) || within(r, d, platform))) return { ok: false, code: "sync_folder_in_collection" };
   const warnings: string[] = [];

@@ -48,7 +48,7 @@ function loadUpdater(au, env = {}) {
     return orig.call(this, req, parent, isMain);
   };
   const saved = { ...process.env };
-  Object.assign(process.env, { APPIMAGE: "/tmp/DJ-HQ.AppImage" }, env);   // Linux: as if inside an AppImage
+  Object.assign(process.env, env);
   const file = require.resolve("../dist/updater");
   delete require.cache[file];
   try { return require(file).createUpdater(); }

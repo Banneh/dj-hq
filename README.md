@@ -2,18 +2,16 @@
 
 **English** · [Polski](README.pl.md)
 
-**Keep your music folder in sync with a SoundCloud playlist, and get your tracks ready for rekordbox and the club.**
+**DJ HQ organises your music collection and your rekordbox library. You can connect integrations with other apps.**
 
 **[Download page](https://banneh.github.io/dj-hq-site/)** picks the right installer for your computer and walks you through the first start.
 
 ![DJ HQ showing the Missing list: every track you still need, with its download or shop link](docs/screens/missing-light.png)
 
-DJ HQ is a free desktop app for DJs who collect music through SoundCloud
-playlists. It compares a playlist with the folder where your tracks live, shows
-you what's still missing and where to get it, fixes tags and converts the files
-you have so rekordbox and Pioneer players can read them, and exports a rekordbox
-playlist. SoundCloud itself opens inside the app on the **Discover** page, where
-you can listen and add a track to the playlist with one click. Everything runs
+DJ HQ is a free desktop app for DJs. It works on the folders where your music
+lives and on your rekordbox library: it shows the key and BPM of your tracks,
+fixes tags, converts the files your Pioneer player can't play, moves new
+downloads into your collection and exports rekordbox playlists. Everything runs
 on your computer and nothing is uploaded.
 
 The app speaks English and Polish: it follows your system language, and
@@ -22,6 +20,7 @@ The app speaks English and Polish: it follows your system language, and
 ## Contents
 
 - [What DJ HQ does](#what-dj-hq-does)
+  - [Integrations](#integrations)
 - [Install](#install)
   - [Download](#download)
   - [Opening the app for the first time](#opening-the-app-for-the-first-time)
@@ -57,13 +56,44 @@ The app speaks English and Polish: it follows your system language, and
 
 ## What DJ HQ does
 
-Your *collection* is the folder (or folders) where your music lives. A
-*playlist* is a SoundCloud playlist you connect: a public one, a private one
-through its share link, or your Likes page. Every playlist is matched against
-the whole collection, so a track that is in three playlists is still one file.
-The app fetches the playlist, scans the folders and works
-out which file belongs to which track by comparing names and lengths.
-Everything else builds on that:
+Your *collection* is the folder (or folders) where your music lives, and DJ HQ
+works on all of it. The switcher at the top of the sidebar offers **Whole
+collection**, next to every playlist you connect. **Collection**, **Downloads**,
+**Track analysis**, **rekordbox**, **Set builder** and **Prepare for player**
+work there without any playlist.
+
+- **Collection** lists your files and finds the copies of one recording.
+- **Downloads** watches your Downloads folder and moves new files into your
+  collection with one click, no renaming. Bandcamp zips are looked inside.
+- **Track analysis** shows the key and BPM of your tracks, and lets you check
+  them by ear and set beat grids and cue points.
+- **rekordbox**: DJ HQ reads keys, BPM, cues and playlists from your rekordbox
+  library. It writes there only with your consent, after a backup and only while
+  rekordbox is closed.
+- **Prepare for player** writes artist and title tags the way rekordbox reads
+  them, converts files your Pioneer player can't play (in place, so your cues
+  survive), and exports a rekordbox playlist. In the whole collection it changes
+  only the files or the folder you pick.
+- Every file can be **previewed** in the app.
+- **Sync between computers** keeps your settings, playlists and what DJ HQ
+  knows about your files the same on every computer you use, through a folder
+  of your cloud drive.
+
+### Integrations
+
+SoundCloud is one integration, for now the only one. You choose it on the first
+start and can change it in **Settings > Integrations**. While it is off, DJ HQ
+never connects to SoundCloud, and the playlists you have stay as they were last
+read. The switch is the same on all computers you sync.
+
+**Without a playlist**, **Discover** (soundcloud.com inside the app) and **Your
+Likes** are compared with your collection, and the track playing in Discover has
+its **Free DL** and **Buy** buttons.
+
+**With a playlist** (a public one, a private one through its share link, or your
+Likes page) DJ HQ also compares it with your collection, by names and lengths.
+Every playlist is matched against the whole collection, so a track that is in
+three playlists is still one file.
 
 - **Missing** lists every playlist track that isn't in your folder yet, with a
   **Free DL** or **Buy** button that opens the download gate or the shop. Links are found in the track's download button *and* in its
@@ -74,24 +104,10 @@ Everything else builds on that:
   often the same MP3, is in the row's **⋯** menu.
 - **New** collects tracks added to the playlist and files that arrived in your
   folder since you last looked.
-- **Downloads** watches your Downloads folder and moves new files into your
-  collection with one click, no renaming. Bandcamp zips are looked inside, and
-  exact matches can move in on their own.
-- **Not in playlist** finds the SoundCloud track for files that aren't in the
-  playlist yet, so you can add them there.
-- **Prepare for player** writes artist and title tags the way rekordbox reads
-  them, converts files your Pioneer player can't play (in place, so your cues
-  survive), and exports a rekordbox playlist.
-- **Discover** is soundcloud.com inside the app: sign in there once, listen to
-  what it suggests, and add or like what you hear with one click. Clicking a
+- **Not in playlist** finds the track for files that aren't in the playlist yet,
+  so you can add them there.
+- On **Discover** you add or like what you hear with one click. Clicking a
   cover anywhere in DJ HQ plays the track there.
-- **Your Likes** checks every track you liked on SoundCloud against your
-  folders and shows what's still to get.
-- Every file can be **previewed** in the app, and your SoundCloud **Likes**
-  page can be connected like a playlist.
-- **Sync between computers** keeps your settings, playlists and what DJ HQ
-  knows about your files the same on every computer you use, through a folder
-  of your cloud drive.
 
 The playlist is checked again every 15 minutes while the window is open, and
 whenever you press **Refresh**. DJ HQ writes to SoundCloud only when you ask it
@@ -111,7 +127,6 @@ from the [Releases page](https://github.com/Banneh/dj-hq/releases/latest):
 | Mac with Apple Silicon (M1 or later) | `DJ-HQ-<version>-mac-arm64.dmg` |
 | Mac with an Intel chip | `DJ-HQ-<version>-mac-x64.dmg` |
 | Windows | `DJ-HQ-Setup-<version>.exe` |
-| Linux | `DJ-HQ-<version>.AppImage` |
 
 > [!TIP]
 > Not sure which Mac you have? Open the Apple menu and choose **About This
@@ -121,6 +136,9 @@ from the [Releases page](https://github.com/Banneh/dj-hq/releases/latest):
 The Mac app needs macOS 13 or newer (since 3.8.3).
 
 There's nothing else to install; ffmpeg comes bundled.
+
+DJ HQ is made for Mac and Windows. The last version for Linux is 3.10.2
+(AppImage, no further updates).
 
 ### Opening the app for the first time
 
@@ -151,9 +169,8 @@ settings stay where they are. In a narrow window the notice is an **Update** but
 in the line under the page title, with the same actions. **⋯ > Check for updates…**
 checks right away.
 
-If the update can't be installed by itself (versions before 3.7.5, or the Linux
-app run from somewhere other than its AppImage), the notice has a **Download**
-button instead: install the new version over the old one.
+If the update can't be installed by itself (versions before 3.7.5), the notice
+has a **Download** button instead: install the new version over the old one.
 
 The first start after an update lists what changed, version by version, since the
 one you had. **⋯ > What's new…** (also in Settings) shows the whole list any time.
@@ -162,18 +179,28 @@ one you had. **⋯ > What's new…** (also in Settings) shows the whole list any
 
 ![The welcome screen asks for your music folder and a playlist link](docs/screens/welcome.png)
 
-1. Click **Browse…** and pick the folder where your tracks live (or type the
-   path).
-2. Paste the link to your SoundCloud playlist. A public playlist's address
-   works as it is. For a private playlist, open **Share** on it on SoundCloud
-   and paste that link (it ends in `/s-` and a code); anyone with the link can
-   see the playlist, so keep it to yourself. If you collect by liking tracks
-   instead, paste your Likes page (`https://soundcloud.com/you/likes`); it
-   works the same way.
-3. Click **Connect playlist**.
+On the first start, click **Set up DJ HQ**. A few steps follow:
 
-DJ HQ fetches the playlist, scans the folder and matches files to tracks. That
-takes a few seconds for a few hundred tracks. If SoundCloud won't hand out some
+1. **rekordbox.** DJ HQ looks for your rekordbox library and reads it. Reading
+   never changes it. Writing stays off until you turn on **Let DJ HQ write to the
+   rekordbox database**; DJ HQ backs up the database first and writes only while
+   rekordbox is closed.
+2. **Your music folders.** DJ HQ proposes folders from your rekordbox library.
+   Pick them, or click **Add a folder**. DJ HQ only reads them until you ask it to
+   change a file.
+3. **SoundCloud.** Say whether you use it. With **Yes, use SoundCloud** you can
+   paste a playlist link, or leave it for later: a public playlist's address, a
+   private playlist's link from **Share** (it ends in `/s-` and a code, and
+   anyone with it can see the playlist, so keep it to yourself) or your Likes
+   page (`https://soundcloud.com/you/likes`). With **No, not now** DJ HQ does not
+   connect to SoundCloud.
+4. **Before we start.** The folder your downloads land in and whether exact
+   matches move into the collection on their own, the player you play on, and
+   WAV or AIFF. Click **Start using DJ HQ**. All of it can be changed in
+   Settings later.
+
+With a playlist, DJ HQ fetches it, scans the folders and matches files to
+tracks. That takes a few seconds for a few hundred tracks. If SoundCloud won't hand out some
 of the tracks (deleted, blocked in your country, or private and not shared
 with the link), the playlist status says how many could not be read.
 
@@ -186,15 +213,10 @@ anything, since those tracks leave the playlist with their matches.
 
 ![Before we start: the downloads folder, the target player, subfolders and appearance, asked once](docs/screens/setup.png)
 
-The first time, a **Before we start** screen asks for the basics: which folder
-your downloads land in and whether exact matches may be moved into the collection
-on their own, which player you play on, whether the folders inside your music
-folder count too, light or dark, and the language. Each has a default, so you
-can click **Let's go** right away; all of it can be changed in Settings later.
-
 While DJ HQ starts, the window says **Loading library…** until your data is
-there. You land on the **Missing** list, and the sidebar shows how much of the
-playlist is already in your folder.
+there. With a playlist you land on the **Missing** list, and the sidebar shows
+how much of the playlist is already in your folder. Without one you work with
+the whole collection.
 
 The first time, DJ HQ offers a one-minute tour that points out what each list
 is for. It runs on a few sample tracks, so you can take it before connecting
@@ -372,8 +394,8 @@ bar or the SoundCloud page (as long as you aren't typing in a field):
 | `L` | like / unlike it |
 
 For seven seconds after you remove a track, with the key or from the bar's
-**⋯** menu, **Undo** puts it back, and so does `Cmd+Z` (`Ctrl+Z` on Windows
-and Linux). In a playlist it returns to the same place.
+**⋯** menu, **Undo** puts it back, and so does `Cmd+Z` (`Ctrl+Z` on
+Windows). In a playlist it returns to the same place.
 
 Discover's player also serves the rest of the app. Click a track's cover on
 any list and it starts playing on SoundCloud while you stay on the list; a bar
@@ -807,7 +829,8 @@ automatically, AIFF instead of WAV (see
 the originals of converted files and replaced MP3s take, with a **Clean up
 backups…** button once you're sure you won't need them). **This playlist**:
 the active playlist's link, its own folder for new tracks, and **Remove this
-playlist…**. **Integrations**, among others: the SoundCloud account signed in
+playlist…**. **Integrations**, among others: **Use SoundCloud** (see
+[Integrations](#integrations)), the account signed in
 on Discover (sign out, and the switch that likes every track you add), where
 tracks open (Discover or your browser), and moving or backing up your setup
 (**Export configuration…** and **Import configuration…**). **Application**:
@@ -823,7 +846,7 @@ the player and its queue, search and the Guide, Discover, and the piano and the
 cues on Track analysis. Click a key, then press the new one, on its own or with
 any of Shift, Alt / Option, Ctrl and Cmd (e.g. Cmd+→ for a beat jump); only the
 keys the app and the system can't do without (Cmd+Q, Cmd+W, Cmd+C, Cmd+V, Cmd+X,
-Cmd+A, Cmd+Z, Cmd+Tab, Cmd+Space; Ctrl on Windows and Linux) are refused. A menu
+Cmd+A, Cmd+Z, Cmd+Tab, Cmd+Space; Ctrl on Windows) are refused. A menu
 key you take (Cmd+M minimise, Cmd+H hide, Cmd+R reload, zoom, full screen) then
 does your shortcut instead. Esc cancels. At the top is a piano with a letter on each key:
 click a key of the piano and press the letter that should play it. A key that
@@ -840,9 +863,9 @@ letters come first; on Grid & cues the cue keys do. Each key has its own undo bu
 and **Restore all defaults** brings back the keys DJ HQ came with. Every hint
 in the app shows the keys as you set them, and the **?** on Track analysis
 lists them in groups. Your keys are the same on every computer: a key with Cmd
-on a Mac is that key with Ctrl on Windows and Linux (Ctrl on a Mac stays Ctrl,
-and the Windows / Super key stays itself). A key that another system keeps for
-itself (Alt+F4 on Windows and Linux, Ctrl+Alt+← on Linux, Shift+Cmd+3 on a
+on a Mac is that key with Ctrl on Windows (Ctrl on a Mac stays Ctrl,
+and the Windows key stays itself). A key that another system keeps for
+itself (Alt+F4 on Windows, Shift+Cmd+3 on a
 Mac) still works here and gets a warning mark in the editor that says where it
 may not.
 
@@ -1263,7 +1286,7 @@ npm run dist        # build installers locally into release/
 | `src/server.ts` | the HTTP API and the static UI files |
 | `src/main.ts` | the Electron shell |
 | `src/id3.ts` | ID3v2 tag reader (key) and v2.3 writer, RIFF/AIFF chunk helpers |
-| `src/shortcuts.ts` | how keyboard shortcuts are saved (Mod = Cmd on a Mac, Ctrl on Windows and Linux) and the one-time update of keys saved before that |
+| `src/shortcuts.ts` | how keyboard shortcuts are saved (Mod = Cmd on a Mac, Ctrl on Windows) and the one-time update of keys saved before that |
 | `web/app.css` | design tokens and components for the light and dark themes |
 | `web/app.js` | the UI shell: sidebar, routing, menus, dialogs |
 | `web/pages/` | one file per page |
@@ -1288,7 +1311,7 @@ npm run dist        # build installers locally into release/
 | `src/syncdir.ts` | everything read from and written to the sync folder: files in an envelope with a checksum, atomic writes read back, cloud drives' placeholders and half-downloaded files |
 | `src/syncdocs.ts` | this computer's data as the sync folder's files and back; a file named by its music folder and its path inside it, and found again on each computer |
 | `src/syncmerge.ts` | the three-way merge, record by record |
-| `src/cloudroots.ts` | where the cloud drives keep their folders on macOS, Windows and Linux; whether a folder can hold the sync folder |
+| `src/cloudroots.ts` | where the cloud drives keep their folders on macOS and Windows; whether a folder can hold the sync folder |
 | `src/syncmusic.ts` · `src/synclock.ts` · `src/syncfiles.ts` | music folders in a cloud drive: files only in the cloud, one computer at a time (leases in the sync folder), renames that follow, conflict copies |
 | `src/doccheck.ts` · `src/uid.ts` | the checks for files from outside the app (configuration files, the sync folder); the ids music folders and playlists keep on every computer |
 | `web/sync.js` | the sync screens: the Settings card, the set-up and join dialogs, the differences, the notes on top of the pages |
@@ -1366,10 +1389,12 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `POST /api/refresh` | | fetch the playlist, then the view (with `fetch_report: {unreadable, gone}`: tracks SoundCloud wouldn't hand out, and tracks found gone from SoundCloud since the last fetch; the row of a gone track stays, with `gone` (ms when it was noticed)) |
 | `POST /api/gone/forget` | `{id, lib?}` | take a gone track's row off the playlist (default: the active one); adds `undo_ref`, or `unchanged` when it isn't there; a track that is not gone is refused with `bad_request`; no file is touched |
 | `POST /api/rescan` | | rescan the collection folders |
+| `POST /api/scan/progress` | | how far the scan running now is: `{busy, found, probed}` (not a view, not queued) |
+| `POST /api/rekordbox` | `{op: "detect"}` | looks for rekordbox's library on this computer, for the first start (not a view, not queued) |
 | `GET /api/notices` · `POST /api/notices` | · `{op: "read"}` · `{op: "drop", id}` · `{op: "clear"}` · `{op: "add", kind: "task", vars?, tone?, items?}` | this computer's notification list `{rev, unread, items}`, newest first, kept across restarts (not synced or exported); `add` takes only what the page reports (a finished task) and stores it read; every view carries `notices: {rev, unread}` (not a view, not queued) |
-| `POST /api/library` | `{op: "add", dir, url}` · `{op: "select", id}` · `{op: "remove", id}` · `{op: "add_folder", dir}` · `{op: "remove_folder", dir}` · `{op: "subfolders", on}` · `{op: "set_url", url, confirm?}` · `{op: "files_ready"}` · `{op: "set_dir", dir, confirm?}` | manage playlists, their SoundCloud link and folders (the folder ops, `set_url`, `set_dir` and `files_ready` take an optional `id`, default: the active playlist; `files_ready` ends an imported playlist's wait for its music; `set_dir` makes another folder the main folder, moving no files: without `confirm` it changes nothing and answers `{confirm: {dir, from, from_away, files, empty, before, after, lose, lose_count, gain, pins, records}}`, with it the view carries `main_report`; matches, edits and found tracks follow their files, also to the same name with another audio extension; for one of the extra folders the two folders swap roles, `swap: true` in the plan and in `main_report`; `remove_folder` moves a pin or record of a file in that folder to the one file of the same name left in the collection, also with another extension, and the view carries `remove_report: {dir, followed, before, after, lost, lost_count}`). `folders_away` entries carry `main: true` for the main folder and `drive: true` when its drive isn't mounted. The view carries `link_missing` for a playlist imported without its link (`/api/refresh` then refuses with that code) and `folders_away` entries with `why: "waiting"` while an imported playlist waits for its files. `add` and `set_url` add `fetch_report: {unreadable}`, `set_url` also `{same, of, had}`; a new link that misses tracks the playlist had changes nothing and answers `{confirm: report}` until it is sent again with `confirm: true` |
+| `POST /api/library` | `{op: "add", dir, url}` · `{op: "select", id}` · `{op: "remove", id}` · `{op: "add_folder", dir}` · `{op: "remove_folder", dir}` · `{op: "subfolders", on}` · `{op: "set_url", url, confirm?}` · `{op: "files_ready"}` · `{op: "set_dir", dir, confirm?}` | manage playlists, their SoundCloud link and folders (`select` with `id: "_all"` opens the whole collection; the folder ops, `set_url`, `set_dir` and `files_ready` take an optional `id`, default: the active playlist; `files_ready` ends an imported playlist's wait for its music; `set_dir` makes another folder the main folder, moving no files: without `confirm` it changes nothing and answers `{confirm: {dir, from, from_away, files, empty, before, after, lose, lose_count, gain, pins, records}}`, with it the view carries `main_report`; matches, edits and found tracks follow their files, also to the same name with another audio extension; for one of the extra folders the two folders swap roles, `swap: true` in the plan and in `main_report`; `remove_folder` moves a pin or record of a file in that folder to the one file of the same name left in the collection, also with another extension, and the view carries `remove_report: {dir, followed, before, after, lost, lost_count}`). `folders_away` entries carry `main: true` for the main folder and `drive: true` when its drive isn't mounted. The view carries `link_missing` for a playlist imported without its link (`/api/refresh` then refuses with that code) and `folders_away` entries with `why: "waiting"` while an imported playlist waits for its files. `add` and `set_url` add `fetch_report: {unreadable}`, `set_url` also `{same, of, had}`; a new link that misses tracks the playlist had changes nothing and answers `{confirm: report}` until it is sent again with `confirm: true` |
 | `POST /api/device` | `{device}` | target player (`xdj-700`, `nxs2`, `cdj-3000`, `cdj-3000x`) |
-| `POST /api/settings` | `{inbox_dir?, auto_move?, refresh_min?, like_on_add?, sc_open?, aiff_auto?, bandcamp?, bandcamp_days?}` | downloads folder (`""` = default), auto-move, check interval in minutes, like-on-add, where SoundCloud links open (`"discover"` or `"browser"`), whether WAV files moved into the collection become AIFF files (the move's view carries `move_report: {key, aiff_kept}`, Move all's `inbox_report` has `aiff_kept`) |
+| `POST /api/settings` | `{inbox_dir?, auto_move?, refresh_min?, like_on_add?, sc_open?, aiff_auto?, bandcamp?, bandcamp_days?, sc_enabled?}` | downloads folder (`""` = default), auto-move, check interval in minutes, like-on-add, where SoundCloud links open (`"discover"` or `"browser"`), whether WAV files moved into the collection become AIFF files (the move's view carries `move_report: {key, aiff_kept}`, Move all's `inbox_report` has `aiff_kept`); `sc_enabled: false` turns SoundCloud off |
 | `POST /api/config/export-info` | | what the export dialog warns about: playlists with private links, folders that are away, `can_save` (not a view) |
 | `POST /api/config/export` | `{leave_links_out?}` | Electron: a save dialog, then `{path}` or `{canceled}`; headless answers `unsupported` (not a view) |
 | `GET /api/config/export?leave_links_out=1` | | the configuration file as a download (only for `Host` 127.0.0.1 / localhost) |
@@ -1429,6 +1454,7 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `GET /api/collection/availability` | | per music folder (by uid) `{local, online_only, unknown, label, cloud, lease}`: files on this computer and only in the cloud, whether its file changes take turns with other computers; `scanning`, `unsynced_cloud` (not a view) |
 | `GET /api/sync/audio-conflicts` · `POST /api/sync/audio-conflicts/resolve` | · `{items: [{path, action: "keep_both" \| "keep_original" \| "keep_copy"}]}` | conflict copies of music files a cloud drive made; nothing is deleted (the file that goes is kept in `sync-conflicts/audio/` in the data folder) |
 | | | while another computer changes files in a music folder, a file operation there answers HTTP 423 `sync_locked` with `machine_name`, `op` and `since`; `POST /api/undo` takes `confirm_changed` to undo files changed since |
+| | | with SoundCloud turned off, a call that needs it answers `sc_disabled`. In the whole collection a bulk run (`/api/tag`, `/api/convert`, `/api/aiff`) needs the files named (`files`, or `only` for one), else `scope_files`; a call that works on a playlist only answers `scope_playlist` |
 
 ### Releases
 
@@ -1437,7 +1463,7 @@ Add the new version to `NEWS` in `web/news.js` and its texts to
 `package.json` and `package-lock.json`.
 
 Pushing a `v*` tag makes GitHub Actions build the installers on macOS (Apple
-Silicon and Intel), Windows and Linux and publish them to the Releases page.
+Silicon and Intel) and Windows and publish them to the Releases page.
 The macOS apps are signed with the Developer ID certificate and notarized when the
 repository's Apple secrets are set (see `.github/workflows/release.yml`); without
 them, and in local beta builds, they are ad-hoc signed.

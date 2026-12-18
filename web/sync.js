@@ -80,7 +80,7 @@ function syncAgo(v) {
   return I18N.date(ms);
 }
 /** this computer's system, for the per-system help */
-const syncPlat = () => APP.platform === 'win32' ? 'win' : APP.platform === 'darwin' ? 'mac' : 'linux';
+const syncPlat = () => APP.platform === 'darwin' ? 'mac' : 'win';
 const syncPlatName = p => t('sync.platform.' + (p === 'darwin' || p === 'win32' || p === 'linux' ? p : 'other'));
 const syncProvName = p => I18N.has('sync.provider.' + p) ? t('sync.provider.' + p) : t('sync.provider.other');
 const syncOpName = op => I18N.has('sync.op.' + op) ? t('sync.op.' + op) : t('sync.op.other');
@@ -1110,8 +1110,7 @@ function syncKeepSteps(prov) {
   const key = q => I18N.has(`sync.keep.${q}.${plat}`) ? `sync.keep.${q}.${plat}` : `sync.keep.${q}.any`;
   const row = q => `<div class="sync-keep-row"><b>${esc(syncProvName(q))}</b><p>${th(key(q))}</p></div>`;
   if (['gdrive', 'dropbox', 'icloud', 'onedrive', 'box'].includes(p)) return row(p);
-  const usual = plat === 'linux' ? ['dropbox'] : ['gdrive', 'dropbox', 'icloud', 'onedrive'];
-  return usual.map(row).join('') + `<p>${th('sync.keep.other')}</p>`;
+  return ['gdrive', 'dropbox', 'icloud', 'onedrive'].map(row).join('') + `<p>${th('sync.keep.other')}</p>`;
 }
 function syncKeepHelp(prov) {
   return dialog({
