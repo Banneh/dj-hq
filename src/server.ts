@@ -76,6 +76,9 @@ const syncErrBody = (e: any) => {
            error: code, code, ...(e?.vars && typeof e.vars === "object" ? { vars: e.vars } : {}), message: String(e?.message || e) };
 };
 
+/** `files` of a run's request (the whole collection's: what it works on) as strings */
+const fileList = (data: any): string[] => Array.isArray(data?.files) ? data.files.map(String) : [];
+
 /** where the app's own update is: checking, none (up to date), downloading (percent), ready
  *  (downloaded: installs on restart or quit), error (the page falls back to the release link) */
 export interface UpdState {
@@ -505,7 +508,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
               if (data.all && !data.preview) core.claimTagRun();
             } catch (e) { return json(errBody(e), 500); }
             return route(() => core.tagAll({ preview: !!data.preview, replace: !!data.replace, keep_file: !!data.keep_file, all: !!data.all,
-                                             seen: Array.isArray(data.seen) ? data.seen.map(String) : [], only: data.only ? String(data.only) : undefined, loose: !!data.loose }));
+                                             seen: Array.isArray(data.seen) ? data.seen.map(String) : [], only: data.only ? String(data.only) : undefined, loose: !!data.loose, files: fileList(data) }));
           }
           case "/api/art": {   // Add cover art: the other every-file run (same progress, same refusals)
             try {
@@ -518,7 +521,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/convert": {   // an every-file run: its progress is GET /api/tag/progress
             try { core.tagIdle(); core.claimTagRun("convert", data && data.run); }
             catch (e) { return json(errBody(e), 500); }
-            return route(() => core.convertAll(data && data.only ? { only: String(data.only) } : {}));
+            return route(() => core.convertAll({ ...(data && data.only ? { only: String(data.only) } : {}), files: fileList(data) }));
           }
           case "/api/backups":  return route(() => core.backupsView());
           case "/api/restore":  return idle(() => core.restoreAll(data.ids));
@@ -535,7 +538,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
               core.tagIdle();
               if (!data.preview) core.claimTagRun("aiff");
             } catch (e) { return json(errBody(e), 500); }
-            return route(() => core.aiffAll({ preview: !!data.preview }));
+            return route(() => core.aiffAll({ preview: !!data.preview, files: fileList(data) }));
           }
           case "/api/aiff/rekordbox": {   // {pick: true} (a file dialog) or {path} (headless): a remapped copy next to the export
             const go = (p: string) => route(async () => remapExport(p, core.STATE.libraries));

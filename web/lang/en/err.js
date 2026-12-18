@@ -12,6 +12,8 @@ I18N.add('en', 'err', {
   library_changed: 'the active playlist changed, so nothing was done',
   library_not_found: 'this playlist is no longer in DJ HQ',
   last_library: 'the last playlist can’t be removed',
+  scope_files: 'pick files or a folder first',
+  scope_playlist: 'this works on a playlist: pick one in the sidebar',
   url_not_full: 'please give a full SoundCloud playlist or likes link',
   folder_is_library: 'this folder is already in the collection',
   link_is_likes: 'a playlist link can’t replace a Likes page; add it as a new playlist',

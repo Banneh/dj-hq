@@ -10,6 +10,8 @@ I18N.add('pl', 'err', {
   library_changed: 'aktywna playlista się zmieniła, więc nic nie zrobiono',
   library_not_found: 'tej playlisty nie ma już w DJ HQ',
   last_library: 'nie można usunąć ostatniej playlisty',
+  scope_files: 'najpierw zaznacz pliki albo folder',
+  scope_playlist: 'to działa na playliście: wybierz ją w pasku bocznym',
   url_not_full: 'podaj pełny link do playlisty albo polubień na SoundCloud',
   folder_is_library: 'ten folder jest już w kolekcji',
   link_is_likes: 'link do playlisty nie może zastąpić strony polubień; dodaj go jako nową playlistę',
