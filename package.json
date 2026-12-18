@@ -32,6 +32,8 @@
     "test:links": "npm run build && node scripts/test-links.js",
     "test:rekordbox": "npm run build && node scripts/test-rekordbox.js",
     "test:notices": "npm run build && node scripts/test-notices.js",
+    "test:collection": "npm run build && node scripts/test-collection.js",
+    "test:migration": "npm run build && node scripts/test-migration.js",
     "test:lookups": "npm run build && node scripts/test-lookups.js",
     "test:beatport": "npm run build && node scripts/test-beatport.js",
     "test:shortcuts": "npm run build && node scripts/test-shortcuts.js",

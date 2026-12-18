@@ -1,0 +1,379 @@
+/* Offline checks of DJ HQ without a playlist (the whole-collection scope and its bulk runs) and of the
+ * SoundCloud switch.
+ *
+ *   npm run test:collection
+ *
+ * The server runs in this process on a temp data folder; every request that would leave the computer is
+ * answered by a stand-in fetch; audio is synthetic and nothing plays it. */
+"use strict";
+const assert = require("assert");
+const { execFileSync } = require("child_process");
+const crypto = require("crypto");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+// the server part must never find this computer's rekordbox
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "djhq-collection-")));
+process.env.DJHQ_RB_DB = path.join(tmp, "no-rekordbox", "master.db");
+
+// ---------------- the stand-in network ----------------
+
+/** hosts of every request that would have left the computer */
+const HOSTS = [];
+const realFetch = globalThis.fetch;
+/** how the stand-in answers an outside URL; null: 404 */
+let outside = () => null;
+globalThis.fetch = async (input, init) => {
+  const url = new URL(typeof input === "string" || input instanceof URL ? String(input) : input.url);
+  if (url.hostname === "127.0.0.1" || url.hostname === "localhost") return realFetch(input, init);
+  HOSTS.push(url.hostname);
+  const body = outside(url, init);
+  if (body instanceof Response) return body;
+  const status = body === null ? 404 : 200;
+  const text = body === null ? "" : typeof body === "string" ? body : JSON.stringify(body);
+  return { ok: status === 200, status, url: String(url), headers: new Headers(), text: async () => text, json: async () => JSON.parse(text),
+           arrayBuffer: async () => Buffer.from(text) };
+};
+
+const core = require("../dist/core");
+const { startServer } = require("../dist/server");
+const FFMPEG = require("ffmpeg-static");
+
+// ---------------- the world ----------------
+
+const DATA = path.join(tmp, "data");
+const MUSIC = path.join(tmp, "music");
+const INBOX = path.join(tmp, "downloads");   // the downloads folder: never this computer's own
+fs.mkdirSync(DATA, { recursive: true });
+fs.mkdirSync(INBOX, { recursive: true });
+fs.mkdirSync(MUSIC, { recursive: true });
+let tone = 300;
+/** a synthetic track: its own tone, so no two files have the same audio */
+function audio(name, args = []) {
+  const p = path.join(MUSIC, name);
+  execFileSync(FFMPEG, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `sine=f=${tone += 10}:d=30`, ...args, p]);
+  return p;
+}
+const F = {
+  one: audio("Velour Static - One.wav"),
+  two: audio("Velour Static - Two.wav"),
+  flac: audio("Velour Static - Three.flac"),
+  flac2: audio("Velour Static - Four.flac"),
+  five: audio("05. Velour Static - Five.wav"),
+  mp3: audio("Velour Static - Six.mp3"),
+};
+const ALL = Object.values(F).sort();
+const sha = (p) => crypto.createHash("sha1").update(fs.readFileSync(p)).digest("hex");
+const shas = () => Object.fromEntries(fs.readdirSync(MUSIC).sort().map((n) => [n, sha(path.join(MUSIC, n))]));
+/** the files of MUSIC that are not as `before` had them (changed, gone or new), by name */
+const touched = (before) => {
+  const now = shas();
+  return [...new Set([...Object.keys(before), ...Object.keys(now)])].filter((n) => before[n] !== now[n]).sort();
+};
+
+fs.writeFileSync(path.join(DATA, "state.json"), JSON.stringify({
+  collection: { roots: [{ id: "r1", path: MUSIC, uid: "aaaaaaaaaaaa0001", subfolders: true }] },
+  libraries: [], active: null, inbox_dir: INBOX,
+}));
+
+let base = "";
+async function get(route) {
+  const r = await realFetch(base + route);
+  return r.json();
+}
+async function post(route, body = {}) {
+  const r = await realFetch(base + route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json();
+}
+/** the request is refused with this error code */
+async function refused(route, body, code) {
+  const r = await post(route, body);
+  assert.strictEqual(r.code, code, `${route} ${JSON.stringify(body)} answered ${JSON.stringify(r).slice(0, 300)}`);
+}
+
+let failed = 0, passed = 0;
+const pending = [];
+const test = (name, fn) => pending.push({ name, fn });
+
+// ---------------- the whole collection ----------------
+
+test("no playlist: the view is the whole collection, every file in it", async () => {
+  const v = await get("/api/state");
+  assert.deepStrictEqual([v.ready, v.scope, v.active, v.playlist, v.playlist_url, v.genre], [true, "all", null, null, null, ""]);
+  assert.deepStrictEqual(v.tracks, []);
+  assert.deepStrictEqual(v.loose.map((r) => r.path).sort(), ALL);
+  assert.deepStrictEqual(v.local_files.map((r) => r.path).sort(), ALL);
+  assert.deepStrictEqual([v.local_count, v.have, v.missing, v.untagged, v.renames, v.incompatible, v.seen_mark], [ALL.length, 0, 0, 0, 0, 0, 0]);
+  assert.strictEqual(v.loose_untagged, v.loose.filter((r) => r.tagged === false).length);
+  assert.strictEqual(v.incompatible_loose, v.loose.filter((r) => r.can_convert).length);
+  assert.ok(v.incompatible_loose >= 2, "the FLAC files can be converted");
+  assert.deepStrictEqual(v.art, { add: 0, left: v.art.left });
+  assert.strictEqual(v.aiff.wav, 3);
+  assert.ok(v.backup_dir.endsWith(path.join("originals", "_loose")), v.backup_dir);
+});
+
+test("what needs a playlist says so", async () => {
+  for (const route of ["/api/art", "/api/refresh", "/api/seen", "/api/find-all", "/api/gone/forget", "/api/export-xml"])
+    await refused(route, {}, "scope_playlist");
+  await refused("/api/art", { preview: true }, "scope_playlist");
+});
+
+test("tags: without files nothing runs; with them only the named files are written", async () => {
+  const before = shas();
+  await refused("/api/tag", {}, "scope_files");
+  await refused("/api/tag", { preview: true }, "scope_files");
+  await refused("/api/tag", { all: true }, "scope_files");
+  await refused("/api/tag", { files: [path.join(MUSIC, "not there.wav")] }, "scope_files");
+  assert.deepStrictEqual(touched(before), []);
+  assert.strictEqual((await post("/api/tag", { preview: true, files: [F.one] })).writes, 1);
+  const v = await post("/api/tag", { files: [F.one, path.join(MUSIC, "not there.wav")] });
+  assert.strictEqual(v.tag_report.done, 1, JSON.stringify(v.tag_report));
+  assert.deepStrictEqual(touched(before), [path.basename(F.one)]);
+  const w = await post("/api/tag", { only: F.two });
+  assert.strictEqual(w.tag_report.done, 1, JSON.stringify(w.tag_report));
+  assert.deepStrictEqual(touched(before), [path.basename(F.one), path.basename(F.two)].sort());
+  assert.ok(fs.readdirSync(path.join(DATA, "originals", "_loose", "replaced")).length, "the copies are under originals/_loose");
+});
+
+test("convert: only the named file; its original goes under originals/_loose", async () => {
+  const before = shas();
+  await refused("/api/convert", {}, "scope_files");
+  assert.deepStrictEqual(touched(before), []);
+  const v = await post("/api/convert", { files: [F.flac] });
+  assert.strictEqual(v.convert_report.done, 1, JSON.stringify(v.convert_report));
+  assert.deepStrictEqual(touched(before), ["Velour Static - Three.aif", "Velour Static - Three.flac"]);
+  assert.ok(v.backups >= 1, "the original can be restored");
+});
+
+test("WAV to AIFF: only the named files", async () => {
+  await post("/api/settings", { aiff_auto: true });
+  const before = shas();
+  await refused("/api/aiff", { preview: true }, "scope_files");
+  await refused("/api/aiff", {}, "scope_files");
+  assert.deepStrictEqual(touched(before), []);
+  assert.strictEqual((await post("/api/aiff", { preview: true, files: [F.two] })).wav, 1);
+  const v = await post("/api/aiff", { files: [F.two] });
+  assert.strictEqual(v.aiff_report.done, 1, JSON.stringify(v.aiff_report));
+  assert.deepStrictEqual(touched(before), ["Velour Static - Two.aif", "Velour Static - Two.wav"]);
+});
+
+test("rename: the plan and the run take the keys given, nothing without them", async () => {
+  const before = shas();
+  await refused("/api/rename", { pattern: "at", loose: true }, "scope_files");
+  await refused("/api/rename", { pattern: "at", keys: [path.join(MUSIC, "not there.wav")] }, "scope_files");
+  const plan = await post("/api/rename", { pattern: "at", keys: [F.five], preview: true });
+  assert.deepStrictEqual(plan.items.map((it) => it.key), [F.five]);
+  assert.deepStrictEqual(touched(before), []);
+  const v = await post("/api/rename", { pattern: "at", keys: [F.five] });
+  assert.strictEqual(v.rename_report.done, 1, JSON.stringify(v.rename_report));
+  assert.deepStrictEqual(touched(before), [path.basename(plan.items[0].to), path.basename(F.five)].sort());
+});
+
+test("the collection is chosen in the sidebar and stays chosen when a playlist is removed", async () => {
+  for (const n of [1, 2])
+    core.STATE.libraries.push({ id: "lib" + n, uid: `b1b1b1b1b1b1000${n}`, dir: "", url: `https://soundcloud.com/velourstatic/sets/set-${n}`,
+      playlist: { title: "Set " + n, url: `https://soundcloud.com/velourstatic/sets/set-${n}`, tracks: [] } });
+  core.STATE.active = "lib1";
+  core.saveState();
+  let v = await get("/api/state");
+  assert.deepStrictEqual([v.scope, v.active, v.playlist], ["playlist", "lib1", "Set 1"]);
+  v = await post("/api/library", { op: "select", id: "_all" });
+  assert.deepStrictEqual([v.scope, v.active, v.ready, core.STATE.active], ["all", null, true, "_all"]);
+  v = await post("/api/library", { op: "select", id: "lib2" });
+  assert.deepStrictEqual([v.scope, v.active], ["playlist", "lib2"]);
+  await post("/api/library", { op: "select", id: "_all" });
+  v = await post("/api/library", { op: "remove", id: "lib2" });
+  assert.deepStrictEqual([v.scope, v.libraries.length, core.STATE.active], ["all", 1, "_all"]);
+});
+
+// ---------------- SoundCloud off and on ----------------
+
+const isSc = (h) => /(^|\.)(soundcloud\.com|sndcdn\.com)$/i.test(h);
+const scHosts = () => HOSTS.filter(isSc);
+const SET1 = "https://soundcloud.com/velourstatic/sets/set-1";
+const CID = "abcdefghijklmnopqrstuvwxyz123456";
+/** made-up names that look like none of the collection's files */
+const TITLE = { 101: "Amber Tide", 102: "Cobalt Orchard", 103: "Paper Comet", 105: "Quiet Meridian" };
+/** a made-up api-v2 track with a Download button */
+const apiTrack = (id) => ({ id, kind: "track", title: `Glass Lantern - ${TITLE[id]}`, permalink_url: `https://soundcloud.com/velourstatic/song-${id}`,
+  duration: 30000, user: { username: "Glass Lantern", permalink: "velourstatic" }, downloadable: true, has_downloads_left: true });
+/** track id -> the file name its Download button gives */
+const DOWNLOADS = {};
+/** a synthetic file outside the collection, a new one each time */
+function audioFile() {
+  const p = path.join(tmp, `tone-${++tone}.wav`);
+  execFileSync(FFMPEG, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `sine=f=${tone}:d=30`, p]);
+  return p;
+}
+/** the stand-in SoundCloud */
+function soundcloud(url) {
+  const h = url.hostname, p = url.pathname;
+  if (h === "a-v2.sndcdn.com") return `var a={client_id:"${CID}"};`;
+  if (h === "api-v2.soundcloud.com") {
+    if (p === "/me") return { id: 7, username: "Me", permalink: "me" };
+    if (p === "/users/7/likes") return { collection: [{ track: apiTrack(101) }, { track: apiTrack(102) }], next_href: null };
+    if (p === "/tracks") return url.searchParams.get("ids").split(",").map(Number).map(apiTrack);
+    if (p === "/search/tracks") return { collection: [apiTrack(103)] };
+    if (p === "/resolve") return apiTrack(Number(/song-(\d+)/.exec(url.searchParams.get("url"))?.[1] || 101));
+    const dl = /^\/tracks\/(\d+)\/download$/.exec(p);
+    if (dl) return { redirectUri: `https://cf-media.sndcdn.com/${dl[1]}` };
+  }
+  // the file behind a Download button: the name the server gives it is in DOWNLOADS
+  if (h === "cf-media.sndcdn.com") {
+    const name = DOWNLOADS[p.slice(1)];
+    return new Response(fs.readFileSync(audioFile()), { headers: { "content-type": "audio/wav", "content-disposition": `attachment; filename="${name}"` } });
+  }
+  if (h === "graph.soundcloud.com") return { data: { resolvePermalink: { buyModule: null } } };
+  if (h === "soundcloud.com") {
+    const hyd = [{ hydratable: "playlist", data: { id: 9, title: "Set 1", tracks: [{ id: 101 }, { id: 102 }] } }];
+    return `<script src="https://a-v2.sndcdn.com/assets/1.js"></script><script>window.__sc_hydration = ${JSON.stringify(hyd)};</script>`;
+  }
+  return null;
+}
+/** the Discover view as the app hands it to the server: what was asked of it, and what its page plays */
+const VIEW = { calls: [], playing: null };
+const fakeSc = {
+  show: async () => { VIEW.calls.push("show"); }, hide: () => { VIEW.calls.push("hide"); }, setBounds() {}, setKeys() {}, setUndoKey() {},
+  navigate: () => { VIEW.calls.push("navigate"); }, back() {}, player: async () => ({ ok: true }),
+  nowPlaying: async () => VIEW.playing, starting: () => null, captcha: async () => false, url: () => "",
+  token: async () => { VIEW.calls.push("token"); return { state: "token", token: "a-session" }; }, signOut: async () => {},
+  api: async (method, url) => {
+    const u = new URL(url);
+    HOSTS.push(u.hostname);
+    const body = soundcloud(u);
+    return body === null ? { status: 404, body: "" } : { status: 200, body: typeof body === "string" ? body : JSON.stringify(body) };
+  },
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** the link search, until it is done */
+async function linkSearch() {
+  await post("/api/bandcamp/start", { force: true });
+  for (let i = 0; i < 600 && (await get("/api/bandcamp/progress")).running; i++) await sleep(100);
+  assert.strictEqual((await get("/api/bandcamp/progress")).running, false, "the link search ended");
+}
+
+test("SoundCloud on: nothing stored reads as on, and the playlist is read from it", async () => {
+  outside = soundcloud;
+  const lib = core.STATE.libraries[0];
+  lib.url = SET1;
+  core.STATE.active = lib.id;
+  core.saveState();
+  let v = await get("/api/state");
+  assert.deepStrictEqual([v.settings.sc_enabled, v.settings.sc_choice], [true, false]);
+  v = await post("/api/refresh");
+  assert.deepStrictEqual(v.tracks.map((t) => t.id), [101, 102], JSON.stringify(v).slice(0, 300));
+  const likes = await post("/api/sc/likes");
+  assert.strictEqual(likes.total, 2, JSON.stringify(likes).slice(0, 300));
+  assert.ok(scHosts().length, "SoundCloud was asked");
+});
+
+test("SoundCloud off: no request reaches it, whatever is asked", async () => {
+  const libs = core.STATE.libraries.length;
+  let v = await post("/api/settings", { sc_enabled: false });
+  assert.deepStrictEqual([v.settings.sc_enabled, v.settings.sc_choice, v.tracks.length], [false, true, 2]);
+  HOSTS.length = 0;
+  VIEW.calls.length = 0;
+  await get("/api/state");
+  await post("/api/rescan");
+  assert.deepStrictEqual(await post("/api/sc/status"), { available: false, disabled: true });
+  assert.deepStrictEqual(VIEW.calls, [], "the status poll leaves the view alone");
+  for (const [route, body] of [["/api/refresh", {}], ["/api/sc/likes", {}], ["/api/sc/show", {}], ["/api/sc/nav", { action: "home" }],
+    ["/api/sc/like", { url: SET1, on: true }], ["/api/buy-lookup", { ids: [101] }], ["/api/find-all", {}], ["/api/find", { file: F.mp3 }],
+    ["/api/library", { op: "add", url: "https://soundcloud.com/velourstatic/sets/set-2" }],
+    ["/api/fetch-link", { id: "101", url: "https://soundcloud.com/velourstatic/song-101" }]])
+    await refused(route, body, "sc_disabled");
+  assert.strictEqual(core.STATE.libraries.length, libs, "no playlist was added");
+  await post("/api/sc/hide");
+  await linkSearch();
+  await post("/api/bandcamp/find", { id: 101 });
+  assert.deepStrictEqual(scHosts(), []);
+  assert.deepStrictEqual(VIEW.calls, ["hide"]);
+  assert.ok(HOSTS.length, "Bandcamp was still asked");
+});
+
+test("SoundCloud on again: playlists and likes are read, with the session as it was", async () => {
+  await post("/api/settings", { sc_enabled: true });
+  HOSTS.length = 0;
+  const v = await post("/api/refresh");
+  assert.strictEqual(v.tracks.length, 2, JSON.stringify(v).slice(0, 300));
+  const likes = await post("/api/sc/likes", { force: true });
+  assert.strictEqual(likes.total, 2, JSON.stringify(likes).slice(0, 300));
+  assert.ok(scHosts().length);
+  assert.strictEqual((await post("/api/sc/status", { wait: true })).signed_in, true);
+});
+
+// ---------------- Discover, Likes and Downloads without a playlist ----------------
+
+const songUrl = (id) => `https://soundcloud.com/velourstatic/song-${id}`;
+
+test("no playlist: Likes show what the collection has", async () => {
+  core.STATE.libraries = [];
+  core.STATE.active = null;
+  core.saveState();
+  audio("Glass Lantern - Amber Tide.wav");
+  core.collDirty();   // the folder watcher may not have said so yet
+  await post("/api/rescan");
+  const likes = await post("/api/sc/likes", { force: true });
+  assert.deepStrictEqual(likes.tracks.map((t) => [t.id, !!t.have, t.in_playlist.length, t.in_active]), [[101, true, 0, false], [102, false, 0, false]],
+    JSON.stringify(likes).slice(0, 300));
+  assert.strictEqual(likes.tracks[0].have.path, path.join(MUSIC, "Glass Lantern - Amber Tide.wav"));
+});
+
+test("the playing track comes with its links and the collection's file", async () => {
+  VIEW.playing = { url: songUrl(101), title: "Glass Lantern - Amber Tide", artist: "Glass Lantern", playing: true, at: 1, of: 30 };
+  let now = (await post("/api/sc/status", { wait: true })).now;
+  assert.deepStrictEqual([now.id, now.have], [101, { file: "Glass Lantern - Amber Tide.wav", path: path.join(MUSIC, "Glass Lantern - Amber Tide.wav"), lossy: false }]);
+  assert.ok(now.links.some((l) => l.url === songUrl(101) && l.direct === "soundcloud"), JSON.stringify(now.links));
+  VIEW.playing = { url: songUrl(105), title: "Glass Lantern - Quiet Meridian", artist: "Glass Lantern", playing: true, at: 1, of: 30 };
+  now = (await post("/api/sc/status", { wait: true })).now;
+  assert.deepStrictEqual([now.id, now.have], [105, null]);
+  VIEW.playing = null;
+});
+
+test("the scan says how far it is", async () => {
+  const p = await post("/api/scan/progress");
+  assert.strictEqual(p.busy, false);
+  assert.ok(p.found >= ALL.length, JSON.stringify(p));
+  assert.ok(p.probed >= 0 && p.probed <= p.found);
+});
+
+test("no playlist: a Free DL goes through Downloads into the collection, known as its track", async () => {
+  DOWNLOADS[105] = "somebody upload 105.wav";   // the playing track, in no list
+  DOWNLOADS[102] = "xq 7741.wav";               // a liked track, under a name that says nothing
+  for (const id of [105, 102]) {
+    const r = await post("/api/fetch-link", { id: String(id), url: songUrl(id) });
+    assert.ok(r.file, `${id}: ${JSON.stringify(r)}`);
+  }
+  const inbox = await post("/api/inbox");
+  assert.deepStrictEqual([inbox.items.length, inbox.unmatched.map((u) => u.name).sort()], [0, [DOWNLOADS[105], DOWNLOADS[102]].sort()]);
+  await post("/api/inbox/hide", { file: DOWNLOADS[105], hidden: true });
+  assert.deepStrictEqual((await post("/api/inbox")).hidden.map((u) => u.name), [DOWNLOADS[105]]);
+  await post("/api/inbox/hide", { file: DOWNLOADS[105], hidden: false });
+  assert.strictEqual((await post("/api/inbox-find", { file: DOWNLOADS[105] })).candidates.length, 1);
+  const all = await post("/api/inbox-move-all");
+  assert.strictEqual(all.inbox_report.done, 0, "nothing is matched, so nothing moves by itself");
+  for (const id of [105, 102]) {
+    const v = await post("/api/inbox-move", { file: DOWNLOADS[id] });
+    const at = v.move_report?.key;   // the collection's move target; "AIFF instead of WAV" is on since above
+    assert.ok(at && fs.existsSync(at) && path.dirname(at) === MUSIC, JSON.stringify(v.move_report || v).slice(0, 300));
+    assert.deepStrictEqual([core.STATE.found["x:" + at].id, core.STATE.found["x:" + at].url], [id, songUrl(id)]);
+  }
+  const likes = await post("/api/sc/likes");
+  assert.strictEqual(likes.tracks[1].have?.path, path.join(MUSIC, "xq 7741.aif"), "moved in: the next check has it");
+});
+
+// ---------------- run ----------------
+
+(async () => {
+  const server = await startServer({ dataDir: DATA, port: 0, sc: fakeSc });
+  base = `http://127.0.0.1:${server.address().port}`;
+  for (const { name, fn } of pending) {
+    try { await fn(); passed++; console.log("ok   " + name); }
+    catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
+  }
+  server.close();
+  core.shutdown();
+  if (!process.env.KEEP) fs.rmSync(tmp, { recursive: true, force: true });
+  console.log(`${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})();
