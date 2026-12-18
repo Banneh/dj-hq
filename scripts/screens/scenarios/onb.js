@@ -272,6 +272,34 @@ module.exports = {
     step("ONB-07b", 4, basics(true), [async (win) => (await win.js(`const b = document.getElementById('wz-next'); const r = b && b.getBoundingClientRect(); const w = document.getElementById('welcome');
       return !!r && r.bottom <= innerHeight && (w.scrollHeight <= w.clientHeight || w.scrollTop > 0)`)) || "the bottom of the basics is not in view"],
       { layers: ["core", "min", "stress", "stress-min"] }),
+    // the focus of a new step is on a control in view, never on Finish below the fold
+    step("ONB-07c", 4, async (win) => {
+      await wizard(2, { det: detect() }, {})(win);
+      await win.js(`wzShow(4); return true;`);
+      await win.tick(300);
+    }, [async (win) => (await win.js(`const a = document.activeElement, w = document.getElementById('welcome');
+      if (!a || !w.contains(a)) return 'the focus is not inside the wizard';
+      if (a.id === 'wz-next') return 'the focus is on Finish';
+      const r = a.getBoundingClientRect(), b = w.getBoundingClientRect();
+      return r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.bottom <= innerHeight + 1 && r.top >= -1 || 'the focused control is out of view'`)) === true || "the focus is not on a control in view"]),
+    // Enter in a field of the last step does not finish while Finish is out of view; it scrolls Finish into view
+    step("ONB-07d", 4, async (win) => {
+      await wizard(4, { det: detect() })(win);
+      await win.js(`window.__wzFinish = wzFinish; window.__fin = 0; wzFinish = () => { window.__fin++; };
+        const w = document.getElementById('welcome'); w.scrollTop = 0;
+        const r = document.getElementById('wz-next').getBoundingClientRect(), b = w.getBoundingClientRect();
+        window.__off = !(r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.bottom <= innerHeight + 1);
+        document.getElementById('su-device').focus({ preventScroll: true });
+        document.getElementById('wz-form').requestSubmit(); return true;`);
+      await win.tick(300);
+    }, [async (win) => {
+      const r = await win.js(`const r = document.getElementById('wz-next').getBoundingClientRect(), b = document.getElementById('welcome').getBoundingClientRect();
+        return { off: window.__off, fin: window.__fin, step: WZ.step, inView: r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.bottom <= innerHeight + 1 }`);
+      if (!r.off) return "Finish is in view, the state tests nothing";
+      if (r.fin !== 0) return `Enter finished the wizard (${r.fin} times)`;
+      if (r.step !== 4) return `the wizard is at step ${r.step}, not 4`;
+      return r.inView || "Finish was not scrolled into view";
+    }], { layers: ["min"], async leave(win) { await win.js(`if (window.__wzFinish) wzFinish = window.__wzFinish; window.__wzFinish = null; return true;`); await restoreWelcome(win); } }),
 
     // ---- the tour (ONB-08, ONB-09)
     { id: "ONB-08a", kind: "popover", profile: "typical", layers: ["core", "min", "palettes"], covers: ["startTour"],

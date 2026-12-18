@@ -256,7 +256,7 @@ function wzStepHtml(steps) {
     <div class="welcome-box su-box">
       <form class="wz" id="wz-form" novalidate>
         <p class="wz-step">${th('welcome.wz.step', { n: steps.indexOf(WZ.step) + 1, total: steps.length })}</p>
-        <h2>${page.title}</h2>
+        <h2 id="wz-title" tabindex="-1">${page.title}</h2>
         ${page.lead ? `<p class="lead">${page.lead}</p>` : ''}
         ${page.body}
         <div class="wz-nav">
@@ -276,14 +276,34 @@ function wzKeepFocus() {
   WZ.focus = a.id;
   WZ.caret = a.tagName === 'INPUT' && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
 }
+/** where a new step puts the keyboard: its first control, never the footer's Next or Finish (which may be below
+ *  the fold of a small window); the heading when the step has no control */
+function wzFirstControl(root) {
+  const one = sel => root.querySelector(sel);
+  if (WZ.step === 0) return one('#wz-start');
+  if (WZ.step === 3) return one('[data-wz-sc][aria-checked="true"]') || one('#wz-sc-yes');
+  const usable = [...root.querySelectorAll('#wz-form .su-card input, #wz-form .su-card select, #wz-form .su-card button')]
+    .find(el => !el.disabled && el.getClientRects().length);
+  return usable || one('#wz-title');
+}
+/** the element lies inside the wizard's scrolling box and the window */
+function wzInView(el) {
+  const box = $('#welcome');
+  if (!el || !box) return false;
+  const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+  // a pixel of slack: a scrolled box lands on whole pixels, the button's edge does not
+  return r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.top >= -1 && r.bottom <= innerHeight + 1;
+}
 function wzFocus(root) {
   if (document.querySelector('.overlay, .menu, .tour:not(.out)')) return;
   const find = id => { const el = id && root.querySelector('#' + id); return el && !el.disabled ? el : null; };
-  const el = find(WZ.want) || find(WZ.focus)
-    || find(WZ.step === 0 ? 'wz-start' : WZ.step === 3 && WZ.sc === null ? 'wz-sc-yes' : 'wz-next');
+  const kept = find(WZ.focus);
+  const el = find(WZ.want) || kept || wzFirstControl(root);
   WZ.want = '';
   if (!el) return;
   el.focus({ preventScroll: true });
+  // a redraw keeps the page where it is; a place the keyboard goes to for the first time is brought into view
+  if (el !== kept) el.scrollIntoView({ block: 'nearest' });
   if (WZ.caret && el.id === WZ.focus) el.setSelectionRange(...WZ.caret);
 }
 
@@ -293,8 +313,8 @@ function wzShow(step) {
   if (document.activeElement) document.activeElement.blur();
   WZ.step = step; WZ.focus = ''; WZ.caret = null;
   if (step === 1 && WZ.det && WZ.det.error) WZ.det = null;   // the request failed: ask again
+  const box = $('#welcome'); if (box) box.scrollTop = 0;   // before the redraw: the focus it sets is then in view
   render();
-  const box = $('#welcome'); if (box) box.scrollTop = 0;
 }
 function wzStart() {
   setPref('setupPending', true);
@@ -410,7 +430,13 @@ const WZ_SAVE = { 1: wzSaveRb, 2: wzSaveFolders, 3: wzSaveSc, 4: w => wzSaveBasi
 function wzWire(root) {
   const form = root.querySelector('#wz-form'); if (!form) return;
   const on = (sel, ev, fn) => form.querySelectorAll(sel).forEach(el => { el[ev] = fn; });
-  form.onsubmit = e => { e.preventDefault(); wzNext(); };
+  form.onsubmit = e => {
+    e.preventDefault();
+    // Enter in a field of the last step finishes only from Finish or with Finish in view: not blind, from below the fold
+    const fin = form.querySelector('#wz-next');
+    if (WZ.step === 4 && fin && document.activeElement !== fin && !wzInView(fin)) return fin.scrollIntoView({ block: 'nearest' });
+    wzNext();
+  };
   on('#wz-back', 'onclick', () => wzGo(-1));
   on('#wz-write', 'onchange', e => { WZ.write = e.target.checked; });
   // the folders
