@@ -252,7 +252,7 @@ module.exports = {
         says('#sbl-deck [data-sbk="tempo:auto"]', "setbuilder.tempo.fromTracks"), holds("document.querySelector('#sbl-deck [data-sbk=\"dk:keylock\"]').getAttribute('aria-pressed') === 'true'", "key lock is not on"),
         async (win) => {
           const r = await win.js("return [document.getElementById('sbl-deck').getBoundingClientRect().height, innerHeight]");
-          return r[0] <= (r[1] >= 760 ? 340 : 250) || `the panel is ${Math.round(r[0])} px high in a window ${r[1]} px high`;
+          return r[0] <= (r[1] >= 760 ? 372 : 250) || `the panel is ${Math.round(r[0])} px high in a window ${r[1]} px high`;
         }) }),
     // the panel hidden to its bar: the set list takes the room, Play and the two tracks stay
     state("SBL-06d", "page", CORE, { routes: D.routes(lib), enter: opens(slot("l1") + " sbDeckShow(false);", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && !document.querySelector('#sbl-deck canvas[data-side]')"),

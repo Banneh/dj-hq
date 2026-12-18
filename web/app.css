@@ -462,7 +462,7 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
 /* the switch between the whole collection and a playlist (SegmentedControl), the card's whole width */
 .lib-scope { display: flex; width: 100%; margin: 0 0 var(--sp-2); }
 .lib-scope[hidden] { display: none; }
-.lib-scope button { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-control); }
+.lib-scope button { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-control); }
 .lib-scope button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .lib-row[hidden] { display: none; }
 .lib-name .sub { font-size: var(--fs-meta); color: var(--text-3); overflow-wrap: anywhere; }
