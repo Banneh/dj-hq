@@ -3069,6 +3069,26 @@ test("U42: samePath is exact elsewhere and ignores case and slash form on Window
   assert.strictEqual(rb.samePath("D:\\rb\\master.db", "E:\\rb\\master.db", "win32"), false);
 });
 
+rbTest("U43: Restore refuses a target that is not a rekordbox database", async () => {
+  const w = await rbWorld("u43-target");
+  playlistDb(w);
+  restart(w);
+  await rb.op({ op: "set", on: true });
+  await doEdit({ op: "rename", id: "103", name: "Changed" });
+  assert.strictEqual(backups(w).filter((f) => f.endsWith("-master.db")).length, 1);
+  try {
+    fs.writeFileSync(dbFile, "this is not a database, only some text that is long enough to be read as one");
+    const junk = fs.readFileSync(dbFile);
+    closed();
+    try { await assert.rejects(rb.restoreBackup(), code("rb_db_unreadable")); } finally { opened(); }
+    assert.deepStrictEqual(fs.readFileSync(dbFile), junk, "the bytes are unchanged");
+    fs.unlinkSync(dbFile);
+    closed();
+    try { await assert.rejects(rb.restoreBackup(), code("rb_db_missing")); } finally { opened(); }
+    assert.ok(!fs.existsSync(dbFile), "no file is made");
+  } finally { playlistDb(w); }
+});
+
 rbTest("a check after the write that fails puts the rows and the file back and logs nothing", async () => {
   const w = await rbWorld("pl-verify");
   playlistDb(w);
@@ -3368,6 +3388,19 @@ test("a db-path that names the default place is not a moved database", () => {
   assert.strictEqual(r.moved, false);
   assert.strictEqual(r.path, upper);
   assert.strictEqual(r.defaultPath, win.dflt);
+});
+
+test("U43: db-path naming a file that is not master.db is ignored", () => {
+  for (const [name, sys] of Object.entries(SYSTEMS)) {
+    const wav = sys.dir + sys.sep + "synthetic.wav";
+    const r = rb.resolveMasterDb(envOf(sys, optionsOf("array", wav), { [wav]: "file" }));
+    assert.deepStrictEqual(r, { path: sys.dflt, moved: false, defaultPath: sys.dflt }, name);
+  }
+  const win = SYSTEMS.win, mac = SYSTEMS.mac;
+  const upper = "D:\\rb\\MASTER.DB";
+  assert.deepStrictEqual(rb.resolveMasterDb(envOf(win, optionsOf("array", upper), { [upper]: "file" })), { path: upper, moved: true, defaultPath: win.dflt });
+  const mixed = "/Volumes/Ext/rb/Master.db";
+  assert.deepStrictEqual(rb.resolveMasterDb(envOf(mac, optionsOf("array", mixed), { [mixed]: "file" })), { path: mixed, moved: true, defaultPath: mac.dflt });
 });
 
 test("with DJHQ_RB_DB set the database path is that file and nothing real is read", () => {

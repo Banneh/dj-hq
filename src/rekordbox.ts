@@ -74,7 +74,7 @@ function optionsFile(env: Pick<MasterEnv, "platform" | "home" | "appData">): str
 }
 
 /** where rekordbox 6 / 7 keeps master.db: its default place, or the file `db-path` in the agent's
- *  options file names when that file exists (also a folder that holds a master.db). `moved`: the
+ *  options file names when that file exists and is called master.db (also a folder that holds a master.db). `moved`: the
  *  database is not in the default place. Anything unreadable falls back to the default. */
 export function resolveMasterDb(env: MasterEnv): { path: string; moved: boolean; defaultPath: string } {
   const win = env.platform === "win32";
@@ -92,7 +92,7 @@ export function resolveMasterDb(env: MasterEnv): { path: string; moved: boolean;
     const v = P.normalize(value);
     let candidate: string | null = null;
     const k = env.kind(v);
-    if (k === "file") candidate = v;
+    if (k === "file") { if (P.basename(v).toLowerCase() === "master.db") candidate = v; }
     else if (k === "dir") {
       const m = P.join(v, "master.db");
       if (env.kind(m) === "file") candidate = m;
@@ -321,6 +321,8 @@ export async function restoreBackup(): Promise<{ restored: string }> {
   if (!src) throw core.appError("rb_no_backup", "there is no rekordbox backup to restore");
   await assertClosed("close rekordbox first, then try again");
   const dst = masterDbPath();
+  // only a rekordbox database is overwritten: the target must be there and open with its key (nothing is written otherwise)
+  openDb(true, dst).close();
   fs.copyFileSync(src, dst);
   for (const sfx of ["-wal", "-shm"]) {
     try { fs.unlinkSync(dst + sfx); } catch { /* none */ }

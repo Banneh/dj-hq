@@ -11,7 +11,7 @@ database takes a new backup before its first write). Each backup has a sidecar `
 path of the database it was copied from (UTF-8, no newline); one without it (an older version) counts as made
 from the default place. `latestBackup(forPath)` is the newest backup of that database (default: the one in use;
 `samePath` compares: case-insensitive and `\`-normalized on Windows, exact elsewhere), so `restoreBackup` and
-the status's `backup` (what shows Restore) never offer another database's backup; none: `rb_no_backup`. `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
+the status's `backup` (what shows Restore) never offer another database's backup; none: `rb_no_backup`. `restoreBackup` also opens its target first (`openDb`: it must exist and have `djmdContent`; else `rb_db_missing` / `rb_db_unreadable`, nothing written). `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
 (codes `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent` (pyrekordbox add_content
 fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath, FileNameL; `refreshRows` =
 UPDATE FileType, FileSize, SampleRate, BitDepth (the last two from `dur_cache`, where the columns exist; a
@@ -26,7 +26,7 @@ when `env.platform` is `win32`, so the suite tests Windows on any OS). The defau
 `db-path` in rekordbox's agent options file (`<home>/Library/Application Support/Pioneer/rekordboxAgent/storage/options.json`,
 on Windows `%APPDATA%\Pioneer\rekordboxAgent\storage\options.json`) is the full path of the database file, as
 pyrekordbox reads it; the JSON holds `"options": [["db-path", "<value>"], …]` or `"options": {"db-path": "<value>"}`.
-A value naming an existing file is the database (a moved one: `moved` is true only when that file differs from the
+A value naming an existing file is the database only when its name is `master.db` (any letter case; a `.wav` or another file is ignored) (a moved one: `moved` is true only when that file differs from the
 default place; Windows compares without regard to letter case and takes `/` for `\`); a value naming an existing
 folder gets `master.db` appended and counts only when that file exists. A missing, broken, relative or non-string
 value, or a path that is not there, falls back to the default with `moved: false`. `resolved()` adds the real
