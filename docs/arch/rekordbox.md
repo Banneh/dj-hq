@@ -8,10 +8,13 @@ below; `DJHQ_RB_DB` override when unpackaged), `openDb(readonly)` (callers curre
 running (`isRunning`), after `backupMaster()` once per session and per database path (`<data>/rekordbox-backups/`, keep 5; a sweep
 takes it only when `mightWrite`; `BACKED_UP_SESSION` / `BACKED_UP_PL` hold the path they backed up, so a moved
 database takes a new backup before its first write). Each backup has a sidecar `<stamp>-master.db.src` with the
-path of the database it was copied from (UTF-8, no newline); one without it (an older version) counts as made
+path of the database it was copied from (UTF-8, no newline), written BEFORE the copy is published (`-wal` / `-shm` /
+the playlist file next, `master.db` last as `<stamp>-master.db.tmp` renamed at the end; a failure removes every file made
+for that stamp, so a copy never shows without its record); a backup without a sidecar (an older version) counts as made
 from the default place. `latestBackup(forPath)` is the newest backup of that database (default: the one in use;
 `samePath` compares: case-insensitive and `\`-normalized on Windows, exact elsewhere), so `restoreBackup` and
-the status's `backup` (what shows Restore) never offer another database's backup; none: `rb_no_backup`. `restoreBackup` also opens its target first (`openDb`: it must exist and have `djmdContent`; else `rb_db_missing` / `rb_db_unreadable`, nothing written). `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
+the status's `backup` (what shows Restore) never offer another database's backup; none: `rb_no_backup`. `restoreBackup` picks the backup, waits for the close check (`assertClosed`), then reads `masterDbPath()` again and
+throws `rb_no_backup` (nothing written) when the database moved meanwhile or the backup is not one of it. It also opens its target first (`openDb`: it must exist and have `djmdContent`; else `rb_db_missing` / `rb_db_unreadable`, nothing written). `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
 (codes `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent` (pyrekordbox add_content
 fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath, FileNameL; `refreshRows` =
 UPDATE FileType, FileSize, SampleRate, BitDepth (the last two from `dur_cache`, where the columns exist; a
@@ -109,7 +112,8 @@ master.db size+mtime. Periodic sync (`settings.rekordbox.sync_min` 1|5|15|30): `
 with master.db-wal to `<data>/rekordbox-sync/master.db` (checkpoint on the copy; skipped while a -journal
 has data or either file changed during the copy); every read (`analysis`, `trackInfo`) goes through
 `readPath()`, which uses the copy only when its sidecar `<data>/rekordbox-sync/master.db.src` names the database
-in use (else master.db itself; `syncNow` copies again when the source path changed); `afterWrite()` refreshes the copy. `trackInfo(p, hint)` also lists `others`: the same
+in use (else master.db itself; a copy without a sidecar is never read, and `syncNow` copies again when the sidecar is missing or the source path
+changed; `syncNow` removes the old sidecar before it puts the new copy in place and writes the new one after); `afterWrite()` refreshes the copy. `trackInfo(p, hint)` also lists `others`: the same
 recording under other paths, with their cues ("Take these cues"). Keys page polls status (`kRbWatch`) and
 reloads on a new `sync.n`.
 

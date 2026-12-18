@@ -285,11 +285,21 @@ function backupMaster(): string {
   fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const dst = path.join(dir, `${stamp}-master.db`);
-  fs.copyFileSync(src, dst);
-  for (const sfx of ["-wal", "-shm"]) if (fs.existsSync(src + sfx)) fs.copyFileSync(src + sfx, dst + sfx);
-  if (fs.existsSync(plXmlPath())) fs.copyFileSync(plXmlPath(), xmlBackupOf(dst));
-  // the database it was copied from, so a database that moved never gets another one's backup put over it
-  fs.writeFileSync(sourceFileOf(dst), src, "utf8");
+  // master.db goes in last, under a temp name renamed at the end: a copy is only ever listed with the record of the
+  // database it came from, and a failure takes back everything already made for this stamp
+  const made: string[] = [];
+  const put = (from: string, to: string) => { made.push(to); fs.copyFileSync(from, to); };
+  try {
+    made.push(sourceFileOf(dst));
+    fs.writeFileSync(sourceFileOf(dst), src, "utf8");
+    for (const sfx of ["-wal", "-shm"]) if (fs.existsSync(src + sfx)) put(src + sfx, dst + sfx);
+    if (fs.existsSync(plXmlPath())) put(plXmlPath(), xmlBackupOf(dst));
+    put(src, dst + ".tmp");
+    fs.renameSync(dst + ".tmp", dst);
+  } catch (e) {
+    for (const f of made) { try { fs.unlinkSync(f); } catch { /* not made */ } }
+    throw e;
+  }
   const all = fs.readdirSync(dir).filter((f) => /-master\.db$/.test(f)).sort();
   for (const f of all.slice(0, Math.max(0, all.length - BACKUP_KEEP))) {
     for (const sfx of ["", "-wal", "-shm", ".src"]) { try { fs.unlinkSync(path.join(dir, f + sfx)); } catch { /* gone */ } }
@@ -299,10 +309,10 @@ function backupMaster(): string {
 }
 /** the sidecar next to a copy of master.db (a backup, the sync copy): the path of the database it was copied from */
 const sourceFileOf = (copy: string): string => copy + ".src";
-/** the database a copy was made from; one without a sidecar (made before the path was recorded) came from the
- *  default place, because every copy then was */
-function sourceOf(copy: string): string {
-  try { return fs.readFileSync(sourceFileOf(copy), "utf8"); } catch { return resolved().defaultPath; }
+/** the database a copy was made from, or null when there is no readable sidecar (a backup made before the path was
+ *  recorded came from the default place, because every copy then was: the caller says so; the sync copy never counts) */
+function sourceOf(copy: string): string | null {
+  try { return fs.readFileSync(sourceFileOf(copy), "utf8"); } catch { return null; }
 }
 /** the newest backup in <data>/rekordbox-backups made from `forPath` (the database in use), if any */
 export function latestBackup(forPath: string = masterDbPath()): string | null {
@@ -311,16 +321,19 @@ export function latestBackup(forPath: string = masterDbPath()): string | null {
   try { all = fs.readdirSync(dir).filter((f) => /-master\.db$/.test(f)).sort(); } catch { return null; }
   for (let i = all.length - 1; i >= 0; i--) {
     const f = path.join(dir, all[i]);
-    if (samePath(sourceOf(f), forPath)) return f;
+    if (samePath(sourceOf(f) ?? resolved().defaultPath, forPath)) return f;
   }
   return null;
 }
 /** Put the newest backup of the database in use back in place of master.db, and the playlist file that was backed up with it (rekordbox must not be running). */
 export async function restoreBackup(): Promise<{ restored: string }> {
-  const src = latestBackup();
+  const want = masterDbPath();
+  const src = latestBackup(want);
   if (!src) throw core.appError("rb_no_backup", "there is no rekordbox backup to restore");
   await assertClosed("close rekordbox first, then try again");
+  // the database may have moved while the close check waited: the backup must still be one of the database in use
   const dst = masterDbPath();
+  if (!samePath(dst, want) || !samePath(sourceOf(src) ?? resolved().defaultPath, dst)) throw core.appError("rb_no_backup", "there is no rekordbox backup to restore");
   // only a rekordbox database is overwritten: the target must be there and open with its key (nothing is written otherwise)
   openDb(true, dst).close();
   fs.copyFileSync(src, dst);
@@ -1152,7 +1165,9 @@ const syncMin = (): number => { const m = Number(rbSettings().sync_min); return 
 const syncPath = () => path.join(core.dataDir(), "rekordbox-sync", "master.db");
 /** where reads go: the copy while sync is on and one exists, else master.db itself */
 function readPath(): string {
-  if (syncMin() && fs.existsSync(syncPath()) && samePath(sourceOf(syncPath()), masterDbPath())) return syncPath();
+  if (!syncMin() || !fs.existsSync(syncPath())) return masterDbPath();
+  const from = sourceOf(syncPath());
+  if (from !== null && samePath(from, masterDbPath())) return syncPath();
   return masterDbPath();
 }
 function syncSchedule(): void {
@@ -1179,7 +1194,8 @@ export function syncNow(force: boolean): void {
     const wal = src + "-wal";
     const busy = () => core.appError("rb_sync_busy", "rekordbox is writing its database; the next round tries again");
     const before = masterStamp();
-    if (!force && before === SYNC.stamp && fs.existsSync(dst) && samePath(sourceOf(dst), src)) return;
+    const from = sourceOf(dst);
+    if (!force && before === SYNC.stamp && fs.existsSync(dst) && from !== null && samePath(from, src)) return;
     // a rollback journal with data is a write half done: wait for the next round
     try { if (fs.statSync(src + "-journal").size > 0) throw busy(); } catch (e: any) { if (e?.code === "rb_sync_busy") throw e; }
     fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -1192,6 +1208,8 @@ export function syncNow(force: boolean): void {
     const db = openDb(false, tmp);
     try { db.pragma("wal_checkpoint(TRUNCATE)"); db.prepare("SELECT count(*) FROM djmdContent").get(); } finally { try { db.close(); } catch { /* ignore */ } }
     drop(tmp); drop(dst);
+    // the old record goes first: a failed write of the new one then leaves a copy nobody reads, not one labelled as the old database's
+    try { fs.unlinkSync(sourceFileOf(dst)); } catch (e: any) { if (e?.code !== "ENOENT") throw e; }
     fs.renameSync(tmp, dst);
     fs.writeFileSync(sourceFileOf(dst), src, "utf8");
     SYNC.stamp = before; SYNC.at = Date.now(); SYNC.n++; SYNC.error = null;

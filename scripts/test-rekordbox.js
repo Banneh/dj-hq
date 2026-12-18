@@ -3069,6 +3069,90 @@ test("U42: samePath is exact elsewhere and ignores case and slash form on Window
   assert.strictEqual(rb.samePath("D:\\rb\\master.db", "E:\\rb\\master.db", "win32"), false);
 });
 
+/** a write of any sidecar (`*.src`) fails, as when the disk is full at that moment; returns the undo */
+function failSidecarWrites() {
+  const writeFileSync = fs.writeFileSync;
+  fs.writeFileSync = (p, ...rest) => {
+    if (path.basename(String(p)).includes(".src")) throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+    return writeFileSync(p, ...rest);
+  };
+  return () => { fs.writeFileSync = writeFileSync; };
+}
+
+rbTest("U42: a backup whose source record could not be written is never published", async () => {
+  const w = await rbWorld("u42-nosrc");
+  playlistDb(w);
+  restart(w);
+  await rb.op({ op: "set", on: true });
+  const B = secondDb();
+  let unpatch = null;
+  try {
+    process.env.DJHQ_RB_DB = B.file;
+    unpatch = failSidecarWrites();
+    try { await doEdit({ op: "rename", id: "103", name: "In B" }); } catch { /* the result does not matter */ }
+    unpatch(); unpatch = null;
+    const dir = path.join(w.data, "rekordbox-backups");
+    const all = backups(w);
+    for (const f of all.filter((f) => f.endsWith("-master.db"))) assert.ok(fs.existsSync(path.join(dir, f + ".src")), f + " has its source record");
+    assert.deepStrictEqual(all.filter((f) => f.endsWith(".tmp")), [], "no temp file is left");
+    process.env.DJHQ_RB_DB = dbFile;
+    const a0 = sha1(dbFile);
+    closed();
+    try { await assert.rejects(rb.op({ op: "restore" }), code("rb_no_backup")); } finally { opened(); }
+    assert.strictEqual(sha1(dbFile), a0, "A is untouched");
+  } finally {
+    if (unpatch) unpatch();
+    process.env.DJHQ_RB_DB = dbFile;
+    opened();
+    fs.rmSync(B.dir, { recursive: true, force: true });
+  }
+});
+
+rbTest("U42: Restore puts nothing back when the database changes place during the close check", async () => {
+  const w = await rbWorld("u42-race");
+  playlistDb(w);
+  restart(w);
+  await rb.op({ op: "set", on: true });
+  const B = secondDb();
+  try {
+    await doEdit({ op: "rename", id: "103", name: "In A" });
+    assert.strictEqual(backups(w).filter((f) => f.endsWith("-master.db")).length, 1);
+    const b0 = sha1(B.file);
+    closed();
+    const p = rb.restoreBackup();
+    process.env.DJHQ_RB_DB = B.file;
+    await assert.rejects(p, code("rb_no_backup"));
+    assert.strictEqual(sha1(B.file), b0, "B is untouched");
+  } finally {
+    process.env.DJHQ_RB_DB = dbFile;
+    opened();
+    fs.rmSync(B.dir, { recursive: true, force: true });
+  }
+});
+
+rbTest("U42: the sync copy is not read when its source record could not be written", async () => {
+  const w = await rbWorld("u42-sync-nosrc");
+  playlistDb(w);
+  const B = secondDb();
+  let unpatch = null;
+  try {
+    await rb.op({ op: "sync_set", min: 30 });
+    rb.syncNow(true);
+    B.inB((db) => db.prepare("INSERT INTO djmdContent (ID, FolderPath, FileNameL, rb_local_deleted) VALUES ('2000', '/b/only-in-b.wav', 'only-in-b.wav', 0)").run());
+    process.env.DJHQ_RB_DB = B.file;
+    unpatch = failSidecarWrites();
+    rb.syncNow(true);
+    unpatch(); unpatch = null;
+    process.env.DJHQ_RB_DB = dbFile;
+    assert.ok(!rb.readCollection().rows.some((r) => r.path === "/b/only-in-b.wav"), "B's copy, labelled as A's, is not read");
+  } finally {
+    if (unpatch) unpatch();
+    process.env.DJHQ_RB_DB = dbFile;
+    await rb.op({ op: "sync_set", min: 0 });
+    fs.rmSync(B.dir, { recursive: true, force: true });
+  }
+});
+
 rbTest("U43: Restore refuses a target that is not a rekordbox database", async () => {
   const w = await rbWorld("u43-target");
   playlistDb(w);
