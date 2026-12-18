@@ -193,7 +193,8 @@ module.exports = {
       [holds("#wz-scan", "welcome.fold.scanning", "{ probed: I18N.num(312), found: I18N.num(1240) }")]),
     step("ONB-03d", 2, wizard(2, { det: detect(NO_DB) }, { roots: [], can_pick: false }), [shows("#wz-typed")]),
 
-    // ---- the SoundCloud step (ONB-12): the question, yes with the link, no, a link that is not SoundCloud's
+    // ---- the SoundCloud step (ONB-12): the question, yes with the link, no, a link that is not SoundCloud's, and (e)
+    // the saved answer shown read-only while the sync state is unknown (a failed status poll leaves it unknown)
     soundcloud("ONB-12a", {}, [async (win) => (await win.js(`return document.getElementById('wz-next').disabled && !document.getElementById('wz-url')`)) || "Next is enabled before an answer"],
       { layers: ["core", "min", "large", "focus"] }),
     soundcloud("ONB-12b", { sc: true }, [shows("#wz-url"), holds("#wz-form .su-controls", "welcome.sc.signIn")]),
@@ -202,6 +203,26 @@ module.exports = {
       await wizard(3, { det: detect(), sc: true, url: "https://example.com/trance-selection" }, { settings: { sc_choice: false } })(win);
       await win.js(`await wzNext(); return true;`);
     }, [holds("#wz-url-err", "welcome.field.errNotSc")]),
+    // the saved "No" is held: shown ticked and greyed with its note, no link field, Next enabled. The status poll
+    // answers an error during the capture, so it cannot make the sync state known
+    step("ONB-12e", 3, async (win) => {
+      await wizard(3, { det: detect() }, { settings: { sc_choice: true, sc_enabled: false } })(win);
+      await win.js(`window.__syncKnown = SYNC.known; SYNC.known = false; render(); return true;`);
+    }, [
+      async (win) => (await win.js(`return wzScMode() === 'held'`)) || "the SoundCloud step is not holding the saved answer",
+      holds("#wz-sc-held", "welcome.sc.held"),
+      async (win) => (await win.js(`const y = document.getElementById('wz-sc-yes'), n = document.getElementById('wz-sc-no');
+        return !!y && !!n && y.disabled && n.disabled && n.getAttribute('aria-checked') === 'true' && y.getAttribute('aria-checked') === 'false'`)) || "the saved No is not shown ticked on two disabled choices",
+      async (win) => (await win.js(`const b = document.getElementById('wz-next'); return !!b && !b.disabled`)) || "Next is disabled while the saved answer is held",
+      async (win) => (await win.js(`return !document.getElementById('wz-url')`)) || "the link field is shown while the saved answer is held",
+    ], {
+      layers: ["core", "min", "focus"],
+      routes: { "GET /api/sync/status": () => ({ status: 500, json: { error: "busy" } }) },
+      async leave(win) {
+        await win.js(`SYNC.known = window.__syncKnown; delete window.__syncKnown; return true;`);
+        await restoreWelcome(win);
+      },
+    }),
 
     // ---- the app could not load its data (ONB-05): the title, the reason, Try again with the focus
     { id: "ONB-05a", kind: "page", profile: "typical", layers: ["core", "min", "large"], boot: "loadError", covers: ["page:welcome"],
