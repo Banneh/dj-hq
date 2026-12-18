@@ -166,7 +166,8 @@ FP_WIN, FP_LAG, FP_SAME=0.75`; cache `FP` persisted to `<DATA_DIR>/fingerprints.
 union-find) → `{groups, pending}`. A fingerprint is not enough to call two files one recording for a rename:
 `soundsLike` (is a backup surely of the recording a file is) compares all of both (`soundParts`: decoded at the file's
 sample rate, the whole band, every quarter of a second; they may differ by a rounding step or two), and answers false
-when a file can't be decoded whole. A run that changes files holds them (`fileLease` → `holdFiles`, counted in `HELD`):
+when a file can't be decoded whole. Both reads have ended when it answers, also when it stops early: a backup it tells apart is
+set aside (moved) right after. A run that changes files holds them (`fileLease` → `holdFiles`, counted in `HELD`):
 the reads of them in `READING` are stopped and have ended before the run goes on, and none starts until it lets go (the
 stopped fingerprint is not kept; the next view queues it again). ffmpeg opens a file without letting others delete it,
 so on Windows a rename, replace or delete of a file being read fails with EBUSY.

@@ -4195,7 +4195,11 @@ async function* soundParts(p: string, sr: number, size: number): AsyncGenerator<
     }
     if (await ended !== 0) throw new Error("not decoded to its end");
     if (left.length) yield left;
-  } finally { child.kill(); CHILDREN.delete(child); }
+  } finally {
+    // stopped early (the sounds differ): it has ended when this does, so the file can be moved at once
+    // (ffmpeg's open file can't be renamed on Windows)
+    child.kill(); await ended; CHILDREN.delete(child);
+  }
 }
 /** is `b` (a backup) surely the recording `p` is, by the whole sound of both? false as well when that
  *  can't be told (unreadable, cut off) */
@@ -4217,7 +4221,7 @@ async function soundsLike(b: string, p: string): Promise<boolean> {
     // all of it, and one length (within 20 ms)
     return Math.abs(len[0] - len[1]) <= second / 50 && len[0] / second >= x.dur - 0.1 && len[1] / second >= y.dur - 0.1;
   } catch { return false; }
-  finally { for (const g of parts) void g.return(undefined).catch(() => {}); }
+  finally { await Promise.all(parts.map((g) => g.return(undefined).catch(() => {}))); }   // both reads have ended
 }
 /** how alike two fingerprints are: per window the best alignment (within 2 s) of the bands' mean correlation; the worst window counts */
 function fpSimilarity(A: Fingerprint, B: Fingerprint): number {
