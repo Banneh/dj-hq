@@ -249,7 +249,9 @@ const CID = "abcdefghijklmnopqrstuvwxyz123456";
 const TITLE = { 101: "Amber Tide", 102: "Cobalt Orchard", 103: "Paper Comet", 105: "Quiet Meridian" };
 /** a made-up api-v2 track with a Download button */
 const apiTrack = (id) => ({ id, kind: "track", title: `Glass Lantern - ${TITLE[id]}`, permalink_url: `https://soundcloud.com/velourstatic/song-${id}`,
-  duration: 30000, user: { username: "Glass Lantern", permalink: "velourstatic" }, downloadable: true, has_downloads_left: true });
+  duration: 30000, user: { username: "Glass Lantern", permalink: "velourstatic" }, downloadable: true, has_downloads_left: true, ...EDITED[id] });
+/** track id -> what SoundCloud changed on the track meanwhile (a title, a purchase link) */
+const EDITED = {};
 /** track id -> the file name its Download button gives */
 const DOWNLOADS = {};
 /** a synthetic file outside the collection, a new one each time */
@@ -534,6 +536,47 @@ test("a quiet likes refresh keeps the tracks it knows, so a Free DL link still p
   finally {
     if (r.file) { fs.unlinkSync(r.file); delete core.STATE.dl_origin[r.file]; }
     core.collDirty();
+  }
+});
+
+test("Likes show SoundCloud's current track data after each read of the list", async () => {
+  const me = { id: 7, username: "Me", permalink: "me" };
+  const FREE = "https://files.example.net/loop/102.wav";
+  const row102 = (l) => l.tracks.find((t) => t.id === 102);
+  const prev = outside;
+  let asked = 0;
+  outside = (url, init) => { if (url.hostname === "api-v2.soundcloud.com" && url.pathname === "/tracks") asked++; return prev(url, init); };
+  const realNow = Date.now;
+  try {
+    await post("/api/sc/likes", { force: true });
+    assert.ok(!row102(await post("/api/sc/likes")).links.some((l) => l.url === FREE), "no Free DL link yet");
+    // SoundCloud changed the track: a forced read shows it
+    EDITED[102] = { title: "Glass Lantern - Cobalt Orchard (Renamed)", purchase_url: FREE, purchase_title: "Free Download" };
+    let likes = await post("/api/sc/likes", { force: true });
+    assert.ok(row102(likes).title.includes("Renamed") && row102(likes).links.some((l) => l.url === FREE), JSON.stringify(row102(likes)));
+    // ... and so does the read of an older list that the app does quietly (the status poll), then the page's own
+    EDITED[102] = { title: "Glass Lantern - Cobalt Orchard (Again)", purchase_url: FREE + "?v=2", purchase_title: "Free Download" };
+    const before = core.likedIdsCached(me).at;
+    try {
+      Date.now = () => realNow() + 10 * 60 * 1000;   // the list is older than its 5 minutes
+      VIEW.playing = { url: songUrl(105), title: "Glass Lantern - Quiet Meridian", artist: "Glass Lantern", playing: true, at: 1, of: 30 };
+      await post("/api/sc/status", { wait: true });
+      for (let i = 0; i < 300 && core.likedIdsCached(me).at === before; i++) await sleep(10);
+      assert.notStrictEqual(core.likedIdsCached(me).at, before, "the likes list was read again");
+    } finally { Date.now = realNow; VIEW.playing = null; }
+    asked = 0;
+    likes = await post("/api/sc/likes");
+    assert.ok(asked >= 1, "the quiet read of the list is followed by a fetch of the tracks' data");
+    assert.ok(row102(likes).title.includes("Again") && row102(likes).links.some((l) => l.url === FREE + "?v=2"), JSON.stringify(row102(likes)));
+    // the page again within the five minutes: the data of this read is used
+    asked = 0;
+    await post("/api/sc/likes");
+    await post("/api/sc/likes");
+    assert.strictEqual(asked, 0, "no second fetch for the same read of the list");
+  } finally {
+    Date.now = realNow; outside = prev; VIEW.playing = null;
+    delete EDITED[102];
+    await post("/api/sc/likes", { force: true });
   }
 });
 

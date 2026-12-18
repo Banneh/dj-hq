@@ -110,9 +110,11 @@ with `track_changed` once SoundCloud's player has another track, or a repaired l
 has no artist), `ScTransport` via
 `setScTransport` so api-v2 calls run inside the logged-in page); likes (`scSetLiked`, `scLikesCheck`; `likedIdsCached`
 and `likesSay` give status its `liked`, null when the list can't tell). A read of the likes list for the same
-account keeps the track data (`LikesSnap.tracks`) of the ids still liked, in the new order, instead of dropping it,
-so `knownLink` keeps working after a refresh that changed nothing; `LikesSnap.partial` marks a list that lacks the
-data of some ids, and `likedTracks` fetches only those. A read for another account starts with none.
+account keeps the track data (`LikesSnap.tracks`) of the ids still liked, in the new order, for lookups only, so
+`knownLink` keeps working after a quiet refresh; `LikesSnap.fresh` says the data was fetched for this read of the list
+(`false` after each read). `likedTracks` returns the data only when it is fresh, else fetches every liked id
+(40 per `tracks?ids=` request) once per read of the list, so a title or a Free DL link SoundCloud changed shows on the
+Likes page after each read, forced or quiet. `setLiked` leaves `fresh` as it is. A read for another account starts with none.
 
 **music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts).
 

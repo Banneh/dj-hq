@@ -1826,9 +1826,11 @@ export async function scSetInPlaylist(token: string, url: string, add: boolean, 
 
 // ---------------- likes (the Discover bar's heart, the Your Likes page) ----------------
 
-/** `tracks`: the data of the liked tracks that is known, in the order of `ids` (null: none). `partial`: some
- *  of the ids have no data in it yet (a read that kept what an earlier one knew); likedTracks fetches those. */
-interface LikesSnap { userId: number; at: number; ids: number[]; complete: boolean; tracks: PlTrack[] | null; partial?: boolean; }
+/** `tracks`: the data of the liked tracks that is known, in the order of `ids` (null: none). `fresh`: that data was
+ *  fetched for this read of the list. A read of the list keeps the data of the ids still liked from the one before
+ *  (`fresh: false`), for lookups only (knownLink): the Likes page shows it only once likedTracks has fetched the
+ *  data of every id again, so a title or a Free DL link SoundCloud changed meanwhile shows. */
+interface LikesSnap { userId: number; at: number; ids: number[]; complete: boolean; tracks: PlTrack[] | null; fresh: boolean; }
 let likesSnap: LikesSnap | null = null;
 let likesLoading: Promise<LikesSnap> | null = null;
 /** likes and unlikes made while that read is under way: it may have seen the list from before them */
@@ -1854,12 +1856,11 @@ async function likedIds(me: ScUser, force = false): Promise<LikesSnap> {
       }
       let { ids } = read;
       for (const w of likesLate) if (w.userId === me.id) ids = likedWith(ids, w.tid, w.on);
-      // the same account: what is known of the tracks still liked stays (a quiet refresh changes no track), so
-      // knownLink keeps working and only the new ids are fetched; another account starts without any
+      // the same account: what is known of the tracks still liked stays for lookups (knownLink keeps working
+      // until the data is fetched again, once per read of the list: likedTracks); another account starts without any
       const had = new Map((likesSnap && likesSnap.userId === me.id ? likesSnap.tracks || [] : []).map((t) => [t.id, t]));
       const kept = ids.filter((id) => had.has(id)).map((id) => had.get(id)!);
-      likesSnap = { userId: me.id, at: Date.now(), ids, complete: read.complete, tracks: kept.length ? kept : null,
-                    ...(kept.length && kept.length < ids.length ? { partial: true } : {}) };
+      likesSnap = { userId: me.id, at: Date.now(), ids, complete: read.complete, tracks: kept.length ? kept : null, fresh: false };
       return likesSnap;
     } finally { likesLoading = null; }
   })();
@@ -1877,20 +1878,18 @@ export function likedIdsCached(me: ScUser): LikesSnap | null {
   if (!fresh) likedIds(me).catch(() => {});
   return likesSnap && likesSnap.userId === me.id ? likesSnap : null;
 }
-/** The liked tracks as snapshot rows (fetched once per likes snapshot). */
+/** The liked tracks as snapshot rows: the data of every liked id is fetched once per read of the list (a quiet one
+ *  too), so what SoundCloud changed since the last read shows; the data kept from the earlier read is for lookups. */
 async function likedTracks(me: ScUser, force = false): Promise<PlTrack[]> {
   const snap = await likedIds(me, force);
-  if (snap.tracks && !snap.partial) return snap.tracks;
-  // only the ids without data are asked for: those a refresh kept are not
-  const have = new Map((snap.tracks || []).map((t) => [t.id, t]));
-  const need = snap.ids.filter((id) => !have.has(id));
+  if (snap.tracks && snap.fresh) return snap.tracks;
   const got: Record<number, any> = {};
-  for (let i = 0; i < need.length; i += 40) {
-    const arr = await scFetch("GET", `tracks?ids=${need.slice(i, i + 40).join(",")}`);
+  for (let i = 0; i < snap.ids.length; i += 40) {
+    const arr = await scFetch("GET", `tracks?ids=${snap.ids.slice(i, i + 40).join(",")}`);
     for (const t of arr || []) got[t.id] = t;
   }
-  snap.tracks = snap.ids.map((id) => have.get(id) || (got[id] ? trackFromApi(got[id], 0) : null)).filter((t): t is PlTrack => !!t);
-  delete snap.partial;
+  snap.tracks = snap.ids.map((id) => got[id] ? trackFromApi(got[id], 0) : null).filter((t): t is PlTrack => !!t);
+  snap.fresh = true;
   return snap.tracks;
 }
 
