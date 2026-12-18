@@ -6,13 +6,16 @@
  * each): short sine tones from the bundled ffmpeg, each with its own frequency and length, so no two
  * files hold the same audio. Mostly 64 kbit/s MP3, 2% WAV, 1% FLAC, one file in ten without tags, and
  * 50 files one folder deeper (<album>/Extra). The same --seed gives the same names, formats and places.
- * --out must be missing or empty. */
+ * --out must be missing or empty. When every file is written, the last thing made is the marker
+ * <dir>/Music/.djhq-synthetic-collection.json ({"generator", "files", "seed"}): scripts/measure-collection.js
+ * measures only a folder that holds it, because DJ HQ's scan removes old temp-named files. */
 "use strict";
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFile } = require("child_process");
 
+const MARKER = ".djhq-synthetic-collection.json", GENERATOR = "scripts/gen-big-collection.js";
 const ARTISTS = 40, ALBUMS = 10, DEEP = 50;
 const WORDS = ["Amber", "Harbour", "Signal", "Meridian", "Lantern", "Cobalt", "Tidal", "Ember", "Glacier", "Quartz", "Velvet", "Northern",
   "Paper", "Satellite", "Hollow", "Crimson", "Drift", "Aurora", "Static", "Monsoon", "Juniper", "Orbit", "Falcon", "Marble"];
@@ -95,6 +98,7 @@ async function main() {
   for (const d of new Set(files.map((f) => path.dirname(f.file)))) fs.mkdirSync(d, { recursive: true });
   const t0 = Date.now();
   await write(ffmpeg, files);
+  fs.writeFileSync(path.join(dir, "Music", MARKER), JSON.stringify({ generator: GENERATOR, files: files.length, seed }) + "\n");
   const bytes = files.reduce((n, f) => n + fs.statSync(f.file).size, 0);
   console.log(`${files.length} files in ${path.join(dir, "Music")}: ${((Date.now() - t0) / 1000).toFixed(1)} s, ${(bytes / 1e9).toFixed(2)} GB`);
 }

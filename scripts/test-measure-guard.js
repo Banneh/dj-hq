@@ -1,0 +1,62 @@
+/* scripts/measure-collection.js measures only a folder scripts/gen-big-collection.js made: DJ HQ's scan removes
+ * old temp-named files, so a real folder must never reach it. Run with: node scripts/test-measure-guard.js
+ * (needs npm run build first). Synthetic data only, in one temp folder that is removed at the end. */
+"use strict";
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const cp = require("child_process");
+
+const ROOT = path.resolve(__dirname, "..");
+const MARKER = ".djhq-synthetic-collection.json";
+const TEMP_NAME = "Only copy.mp3.tmp.mp3";
+
+if (!fs.existsSync(path.join(ROOT, "dist", "server.js"))) { console.error("dist/ is missing: run npm run build first"); process.exit(2); }
+
+let bad = 0;
+const check = (name, ok, why) => { if (!ok) bad++; console.log(`${ok ? "ok" : "FAIL"} ${name}${ok || !why ? "" : ": " + why}`); };
+const node = (script, ...args) => cp.spawnSync(process.execPath, [path.join(ROOT, "scripts", script), ...args], { encoding: "utf8", cwd: ROOT });
+const mp3 = (dir) => {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) { const r = mp3(p); if (r) return r; } else if (/\.mp3$/i.test(e.name)) return p;
+  }
+  return null;
+};
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-measure-guard-"));
+try {
+  const gen = path.join(tmp, "gen"), genMusic = path.join(gen, "Music"), plain = path.join(tmp, "plain");
+
+  // a. the generator leaves its marker
+  const g = node("gen-big-collection.js", "--out", gen, "--files", "3");
+  let marker = null;
+  try { marker = JSON.parse(fs.readFileSync(path.join(genMusic, MARKER), "utf8")); } catch {}
+  check("a. generator exits 0 and writes the marker", g.status === 0 && !!marker && marker.generator === "scripts/gen-big-collection.js" && marker.files === 3,
+    `exit ${g.status}, marker ${JSON.stringify(marker)}, stderr ${g.stderr.trim()}`);
+  if (g.status !== 0) process.exit(1);
+
+  // b. U13: a copy without the marker, with an old temp-named file the scan would remove
+  fs.cpSync(genMusic, plain, { recursive: true });
+  fs.rmSync(path.join(plain, MARKER), { force: true });
+  const lone = path.join(plain, TEMP_NAME);
+  fs.copyFileSync(mp3(plain), lone);
+  const old = new Date(Date.now() - 3600 * 1000);
+  fs.utimesSync(lone, old, old);
+  const b = node("measure-collection.js", "--music", plain);
+  check("b. a folder without the marker is refused and keeps its files", b.status === 2 && b.stderr.includes(MARKER) && fs.existsSync(lone),
+    `exit ${b.status}, stderr ${b.stderr.trim()}, temp-named file ${fs.existsSync(lone) ? "kept" : "GONE"}`);
+
+  // c. a marker that is not the generator's
+  fs.writeFileSync(path.join(plain, MARKER), "{}\n");
+  const c = node("measure-collection.js", "--music", plain);
+  check("c. a marker without the generator's name is refused", c.status === 2 && c.stderr.includes(MARKER) && fs.existsSync(lone),
+    `exit ${c.status}, stderr ${c.stderr.trim()}, temp-named file ${fs.existsSync(lone) ? "kept" : "GONE"}`);
+
+  // d. a generated folder is measured
+  const d = node("measure-collection.js", "--music", genMusic);
+  check("d. a generated folder is measured", d.status === 0 && d.stdout.includes("add_root, the first scan"), `exit ${d.status}, stderr ${d.stderr.trim()}`);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+}
+process.exit(bad ? 1 : 0);

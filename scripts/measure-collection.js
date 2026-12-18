@@ -3,7 +3,9 @@
  *   npm run build
  *   node scripts/measure-collection.js --music <dir>/Music [--electron]
  *
- * <dir>/Music comes from scripts/gen-big-collection.js. A headless server on a free port, with a temp
+ * <dir>/Music comes from scripts/gen-big-collection.js, which leaves .djhq-synthetic-collection.json in it. Any other
+ * folder is refused (exit 2) before anything starts: DJ HQ's scan removes old temp-named files, so it must never
+ * run over a real folder. A headless server on a free port, with a temp
  * data folder, adds it as a collection folder (the first scan); a second server process on the same data
  * answers /api/state and /api/collection/view twice each. With --electron a hidden, muted window then
  * opens the app on that data and times the Collection page: the first visit, drawing the list, a redraw
@@ -21,6 +23,7 @@ const cp = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..");
 const PLAYLIST_TRACKS = 500;
+const MARKER = ".djhq-synthetic-collection.json";
 const AUDIO = /\.(mp3|wav|flac|aiff?|m4a)$/i;
 
 function arg(name) {
@@ -271,9 +274,18 @@ async function run(tmp, music, electron) {
   line("memory of the window's process", mb(got.memory));
 }
 
+/** whether the generator's marker is in the folder */
+function madeByGenerator(dir) {
+  try { return JSON.parse(fs.readFileSync(path.join(dir, MARKER), "utf8")).generator === "scripts/gen-big-collection.js"; } catch { return false; }
+}
+
 async function main() {
   const music = arg("music");
   if (!music || !fs.existsSync(music)) { console.error("usage: node scripts/measure-collection.js --music <dir>/Music [--electron]"); process.exit(2); }
+  if (!madeByGenerator(path.resolve(music))) {
+    console.error(`${path.resolve(music)} was not made by scripts/gen-big-collection.js (no valid ${MARKER}): measure only a generated collection`);
+    process.exit(2);
+  }
   if (!fs.existsSync(path.join(ROOT, "dist", "server.js"))) { console.error("dist/ is missing: run npm run build first"); process.exit(2); }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-measure-"));
   try { await run(tmp, path.resolve(music), process.argv.includes("--electron")); }
