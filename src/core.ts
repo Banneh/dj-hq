@@ -1613,7 +1613,7 @@ export function scPlaying(t: ScNow | null): { id: number | null; links: BuyLink[
   const have = new Map<number, CollHave>();
   if (pinned) have.set(track.id, fileHave(pinned));
   // one track alone has no other to lose a file to: only a sure fit counts (no "Check file" bar here)
-  else collectionHave([track], files, new Set(), have, MATCH_DOUBT.score);
+  else collectionHave([track], files, new Set(), have, pinsByFile(), MATCH_DOUBT.score);
   const h = have.get(track.id);
   return { id: track.id, links: withFound(track.id, trackLinks(track, deadOf(track.id))),
            have: h ? { file: h.file, path: h.path, lossy: h.lossy } : null };
@@ -1937,29 +1937,46 @@ export async function scSetLiked(token: string, url: string, on: boolean): Promi
 type CollHave = { lib: string; file: string; path: string; lossy: boolean; score: number | null };
 const fileHave = (f: LocalFile, score: number | null = null): CollHave =>
   ({ lib: "", file: collDisplay(f.path), path: f.path, lossy: LOSSY.test(f.fmt[0]), score });
-/** Which of `tracks` the collection's files are, added to `have` for those it lacks: a found record first, then
- *  name and length (`min`: how well they must fit), with a cheap shared-word filter (the collection can be large).
- *  A file's recorded identity wins: its found record, else its Free DL record, else its name and length; a record
- *  naming a track outside `tracks` leaves the file out of the guessing. `used`: files that playlists' rows have already. */
-/** The track a collection file's own records name: its found record, else the Free DL record of the download it
- *  came in as (kept while the file is in the collection; one from 3.x has no found record); none: undefined. */
-function recordedTrack(p: string): number | undefined {
+/** file path (as NFC) -> the ids of the tracks `STATE.assigned` pins it to (any entry: by hand or not, as
+ *  buildView turns a found record into a pin). Built once per Likes check or Discover bar. */
+function pinsByFile(): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  for (const [tid, file] of Object.entries(STATE.assigned)) {
+    if (!file || !/^\d+$/.test(tid)) continue;
+    const k = file.normalize("NFC");
+    out.set(k, [...(out.get(k) || []), Number(tid)]);
+  }
+  return out;
+}
+/** The tracks a collection file's own records name, in this order: the track it is pinned to (`pins`, from
+ *  pinsByFile: a pin wins in every playlist and in the whole collection), else its found record, else the Free DL
+ *  record of the download it came in as (kept while the file is in the collection; one from 3.x has no found
+ *  record); none: []. */
+function recordedTracks(p: string, pins: Map<string, number[]>): number[] {
+  const pinned = pins.get(p.normalize("NFC"));
+  if (pinned?.length) return pinned;
   const fnd = STATE.found["x:" + p];
-  if (fnd) return fnd.id;
+  if (fnd) return [fnd.id];
   const origin = STATE.dl_origin || {};
   const k = dlOriginKey(origin, p);
-  return k === undefined ? undefined : origin[k].track;
+  return k === undefined ? [] : [origin[k].track];
 }
-function collectionHave(tracks: PlTrack[], files: LocalFile[], used: Set<string>, have: Map<number, CollHave>, min = MATCH_MIN): void {
+/** Which of `tracks` the collection's files are, added to `have` for those it lacks: the file's recorded track
+ *  first, then name and length (`min`: how well they must fit), with a cheap shared-word filter (the collection can
+ *  be large). A file's recorded identity wins (recordedTracks: its pin, its found record, its Free DL record); a
+ *  record naming no track of `tracks` leaves the file out of the guessing. `used`: files that playlists' rows have already. */
+function collectionHave(tracks: PlTrack[], files: LocalFile[], used: Set<string>, have: Map<number, CollHave>,
+                        pins: Map<string, number[]>, min = MATCH_MIN): void {
   const ids = new Set(tracks.map((t) => t.id));
   const loose: LocalFile[] = [];
   for (const f of files) {
     if (used.has(f.path)) continue;
-    // a file's recorded identity decides (recordedTrack), else its name and length. A record naming a track that
-    // is not in the list means the file is no track of it: it is not guessed at by name either
-    const rec = recordedTrack(f.path);
-    if (rec === undefined) { loose.push(f); continue; }
-    if (ids.has(rec) && !have.has(rec)) have.set(rec, fileHave(f));
+    // a file's recorded identity decides (recordedTracks), else its name and length. A record naming no track
+    // of the list means the file is no track of it: it is not guessed at by name either
+    const rec = recordedTracks(f.path, pins);
+    if (!rec.length) { loose.push(f); continue; }
+    const at = rec.find((id) => ids.has(id));
+    if (at !== undefined && !have.has(at)) have.set(at, fileHave(f));
   }
   const tnames = trackMatchNames(tracks);
   const toks = tracks.map((t) => nameToks(tnames.get(t.id)!));
@@ -1988,21 +2005,22 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
   const have = new Map<number, CollHave>();
   const inPl = new Map<number, string[]>();
   const usedPaths = new Set<string>();
+  const pins = pinsByFile();
   for (const lib of STATE.libraries) {
     if (!lib.playlist) continue;
     const view = await buildView(lib);
     for (const r of view.tracks) {
-      // a file the playlist matched by itself (no pin) that its own records give to another track is that
-      // track's: it stays out of the rows, so collectionHave gives it to the track the records name
-      const other = r.have && r.file && !r.pinned ? recordedTrack(r.file) : undefined;
-      const theirs = other !== undefined && other !== r.id;
+      // a file the playlist matched by itself (no pin of the row) that its own records give to another track is
+      // that track's: it stays out of the rows, so collectionHave gives it to the track the records name
+      const rec = r.have && r.file && !r.pinned ? recordedTracks(r.file, pins) : [];
+      const theirs = rec.length > 0 && !rec.includes(r.id);
       if (r.have && r.file && !theirs) usedPaths.add(r.file);
       if (!ids.has(r.id)) continue;
       inPl.set(r.id, [...(inPl.get(r.id) || []), libName(lib)]);
       if (r.have && r.file && !theirs && !have.has(r.id)) have.set(r.id, { lib: libName(lib), file: collDisplay(r.file), path: r.path, lossy: !!r.lossy, score: null });
     }
   }
-  collectionHave(tracks, await scanCollection(), usedPaths, have);   // the rest of the collection
+  collectionHave(tracks, await scanCollection(), usedPaths, have, pins);   // the rest of the collection
   const active = activeLib();
   const rows = tracks.map((t, i) => {
     const { artist, title } = artistTitle(t);

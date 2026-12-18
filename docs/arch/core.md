@@ -46,11 +46,13 @@ the request names (`namedFiles`, else `scope_files`). `view.scope` says which of
 action removes the last playlist (`last_library`); only the first-run wizard's `{op: "remove", setup: true}` takes
 out the only one, and only a never-read one (`playlist` null), after which the whole collection opens. Sync never
 takes "no playlists here" as a removal, so that removal does not spread (`reconcileDoc`). Without
-a playlist, Likes and the playing track are matched against the collection (`collectionHave`: a file's recorded identity decides: its found record,
-else the `dl_origin` record of the download it came in as, else name and length (the closest fits first, each file and each track once);
+a playlist, Likes and the playing track are matched against the collection (`collectionHave`: a file's recorded identity decides
+(`recordedTracks`): the track it is pinned to by any entry of `STATE.assigned` (`pinsByFile`, built once per call; a pin wins in
+every playlist and in the whole collection, and `buildView` turns a found record into one), else its found record, else the `dl_origin`
+record of the download it came in as; else name and length (the closest fits first, each file and each track once);
 a record naming a track outside the list leaves the file out of the guessing). With playlists, `scLikesCheck` takes a file a playlist
-matched by itself (no pin) out of the playlist rows when `recordedTrack` (found record, else `dl_origin` record) names another
-track, so Likes show it at that track; a pinned row keeps its file.
+matched by itself (no pin of the row) out of the playlist rows when its recorded tracks do not name the row, so Likes show it at
+the track the records name; a pinned row keeps its file.
 A configuration without playlists carries its per-file records in `orphans.files`. A v2 import (`config.ts`
 `applyV2`) starts from a copy of this computer's state and replaces only what the file carries: the file's
 playlists (only when it has some; they ask `confirm_replace`) with the records kept by track, its roots, its

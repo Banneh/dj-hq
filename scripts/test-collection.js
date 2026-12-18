@@ -832,6 +832,70 @@ test("a file's found record beats a playlist's automatic match of the file in Li
   }
 });
 
+/** a playlist of `rows` (tracks as the API's) on the collection, for the Likes tests */
+let playlistN = 0;
+const playlistOf = (id, title, rows) => {
+  const url = "https://soundcloud.com/velourstatic/sets/play-" + id;
+  const track = (t) => ({ id: t.id, title: t.title, user: "Glass Lantern", pub_artist: "Glass Lantern", dur: 30000, url: songUrl(t.id), art: "", added: 0, ...(t.was ? { was: t.was } : {}) });
+  return { id, uid: "d1d1d1d1d1d1" + String(++playlistN).padStart(4, "0"), dir: "", url,
+           playlist: { title, url, tracks: rows.map(track) }, seen_mark: 1000, acq_init: true };
+};
+
+test("a file pinned to a track belongs to that track in Likes on every refresh (U59)", async () => {
+  // P has 107 (named like the file), Q has 104; the file is pointed at 104, which is only on Q
+  const f = audio("Glass Lantern - Velvet Orbit.wav");
+  TITLE[104] = "Harbor Light";
+  TITLE[107] = "Velvet Orbit";
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  core.STATE.libraries = [playlistOf("libP", "P", [{ id: 107, title: "Glass Lantern - Velvet Orbit" }]),
+                          playlistOf("libQ", "Q", [{ id: 104, title: "Glass Lantern - Harbor Light" }])];
+  core.STATE.active = "libP";
+  core.saveState();
+  core.collDirty();
+  outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
+    ? { collection: [101, 102, 107, 104].map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(u, init);
+  const row = (likes, id) => likes.tracks.find((t) => t.id === id);
+  const twice = async (what) => {
+    for (const n of [1, 2]) {
+      const likes = await post("/api/sc/likes", { force: true });
+      assert.strictEqual(row(likes, 104)?.have?.path, f, `${what}, refresh ${n}: 104 has the file: ` + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
+      assert.strictEqual(row(likes, 107).have, null, `${what}, refresh ${n}: 107 has none`);
+    }
+  };
+  try {
+    await post("/api/rescan");
+    assert.strictEqual(row(await post("/api/sc/likes", { force: true }), 107)?.have?.path, f, "the playlist gives the file to 107");
+    // (1) by the found record, which the playlist Q turns into a pin when it is built
+    await post("/api/found", { file: f, track: { id: 104, url: songUrl(104), title: "Harbor Light", user: "Glass Lantern", dur: 30 } });
+    await post("/api/library", { op: "select", id: "libQ" });
+    assert.strictEqual(core.STATE.assigned["104"], f, "Q holds the file as a pin of 104");
+    assert.strictEqual(core.STATE.found["x:" + f], undefined, "and the found record is gone");
+    await post("/api/library", { op: "select", id: "libP" });
+    await twice("a pin made from a found record");
+    // (2) by a pin made in Q
+    delete core.STATE.assigned["104"];
+    await post("/api/library", { op: "select", id: "libQ" });
+    await post("/api/assign", { id: 104, file: f });
+    assert.strictEqual(core.STATE.assigned["104"], f);
+    await post("/api/library", { op: "select", id: "libP" });
+    await twice("a pin made in Q");
+  } finally {
+    outside = soundcloud;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    delete TITLE[104];
+    delete TITLE[107];
+    delete core.STATE.found["x:" + f];
+    delete core.STATE.assigned["104"];
+    delete core.STATE.by_hand["104"];
+    fs.unlinkSync(f);
+    core.saveState();
+    core.collDirty();
+    await post("/api/rescan");
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
 test("the new error codes have their text in English and Polish, sc_disabled right after last_library", () => {
   const want = {
     en: { sc_disabled: "SoundCloud is turned off in Settings", scope_files: "pick files or a folder first", scope_playlist: "this works on a playlist: pick one in the sidebar" },
