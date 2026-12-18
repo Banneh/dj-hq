@@ -6,6 +6,16 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '4_0_0': {
+      i1: '<b>Works without SoundCloud</b>: DJ HQ now organises your music collection and your rekordbox library on its own. SoundCloud is an integration you turn on or off in Settings › Integrations; while it is off, DJ HQ doesn’t connect to it at all.',
+      i2: '<b>Whole collection</b>: a switch at the top of the sidebar shows the whole collection or one playlist. Collection, Downloads, Track analysis, rekordbox, Set builder and Prepare work without any playlist.',
+      i3: '<b>Set up DJ HQ</b>: on the first start a few steps find your rekordbox library, suggest music folders from it and ask whether you use SoundCloud. An existing setup opens as before.',
+      i4: '<b>Set builder (beta)</b>: collect tracks in a Bank, lay them out in slots with alternatives and see what fits by key, BPM and energy. Listen together plays two tracks on two decks at the set tempo, and the set goes to a rekordbox playlist.',
+      i5: '<b>rekordbox page</b>: your rekordbox folders, playlists, intelligent playlists and My Tag inside DJ HQ. Edit playlists side by side with drag and drop, with one Undo for each change.',
+      i6: '<b>Suggested cues</b>: in Track analysis, Suggest cues (Alt+S) finds places for cues from the grid, the phrases and the loudness, following a cue template you set in Settings.',
+      i7: '<b>rekordbox keeps up</b>: renamed, converted and restored files are updated in rekordbox after you review the changes. DJ HQ finds a database moved to another drive, and Restore the backup can bring back a deleted or damaged one.',
+      i8: '<b>Links and Suggestions</b>: missing tracks are looked up on SoundCloud and Bandcamp, and on Beatport through MusicBrainz, and finds DJ HQ isn’t sure of wait on the new Suggestions page.',
+    },
     '3_10_2': {
       i1: '<b>One playlist, once</b>: with sync on, the same SoundCloud playlist added on two computers, or twice on one, now becomes one playlist, including copies you already have. Update DJ HQ on all your computers.',
       i2: '<b>Adding it again</b>: a link that is already in DJ HQ now opens that playlist instead of adding a second one.',

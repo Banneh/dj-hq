@@ -6,6 +6,16 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '4_0_0': {
+      i1: '<b>Działa bez SoundCloud</b>: DJ HQ porządkuje teraz twoją kolekcję muzyki i bibliotekę rekordboxa bez żadnego serwisu. SoundCloud to integracja, którą włączasz i wyłączasz w Ustawieniach, w Integracjach; gdy jest wyłączony, DJ HQ w ogóle się z nim nie łączy.',
+      i2: '<b>Cała kolekcja</b>: przełącznik na górze paska bocznego pokazuje całą kolekcję albo jedną playlistę. Kolekcja, Pobrane, Analiza utworu, rekordbox, Kreator setów i Przygotuj działają bez żadnej playlisty.',
+      i3: '<b>Skonfiguruj DJ HQ</b>: przy pierwszym uruchomieniu kilka kroków znajduje bibliotekę rekordboxa, proponuje z niej foldery z muzyką i pyta, czy korzystasz z SoundCloud. Dotychczasowa konfiguracja otwiera się tak jak wcześniej.',
+      i4: '<b>Kreator setów (beta)</b>: zbierz utwory w Banku, ułóż je w slotach z alternatywami i zobacz, co pasuje po tonacji, BPM i energii. Posłuchaj razem gra dwa utwory na dwóch deckach w tempie seta, a gotowy set trafia na playlistę rekordboxa.',
+      i5: '<b>Strona rekordbox</b>: foldery, playlisty, inteligentne playlisty i My Tag z rekordboxa w DJ HQ. Playlisty edytujesz obok siebie, przeciągając utwory, z jednym Cofnij dla każdej zmiany.',
+      i6: '<b>Proponowane cue</b>: w Analizie utworu Zaproponuj cue (Alt+S) znajduje miejsca na cue według gridu, fraz i głośności, zgodnie z szablonem cue z Ustawień.',
+      i7: '<b>rekordbox nadąża</b>: pliki po zmianie nazwy, konwersji i przywróceniu są aktualizowane w rekordboxie, gdy przejrzysz zmiany. DJ HQ znajduje bazę przeniesioną na inny dysk, a Przywróć kopię przywraca też usuniętą albo uszkodzoną bazę.',
+      i8: '<b>Linki i Propozycje</b>: brakujących utworów DJ HQ szuka na SoundCloud i Bandcamp, a na Beatport przez MusicBrainz, a niepewne znaleziska czekają na nowej stronie Propozycje.',
+    },
     '3_10_2': {
       i1: '<b>Jedna playlista tylko raz</b>: przy włączonej synchronizacji ta sama playlista SoundCloud dodana na dwóch komputerach, albo dwa razy na jednym, staje się teraz jedną, także gdy kopie już masz. Zaktualizuj DJ HQ na wszystkich swoich komputerach.',
       i2: '<b>Ponowne dodanie</b>: link, który już jest w DJ HQ, otwiera teraz tę playlistę zamiast dodawać drugą.',
