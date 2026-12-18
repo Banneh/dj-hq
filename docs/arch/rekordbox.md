@@ -22,7 +22,12 @@ looked up again: `master.db`, its `-wal` / `-shm` and `masterPlaylists6.xml` are
 meanwhile never sends a write to the default place (when the folder is gone during the writes the answer is `rb_db_missing`). The named backup is
 restored even if a newer one appeared meanwhile. It writes only a file named
 `master.db` (else `rb_db_unreadable`): an existing one is replaced as it is, so a damaged one comes back too (the Settings button already
-asks first); a missing one is made again, without overwriting, only when its folder exists (else `rb_db_missing`, no folder is made). After a refusal the card loads its status again. `backupMaster` takes the playlist file from the folder of the database it copies. `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
+asks first); a missing one is made again only when its folder exists (else `rb_db_missing`, no folder is made). Every file (master.db, then the
+backup's `-wal` / `-shm` when it has them, then `masterPlaylists6.xml`) is first copied to `<name>.djhq-restore.tmp` in the database's own
+folder, so a full drive (`ENOSPC`, answer `rb_restore_no_space`) or a drive that goes meanwhile (`rb_db_missing`) replaces nothing and every temp
+file is removed. Only then each is renamed into place (master.db first; a `-wal` / `-shm` the backup lacks is deleted from the folder; the
+playlist file last). The answer is `{ restored }` only when the folder is still there and `master.db` is a file after the renames, else
+`rb_db_missing`. After a refusal the card loads its status again. `backupMaster` takes the playlist file from the folder of the database it copies. `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
 (codes `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent` (pyrekordbox add_content
 fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath, FileNameL; `refreshRows` =
 UPDATE FileType, FileSize, SampleRate, BitDepth (the last two from `dur_cache`, where the columns exist; a

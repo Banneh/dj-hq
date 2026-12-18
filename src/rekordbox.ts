@@ -341,7 +341,9 @@ export function latestBackup(forPath: string = masterDbPath()): string | null {
  *  that is not one of that database, or a database that is no longer the one in use, writes nothing (`rb_restore_changed`; `rb_no_backup`
  *  for a backup that is not there). master.db, its -wal / -shm and the playlist file all come from that one path: nothing is looked up
  *  again after the close check, so a drive that goes meanwhile never sends a write to the default place. The target must be a file named
- *  master.db: an existing one is replaced as it is (a damaged one too), a missing one is made again when its folder is there. */
+ *  master.db: an existing one is replaced as it is (a damaged one too), a missing one is made again when its folder is there.
+ *  Every file is first copied to `<name>.djhq-restore.tmp` in that folder, and only when all are there renamed into place (a full
+ *  drive, `rb_restore_no_space`, replaces nothing); the answer is success only when master.db is still there after the renames. */
 export async function restoreBackup(shown: { backup: unknown; dbPath: unknown }): Promise<{ restored: string }> {
   const dbPath = shown?.dbPath, backup = shown?.backup;
   if (typeof dbPath !== "string" || !dbPath || !path.isAbsolute(dbPath)) throw core.appError("bad_request", "the database path Settings showed is needed");
@@ -366,26 +368,43 @@ export async function restoreBackup(shown: { backup: unknown; dbPath: unknown })
   check();
   const unreadable = () => core.appError("rb_db_unreadable", "the rekordbox database could not be read (an unsupported rekordbox version?)");
   if (path.basename(dst).toLowerCase() !== "master.db") throw unreadable();
+  let st: fs.Stats | null = null;
+  try { st = fs.statSync(dst); } catch { st = null; }
+  if (st && !st.isFile()) throw unreadable();
+  // every file goes to a temp name on the database's own drive first; nothing at the destination changes until all of
+  // them are there (a full drive replaces nothing), then each is renamed into place
+  const TMP = ".djhq-restore.tmp";
+  const folder = path.dirname(dst);
+  const pairs: Array<{ from: string; to: string; sfx: string }> = [{ from: src, to: dst, sfx: "" }];
+  for (const sfx of ["-wal", "-shm"]) if (fs.existsSync(src + sfx)) pairs.push({ from: src + sfx, to: dst + sfx, sfx });
+  if (fs.existsSync(xmlBackupOf(src))) pairs.push({ from: xmlBackupOf(src), to: path.join(folder, "masterPlaylists6.xml"), sfx: "xml" });
+  const staged: string[] = [];
+  const dropStaged = () => { for (const f of staged.splice(0)) { try { fs.unlinkSync(f); } catch { /* not there */ } } };
   try {
-    let st: fs.Stats | null = null;
-    try { st = fs.statSync(dst); } catch { st = null; }
-    if (st) {
-      if (!st.isFile()) throw unreadable();
-      fs.copyFileSync(src, dst);
-    } else {
-      // no master.db: made again only where its folder is
-      fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
+    for (const x of pairs) { staged.push(x.to + TMP); fs.copyFileSync(x.from, x.to + TMP); }
+  } catch (e: any) {
+    dropStaged();
+    // the drive went while Restore was copying: it is not there, which is what the user is told
+    if (!folderThere()) throw missing();
+    if (e && e.code === "ENOSPC") throw core.appError("rb_restore_no_space", "not enough free space on the database's drive, so nothing was restored");
+    throw e;
+  }
+  try {
+    for (const x of pairs) {
+      fs.renameSync(x.to + TMP, x.to);
+      staged.shift();
+      // a backup without a WAL / SHM leaves none of the replaced database's behind
+      if (x.sfx === "") for (const sfx of ["-wal", "-shm"]) if (!pairs.some((y) => y.sfx === sfx)) { try { fs.unlinkSync(dst + sfx); } catch { /* none */ } }
     }
-    for (const sfx of ["-wal", "-shm"]) {
-      try { fs.unlinkSync(dst + sfx); } catch { /* none */ }
-      if (fs.existsSync(src + sfx)) fs.copyFileSync(src + sfx, dst + sfx);
-    }
-    if (fs.existsSync(xmlBackupOf(src))) fs.copyFileSync(xmlBackupOf(src), path.join(path.dirname(dst), "masterPlaylists6.xml"));
   } catch (e) {
-    // the drive went while Restore was writing: it is not there, which is what the user is told
+    dropStaged();
     if (!folderThere()) throw missing();
     throw e;
   }
+  // the drive may have gone right after the renames: success is only reported for a database that is there
+  let there = false;
+  try { there = folderThere() && fs.statSync(dst).isFile(); } catch { there = false; }
+  if (!there) throw missing();
   return { restored: backup };
 }
 

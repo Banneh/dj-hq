@@ -174,6 +174,7 @@ I18N.add('pl', 'err', {
   rb_not_in_collection: '{name} nie ma jeszcze w kolekcji rekordboxa',
   rb_db_missing: 'na tym komputerze nie ma bazy rekordboxa (czy rekordbox 6 albo 7 jest zainstalowany?)',
   rb_restore_changed: 'baza rekordboxa albo jej kopia zmieniły się od chwili, gdy ta strona je pokazała, więc niczego nie przywrócono; sprawdź kartę rekordboxa i spróbuj jeszcze raz',
+  rb_restore_no_space: 'na dysku z bazą rekordboxa brakuje wolnego miejsca, więc niczego nie przywrócono; zwolnij trochę miejsca i spróbuj jeszcze raz',
   rb_sync_busy: 'rekordbox zapisywał bazę w trakcie kopiowania; następna runda spróbuje znowu',
   rb_driver_missing: 'ta wersja DJ HQ nie potrafi otworzyć bazy rekordboxa',
   rb_db_unreadable: 'nie udało się odczytać bazy rekordboxa',

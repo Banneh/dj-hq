@@ -3271,6 +3271,7 @@ test("U55: a deleted master.db on a moved drive comes back from its backup into 
     assert.strictEqual(fs.readFileSync(moved, "utf8"), "E-bak", "master.db is made again there");
     assert.strictEqual(fs.readFileSync(path.join(E, "masterPlaylists6.xml"), "utf8"), "E-bak-xml");
     assert.deepStrictEqual([sha1(h.dflt), sha1(h.xml)], dflt0, "the default place is untouched");
+    assert.deepStrictEqual(fs.readdirSync(E).filter((f) => f.endsWith(".djhq-restore.tmp")), [], "no temp file is left");
   });
 });
 
@@ -3310,11 +3311,49 @@ test("U42: Restore writes nothing at the default place when the drive goes after
     const copyFileSync = fs.copyFileSync;
     fs.copyFileSync = (from, to, ...rest) => {
       const r = copyFileSync(from, to, ...rest);
-      if (String(to) === p.moved) fs.rmSync(p.E, { recursive: true, force: true });   // the drive goes right after the database was copied
+      if (String(to).startsWith(p.moved)) fs.rmSync(p.E, { recursive: true, force: true });   // the drive goes right after the database was copied
       return r;
     };
     try { await assert.rejects(restoreShown(s), code("rb_db_missing")); } finally { fs.copyFileSync = copyFileSync; }
     assert.deepStrictEqual(p.dflt0(), dflt0, "the default library and its playlist file keep their bytes");
+  });
+});
+
+test("U68: a full drive during Restore replaces nothing and leaves no temp files", async () => {
+  const w = await world("u68-full");
+  await inFakeHome("u68-full", async (h) => {
+    const p = twoPlaces(w, h);
+    fs.writeFileSync(path.join(p.E, "master.db-wal"), "E-wal-now");
+    const dflt0 = p.dflt0();
+    const listing = fs.readdirSync(p.E).sort();
+    const s = await rb.op({ op: "status" });
+    const copyFileSync = fs.copyFileSync;
+    fs.copyFileSync = (from, to, ...rest) => {
+      if (String(to).includes("masterPlaylists6.xml")) throw Object.assign(new Error("no space"), { code: "ENOSPC" });
+      return copyFileSync(from, to, ...rest);
+    };
+    try { await assert.rejects(restoreShown(s), code("rb_restore_no_space")); } finally { fs.copyFileSync = copyFileSync; }
+    assert.strictEqual(fs.readFileSync(p.moved, "utf8"), "E-now", "the database is as it was");
+    assert.strictEqual(fs.readFileSync(path.join(p.E, "master.db-wal"), "utf8"), "E-wal-now", "so is its WAL");
+    assert.deepStrictEqual(fs.readdirSync(p.E).sort(), listing, "no temp file is left");
+    assert.deepStrictEqual(p.dflt0(), dflt0, "the default place keeps its bytes");
+  });
+});
+
+test("U69: Restore reports the drive gone when it goes right after the files are put in place", async () => {
+  const w = await world("u69-gone");
+  await inFakeHome("u69-gone", async (h) => {
+    const p = twoPlaces(w, h);
+    const dflt0 = p.dflt0();
+    const s = await rb.op({ op: "status" });
+    const renameSync = fs.renameSync;
+    fs.renameSync = (from, to, ...rest) => {
+      const r = renameSync(from, to, ...rest);
+      if (String(to).endsWith("masterPlaylists6.xml")) fs.rmSync(p.E, { recursive: true, force: true });   // the drive goes after the last file is in place
+      return r;
+    };
+    try { await assert.rejects(restoreShown(s), code("rb_db_missing")); } finally { fs.renameSync = renameSync; }
+    assert.deepStrictEqual(p.dflt0(), dflt0, "the default place keeps its bytes");
   });
 });
 
@@ -3444,6 +3483,7 @@ test("U42: the refusal of a changed Restore is worded in both languages", () => 
     vm.runInNewContext(fs.readFileSync(path.join(WEB, "lang", lang, "keys.js"), "utf8"), { I18N: { add: (l, a, d) => { if (a === "err") Object.assign(err, d); } } });
     assert.ok(typeof err.rb_restore_changed === "string" && err.rb_restore_changed.length > 20, lang);
     assert.ok(typeof err.rb_db_missing === "string", lang + ": the area is the right one");
+    assert.ok(typeof err.rb_restore_no_space === "string" && err.rb_restore_no_space.length > 20, lang + ": a full drive is worded");
   }
 });
 
