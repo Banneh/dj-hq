@@ -23,7 +23,7 @@ const HOSTS = [];
 const realFetch = globalThis.fetch;
 /** how the stand-in answers an outside URL; null: 404 */
 let outside = () => null;
-globalThis.fetch = async (input, init) => {
+const standIn = async (input, init) => {
   const url = new URL(typeof input === "string" || input instanceof URL ? String(input) : input.url);
   if (url.hostname === "127.0.0.1" || url.hostname === "localhost") return realFetch(input, init);
   HOSTS.push(url.hostname);
@@ -33,6 +33,17 @@ globalThis.fetch = async (input, init) => {
   const text = body === null ? "" : typeof body === "string" ? body : JSON.stringify(body);
   return { ok: status === 200, status, url: String(url), headers: new Headers(), text: async () => text, json: async () => JSON.parse(text),
            arrayBuffer: async () => Buffer.from(text) };
+};
+/** like the real fetch: a 3xx with a Location is followed (up to 20 times) unless the caller asked for `redirect: "manual"` */
+globalThis.fetch = async (input, init) => {
+  let url = typeof input === "string" || input instanceof URL ? String(input) : input.url;
+  let res = await standIn(url, init);
+  for (let n = 0; init?.redirect !== "manual" && res.status >= 300 && res.status < 400 && res.headers.get("location"); n++) {
+    if (n >= 20) throw new TypeError("redirect count exceeded");
+    url = new URL(res.headers.get("location"), url).toString();
+    res = await standIn(url, res.status === 303 ? { ...init, method: "GET", body: undefined } : init);
+  }
+  return res;
 };
 
 const core = require("../dist/core");
@@ -403,6 +414,35 @@ test("a direct download that redirects is checked at every hop against the Sound
     outside = prev;
     for (const n of saved()) fs.unlinkSync(path.join(INBOX, n));
     lib.playlist.tracks.pop();
+    await post("/api/settings", { sc_enabled: true });
+  }
+});
+
+test("a redirect of a SoundCloud request is checked against the switch before it is followed", async () => {
+  core.STATE.client_id = CID;
+  const prev = outside;
+  // the first answer is a redirect to another address of SoundCloud's api
+  outside = (url, init) => url.hostname === "api-v2.soundcloud.com" && url.pathname === "/search/tracks" && !url.searchParams.has("moved")
+    ? new Response(null, { status: 302, headers: { location: url.toString() + "&moved=1" } }) : prev(url, init);
+  try {
+    // on: the redirect is followed to the answer
+    HOSTS.length = 0;
+    assert.deepStrictEqual((await core.scSearchTracks("Amber Tide")).map((t) => t.id), [103]);
+    assert.strictEqual(scHosts().length, 2, "the request and its redirect");
+
+    // turned off while the first answer is on its way: the redirect is not followed
+    const h = hold("api-v2.soundcloud.com");
+    HOSTS.length = 0;
+    const search = core.scSearchTracks("Amber Tide").then(() => null, (e) => e);
+    await h.until();
+    await post("/api/settings", { sc_enabled: false });
+    const mark = HOSTS.length;
+    h.release();
+    const err = await search;
+    assert.strictEqual(err && err.code, "sc_disabled", String(err && err.stack || err));
+    assert.deepStrictEqual(HOSTS.slice(mark).filter(isSc), [], "no SoundCloud host after the switch");
+  } finally {
+    outside = prev;
     await post("/api/settings", { sc_enabled: true });
   }
 });

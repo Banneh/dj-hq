@@ -1071,11 +1071,44 @@ export const isScHost = (url: string): boolean => {
   try { return /(^|\.)(soundcloud\.com|sndcdn\.com|soundcloud\.cloud)$/.test(new URL(url).hostname.toLowerCase().replace(/\.$/, "")); } catch { return false; }
 };
 
+/** fetch redirects, as many as `fetch` itself follows */
+const SC_MAX_HOPS = 20;
+/** One request to SoundCloud with its redirects followed by hand, so the switch is checked right before
+ *  every hop goes out (a redirect that leaves after the switch went off sends nothing): `fetch` with
+ *  `redirect: "manual"` and the rules of the fetch standard: 303, and 301 / 302 of a POST, go on as a GET
+ *  without a body; `Authorization` is dropped when the origin changes; a 3xx without a Location is
+ *  the answer; a non-http(s) address or a 21st redirect is a TypeError, as `fetch` throws it.
+ *  `url` is the address of the last hop (what `Response.url` says after a followed redirect). */
+async function scHops(url: string, init: RequestInit = {}): Promise<{ res: Response; url: string }> {
+  let hop = url, method = (init.method || "GET").toUpperCase(), body = init.body;
+  const headers = new Headers(init.headers);
+  for (let redirects = 0; ; redirects++) {
+    assertScOn();   // no await between this and the fetch
+    const res = await fetch(hop, { ...init, method, headers, body, redirect: "manual" });
+    const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!to) return { res, url: hop };
+    await res.body?.cancel().catch(() => {});
+    if (redirects >= SC_MAX_HOPS) throw new TypeError("redirect count exceeded");
+    let next: URL;
+    try { next = new URL(to, hop); } catch { throw new TypeError("invalid redirect address"); }
+    if (!/^https?:$/.test(next.protocol)) throw new TypeError("unsupported redirect protocol");
+    if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === "POST")) {
+      method = "GET"; body = undefined;
+      for (const h of ["content-type", "content-length", "content-encoding", "content-language", "content-location"]) headers.delete(h);
+    }
+    if (next.origin !== new URL(hop).origin) headers.delete("authorization");
+    hop = next.toString();
+  }
+}
+
 async function httpGet(url: string): Promise<string> {
   assertScOn();
   let r: Response;
-  try { r = await fetch(url, { headers: { "User-Agent": UA } }); }
-  catch (e: any) { throw appError("sc_offline", String(e?.message || e), { error: String(e?.cause?.code || e?.message || e) }); }   // no connection
+  try { r = (await scHops(url, { headers: { "User-Agent": UA } })).res; }
+  catch (e: any) {
+    if (e?.code === "sc_disabled") throw e;
+    throw appError("sc_offline", String(e?.message || e), { error: String(e?.cause?.code || e?.message || e) });   // no connection
+  }
   if (!r.ok) {
     const e: any = appError("http_status", `HTTP ${r.status} fetching ${noSecret(url.split("?")[0])}`, { status: r.status, url: noSecret(url.split("?")[0]) });
     e.status = r.status;
@@ -1111,9 +1144,9 @@ export function normScUrl(raw: string): string {
 async function expandScUrl(raw: string): Promise<string> {
   const url = normScUrl(raw);
   if (!/^https?:\/\/on\.soundcloud\.com\//i.test(url)) return url;
-  assertScOn();
-  const r = await fetch(url, { headers: { "User-Agent": UA } });
-  return normScUrl(r.url);
+  const hit = await scHops(url, { headers: { "User-Agent": UA } });
+  await hit.res.body?.cancel().catch(() => {});
+  return normScUrl(hit.url);
 }
 /** the secret of a share link ("s-AbC123"), else null */
 export function scSecret(url: string): string | null {
@@ -1461,8 +1494,11 @@ async function scFetch(method: string, pathAndQuery: string, token?: string | nu
       if (before) await before();
       assertScOn();
       let r: Response;
-      try { r = await fetch(url, { method, headers: { ...headers, "User-Agent": UA, ...SC_ORIGIN }, body: payload, signal }); }
-      catch (e: any) { throw appError("sc_offline", String(e?.message || e), { error: String(e?.cause?.code || e?.message || e) }); }
+      try { r = (await scHops(url, { method, headers: { ...headers, "User-Agent": UA, ...SC_ORIGIN }, body: payload, signal })).res; }
+      catch (e: any) {
+        if (e?.code === "sc_disabled") throw e;
+        throw appError("sc_offline", String(e?.message || e), { error: String(e?.cause?.code || e?.message || e) });
+      }
       status = r.status; txt = await r.text();
     }
     if (status >= 200 && status < 300) return txt ? JSON.parse(txt) : {};
@@ -3080,7 +3116,7 @@ async function scGraph(body: string): Promise<any> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const url = `${SC_GRAPH}?client_id=${await ensureClientId()}`;
     assertScOn();
-    const r = await fetch(url, { method: "POST", headers: { ...headers, "User-Agent": UA, ...SC_ORIGIN }, body, signal: AbortSignal.timeout(15000) });
+    const r = (await scHops(url, { method: "POST", headers: { ...headers, "User-Agent": UA, ...SC_ORIGIN }, body, signal: AbortSignal.timeout(15000) })).res;
     status = r.status;
     if (r.ok) return JSON.parse(await r.text());
     if (status !== 401 && status !== 403) break;
@@ -3468,7 +3504,7 @@ async function fetchArt(url: string): Promise<Picture> {
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(Object.assign(new Error("timed out"), { name: "TimeoutError" })), ART_TIMEOUT);
     let b: Buffer;
     try {
-      const r = await fetch(u, { headers: { "User-Agent": UA }, signal: ctl.signal });
+      const r = (await scHops(u, { headers: { "User-Agent": UA }, signal: ctl.signal })).res;
       if (r.status === 404 || r.status === 410) { status = r.status; await r.body?.cancel().catch(() => {}); continue; }
       if (!r.ok) { await r.body?.cancel().catch(() => {}); throw appError("art_http", `HTTP ${r.status} fetching the artwork`, { status: r.status }); }
       const tooLarge = () => appError("art_too_large", "the artwork is larger than 2 MB");
@@ -3482,7 +3518,7 @@ async function fetchArt(url: string): Promise<Picture> {
       }
       b = Buffer.concat(parts);
     } catch (e: any) {
-      if (e?.code && /^art_/.test(e.code)) throw e;
+      if (e?.code && /^(art_|sc_disabled$)/.test(e.code)) throw e;
       const timedOut = e?.name === "TimeoutError" || ctl.signal.reason?.name === "TimeoutError";
       // undici hides the reason in its cause (an AggregateError when every address was refused)
       if (timedOut) throw appError("art_timeout", "the artwork download timed out");
