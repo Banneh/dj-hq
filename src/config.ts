@@ -861,9 +861,26 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   // so sync does not read them as deleted (the file's own records win)
   if (p.libs.length === 0) {
     next.dl_dead = {};
+    // a retained path names a file under one of this computer's roots; the roots may be new folders now,
+    // so it moves onto the root the file's own root was mapped to (same uid, else the same folder), the
+    // way a playlist's pin goes through abs(). A path under no mapped root stays as it is.
+    const mapped = (file: unknown): unknown => {
+      if (!isStr(file) || !file) return file;
+      let own: { path: string; uid?: string } | null = null;
+      for (const r of S.collection?.roots || []) if (sameOrInside(file, r.path) && (!own || r.path.length > own.path.length)) own = r;
+      if (!own) return file;
+      const i = p.roots.findIndex((x) => (!!own!.uid && x.uid === own!.uid));
+      const at = i >= 0 ? i : p.roots.findIndex((x) => core.sameDir(x.path, own!.path));
+      const rel = path.relative(own.path, file).split(path.sep).join("/");
+      if (at < 0 || !dirs[at] || !rel) return file;
+      return abs("@" + at + "/" + rel) ?? file;
+    };
     for (const map of ["assigned", "by_hand", "rejected", "match_ok", "overrides", "edits", "na", "dl_dead"]) {
-      for (const [k, v] of Object.entries<any>((S as any)[map] || {}))
-        if (TID.test(k) && !(k in next[map])) next[map][k] = structuredClone(v);
+      for (const [k, v] of Object.entries<any>((S as any)[map] || {})) {
+        if (!TID.test(k) || k in next[map]) continue;
+        next[map][k] = map === "assigned" || map === "match_ok" ? mapped(v)
+          : map === "rejected" && Array.isArray(v) ? v.map(mapped) : structuredClone(v);
+      }
     }
   }
   keepFiles(p.loose, { edits: 0, found: 0, dropped: 0 });

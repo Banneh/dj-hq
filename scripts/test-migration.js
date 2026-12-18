@@ -403,6 +403,19 @@ async function main() {
       assert.deepStrictEqual(await trackRecords(A), recA, "A's per-track records are not deleted by B's import");
       assert.deepStrictEqual(await libUids(A), [LIB_1, LIB_2]);
       assert.deepStrictEqual(Object.keys((await folderDoc(w, "A", "shared/collection")).data.playlists).sort(), [LIB_1, LIB_2]);
+
+      // the same file again, into a new folder (copies of B's files): B's records follow the files, so
+      // the pins and by_hand marks are not read as deleted and A keeps them
+      const dirB2 = music("B2");
+      await importConfig(B, text, [dirB2], { confirm_replace: true });
+      const moved = await raw(B);
+      assert.strictEqual(moved.assigned["1001"], path.join(dirB2, NAMES[0] + ".mp3"), "B's pin follows its file into the new folder");
+      assert.strictEqual(moved.by_hand["1001"], true);
+      await settle(w, "B has the playlists again after the move", async () => (await libUids(B)).length === 2);
+      assert.deepStrictEqual(await trackRecords(A), recA, "A's records survive B's import into a new folder");
+      const pin = (await folderDoc(w, "A", "shared/tracks")).data.t["1001"].pin;
+      assert.strictEqual(pin.by_hand, true, "the folder still has the pin of 1001, by hand");
+      assert.ok(pin.file && pin.file !== "", "the pin names a file");
       await formatIs310(w);
     } finally { await w.end(); }
   });

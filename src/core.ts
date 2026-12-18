@@ -679,12 +679,16 @@ export function replaceState(next: AppState): () => void {
   store.save(next);
   STATE = next;
   STATE_GEN++;
+  // the roots may be others now: the index of the collection (kept while a watcher runs) is from the old
+  // ones, and rule E would pull a pin on a file of the new folder back to the old folder's copy
+  collDirty();
   saved();
   noteScSwitch();
   return () => {
     store.save(prev);
     STATE = prev;
     STATE_GEN++;
+    collDirty();
     saved();
     noteScSwitch();
   };

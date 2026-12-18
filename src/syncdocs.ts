@@ -619,17 +619,32 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
   const t: Record<string, Record<string, unknown>> = {};
   const rec = (id: string) => t[id] || (t[id] = {});
   const ids = (m: unknown) => isObj(m) ? Object.keys(m as object).filter((k) => TID.test(k)) : [];
+  // a record whose file sits under no root of this computer (an import moved the collection and the
+  // path could not be mapped) has no key; leaving it out would publish a deletion of the other
+  // computers' value, so the folder's own value of that field is written back instead
+  const baseT: any = isObj((bases.get(DOC.tracks) as any)?.t) ? (bases.get(DOC.tracks) as any).t : {};
+  const baseOf = (id: string, field: string) => isObj(baseT[id]) && baseT[id][field] !== undefined ? clone(baseT[id][field]) : undefined;
   for (const id of ids(st.assigned)) {
     const f = st.assigned[id];
     if (f === "") rec(id).pin = { file: "" };
-    else { const k = fileKey(f); if (k) rec(id).pin = { file: k, ...(st.by_hand?.[id] ? { by_hand: true } : {}) }; }
+    else {
+      const k = fileKey(f);
+      if (k) rec(id).pin = { file: k, ...(st.by_hand?.[id] ? { by_hand: true } : {}) };
+      else if (isStr(f) && f && baseOf(id, "pin") !== undefined) rec(id).pin = baseOf(id, "pin");
+    }
   }
   for (const id of ids(st.rejected)) {
     const r: Record<string, true> = {};
-    for (const f of Array.isArray(st.rejected[id]) ? st.rejected[id] : []) { const k = fileKey(f); if (k) r[k] = true; }
+    const list = Array.isArray(st.rejected[id]) ? st.rejected[id] : [];
+    for (const f of list) { const k = fileKey(f); if (k) r[k] = true; }
     if (Object.keys(r).length) rec(id).rejected = r;
+    else if (list.length && baseOf(id, "rejected") !== undefined) rec(id).rejected = baseOf(id, "rejected");
   }
-  for (const id of ids(st.match_ok)) { const k = fileKey(st.match_ok[id]); if (k) rec(id).match_ok = k; }
+  for (const id of ids(st.match_ok)) {
+    const k = fileKey(st.match_ok[id]);
+    if (k) rec(id).match_ok = k;
+    else if (isStr(st.match_ok[id]) && st.match_ok[id] && baseOf(id, "match_ok") !== undefined) rec(id).match_ok = baseOf(id, "match_ok");
+  }
   for (const id of ids(st.overrides)) rec(id).override = st.overrides[id];
   for (const id of ids(st.edits)) rec(id).edit = clone(st.edits[id]);
   for (const id of ids(st.na)) rec(id).na = clone(st.na[id]);
