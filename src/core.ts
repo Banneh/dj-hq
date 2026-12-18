@@ -1603,8 +1603,9 @@ const NOW_FACTS = new WeakMap<ScNow, PlTrack>();
 let playingTrack: PlTrack | null = null;
 /** For the Discover bar: the playing track's id, its links and the collection's file of it (from the last scan:
  *  a status poll never starts one, builds no view and, with no scan yet, matches nothing). A track a playlist lists
- *  has the file that playlist's match gives it (rowFiles, the first playlist that lists it); one no playlist lists is
- *  matched against the collection alone (collectionHave). */
+ *  has the file that playlist's match gives it (rowFiles, the first playlist that lists it), else, unless set to
+ *  missing by hand, the collection's (collectionHave, files other rows of those playlists have excluded); one no
+ *  playlist lists is matched against the collection alone (collectionHave). */
 export function scPlaying(t: ScNow | null): { id: number | null; links: BuyLink[]; have: { file: string; path: string; lossy: boolean } | null } {
   const track = t && NOW_FACTS.get(t);
   if (!track) return { id: null, links: [], have: null };
@@ -1616,9 +1617,17 @@ export function scPlaying(t: ScNow | null): { id: number | null; links: BuyLink[
     const lists = STATE.libraries.filter((l) => l.playlist?.tracks.some((x) => x.id === track.id));
     if (lists.length) {
       const fmap = new Map(files.map((f) => [f.name, f]));
+      const used = new Set<string>();
       for (const lib of lists) {
-        const file = rowFiles(lib, files, fmap, pins).get(track.id);
-        if (file) { h = fileHave(fmap.get(file)!); break; }
+        for (const [id, file] of rowFiles(lib, files, fmap, pins)) {
+          if (id === track.id) { if (!h) h = fileHave(fmap.get(file)!); } else used.add(file);
+        }
+      }
+      // the playlists left it without a file: the collection may still have it (not when set to missing by hand)
+      if (!h && STATE.overrides[String(track.id)] !== "missing") {
+        const have = new Map<number, CollHave>();
+        collectionHave([track], files, used, have, pins, MATCH_DOUBT.score, heirRejects(lists));
+        h = have.get(track.id);
       }
     } else {
       // one track alone has no other to lose a file to: only a sure fit counts (no "Check file" bar here)
@@ -1998,17 +2007,35 @@ function rowFiles(lib: Library, files: LocalFile[], fmap: Map<string, LocalFile>
   }
   return out;
 }
-/** Which of `tracks` (none of them a row of a playlist: rowFiles has those) the collection's files are, added to
+/** The files a row's old upload said "Not this file" to, by the row's id (`matchLib` gives a reupload row those too,
+ *  standIns): what collectionHave must keep from a listed track as well. Reads the state only. */
+function heirRejects(libs: Library[]): Map<number, Set<string>> {
+  const out = new Map<number, Set<string>>();
+  for (const lib of libs) {
+    if (!lib.playlist) continue;
+    for (const [old, id] of standIns(lib.playlist.tracks).heir) {
+      const rej = STATE.rejected[String(old)];
+      if (!rej?.length) continue;
+      let set = out.get(id);
+      if (!set) out.set(id, (set = new Set()));
+      for (const f of rej) set.add(f);
+    }
+  }
+  return out;
+}
+/** Which of `tracks` (liked or playing tracks no playlist's match gave a file: the ones no playlist lists, and the
+ *  listed ones whose playlist left them without) the collection's files are, added to
  *  `have` for those it lacks: the file's recorded track first, then name and length (`min`: how well they must fit),
  *  with a cheap shared-word filter (the collection can be large). A file's recorded identity wins (recordedTracks: its
  *  pin, its found record, its Free DL record; the exact id, no stand-in); a record naming no track of `tracks` leaves
  *  the file out of the guessing. A file a track said "Not this file" to (`STATE.rejected`) is never given to it, by a
  *  record or by name, and a recorded file whose track said no is out of the guessing too. `used`: files that
- *  playlists' rows have already. */
+ *  playlists' rows have already. `extraNo`: files a track is also refused (heirRejects: the old upload a reupload
+ *  stands in for said no). */
 function collectionHave(tracks: PlTrack[], files: LocalFile[], used: Set<string>, have: Map<number, CollHave>,
-                        pins: Map<string, number[]>, min = MATCH_MIN): void {
+                        pins: Map<string, number[]>, min = MATCH_MIN, extraNo: Map<number, Set<string>> = new Map()): void {
   const ids = new Set(tracks.map((t) => t.id));
-  const no = (id: number, f: LocalFile): boolean => !!STATE.rejected[String(id)]?.includes(f.name);
+  const no = (id: number, f: LocalFile): boolean => !!STATE.rejected[String(id)]?.includes(f.name) || !!extraNo.get(id)?.has(f.name);
   const loose: LocalFile[] = [];
   for (const f of files) {
     if (used.has(f.path)) continue;
@@ -2063,7 +2090,10 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
       if (file && !have.has(r.id)) have.set(r.id, { ...fileHave(fmap.get(file)!), lib: libName(lib) });
     }
   }
-  collectionHave(tracks.filter((t) => !listed.has(t.id)), files, usedPaths, have, pins);   // the rest of the collection
+  // the rest of the collection: tracks no playlist lists, and listed ones their playlists left without a file (not
+  // the ones set to missing by hand)
+  collectionHave(tracks.filter((t) => !have.has(t.id) && !(listed.has(t.id) && STATE.overrides[String(t.id)] === "missing")),
+                 files, usedPaths, have, pins, MATCH_MIN, heirRejects(libs));
   const active = activeLib();
   const rows = tracks.map((t, i) => {
     const { artist, title } = artistTitle(t);

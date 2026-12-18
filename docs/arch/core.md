@@ -51,9 +51,11 @@ its view settles them (`settledPins`), the row that stands in for an old upload,
 less a row set to missing by hand and less an automatic match whose file's own records (`recordedTracks`: its pin
 in any entry of `STATE.assigned` (`pinsByFile`), else its found record, else its `dl_origin` record) name another
 track than the row or an old upload the row stands in for; that file is free for the track its records name. A
-track that is no row of any playlist is matched against the rest of the collection (`collectionHave`: a file's
-recorded track by its exact id, else name and length, the closest fits first; a file the track said "Not this
-file" to is never its file; a record naming another track keeps the file out of the guessing). `scLikesCheck`
+track that is no row of any playlist, and a listed one its playlists left without a file (not one set to missing by
+hand), is matched against the rest of the collection (`collectionHave`: a file's recorded track by its exact id,
+else name and length, the closest fits first, the liked track's own fresh title; a file the track said "Not this
+file" to, or the old upload it stands in for said no to (`heirRejects`), is never its file; a record naming another
+track keeps the file out of the guessing; the files other rows of the playlists have are excluded). `scLikesCheck`
 builds each playlist's view first; the bar reads the last scan and never starts one.
 A configuration without playlists carries its per-file records in `orphans.files`. A v2 import (`config.ts`
 `applyV2`) starts from a copy of this computer's state and replaces only what the file carries: the file's

@@ -1033,6 +1033,85 @@ test("a file a row said no to is not given to it by its name (U73)", async () =>
   }
 });
 
+test("a listed 3.x Free DL under another name is the track's file in Likes and on the bar (U28)", async () => {
+  // playlist F lists 109; the file came in under a name no playlist match finds, and only its Free DL record names the track
+  const f = audio("zzz qqq 109.wav");
+  TITLE[109] = "Paper Lantern";
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  core.STATE.libraries = [playlistOf("libF", "F", [{ id: 109, title: "Glass Lantern - Paper Lantern" }])];
+  core.STATE.active = "libF";
+  (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: 109, url: songUrl(109), at: 1 };
+  core.saveState();
+  core.collDirty();
+  outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
+    ? { collection: [101, 102, 109].map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(u, init);
+  const names = (likes) => JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path]));
+  try {
+    await post("/api/rescan");
+    const view = await post("/api/library", { op: "select", id: "libF" });
+    assert.ok(!view.tracks.find((t) => t.id === 109)?.path, "the playlist's own match leaves 109 without a file");
+    for (const n of [1, 2]) {
+      const likes = await post("/api/sc/likes", { force: true });
+      assert.strictEqual(likes.tracks.find((t) => t.id === 109)?.have?.path, f, `refresh ${n}: 109 has the file: ` + names(likes));
+    }
+    assert.strictEqual(await playingHave(109), f, "the bar gives 109 the file");
+    // SoundCloud renamed the track: the record still names it
+    TITLE[109] = "Paper Lantern (Remastered)";
+    const renamed = await post("/api/sc/likes", { force: true });
+    assert.strictEqual(renamed.tracks.find((t) => t.id === 109)?.have?.path, f, "renamed: 109 has the file: " + names(renamed));
+    assert.strictEqual(await playingHave(109), f, "renamed: the bar gives 109 the file");
+    // set to missing by hand: no file, neither in Likes nor on the bar
+    core.STATE.overrides["109"] = "missing";
+    const gone = await post("/api/sc/likes", { force: true });
+    assert.strictEqual(gone.tracks.find((t) => t.id === 109).have, null, "missing by hand: 109 has no file: " + names(gone));
+    assert.strictEqual(await playingHave(109), null, "missing by hand: the bar gives 109 none");
+  } finally {
+    VIEW.playing = null;
+    outside = soundcloud;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    delete TITLE[109];
+    delete core.STATE.dl_origin[f];
+    delete core.STATE.overrides["109"];
+    fs.unlinkSync(f);
+    core.saveState();
+    core.collDirty();
+    await post("/api/rescan");
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
+test("a liked track renamed on SoundCloud finds its file by the new title while the playlist has the old (U28)", async () => {
+  const f = audio("Glass Lantern - Copper Skyline.wav");
+  TITLE[110] = "Copper Skyline";
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  core.STATE.libraries = [playlistOf("libG", "G", [{ id: 110, title: "Glass Lantern - Old Harbor" }])];
+  core.STATE.active = "libG";
+  core.saveState();
+  core.collDirty();
+  outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
+    ? { collection: [101, 102, 110].map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(u, init);
+  try {
+    await post("/api/rescan");
+    const view = await post("/api/library", { op: "select", id: "libG" });
+    assert.ok(!view.tracks.find((t) => t.id === 110)?.path, "the playlist's own match leaves 110 without a file");
+    const likes = await post("/api/sc/likes", { force: true });
+    assert.strictEqual(likes.tracks.find((t) => t.id === 110)?.have?.path, f, "110 has the file: " + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
+    assert.strictEqual(await playingHave(110), f, "the bar gives 110 the file");
+  } finally {
+    VIEW.playing = null;
+    outside = soundcloud;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    delete TITLE[110];
+    fs.unlinkSync(f);
+    core.saveState();
+    core.collDirty();
+    await post("/api/rescan");
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
 test("the new error codes have their text in English and Polish, sc_disabled right after last_library", () => {
   const want = {
     en: { sc_disabled: "SoundCloud is turned off in Settings", scope_files: "pick files or a folder first", scope_playlist: "this works on a playlist: pick one in the sidebar" },
