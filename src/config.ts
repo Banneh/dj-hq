@@ -180,17 +180,19 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
     if (lib && (holders.get(tid) || []).includes(lib)) track(lib, tid).acquired = Number(v) || 0;
   }
   // files: "x:" + an absolute path becomes "@<root>/<rel>"; they go on the first library
-  // (v2 keeps per-file records with the collection, carried by one library record)
-  const fileHome = libs[0] ? recs.get(libs[0])!.files : null;
+  // (v2 keeps per-file records with the collection, carried by one library record; without a
+  // playlist they are in orphans.files)
+  const loose: Record<string, FileRec> = {};
+  const fileHome = libs[0] ? recs.get(libs[0])!.files : loose;
   for (const [k, v] of Object.entries(S.edits)) {
     if (!k.startsWith("x:")) continue;
     const rel = relOf(k.slice(2));
-    if (!rel || !fileHome) { dropped.edits++; continue; }
+    if (!rel) { dropped.edits++; continue; }
     (fileHome[rel] || (fileHome[rel] = {})).edit = v;
   }
   for (const [k, v] of Object.entries(S.found)) {
     const rel = relOf(k.slice(2));
-    if (!rel || !fileHome) { dropped.found++; continue; }
+    if (!rel) { dropped.found++; continue; }
     (fileHome[rel] || (fileHome[rel] = {})).found = out ? scrubSecrets({ ...v, url: withoutSecret(v.url) }) : v;
   }
   const s = S.settings || {};
@@ -218,7 +220,7 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
     active: Math.max(0, libs.findIndex((l) => l.id === core.activeLib()?.id)),
     collection: { roots: rootRecs, ...(moveTarget ? { move_target: moveTarget } : {}) },
     libraries: libs.map((l) => recs.get(l)),
-    orphans: { tracks: orphans },
+    orphans: { tracks: orphans, ...(Object.keys(loose).length ? { files: loose } : {}) },
     dropped,
     machine,
   };
@@ -239,7 +241,7 @@ function v2KeyOk(k: unknown, rootsLen: number): boolean {
 }
 
 /** Everything the file says, checked; unknown keys are ignored. `roots` is empty for a v1 file. */
-export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: RootRec[]; notes: string[] } {
+export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: RootRec[]; loose: Record<string, FileRec>; notes: string[] } {
   if (Buffer.byteLength(text) > MAX_BYTES) throw fail("config_too_big", "this file is far too big to be a DJ HQ configuration");
   let doc: any;
   try { doc = JSON.parse(text.replace(/^\uFEFF/, "")); }
@@ -249,7 +251,7 @@ export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: Roo
   if (!Number.isInteger(v) || v < 1) throw invalid("format_version");
   if (v > FORMAT_VERSION) throw fail("config_newer", "this configuration was saved by a newer DJ HQ; update DJ HQ on this computer first",
                                     { version: v, app_version: isStr(doc.app_version) ? doc.app_version : "" });
-  if (!Array.isArray(doc.libraries) || !doc.libraries.length || doc.libraries.length > 50) throw invalid("libraries");
+  if (!Array.isArray(doc.libraries) || doc.libraries.length > 50) throw invalid("libraries");
   const notes: string[] = [];
   // v2: the collection's roots carry the files
   let roots: RootRec[] = [];
@@ -270,7 +272,22 @@ export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: Roo
     });
     if (c.move_target !== undefined && !v2KeyOk(c.move_target, roots.length)) throw invalid("collection.move_target");
   }
+  // a collection without a playlist is fine: its folders are what the file carries (a v1 file has none)
+  if (!doc.libraries.length && !roots.length) throw invalid("libraries");
   const keyOk = (k: unknown) => v >= 2 ? v2KeyOk(k, roots.length) : relKeyOk(k);
+  /** the per-file records ({edit?, found?}) of a playlist, or of a file without playlists */
+  const checkFiles = (map: unknown, w: string): Record<string, FileRec> => {
+    const out: Record<string, FileRec> = {};
+    if (map === undefined) return out;
+    if (!isObj(map)) throw invalid(w);
+    for (const [k, f] of Object.entries<any>(map as Record<string, unknown>)) {
+      if (!keyOk(k)) throw outside(w);
+      if (!isObj(f)) throw invalid(w);
+      out[k] = { ...(f.edit !== undefined ? { edit: checkEdit(f.edit, `${w} edit`) } : {}),
+                 ...(f.found !== undefined ? { found: checkFound(f.found, `${w} found`) } : {}) };
+    }
+    return out;
+  };
   const libs: LibRec[] = doc.libraries.map((l: any, i: number): LibRec => {
     const w = `libraries[${i}]`;
     if (!isObj(l)) throw invalid(w);
@@ -294,16 +311,7 @@ export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: Roo
         tracks[tid] = r;
       }
     }
-    const files: Record<string, FileRec> = {};
-    if (l.files !== undefined) {
-      if (!isObj(l.files)) throw invalid(w + ".files");
-      for (const [k, f] of Object.entries<any>(l.files)) {
-        if (!keyOk(k)) throw outside(w + ".files");
-        if (!isObj(f)) throw invalid(`${w}.files`);
-        files[k] = { ...(f.edit !== undefined ? { edit: checkEdit(f.edit, `${w}.files edit`) } : {}),
-                     ...(f.found !== undefined ? { found: checkFound(f.found, `${w}.files found`) } : {}) };
-      }
-    }
+    const files = checkFiles(l.files, w + ".files");
     let file_names: string[] | null = null;
     if (v < 2 && l.file_names !== undefined && l.file_names !== null) {
       if (!Array.isArray(l.file_names) || l.file_names.length > 500000) throw invalid(w + ".file_names");
@@ -324,16 +332,18 @@ export function readConfig(text: string): { doc: any; libs: LibRec[]; roots: Roo
   if (doc.machine !== undefined && !isObj(doc.machine)) throw invalid("machine");
   if (doc.orphans !== undefined && (!isObj(doc.orphans) || (doc.orphans.tracks !== undefined && !isObj(doc.orphans.tracks)))) throw invalid("orphans");
   for (const [tid, t] of Object.entries<any>(doc.orphans?.tracks || {})) { if (!TID.test(tid)) throw invalid("orphans"); checkTrack(t, "orphans." + tid); }
+  // the per-file records of a collection without playlists (nothing else could carry them)
+  const loose = checkFiles(doc.orphans?.files, "orphans.files");
   const s = doc.settings || {};
   if (s.refresh_min !== undefined && !core.REFRESH_CHOICES.includes(s.refresh_min)) notes.push("refresh_min_ignored");
   if (s.sc_open !== undefined && s.sc_open !== "discover" && s.sc_open !== "browser") notes.push("sc_open_ignored");
   if (doc.device !== undefined && !core.DEVICES[doc.device]) notes.push("device_ignored");
-  return { doc, libs, roots, notes };
+  return { doc, libs, roots, loose, notes };
 }
 
 // ---------------- import: plans ----------------
 
-interface Plan { id: string; at: number; doc: any; libs: LibRec[]; roots: RootRec[]; notes: string[]; }
+interface Plan { id: string; at: number; doc: any; libs: LibRec[]; roots: RootRec[]; loose: Record<string, FileRec>; notes: string[]; }
 const PLANS = new Map<string, Plan>();
 const PLAN_TTL = 2 * 60 * 60 * 1000;
 function keepPlan(p: Plan): void {
@@ -369,7 +379,7 @@ const libTitle = (l: LibRec) => l.playlist?.title || (l.folders[0] ? hintBase(l.
 
 /** the pins, known files and per-file records that live under one root of a v2 file, as
  *  keys relative to that root */
-function rootWants(p: { libs: LibRec[]; roots: RootRec[] }, ri: number): { pins: string[]; known: string[]; files: string[] } {
+function rootWants(p: Pick<Plan, "libs" | "roots" | "loose">, ri: number): { pins: string[]; known: string[]; files: string[] } {
   const pre = "@" + ri;
   const strip = (k: string) => k.startsWith(pre + "/") ? k.slice(pre.length + 1) : "";
   const pins: string[] = [], files: string[] = [];
@@ -377,13 +387,14 @@ function rootWants(p: { libs: LibRec[]; roots: RootRec[] }, ri: number): { pins:
     for (const t of Object.values(l.tracks)) { const r = t.file && strip(t.file); if (r) pins.push(r); }
     for (const k of Object.keys(l.files)) { const r = strip(k); if (r) files.push(r); }
   }
+  for (const k of Object.keys(p.loose)) { const r = strip(k); if (r) files.push(r); }
   return { pins, known: p.roots[ri].file_names || [], files };
 }
 
 /** POST /api/config/import/plan: the file read and checked, nothing written. */
 export function plan(text: string): any {
-  const { doc, libs, roots, notes } = readConfig(text);
-  const p: Plan = { id: crypto.randomBytes(18).toString("hex"), at: Date.now(), doc, libs, roots, notes };
+  const { doc, libs, roots, loose, notes } = readConfig(text);
+  const p: Plan = { id: crypto.randomBytes(18).toString("hex"), at: Date.now(), doc, libs, roots, loose, notes };
   keepPlan(p);
   const S = core.STATE;
   const same = doc.source?.platform === process.platform;
@@ -499,7 +510,7 @@ function matchFolder(l: LibRec, fi: number, dir: string): FolderMatch {
 const matchOut = (r: FolderMatch) => { const { map, ...rest } = r; return rest; };
 
 /** Match one v2 root's keys to the files in `dir` (names only, any depth). */
-function matchRoot(p: { libs: LibRec[]; roots: RootRec[] }, ri: number, dir: string): FolderMatch {
+function matchRoot(p: Pick<Plan, "libs" | "roots" | "loose">, ri: number, dir: string): FolderMatch {
   const w = rootWants(p, ri);
   const disk = core.listAudioKeys(dir, true);
   const m = core.matchKeys([...w.pins, ...w.known, ...w.files], disk);
@@ -805,6 +816,14 @@ async function applyV2(p: Plan, data: any): Promise<any> {
                         backups: [], machine_used: false, notes: [...p.notes] };
   const put = <T>(map: Record<string, T>, k: string, v: T) => { if (!(k in map)) map[k] = v; };
   const pinTaken = new Set<string>();
+  const keepFiles = (files: Record<string, FileRec>, rep: { edits: number; found: number; dropped: number }) => {
+    for (const [k, f] of Object.entries(files)) {
+      const a = abs(k);
+      if (!a) { rep.dropped++; continue; }
+      if (f.edit) { put(next.edits, "x:" + a, f.edit); rep.edits++; }
+      if (f.found) { if (matched(k) || dormant) { put(next.found, "x:" + a, f.found); rep.found++; } else rep.dropped++; }
+    }
+  };
   p.libs.forEach((l, li) => {
     const lib: Library = { id: newId(), uid: l.uid, dir: "", url: l.url, playlist: l.playlist,
                            seen_mark: l.seen_mark, acq_init: l.acq_init };
@@ -829,12 +848,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
       if (t.na) put(next.na, tid, t.na);
       if (t.acquired !== undefined) next.acquired[`${lib.id}:${tid}`] = t.acquired;
     }
-    for (const [k, f] of Object.entries(l.files)) {
-      const a = abs(k);
-      if (!a) { rep.dropped++; continue; }
-      if (f.edit) { put(next.edits, "x:" + a, f.edit); rep.edits++; }
-      if (f.found) { if (matched(k) || dormant) { put(next.found, "x:" + a, f.found); rep.found++; } else rep.dropped++; }
-    }
+    keepFiles(l.files, rep);
     next.libraries.push(lib);
     report.libraries.push(rep);
   });
@@ -843,6 +857,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
     if (t.edit) put(next.edits, tid, t.edit);
     if (t.na) put(next.na, tid, t.na);
   }
+  keepFiles(p.loose, { edits: 0, found: 0, dropped: 0 });
   // the probe cache of this computer, for files under the chosen roots
   for (const [k, v] of Object.entries(S.dur_cache)) if (all.some((d) => sameOrInside(k, d))) next.dur_cache[k] = v;
   next.active = next.libraries.length ? next.libraries[Math.min(Math.max(0, Number(p.doc.active) || 0), next.libraries.length - 1)].id : null;

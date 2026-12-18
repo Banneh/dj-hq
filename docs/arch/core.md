@@ -36,6 +36,22 @@ was emptied, and stays so), `AppState` (all maps documented inline: `assigned`, 
 Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
 history keys `"t:" + id` / `"f:" + file name`. File keys/names are absolute paths since the collection
 model (`libPath` still resolves old relative keys via `legacyLibPath`).
+
+**Playlists and the whole collection.** A state may have no playlist at all, and the whole collection can be
+open while there are some (`STATE.active === ALL_ID`, `"_all"`): `collectionScope()`, where `activeLib()` is
+null. `requireLib()` then throws `scope_playlist` and code that only needs a place for records uses
+`workLib()` (`looseLib()` there). Runs over every file (tag, convert, AIFF, rename) work only on the files
+the request names (`namedFiles`, else `scope_files`). `view.scope` says which of the two the page got. No
+action removes the last playlist, and sync never takes "no playlists here" as a removal (`reconcileDoc`).
+A configuration without playlists carries its per-file records in `orphans.files`.
+
+**Track ids and sources.** `Library.source` says where a playlist comes from; absent means SoundCloud, and
+`fetchPlaylist` refuses any other. A bare numeric track id is a SoundCloud id. Another source keys its tracks
+`"<source>:<id>"`, and existing keys never change. Worked example, a Tidal track 12345 next to the
+SoundCloud track 12345: the SoundCloud one stays `"12345"` in `assigned`, `overrides`, `na` …; the Tidal
+one is `"tidal:12345"`, its arrival time `acquired["lib2:tidal:12345"]` (the playlist's id ends at the first
+colon) and its history key `"t:tidal:12345"`. A second source has to widen what accepts digits only today
+(`TID` in `src/doccheck.ts`, and what SoundCloud is asked about).
 - `STATE` (exported `let`), `DATA_DIR` (`dataDir()`), `init(dataDir, canPick, canReveal)` → `store.open`
   → `migrateToCollection()` (one-time: library folders → collection roots) → `ensureUids` → `migrateKeyPrefs`.
 - `saveState()` → `store.save(STATE)` (diffs rows; no-op while `SAVE_BLOCKED`). `replaceState` (import),

@@ -386,7 +386,7 @@ const PREF_OK: Record<string, (v: any) => boolean> = {
 const KEY_ID_RE = /^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/;
 const TRACK_FIELDS = ["pin", "rejected", "match_ok", "override", "edit", "na", "dl_dead", "bandcamp", "sc_card"];
 const FILE_FIELDS = ["hint", "found", "no_sc", "edit", "cues", "grid"];
-const PLAYLIST_FIELDS = ["url", "snapshot", "seen_mark", "target"];
+const PLAYLIST_FIELDS = ["url", "source", "snapshot", "seen_mark", "target"];
 
 // ---------------- records: where a document is cut ----------------
 
@@ -599,6 +599,7 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
     const asThere = !ctx.includePrivateLinks && keepBase && sameAddress(l.url, baseUrl);
     // only SoundCloud's links travel (another computer fetches them)
     const d: Record<string, unknown> = { url: asThere || (short && keepBase) ? baseUrl : short ? "" : scLinkOut(scrub(l.url || "")) };
+    if (l.source) d.source = l.source;
     if (l.playlist) {
       const pl: any = cut(l.playlist);
       if (isStr(pl.url)) pl.url = scLinkOut(pl.url);
@@ -1134,7 +1135,8 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
           if (c.has) { const v: any = c.value; lib.playlist = keepSecrets(clone(v.playlist), lib.playlist); lib.snap_at = v.at || 0; }
           else { lib.playlist = null; delete lib.snap_at; }
           ok(c);
-        } else if (p[0] === "seen_mark") { if (c.has) lib.seen_mark = c.value as number; else delete lib.seen_mark; ok(c); }
+        } else if (p[0] === "source") { if (c.has) lib.source = c.value as Library["source"]; else delete lib.source; ok(c); }
+        else if (p[0] === "seen_mark") { if (c.has) lib.seen_mark = c.value as number; else delete lib.seen_mark; ok(c); }
         else if (p[0] === "target") {
           if (c.has) lib.target = resolveDir(c.value as string, env.roots, env.isDir || (() => false), env.platform)!;
           else delete lib.target;
@@ -1212,6 +1214,7 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
  *  hasn't got). */
 function libraryFrom(id: string, uid: string, d: Record<string, any>, env: ApplyEnv): Library {
   const lib: Library = { id, uid, dir: "", url: isStr(d.url) ? d.url : "", playlist: null };
+  if (isStr(d.source)) lib.source = d.source as Library["source"];
   if (isObj(d.snapshot)) { lib.playlist = clone(d.snapshot.playlist) ?? null; if (isNum(d.snapshot.at)) lib.snap_at = d.snapshot.at; }
   if (isNum(d.seen_mark)) lib.seen_mark = d.seen_mark;
   if (isStr(d.target)) { const t = resolveDir(d.target, env.roots, env.isDir || (() => false), env.platform); if (t) lib.target = t; }
@@ -1427,6 +1430,7 @@ export function unjoinLate(st: AppState, records: JoinRecord[], docs: (uid: stri
       st.acquired = acquired;
     } else ids = core.newLibIds(st, r.key);
     const back: Library = { dir: "", ...ids, uid: r.gone, url: kept.url, playlist: clone(kept.playlist) };
+    if (kept.source !== undefined) back.source = kept.source;
     if (kept.snap_at !== undefined) back.snap_at = kept.snap_at;
     if (kept.seen_mark !== undefined) back.seen_mark = kept.seen_mark;
     if (kept.target !== undefined) back.target = kept.target;
@@ -1498,6 +1502,7 @@ export function validateDoc(doc: string, data: unknown): void {
       if (d.move_target !== undefined && !pathKeyOk(d.move_target)) throw bad("move_target");
     } else if (kind === "playlist") {
       if (d.url !== undefined && (!isStr(d.url) || !scLinkOk(d.url) || /[\s'"`<>\\]/.test(d.url))) throw bad("url");
+      if (d.source !== undefined && !isStr(d.source)) throw bad("source");
       if (d.snapshot !== undefined) {
         if (!isObj(d.snapshot) || !isNum(d.snapshot.at)) throw bad("snapshot");
         checkPlaylist(d.snapshot.playlist, "snapshot.playlist");
@@ -1634,6 +1639,11 @@ export function reconcileDoc(i: ReconcileIn): ReconcileOut {
   let carry = i.carry && i.env.moved
     ? new Map([...i.carry].filter(([k]) => { const fk = recordFileKey(i.doc, pathOf(k)); return !fk || !i.env.moved!(fk); }))
     : i.carry;
+  // a computer without a single playlist never takes one out of the index (a playlist can't be
+  // removed down to none: an imported configuration without playlists is what leaves it so): the
+  // index reads as never synced here, and the folder's playlists come back
+  if (bf && !i.st.libraries.length && docKind(i.doc) === "collection")
+    bf = new Map([...bf].filter(([k]) => pathOf(k)[0] !== "playlists"));
   // joined playlists (joinSame): in the index, the base of a uid that gave way and of one taken over
   // is what the folder has, so the first reads as deleted here (and leaves the index) and the second
   // asks nothing about its place; the playlist document of one taken over, never synced here, starts

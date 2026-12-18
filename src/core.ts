@@ -135,6 +135,8 @@ export interface Library {
    *  folders). They are kept as written for rollback and for resolving old backups, and are
    *  no longer read anywhere else: the collection's roots say what is scanned. */
   id: string; dir: string; url: string; playlist: Playlist | null;
+  /** where the playlist comes from; absent: SoundCloud (identifier rule: docs/arch/core.md) */
+  source?: "soundcloud";
   /** the playlist's own move target (opt-in): downloads moved in this playlist's context go here */
   target?: string;
   /** legacy: further folders that belonged to this library before the collection */
@@ -1173,6 +1175,8 @@ async function fetchLikeIds(userId: number): Promise<{ ids: number[]; complete: 
  *  its row, marked `gone` (lostRows). `unreadable`: how many other tracks SoundCloud would not hand out
  *  (blocked, or private and not shared with the link); `gone`: how many vanished since the last read. */
 export async function fetchPlaylist(lib: Library): Promise<{ unreadable: number; gone: number }> {
+  // a playlist of another source (a newer DJ HQ's) isn't read from SoundCloud
+  if (lib.source && lib.source !== "soundcloud") throw appError("bad_request", "this playlist can't be read by this version of DJ HQ");
   if (!lib.url) throw linkMissing();
   await healLibUrl(lib).catch(() => {});   // the read below follows a short link on its own
   const r = await readPlaylist(lib.url, lib.playlist);
