@@ -553,6 +553,28 @@ test("a download record from 3.x (no snapshot of the track) is resolved when it 
   assert.deepStrictEqual(core.STATE.dl_origin[at], { track: 999, url: songUrl(999), at: 1 }, "the origin moved with the file");
 });
 
+test("a 3.x download moved into the collection before the likes were read counts as the track's file", async () => {
+  outside = soundcloud;
+  await post("/api/sc/likes", { force: true });   // 103 is not liked yet
+  const f = path.join(INBOX, "zzz qqq old.wav");
+  fs.copyFileSync(audioFile(), f);
+  (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: 103, url: songUrl(103), at: 1 };
+  core.collDirty();
+  const v = await post("/api/inbox-move", { file: "zzz qqq old.wav" });
+  const at = v.move_report && v.move_report.key;
+  assert.ok(at && fs.existsSync(at), JSON.stringify(v.move_report || v).slice(0, 300));
+  assert.ok(!core.STATE.found["x:" + at], "no found record: the track was not known when the file moved in");
+  outside = (url, init) => url.hostname === "api-v2.soundcloud.com" && url.pathname === "/users/7/likes"
+    ? { collection: [101, 102, 103].map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(url, init);
+  try {
+    const likes = await post("/api/sc/likes", { force: true });
+    const row = likes.tracks.find((t) => t.id === 103);
+    assert.ok(row && row.have, "103 shows as have: " + JSON.stringify(likes.tracks.map((t) => [t.id, !!t.have])));
+    assert.strictEqual(row.have.path, at);
+  } finally { outside = soundcloud; }
+  await post("/api/sc/likes", { force: true });
+});
+
 test("the new error codes have their text in English and Polish, sc_disabled right after last_library", () => {
   const want = {
     en: { sc_disabled: "SoundCloud is turned off in Settings", scope_files: "pick files or a folder first", scope_playlist: "this works on a playlist: pick one in the sidebar" },

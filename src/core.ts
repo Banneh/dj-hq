@@ -1926,10 +1926,16 @@ const fileHave = (f: LocalFile, score: number | null = null): CollHave =>
 function collectionHave(tracks: PlTrack[], files: LocalFile[], used: Set<string>, have: Map<number, CollHave>, min = MATCH_MIN): void {
   const ids = new Set(tracks.map((t) => t.id));
   const loose: LocalFile[] = [];
+  const origin = STATE.dl_origin || {};
   for (const f of files) {
     if (used.has(f.path)) continue;
     const fnd = STATE.found["x:" + f.path];
-    if (fnd && ids.has(fnd.id)) { if (!have.has(fnd.id)) have.set(fnd.id, fileHave(f)); }
+    // a file that came in as the download of a track (its record is kept while the file is in the
+    // collection) is that track's file too, as a found record says: one from 3.x has no found record
+    const k = dlOriginKey(origin, f.path);
+    const dl = k === undefined ? undefined : origin[k].track;
+    const id = fnd && ids.has(fnd.id) ? fnd.id : dl !== undefined && ids.has(dl) ? dl : null;
+    if (id !== null) { if (!have.has(id)) have.set(id, fileHave(f)); }
     else loose.push(f);
   }
   const tnames = trackMatchNames(tracks);
