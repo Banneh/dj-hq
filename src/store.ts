@@ -641,7 +641,7 @@ export const thisHost = (): HostInfo => ({ hostname: os.hostname(), platform: pr
 
 let HW: string | undefined;
 /** A hash of the id the OS keeps for this computer: macOS IOPlatformUUID (the hardware's),
- *  Windows MachineGuid (the installation's), Linux /etc/machine-id; "" when it can't be read.
+ *  Windows MachineGuid (the installation's); "" when it can't be read (or on another system).
  *  Read once per run; only the hash is kept (in djhq.db's meta, never in the sync folder).
  *  DJHQ_MACHINE_HW stands in for it in tests (not in a packaged app). */
 export function hardwareKey(): string {
@@ -656,11 +656,6 @@ export function hardwareKey(): string {
     else if (process.platform === "win32") {
       const reg = path.join(process.env.SystemRoot || process.env.windir || "C:\\Windows", "System32", "reg.exe");
       raw = /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(run(reg, ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid", "/reg:64"]))?.[1] || "";
-    } else {
-      for (const f of ["/etc/machine-id", "/var/lib/dbus/machine-id"]) {
-        try { raw = fs.readFileSync(f, "utf8").trim(); } catch { raw = ""; }
-        if (raw) break;
-      }
     }
   } catch { raw = ""; }
   raw = raw.trim().toLowerCase();

@@ -446,7 +446,7 @@ testAsync("Write tags keeps the number of 10-FEET; Keep and a hand edit settle i
   assert.deepStrictEqual([row.artist, row.name_why, row.check_name, row.tagged], ["10-FEET", "file-name", false, true]);
 });
 
-// does this volume keep "a.wav" and "A.wav" apart (Linux; macOS and Windows as installed don't)
+// does this volume keep "a.wav" and "A.wav" apart (a case-sensitive one does; macOS and Windows as installed don't)
 const caseCounts = () => {
   const p = path.join(tmp, "Case.probe");
   fs.writeFileSync(p, "");

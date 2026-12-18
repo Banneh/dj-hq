@@ -372,17 +372,11 @@ test("cloudroots: Windows drive letters one at a time; a letter that doesn't ans
   assert.ok(most <= 3, "at most one drive letter (and its hung ones) at a time: " + most);
   C.forgetHungDrives();
 });
-test("cloudroots: Linux defaults and Insync accounts; DJHQ_CLOUD_ROOTS only when not packaged", async () => {
-  const f = memFs({
-    "/home/jan/.dropbox/info.json": JSON.stringify({ personal: { path: "/home/jan/Dropbox" } }), "/home/jan/Dropbox": dirE,
-    "/home/jan/Insync/jan@example.com/Google Drive": dirE, "/home/jan/Insync/jan@example.com/OneDrive": dirE, "/home/jan/Nextcloud": dirE,
-  });
-  const list = await C.candidates({ platform: "linux", home: "/home/jan", env: {}, fs: f });
-  assert.deepStrictEqual(short(list), ["dropbox /home/jan/Dropbox", "gdrive /home/jan/Insync/jan@example.com/Google Drive",
-    "nextcloud /home/jan/Nextcloud", "onedrive /home/jan/Insync/jan@example.com/OneDrive"]);
+test("cloudroots: DJHQ_CLOUD_ROOTS only when not packaged", async () => {
   const env = { DJHQ_CLOUD_ROOTS: JSON.stringify([{ provider: "gdrive", path: "/tmp/fake-drive" }]) };
-  assert.deepStrictEqual(short(await C.candidates({ platform: "linux", home: "/home/jan", env, fs: f, packaged: false })), ["gdrive /tmp/fake-drive"]);
-  assert.strictEqual((await C.candidates({ platform: "linux", home: "/home/jan", env, fs: f })).length, 4, "a packaged app ignores it");
+  const at = { platform: "darwin", home: "/Users/jan", env, fs: macFs() };
+  assert.deepStrictEqual(short(await C.candidates({ ...at, packaged: false })), ["gdrive /tmp/fake-drive"]);
+  assert.strictEqual((await C.candidates(at)).length, 7, "a packaged app ignores it");
 });
 test("cloudroots: a music folder's cloud place proposes its path on another OS", async () => {
   const mac = await C.candidates({ platform: "darwin", home: "/Users/jan", env: {}, fs: macFs() });
@@ -416,7 +410,6 @@ test("cloudroots: where the sync folder may go (music in the cloud is fine, besi
   assert.strictEqual(code("/Users/jan/drive/music/Sets/DJ HQ Sync"), "sync_folder_in_collection", "case doesn't hide it on a Mac");
   assert.strictEqual(code("/Users/jan"), "sync_folder_data_dir");
   assert.strictEqual(code("/Users/jan/Library/Application Support/DJ HQ/sync"), "sync_folder_data_dir");
-  assert.strictEqual(code("/run/user/1000/gvfs/google-drive:host=x/DJ HQ Sync", { ...o, platform: "linux" }), "sync_folder_gvfs");
   assert.strictEqual(code("C:\\", { ...o, platform: "win32" }), "sync_folder_root");
   assert.strictEqual(code("/Users/jan/Drive/DJ HQ Sync", { ...o, dataDir: "/Users/jan/Drive/DJ HQ data" }), "ok:data_dir_in_cloud");
   assert.ok(C.dataDirInCloud("/Users/jan/Drive/x", cloud, "darwin") && !C.dataDirInCloud("/Users/jan/x", cloud, "darwin"));
@@ -3896,7 +3889,7 @@ test("the merge and the join plan list the music folders without blocking (async
     assert.strictEqual(syncCalls, 0);
   } finally { core.listAudioKeys = syncList; J.restore(); }
 });
-test("a save that changes nothing leaves sync quiet (every scan ends with one; on Linux every view scans): only a save that wrote something is a change to push", async () => {
+test("a save that changes nothing leaves sync quiet (every scan ends with one; while a folder can't be watched every view scans): only a save that wrote something is a change to push", async () => {
   const E = await lineageEngine("quiet-save", { 1001: "have" });
   try {
     const music = tmpDir("quiet-music");

@@ -182,7 +182,7 @@ test("conflict copies: number and computer names count only beside the original,
   assert.deepStrictEqual(find("dropbox", ["laptop-7"]), [["Kick-LAPTOP-7.wav", "machine_suffix", "LAPTOP-7"]]);
   assert.deepStrictEqual(find(null, ["laptop-7"]), [], "outside a cloud drive only the sure names");
 });
-test("conflict copies: names differing only in case are one file on macOS and Windows, two on Linux; Unicode forms are one", () => {
+test("conflict copies: names differing only in case are one file where case doesn't count (macOS, Windows), two on a case-sensitive volume; Unicode forms are one", () => {
   const names = ["track.mp3", "TRACK (1).MP3"];
   assert.deepStrictEqual(F.findConflictCopies(names, { provider: "gdrive", caseless: true }).map((c) => [c.name, c.original]), [["TRACK (1).MP3", "track.mp3"]]);
   assert.deepStrictEqual(F.findConflictCopies(names, { provider: "gdrive", caseless: false }), []);
@@ -846,17 +846,15 @@ test("moves: the records follow in this computer's spelling: a decomposed name (
   st.assigned[4004] = oldD;
   fs.renameSync(oldD, newD);   // the cloud client brings the other computer's rename
   const entries = [{ from: `@${RU1}/Bj\u00f6rk Old.wav`, to: `@${RU1}/Bj\u00f6rk New.wav`, kind: "rename", at: t, machine: MC, size: fs.statSync(newD).size }];
-  if (process.platform !== "linux") {
-    // where case doesn't count, the other computer's letters may differ from the ones here
-    const oldC = wav(path.join(R1, "kick old.wav"), 1, 450), newC = path.join(R1, "kick new.wav");
-    (st.no_sc || (st.no_sc = {}))["x:" + oldC] = true;
-    fs.renameSync(oldC, newC);
-    entries.push({ from: `@${RU1}/Kick Old.wav`, to: `@${RU1}/Kick New.wav`, kind: "rename", at: t + 1, machine: MC, size: fs.statSync(newC).size });
-  }
+  // where case doesn't count, the other computer's letters may differ from the ones here
+  const oldC = wav(path.join(R1, "kick old.wav"), 1, 450), newC = path.join(R1, "kick new.wav");
+  (st.no_sc || (st.no_sc = {}))["x:" + oldC] = true;
+  fs.renameSync(oldC, newC);
+  entries.push({ from: `@${RU1}/Kick Old.wav`, to: `@${RU1}/Kick New.wav`, kind: "rename", at: t + 1, machine: MC, size: fs.statSync(newC).size });
   assert.deepStrictEqual(syncmusic.applyRemoteMoves(entries), { applied: entries.length, deferred: 0, skipped: 0 });
   assert.ok(st.found["x:" + newD] && !st.found["x:" + oldD], "under the name the scan shows: " + Object.keys(st.found).join(" | "));
   assert.strictEqual(st.assigned[4004], newD);
-  if (process.platform !== "linux") assert.ok(st.no_sc["x:" + path.join(R1, "kick new.wav")] && !st.no_sc["x:" + path.join(R1, "Kick New.wav")]);
+  assert.ok(st.no_sc["x:" + path.join(R1, "kick new.wav")] && !st.no_sc["x:" + path.join(R1, "Kick New.wav")]);
 });
 test("moves: a file gone from a cloud music folder keeps its pin and marks a while (another computer's rename may be on its way; the journal then takes them along); forgotten after that, and at once without sync", async () => {
   await app();

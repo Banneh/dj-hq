@@ -23,7 +23,7 @@
   const R1 = 'a1a1a1a1a1a1a1a1', R2 = 'b2b2b2b2b2b2b2b2', R3 = 'c3c3c3c3c3c3c3c3', R4 = 'd4d4d4d4d4d4d4d4';
   const SELF = { id: '6f1c2a4e-9b3d-4c5e-8f7a-1b2c3d4e5f60', name: 'MacBook Air', platform: 'darwin' };
   const STUDIO = { id: '0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d', name: 'Studio PC', platform: 'win32' };
-  const LAPTOP = { id: '5e4d3c2b-1a09-4f8e-8d7c-6b5a49382716', name: 'Laptop', platform: 'linux' };
+  const LAPTOP = { id: '5e4d3c2b-1a09-4f8e-8d7c-6b5a49382716', name: 'Laptop', platform: 'darwin' };
   const clone = v => v === undefined ? v : JSON.parse(JSON.stringify(v));
 
   /** the fixture's world: where the cloud drives are on this computer, what the folder holds */
@@ -37,7 +37,7 @@
       plan: {
         roots: [
           { uid: R1, label: 'Trance', others: [{ machine_name: 'Studio PC', path: 'D:\\Music\\Trance' }], proposed_path: home + '/Music/Trance', match_count: 9 },
-          { uid: R3, label: 'Techno', others: [{ machine_name: 'Studio PC', path: 'D:\\Music\\Techno' }, { machine_name: 'Laptop', path: '/home/dj/Music/Techno' }], proposed_path: null, match_count: 0 },
+          { uid: R3, label: 'Techno', others: [{ machine_name: 'Studio PC', path: 'D:\\Music\\Techno' }, { machine_name: 'Laptop', path: '/Users/dj/Music/Techno' }], proposed_path: null, match_count: 0 },
           { uid: R4, label: 'Vinyl rips', others: [{ machine_name: 'Studio PC', path: 'G:\\My Drive\\Vinyl rips', cloud: { provider: 'gdrive', rel: 'Vinyl rips' } }],
             proposed_path: gdrive + '/Vinyl rips', match_count: 41 },
         ],

@@ -301,7 +301,6 @@ I18N.add('en', 'sync', {
     dropbox: {
       mac: 'In Finder, right-click the folder and choose <b>Make available offline</b>.',
       win: 'In File Explorer, right-click the folder and choose <b>Make available offline</b>.',
-      linux: 'Dropbox on Linux keeps every file on the computer: nothing to do.',
       any: 'Right-click the folder and choose <b>Make available offline</b>.',
     },
     icloud: {

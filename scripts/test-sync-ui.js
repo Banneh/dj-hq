@@ -79,7 +79,7 @@ function page(lang, { platform = 'darwin' } = {}) {
   };
   const ctx = {
     document, localStorage: storage, sessionStorage: storage, console, URL,
-    navigator: { language: lang, languages: [lang], platform: platform === 'win32' ? 'Win32' : platform === 'linux' ? 'Linux x86_64' : 'MacIntel', userAgent: 'node' },
+    navigator: { language: lang, languages: [lang], platform: platform === 'win32' ? 'Win32' : 'MacIntel', userAgent: 'node' },
     location: { search: '', href: 'http://127.0.0.1:1/', hostname: '127.0.0.1', reload() {} },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: f => setTimeout(f, 0),
@@ -258,7 +258,7 @@ test('the sync strings: plural forms, allowed tags, typography', () => {
     }
   }
   // every error code the sync can answer has words in both languages (engine: src/sync*.ts, cloudroots.ts, store.ts)
-  const codes = ['sync_invalid', 'sync_timeout', 'sync_folder_none', 'sync_folder_root', 'sync_folder_gvfs', 'sync_folder_data_dir',
+  const codes = ['sync_invalid', 'sync_timeout', 'sync_folder_none', 'sync_folder_root', 'sync_folder_data_dir',
     'sync_folder_in_collection', 'sync_folder_has_profile', 'sync_has_profile', 'sync_write_check', 'sync_move_out_missing',
     'sync_move_out_not_downloaded', 'sync_move_out_partial', 'sync_move_out_newer', 'sync_move_out_foreign', 'sync_move_out_error',
     'sync_locked', 'store_closed',
@@ -311,7 +311,7 @@ test('the card: off, on with other computers, alone, each state', () => {
   P.fixture('synced');
   h = checkHtml(P.run('syncCardInner()'), 'synced', 'en');
   assert.ok(/Up to date/.test(h) && /Last successful sync: 2 minutes ago/.test(h) && /This computer: MacBook Air/.test(h), h);
-  assert.ok(/Also used on/.test(h) && /Studio PC/.test(h) && /Windows · 3 minutes ago/.test(h) && /Laptop/.test(h) && /Linux · 2 days ago/.test(h), h);
+  assert.ok(/Also used on/.test(h) && /Studio PC/.test(h) && /Windows · 3 minutes ago/.test(h) && /Laptop/.test(h) && /macOS · 2 days ago/.test(h), h);
   assert.ok(/DJ HQ 3\.5\.2/.test(h) && !/DJ HQ 3\.6\.0/.test(h), 'only an older or newer app version is shown');
   assert.ok(/Private playlist links are shared/.test(h) && /Sync now/.test(h) && /Stop syncing…/.test(h) && /Show in folder/.test(h));
   assert.ok(/~\/Library\/CloudStorage\/GoogleDrive-you@example\.com\/My Drive\/DJ HQ Sync/.test(h) && /Google Drive/.test(h));
@@ -343,7 +343,7 @@ test('the card in Polish: plurals and relative times', () => {
   const P = page('pl');
   P.fixture('synced');
   const h = seen(P.run('syncCardInner()')).text;
-  assert.ok(/Ostatnia udana synchronizacja: 2 minuty temu/.test(h) && /Windows · 3 minuty temu/.test(h) && /Linux · (2 dni temu|przedwczoraj)/.test(h), h);
+  assert.ok(/Ostatnia udana synchronizacja: 2 minuty temu/.test(h) && /Windows · 3 minuty temu/.test(h) && /macOS · (2 dni temu|przedwczoraj)/.test(h), h);
   P.fixture('conflicts');
   assert.ok(/Przejrzyj 5 różnic/.test(P.run('syncCardInner()')));
   P.fixture('dormant');
@@ -447,7 +447,7 @@ test('the Collection parts: folders not here, files only in the cloud, conflict 
 });
 
 test('the keep-offline help: every drive on every system', () => {
-  for (const lang of ['en', 'pl']) for (const platform of ['darwin', 'win32', 'linux']) {
+  for (const lang of ['en', 'pl']) for (const platform of ['darwin', 'win32']) {
     const P = page(lang, { platform });
     for (const prov of ['gdrive', 'gdrive-shared', 'dropbox', 'icloud', 'onedrive', 'box', 'nextcloud', '']) {
       const h = checkHtml(P.run(`syncKeepSteps(${JSON.stringify(prov)})`), `keep ${prov} ${platform}`, lang);
@@ -456,7 +456,6 @@ test('the keep-offline help: every drive on every system', () => {
     const mac = P.run(`syncKeepSteps('icloud')`);
     if (platform === 'darwin') assert.ok(lang === 'en' ? /Keep Downloaded/.test(mac) : /Zachowaj pobrane/.test(mac));
     if (platform === 'win32') assert.ok(/File Explorer|Eksploratorze/.test(P.run(`syncKeepSteps('onedrive')`)));
-    if (platform === 'linux') assert.ok(/nothing to do|nie trzeba nic robić/.test(P.run(`syncKeepSteps('dropbox')`)));
   }
 });
 

@@ -1,14 +1,13 @@
 /** Watches the collection's roots so the in-memory index (core.scanCollection) stays fresh
  *  without a walk on every view: while every root is watched, a view reuses the index and a
  *  change under any root only marks it dirty for the next scan. Watching is an optimisation,
- *  never a source of truth: whenever a root cannot be watched (an unplugged drive, a platform
- *  without recursive fs.watch), core is told and every view scans as before. A sync pass runs
- *  at start, after every collection change (the server calls sync()) and on a slow interval,
- *  so roots that appear, disappear or remount are picked up by themselves. */
+ *  never a source of truth: whenever a root cannot be watched (an unplugged drive), core is
+ *  told and every view scans as before. A sync pass runs at start, after every collection
+ *  change (the server calls sync()) and on a slow interval, so roots that appear, disappear
+ *  or remount are picked up by themselves. */
 import * as fs from "fs";
 import * as core from "./core";
 
-const RECURSIVE_OK = process.platform === "darwin" || process.platform === "win32";
 const SYNC_MS = 15000;
 
 const watchers = new Map<string, fs.FSWatcher>();
@@ -24,12 +23,11 @@ function closeOne(dir: string): void {
 export function sync(): void {
   const want = new Map(core.collRoots().map((r) => [r.path, !!r.subfolders]));
   for (const dir of [...watchers.keys()]) if (!want.has(dir)) closeOne(dir);
-  let all = RECURSIVE_OK;
+  let all = true;
   for (const [dir, subfolders] of want) {
     if (watchers.has(dir)) continue;
-    if (!RECURSIVE_OK && subfolders) { all = false; continue; }   // Linux: no recursive fs.watch
     try {
-      const w = fs.watch(dir, { recursive: RECURSIVE_OK && subfolders }, () => core.collDirty());
+      const w = fs.watch(dir, { recursive: subfolders }, () => core.collDirty());
       w.on("error", () => { closeOne(dir); core.setWatching(false); core.collDirty(); });
       watchers.set(dir, w);
     } catch {

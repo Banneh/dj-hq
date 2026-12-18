@@ -54,7 +54,7 @@ function toLoc(p: string): string {
   return "file://localhost" + (parts[0] === "" ? "" : "/") + parts.map(encSeg).join("/");
 }
 /** a path compared as the file systems DJ HQ runs on do (macOS and Windows: case-insensitive) */
-const fold = (p: string) => { const n = path.resolve(p).normalize("NFC"); return process.platform === "linux" ? n : n.toLowerCase(); };
+const fold = (p: string) => path.resolve(p).normalize("NFC").toLowerCase();
 const under = (p: string, dir: string) => { const a = fold(p), b = fold(dir); return a.startsWith(b.endsWith(path.sep) ? b : b + path.sep); };
 /** the part of `p` below `dir` (under(p, dir) holds), as `p` spells it: by path segments, so a
  *  folder name the export writes in another letter case or Unicode form than DJ HQ stored still
