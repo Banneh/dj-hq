@@ -163,8 +163,9 @@ module.exports = {
     loadError: failedState("The saved data could not be read: unexpected end of JSON input"),
     loadErrorPerm: failedState("EACCES: permission denied, open 'data/state.json'"),
   },
-  // the tour and the theme menu save a preference: the answer is made here, the sandbox is not written
-  routes: { "POST /api/prefs": () => ({ json: {} }) },
+  // the tour and the theme menu save a preference: the answer is made here, the sandbox is not written; the first draw
+  // with SoundCloud on tells its page Discover's keys (web/shortcuts.js kbTellOnce): never sent to SoundCloud
+  routes: { "POST /api/prefs": () => ({ json: {} }), "POST /api/sc/keys": () => ({ json: { ok: true } }) },
   async setupDocument(win) { await win.tick(61000); },
   states: [
     // ---- the wizard's welcome step (ONB-01) and its appearance menu (ONB-04)
