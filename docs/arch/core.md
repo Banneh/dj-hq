@@ -65,15 +65,12 @@ the new folder (`remapPaths`: the keys of `found`, `edits`, `no_sc`, `sc_look`, 
 `phrase_len` and `dl_origin`, the values of `assigned` and `match_ok`, `rejected`, the sets, each playlist's `dir` and
 `target`). A file path follows the file the import matched, not its old relative path, because the new folder may be
 laid out differently and another recording may sit at the old relative path: `applyV2` lists the remembered files
-(`rememberedFiles`, from the same lists `remapPaths` moves, plus the local paths of sync's aliases through
-`aliasPaths` / `setAliasPathsHook`), resolves each by the import's own match of the file's keys
+(`rememberedFiles`, from the same lists `remapPaths` moves), resolves each by the import's own match of the file's keys
 (`matches[i].map`) or by one more name match against the folder's unclaimed files (`movedFiles`) and hands the result
 to `remapPaths` as `RootMove.files`; a file with no match stays where it was (a folder path keeps the join).
-`rootsMoved(moves)` then tells the roots-moved hook (each `RootMove` carries the `uid` of the root before the import),
-which sync uses to move its aliases the same way (`Aliases.moveUnder(moves, roots)`, through the same `files`): a moved
-file that had no alias gets one from the key of its old path to the new path, so the shared key stays the one the folder
-has and no new key is made for a pin that did not resolve; an alias that now names its own natural key is dropped. The
-undo order is `undo()` first, then `rootsMoved` with the moves inverted, so the hook sees the roots the inverse leads to. `replaceState(next, true)` keeps the
+`rootsMoved(moves)` then tells the roots-moved hook, which sync uses to move its aliases the same way
+(`Aliases.moveUnder`, through the same `files`; the undo passes them inverted), so the shared key of a file stays the one
+the folder has and no new key is made for a pin that did not resolve. `replaceState(next, true)` keeps the
 `next.sets` given (the remapped copy) instead of the old state's. Records of this computer only that are not moved
 (`conversions`, `backups_of`, `loose_aiff_from`, `Library.aiff_from`) stay as they were.
 

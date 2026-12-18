@@ -151,48 +151,24 @@ export class Aliases {
   /** Roots moved to other folders of this computer (a configuration import): each remembered path inside a
    *  `from` (the longest wins) is the same relative path inside its `to`, under the same key. A move that names
    *  its `files` (old path to new path, as the import matched them) moves a file only through it: a path that is
-   *  not in it stays, so its key stays and no other is made for it (no guessed path).
-   *  With `roots` (this computer's roots after the move): an alias that now names the file's own natural key is
-   *  dropped, and a file of a move's `files` that has no alias and whose old natural key (under the move's `uid`
-   *  and `from`) is not the one of its new path gets an alias from the old key to the new path, so the key the
-   *  other computers know follows the file. Returns whether anything changed. */
-  moveUnder(moves: { from: string; to: string; files?: Map<string, string>; uid?: string }[], roots?: LocalRoot[]): boolean {
+   *  not in it stays, so its key stays and no other is made for it. Returns whether anything changed. */
+  moveUnder(moves: { from: string; to: string; files?: Map<string, string> }[]): boolean {
     const P = pathFor(this.platform);
     const list = [...moves].sort((a, b) => P.resolve(b.from).length - P.resolve(a.from).length);
     const files = list.map((m) => m.files ? new Map([...m.files].map(([a, b]) => [cmpPath(a, this.platform), b])) : null);
     const next: [string, string][] = [];
-    const natural: string[] = [];   // keys whose alias now names their own natural path
-    const had = new Set(this.byPath.keys());   // the paths that had an alias before this move
     for (const [key, p] of this.byKey) {
       for (const [i, m] of list.entries()) {
         const rel = relUnder(p, m.from, this.platform);
         if (rel === null) continue;
         const to = files[i] ? (files[i]!.get(cmpPath(p, this.platform)) ?? p) : rel ? P.join(m.to, ...rel.split("/")) : m.to;
-        if (cmpPath(to, this.platform) !== cmpPath(p, this.platform)) {
-          if (roots && pathKey(to, roots, this.platform) === key) natural.push(key);
-          else next.push([key, to]);
-        }
+        if (cmpPath(to, this.platform) !== cmpPath(p, this.platform)) next.push([key, to]);
         break;
       }
     }
-    let changed = next.length > 0 || natural.length > 0;
-    for (const key of natural) this.delete(key);
     for (const [key] of next) this.delete(key);
     for (const [key, p] of next) this.set(key, p);
-    if (roots) {
-      // a file with no alias keeps the key it had: the natural one of its old path
-      const fresh: [string, string][] = [];
-      for (const [i, m] of list.entries()) {
-        if (!m.uid || !files[i]) continue;
-        for (const [old, neu] of m.files!) {
-          if (had.has(cmpPath(old, this.platform))) continue;
-          const k = pathKey(old, [{ uid: m.uid, path: m.from }], this.platform);
-          if (k && k !== pathKey(neu, roots, this.platform)) fresh.push([k, neu]);
-        }
-      }
-      for (const [k, p] of fresh) { this.set(k, p); changed = true; }
-    }
-    return changed;
+    return next.length > 0;
   }
   toJSON(): Record<string, string> { return Object.fromEntries([...this.byKey.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)); }
   /** from toJSON (entries that aren't a file key and an absolute path are dropped) */

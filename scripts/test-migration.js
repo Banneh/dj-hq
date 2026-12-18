@@ -258,7 +258,7 @@ async function settle(w, what, extra = async () => true) {
 }
 const SCOPE = { settings: true, playlists: true, files: true };
 const enable = (w) => ok(w.servers.A, "/api/sync/enable", { folder: w.cloud.replica("A"), scope: SCOPE, private_links: "declined" });
-async function join(w, root, files = {}) {
+async function join(w, root) {
   const folder = w.cloud.replica("B");
   await waitFor("the folder on B", async () => {
     const c = await api(w.servers.B, "/api/sync/check", { folder });
@@ -268,7 +268,7 @@ async function join(w, root, files = {}) {
     const p = await api(w.servers.B, "/api/sync/join/plan", { folder });
     return p.http === 200 && p.roots.length && p;
   });
-  return ok(w.servers.B, "/api/sync/join/apply", { folder, roots: { [plan.roots[0].uid]: root }, files, scope: SCOPE,
+  return ok(w.servers.B, "/api/sync/join/apply", { folder, roots: { [plan.roots[0].uid]: root }, files: {}, scope: SCOPE,
                                                     private_links: "declined", bulk: "ask" });
 }
 const libUids = async (s) => (await raw(s)).libraries.map((l) => l.uid).sort();
@@ -470,49 +470,6 @@ async function main() {
       await formatIs310(w);
     } finally { await w.end(); }
   });
-
-  // an import moves every pinned file into a folder laid out differently: the shared key of each stays the folder's
-  const EXTRA = "Glass Lantern - Extra Tide";
-  const keepsKeys = async (withPlaylists) => {
-    // both computers keep their files at the root, so B knows A's keys by their own paths (no alias for them)
-    const tag = withPlaylists ? "u21p" : "u21";
-    const dirA = music(tag + "A"), dirB = music(tag + "B", [...NAMES, EXTRA]);
-    const w = await world(tag, { app: ROOT, data: dataDir(state310(dirA)) }, { app: ROOT, data: dataDir(stateEmpty(dirB)) });
-    try {
-      const { A, B } = w.servers;
-      await enable(w);
-      // B knows one file by a key of another place (an alias made when it joined)
-      const extraKey = "@" + U_ROOT + "/elsewhere/" + EXTRA + ".mp3";
-      await join(w, dirB, { [extraKey]: path.join(dirB, EXTRA + ".mp3") });
-      await settle(w, "B has the playlists and the pin", async () => (await libUids(B)).length === 2 && !!(await raw(B)).assigned["1001"]);
-      assert.strictEqual((await raw(B)).assigned["1001"], path.join(dirB, NAMES[0] + ".mp3"), "B's pin is its file at the root");
-      const aliases = (s) => JSON.parse(fs.readFileSync(path.join(s.data, "sync-base", "aliases.json"), "utf8"));
-      const pin0 = (await folderDoc(w, "A", "shared/tracks")).data.t["1001"].pin;
-      assert.ok(pin0, "the folder has the pin of 1001");
-      // on A another recording sits where B's file will be
-      const decoy = path.join(dirA, "moved", NAMES[0] + ".mp3");
-      fs.mkdirSync(path.dirname(decoy), { recursive: true });
-      const made = cp.spawnSync(ffmpeg, ["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=900:d=2", "-y", decoy]);
-      assert.strictEqual(made.status, 0, String(made.stderr));
-      const text = await (async () => {
-        const src = await start(ROOT, dataDir(withPlaylists ? state310(dirB) : stateEmpty(dirB)));
-        try { return await exported(src); } finally { await stop(src); }
-      })();
-      const dirB2 = music(tag + "B2", [...NAMES, EXTRA], "moved");
-      await importConfig(B, text, [dirB2], withPlaylists ? { confirm_replace: true } : {});
-      const fresh = (name) => path.join(dirB2, "moved", name + ".mp3");
-      assert.strictEqual((await raw(B)).assigned["1001"], fresh(NAMES[0]), "B's pin is the file in moved/");
-      const al = aliases(B);
-      assert.strictEqual(al["@" + U_ROOT + "/" + NAMES[0] + ".mp3"], fresh(NAMES[0]), "the key of the pinned file now names it in moved/");
-      assert.strictEqual(al[extraKey], fresh(EXTRA), "the alias made at joining follows its file");
-      await settle(w, "B's import is in the folder", async () => (await libUids(B)).length === 2);
-      assert.deepStrictEqual((await folderDoc(w, "A", "shared/tracks")).data.t["1001"].pin, pin0, "the folder still has the pin of 1001 under the same key");
-      assert.strictEqual((await raw(A)).assigned["1001"], path.join(dirA, NAMES[0] + ".mp3"), "A keeps the original recording for 1001, not the decoy");
-      await formatIs310(w);
-    } finally { await w.end(); }
-  };
-  await step("two computers: an import into a folder laid out differently keeps the shared key of every pinned file, without playlists (U21)", () => keepsKeys(false));
-  await step("two computers: an import into a folder laid out differently keeps the shared key of every pinned file, with playlists (U21)", () => keepsKeys(true));
 
   await step("a playlist the wizard removes stays on the other computer", async () => {
     const dirA = music("wizA"), dirB = music("wizB");

@@ -3984,9 +3984,8 @@ function moveRecords(trackIds: Set<number>, oldKey: string, newKey: string, oldP
 /** A folder of the collection that moved: every remembered path under `from` is under `to` now. `files` (old
  *  absolute file path to new absolute file path) says where the files of it went when the layout under `to`
  *  differs (a configuration import matches them by name): given, a file path moves only through it and one that
- *  is not in it stays where it was; folder paths (a playlist's `dir`, `target`) always follow the join. `uid`:
- *  the identity of this computer's root before the move (the shared key of a file under `from` names it). */
-export interface RootMove { from: string; to: string; files?: Map<string, string>; uid?: string; }
+ *  is not in it stays where it was; folder paths (a playlist's `dir`, `target`) always follow the join. */
+export interface RootMove { from: string; to: string; files?: Map<string, string>; }
 /** the file paths in the sets of a state (the bank, the slots and their alternatives, the transitions) */
 function setFilePaths(sets: Record<string, SetRec>): (string | null)[] {
   const out: (string | null)[] = [];
@@ -4057,15 +4056,6 @@ export function remapPaths(st: AppState, moves: RootMove[]): void {
     if (lib.dir) lib.dir = at(lib.dir);
     if (lib.target) lib.target = at(lib.target);
   }
-}
-/** The local paths of the shared keys this computer remembers as aliases (src/sync.ts sets the hook): a
- *  configuration import maps them through the same file match as the state's own paths. Never throws. */
-let ALIAS_PATHS_HOOK: (() => string[]) | null = null;
-export function setAliasPathsHook(fn: (() => string[]) | null): void { ALIAS_PATHS_HOOK = fn; }
-export function aliasPaths(): string[] {
-  if (!ALIAS_PATHS_HOOK) return [];
-  try { return ALIAS_PATHS_HOOK().filter((p) => typeof p === "string" && p && path.isAbsolute(p)); }
-  catch (e) { console.error("[alias paths]", e); return []; }
 }
 /** Told when roots moved to other folders (src/sync.ts moves the shared keys' local paths with them). Never throws. */
 let ROOTS_MOVED_HOOK: ((moves: RootMove[]) => void) | null = null;
