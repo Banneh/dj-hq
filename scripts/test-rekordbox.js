@@ -3207,6 +3207,160 @@ test("the rekordbox page has the same strings in English and Polish", () => {
   }
 });
 
+// ======================= finding rekordbox: a moved database, detect, music folders =======================
+
+/** the places of the two systems the tests stand in for; all file access is a map in memory */
+const SYSTEMS = {
+  mac: { platform: "darwin", home: "/Users/me", appData: "", sep: "/",
+    dflt: "/Users/me/Library/Pioneer/rekordbox/master.db",
+    options: "/Users/me/Library/Application Support/Pioneer/rekordboxAgent/storage/options.json",
+    file: "/Volumes/Ext/rb/master.db", dir: "/Volumes/Ext/rb" },
+  win: { platform: "win32", home: "C:\\Users\\me", appData: "C:\\Users\\me\\AppData\\Roaming", sep: "\\",
+    dflt: "C:\\Users\\me\\AppData\\Roaming\\Pioneer\\rekordbox\\master.db",
+    options: "C:\\Users\\me\\AppData\\Roaming\\Pioneer\\rekordboxAgent\\storage\\options.json",
+    file: "D:\\rb\\master.db", dir: "D:\\rb" },
+};
+/** `opts`: the text of the options file (null: there is none); `kinds`: path to "file" or "dir" */
+function envOf(sys, opts, kinds = {}) {
+  return { platform: sys.platform, home: sys.home, appData: sys.appData,
+    readFile: (p) => (p === sys.options ? opts : null),
+    kind: (p) => kinds[p] || null };
+}
+const optionsOf = (form, value) => JSON.stringify({ options: form === "array" ? [["other", "x"], ["db-path", value]] : { other: "x", "db-path": value } });
+
+test("without a usable options file rekordbox's database is in its default place", () => {
+  for (const [name, sys] of Object.entries(SYSTEMS)) {
+    const dflt = { path: sys.dflt, moved: false, defaultPath: sys.dflt };
+    const none = rb.resolveMasterDb(envOf(sys, null));
+    assert.deepStrictEqual(none, dflt, name + " no options file");
+    const cases = {
+      "a folder without master.db": [optionsOf("array", sys.dir), { [sys.dir]: "dir" }],
+      "a path that is not there": [optionsOf("array", sys.file), {}],
+      "a relative path": [optionsOf("array", "rb/master.db"), { "rb/master.db": "file" }],
+      "a number": [optionsOf("object", 7), {}],
+      "an empty value": [optionsOf("object", ""), {}],
+      "no db-path": [JSON.stringify({ options: [["other", "x"]] }), { [sys.file]: "file" }],
+      "no options": [JSON.stringify({ version: 1 }), { [sys.file]: "file" }],
+      "options that is a string": [JSON.stringify({ options: "db-path" }), { [sys.file]: "file" }],
+      "broken JSON": ["{ \"options\": [[\"db-path\", ", { [sys.file]: "file" }],
+      "an empty file": ["", { [sys.file]: "file" }],
+    };
+    for (const [why, [text, kinds]] of Object.entries(cases)) assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, text, kinds)), dflt, name + ": " + why);
+  }
+  assert.strictEqual(SYSTEMS.mac.dflt, "/Users/me/Library/Pioneer/rekordbox/master.db");
+  assert.strictEqual(SYSTEMS.win.dflt, "C:\\Users\\me\\AppData\\Roaming\\Pioneer\\rekordbox\\master.db");
+});
+
+test("db-path moves rekordbox's database: the file or its folder, in either form of the options", () => {
+  for (const [name, sys] of Object.entries(SYSTEMS)) {
+    for (const form of ["array", "object"]) {
+      const asFile = rb.resolveMasterDb(envOf(sys, optionsOf(form, sys.file), { [sys.file]: "file" }));
+      assert.deepStrictEqual(asFile, { path: sys.file, moved: true, defaultPath: sys.dflt }, `${name} ${form} file`);
+      const asDir = rb.resolveMasterDb(envOf(sys, optionsOf(form, sys.dir), { [sys.dir]: "dir", [sys.file]: "file" }));
+      assert.deepStrictEqual(asDir, { path: sys.file, moved: true, defaultPath: sys.dflt }, `${name} ${form} folder`);
+    }
+  }
+  // Windows takes forward slashes too
+  const win = SYSTEMS.win;
+  const slashed = rb.resolveMasterDb(envOf(win, optionsOf("array", "D:/rb/master.db"), { [win.file]: "file" }));
+  assert.deepStrictEqual(slashed, { path: win.file, moved: true, defaultPath: win.dflt });
+});
+
+test("a db-path that names the default place is not a moved database", () => {
+  const mac = SYSTEMS.mac, win = SYSTEMS.win;
+  assert.strictEqual(rb.resolveMasterDb(envOf(mac, optionsOf("array", mac.dflt), { [mac.dflt]: "file" })).moved, false);
+  const folder = "/Users/me/Library/Pioneer/rekordbox";
+  assert.deepStrictEqual(rb.resolveMasterDb(envOf(mac, optionsOf("array", folder), { [folder]: "dir", [mac.dflt]: "file" })), { path: mac.dflt, moved: false, defaultPath: mac.dflt });
+  const upper = win.dflt.toUpperCase();
+  const r = rb.resolveMasterDb(envOf(win, optionsOf("object", upper), { [upper]: "file" }));
+  assert.strictEqual(r.moved, false);
+  assert.strictEqual(r.path, upper);
+  assert.strictEqual(r.defaultPath, win.dflt);
+});
+
+test("with DJHQ_RB_DB set the database path is that file and nothing real is read", () => {
+  assert.strictEqual(rb.masterDbPath(), process.env.DJHQ_RB_DB);
+});
+
+/** proposeFolders over made-up paths: `gone` are folders that don't exist */
+const propose = (sys, paths, gone = []) => rb.proposeFolders(paths, { platform: sys.platform, home: sys.home, exists: (p) => !gone.includes(p) });
+
+test("folders to offer: tracks under the home's Music give that one folder with their sum", () => {
+  const mac = SYSTEMS.mac;
+  const got = propose(mac, ["/Users/me/Music/House/a.mp3", "/Users/me/Music/House/b.mp3", "/Users/me/Music/Techno/x/c.wav"]);
+  assert.deepStrictEqual(got, [{ path: "/Users/me/Music", files: 3 }]);
+  // one folder alone is that folder, however deep
+  assert.deepStrictEqual(propose(mac, ["/Users/me/Music/House/Deep/a.mp3", "/Users/me/Music/House/Deep/b.mp3"]), [{ path: "/Users/me/Music/House/Deep", files: 2 }]);
+  // empty and relative paths are skipped; a track right in the home is its own folder
+  assert.deepStrictEqual(propose(mac, ["", "rel/a.mp3", "/Users/me/a.mp3"]), [{ path: "/Users/me", files: 1 }]);
+  assert.deepStrictEqual(propose(mac, []), []);
+});
+
+test("folders to offer: an external drive on macOS and the drives of Windows", () => {
+  const mac = SYSTEMS.mac;
+  assert.deepStrictEqual(propose(mac, ["/Volumes/Ext/Music/A/a.mp3", "/Volumes/Ext/Music/B/b.mp3", "/Volumes/Ext/Other/c.mp3", "/Volumes/Two/x/d.mp3"]),
+    [{ path: "/Volumes/Ext/Music", files: 2 }, { path: "/Volumes/Ext/Other", files: 1 }, { path: "/Volumes/Two/x", files: 1 }]);
+  assert.deepStrictEqual(propose(mac, ["/Volumes/Ext/Music/A/a.mp3", "/Volumes/Ext/Music/B/b.mp3"]), [{ path: "/Volumes/Ext/Music", files: 2 }]);
+  assert.deepStrictEqual(propose(mac, ["/Music/A/a.mp3", "/Music/B/b.mp3", "/Other/c.mp3"]), [{ path: "/Music", files: 2 }, { path: "/Other", files: 1 }]);
+  const win = SYSTEMS.win;
+  assert.deepStrictEqual(propose(win, ["C:\\Users\\me\\Music\\A\\a.mp3", "C:\\Users\\me\\Music\\B\\b.mp3", "D:\\Music\\House\\c.mp3", "D:\\Music\\Techno\\d.mp3", "D:\\Music\\Techno\\e.mp3"]),
+    [{ path: "D:\\Music", files: 3 }, { path: "C:\\Users\\me\\Music", files: 2 }]);
+  assert.deepStrictEqual(propose(win, ["C:\\Users\\me\\Music\\A\\a.mp3", "D:\\Music\\House\\c.mp3"]),
+    [{ path: "C:\\Users\\me\\Music\\A", files: 1 }, { path: "D:\\Music\\House", files: 1 }]);
+});
+
+test("folders to offer: Windows paths in one group whatever the slashes and letter case", () => {
+  const win = SYSTEMS.win;
+  const got = propose(win, ["D:/Music/House/a.mp3", "d:\\music\\Techno\\b.mp3", "D:\\MUSIC\\House\\c.mp3"]);
+  assert.deepStrictEqual(got, [{ path: "D:\\Music", files: 3 }]);
+  // the casing of the first track of the group
+  assert.deepStrictEqual(propose(win, ["d:\\music\\house\\a.mp3", "D:\\Music\\House\\b.mp3"]), [{ path: "d:\\music\\house", files: 2 }]);
+  // a drive root alone
+  assert.deepStrictEqual(propose(win, ["E:\\a.mp3"]), [{ path: "E:\\", files: 1 }]);
+});
+
+test("folders to offer: a gone folder is not proposed; the biggest first; five at most", () => {
+  const mac = SYSTEMS.mac;
+  assert.deepStrictEqual(propose(mac, ["/Volumes/Ext/Music/a.mp3", "/Users/me/Music/b.mp3"], ["/Volumes/Ext/Music"]), [{ path: "/Users/me/Music", files: 1 }]);
+  assert.deepStrictEqual(propose(mac, ["/Users/me/Music/a.mp3"], ["/Users/me/Music"]), []);
+  // the same count: by path; then by count first
+  assert.deepStrictEqual(propose(mac, ["/Music/b.mp3", "/Zed/b.mp3", "/Alpha/b.mp3", "/Big/a.mp3", "/Big/b.mp3"]),
+    [{ path: "/Big", files: 2 }, { path: "/Alpha", files: 1 }, { path: "/Music", files: 1 }, { path: "/Zed", files: 1 }]);
+  const many = [];
+  for (let i = 1; i <= 8; i++) for (let j = 0; j < i; j++) many.push(`/Top${i}/t${j}.mp3`);
+  const five = propose(mac, many);
+  assert.deepStrictEqual(five.map((x) => [x.path, x.files]), [["/Top8", 8], ["/Top7", 7], ["/Top6", 6], ["/Top5", 5], ["/Top4", 4]]);
+});
+
+rbTest("detect: rekordbox 6 or 7 found with its music folders, rekordbox 5 alone, and no writes", async () => {
+  if (process.platform !== "darwin" && process.platform !== "win32") {
+    assert.deepStrictEqual(await rb.op({ op: "detect" }), { supported: false });
+    return;
+  }
+  opened();
+  const w = await world("detect");
+  const files = ["a.wav", "b.wav", "c.wav"].map((n) => w.file(n));
+  for (const f of files) tone(f);
+  masterDb(files);
+  const before = fs.readFileSync(dbFile);
+  const r = await rb.op({ op: "detect" });
+  assert.deepStrictEqual(r, { supported: true, driver: true, db_found: true, db_path: dbFile, db_moved: false, rb5: false, running: true,
+    folders: [{ path: w.music, files: 3 }] });
+  assert.ok(fs.readFileSync(dbFile).equals(before), "detect wrote to the database");
+  closed();
+  try { assert.strictEqual((await rb.op({ op: "detect" })).running, false); } finally { opened(); }
+  // only rekordbox 5: its library next to where the database would be
+  fs.renameSync(dbFile, dbFile + ".away");
+  const lib5 = path.join(path.dirname(dbFile), "datafile.edb");
+  try {
+    fs.writeFileSync(lib5, "x");
+    const five = await rb.op({ op: "detect" });
+    assert.deepStrictEqual(five, { supported: true, driver: true, db_found: false, db_path: dbFile, db_moved: false, rb5: true, running: false, folders: [] });
+  } finally { fs.rmSync(lib5, { force: true }); fs.renameSync(dbFile + ".away", dbFile); }
+  const none = await rb.op({ op: "detect" });
+  assert.strictEqual(none.rb5, false);
+});
+
 (async () => {
   let passed = 0, failed = 0;
   for (const [name, fn] of tests) {

@@ -3,8 +3,8 @@
 Verified at 2b572b2, 2026-12-06.
 
 master.db is SQLCipher-encrypted; driver `better-sqlite3-multiple-ciphers` loaded lazily (`loadDriver`,
-null if missing), key de-obfuscated by `dbKey()`. `masterDbPath()` (`DJHQ_RB_DB` override when
-unpackaged), `openDb(readonly)` (callers currently open read-write), `checkSchema` (djmdContent columns). Writes only while rekordbox isn't
+null if missing), key de-obfuscated by `dbKey()`. `masterDbPath()` (the default place, or the moved database
+below; `DJHQ_RB_DB` override when unpackaged), `openDb(readonly)` (callers currently open read-write), `checkSchema` (djmdContent columns). Writes only while rekordbox isn't
 running (`isRunning`), after `backupMaster()` once per session (`<data>/rekordbox-backups/`, keep 5; a sweep
 takes it only when `mightWrite`;
 `restoreBackup`). `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
@@ -15,6 +15,32 @@ row that says it already is left). All three find a row through `rowPath` (`path
 Windows forward slashes). `renamePaths` and `refreshRows` write nothing for a file that is not there: it is
 dropped, or kept in the queue (`away`) while its folder is missing too. `applyKey` (the four key pragmas) is exported for `openDb` and the tests;
 `DJHQ_TEST_RB_RUNNING` (yes|no|unknown, unpackaged only) stands in for the process check.
+
+Finding the database (`resolveMasterDb`, pure: files are read through the `env` it gets, and it uses `path.win32`
+when `env.platform` is `win32`, so the suite tests Windows on any OS). The default place is
+`~/Library/Pioneer/rekordbox/master.db` (macOS and any other platform) or `%APPDATA%\Pioneer\rekordbox\master.db`.
+`db-path` in rekordbox's agent options file (`<home>/Library/Application Support/Pioneer/rekordboxAgent/storage/options.json`,
+on Windows `%APPDATA%\Pioneer\rekordboxAgent\storage\options.json`) is the full path of the database file, as
+pyrekordbox reads it; the JSON holds `"options": [["db-path", "<value>"], …]` or `"options": {"db-path": "<value>"}`.
+A value naming an existing file is the database (a moved one: `moved` is true only when that file differs from the
+default place; Windows compares without regard to letter case and takes `/` for `\`); a value naming an existing
+folder gets `master.db` appended and counts only when that file exists. A missing, broken, relative or non-string
+value, or a path that is not there, falls back to the default with `moved: false`. `resolved()` adds the real
+`env` and reads the options text through a cache keyed by the file's mtime and size (`masterStamp` asks often);
+with `DJHQ_RB_DB` set (unpackaged only) nothing real is read: no options file, no home folder, `moved` false. The
+location and format of the options file and the name `datafile.edb` below are taken from pyrekordbox and Pioneer
+support and are **unverified on a real install**.
+
+`detect` (op `detect`, the first-run wizard; reads only) answers `{supported: false}` on any platform but macOS and
+Windows, before anything is read; else `{supported: true, driver, db_found, db_path, db_moved, rb5, running, folders}`.
+`rb5` = no master.db found and a `datafile.edb` (rekordbox 5's library) in the folder of the default master.db
+(with `DJHQ_RB_DB`: next to that file). `running` = `runningState()` once the database is found, else false.
+`folders` = `proposeFolders` over the paths of `readCollection()` when the driver loads and the database is found,
+else `[]`. `proposeFolders(paths, env)` is pure too: each track's folder belongs to a top folder (home plus one
+level; on macOS `/Volumes/<name>` plus one level; on Windows the drive plus one level; else the first level),
+a group is offered as the deepest folder holding all its folders (`files` = its tracks), gone folders
+(`env.exists`) are dropped, biggest first then by path, five at most. Windows paths are compared without regard
+to letter case and the casing of the group's first track is shown.
 
 Queue, wired in `init()`: `queueAdd(p, from, replaced)` (`core.setRbHook`: a file moved in; `from` = where it was in
 Downloads, queued as a rename too; `replaced` = the move took another file away from `p`), `queueRename` (`setRbRenameHook`; also conversions and their undo via
@@ -67,7 +93,7 @@ for a file rekordbox certainly doesn't know (`leftOut`: a download moved in, a r
 told waits in doubt (`dropNeedless` takes it out again), and choosing it drops the new tracks
 that wait (`dropNew`).
 `core.setRbView` puts the view's `rb` `{on, waiting, held, ask, error}`; web/rbsave.js draws it. `op(data)` (POST
-/api/rekordbox): status|set|plan|flush|discard|analysis|add|restore|sync_set|sync (`plan` adds
+/api/rekordbox): status|set|plan|flush|discard|analysis|add|restore|sync_set|sync|detect (`plan` adds
 `{stamp, items: [{kind: path|add|file, name, path, from?, what: write|there|unknown|gone|format}], more,
 new_tracks, error}`, `stamp` = hash of the three lists, `new_tracks` counted over the whole list; `flush
 {stamp?, adds?, remember?}`, where a `stamp` with new tracks needs `adds` unless "add" is stored
