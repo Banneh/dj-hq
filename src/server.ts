@@ -293,7 +293,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
         if (now && now.url) {
           const inList = t ? (core.activeLib()?.playlist?.tracks || []).some((x) => x.id === t.id) : false;
           const likes = me && t ? core.likedIdsCached(me) : null;   // null until the likes list is known
-          now = { ...now, track: t, in_playlist: inList, liked: t ? core.likesSay(likes, t.id) : null };   // null: not known
+          // liked null: not known; id, links, have: the track's own Free DL and Buy links and the collection's file of it
+          now = { ...now, track: t, in_playlist: inList, liked: t ? core.likesSay(likes, t.id) : null, ...core.scPlaying(t) };
         }
         // one look at the page, cheap enough for the poll; last, since the calls above may be what made the view
         const captcha = await sc.captcha();
@@ -668,6 +669,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/beatport/reject": return route(() => beatport.reject(data.id));
           // the release cards (SoundCloud's "Free Download" banner) of Missing tracks without a working free link: {ids}
           case "/api/buy-lookup":      return direct(() => core.scBuyLookup(data));
+          // how far the scan running now is: {busy, found, probed}; never queued (it is asked while one runs)
+          case "/api/scan/progress":  return direct(async () => core.scanProgress());
           case "/api/inbox":          return route(() => core.inboxView());
           case "/api/inbox-move":     return route(() => core.inboxMove(data));
           case "/api/inbox-find":     return route(() => core.inboxFind(data));

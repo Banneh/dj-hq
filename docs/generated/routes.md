@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (101)
+## POST (102)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -103,6 +103,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/restore` | idle | `core.restoreAll` |
 | `/api/reveal` | inline | `core.rekordboxXmlPath`, `core.cuesXmlPath`, `core.rootOf` |
 | `/api/sc/<action>` | scRoute |  |
+| `/api/scan/progress` | direct | `core.scanProgress` |
 | `/api/seen` | route | `core.markSeen` |
 | `/api/sets` | direct | `core.setsOp` |
 | `/api/sets/energy` | direct | `setbuilder.energy` |

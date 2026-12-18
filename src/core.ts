@@ -360,7 +360,7 @@ export interface AppState {
    *  guessing by its name, and the move into the collection pins it there. The move keeps the
    *  record under the file's collection path (dropped when that file is gone): the auto-match
    *  never asks about the length of a file its track's own Free DL brought (MATCH_DOUBT). */
-  dl_origin?: Record<string, { track: number; url: string; at: number }>;
+  dl_origin?: Record<string, DlOrigin>;
   /** "Don't show" on a download that matches nothing (setInboxHidden): its key in the downloads folder
    *  (inboxKey) -> its size then (the zip's, for audio inside a zip). It stays off Not in the playlist
    *  and shows under Hidden; the entry goes when the file leaves the folder or changes size. */
@@ -1542,12 +1542,36 @@ async function scResolve(url: string): Promise<any> {
 }
 
 /** What the Discover bar shows for the track the embedded player reports. */
+/** the whole track behind a ScNow (its links come from it) */
+const NOW_FACTS = new WeakMap<ScNow, PlTrack>();
+/** the track Discover's player showed last: its links can be fetched as a list's (knownLink) */
+let playingTrack: PlTrack | null = null;
+/** For the Discover bar: the playing track's id, its links and the collection's file of it (from the last scan:
+ *  a status poll never starts one). */
+export function scPlaying(t: ScNow | null): { id: number | null; links: BuyLink[]; have: { file: string; path: string; lossy: boolean } | null } {
+  const track = t && NOW_FACTS.get(t);
+  if (!track) return { id: null, links: [], have: null };
+  playingTrack = track;
+  const files = lastScan() || [];
+  const pin = STATE.assigned[String(track.id)];
+  const pinned = pin ? files.find((f) => f.name === pin) : undefined;
+  const have = new Map<number, CollHave>();
+  if (pinned) have.set(track.id, fileHave(pinned));
+  // one track alone has no other to lose a file to: only a sure fit counts (no "Check file" bar here)
+  else collectionHave([track], files, new Set(), have, MATCH_DOUBT.score);
+  const h = have.get(track.id);
+  return { id: track.id, links: withFound(track.id, trackLinks(track, deadOf(track.id))),
+           have: h ? { file: h.file, path: h.path, lossy: h.lossy } : null };
+}
+
 export async function scNow(url: string): Promise<ScNow | null> {
   if (!/^https?:\/\/(www\.|m\.)?soundcloud\.com\/[^\/]+\/[^\/]+/.test(url)) return null;
   const t = await scResolve(url);
   if (!t || t.kind !== "track") return null;
-  return { url: t.permalink_url || url, id: t.id, title: t.title || "", user: t.user?.username || "",
-           dur: Math.floor((t.full_duration || t.duration || 0) / 1000), art: t.artwork_url || t.user?.avatar_url || "" };
+  const now: ScNow = { url: t.permalink_url || url, id: t.id, title: t.title || "", user: t.user?.username || "",
+                       dur: Math.floor((t.full_duration || t.duration || 0) / 1000), art: t.artwork_url || t.user?.avatar_url || "" };
+  NOW_FACTS.set(now, trackFromApi(t, 0));
+  return now;
 }
 
 /** The bar's broken link of a track (artist "undefined") and the address it was repaired to, with the
@@ -1844,12 +1868,47 @@ export async function scSetLiked(token: string, url: string, on: boolean): Promi
 /** The Your Likes page: every track the signed-in user liked, with the file that
  *  covers it in any library (matched through the playlist, a "found" file, or by
  *  name and length like the Downloads inbox does) and the playlists it is in. */
+/** a collection file that is a SoundCloud track (`lib`: the playlist that has it, "" for none) */
+type CollHave = { lib: string; file: string; path: string; lossy: boolean; score: number | null };
+const fileHave = (f: LocalFile, score: number | null = null): CollHave =>
+  ({ lib: "", file: collDisplay(f.path), path: f.path, lossy: LOSSY.test(f.fmt[0]), score });
+/** Which of `tracks` the collection's files are, added to `have` for those it lacks: a found record first, then
+ *  name and length (`min`: how well they must fit), with a cheap shared-word filter (the collection can be large).
+ *  `used`: files that playlists' rows have already. */
+function collectionHave(tracks: PlTrack[], files: LocalFile[], used: Set<string>, have: Map<number, CollHave>, min = MATCH_MIN): void {
+  const ids = new Set(tracks.map((t) => t.id));
+  const loose: LocalFile[] = [];
+  for (const f of files) {
+    if (used.has(f.path)) continue;
+    const fnd = STATE.found["x:" + f.path];
+    if (fnd && ids.has(fnd.id)) { if (!have.has(fnd.id)) have.set(fnd.id, fileHave(f)); }
+    else loose.push(f);
+  }
+  const tnames = trackMatchNames(tracks);
+  const toks = tracks.map((t) => nameToks(tnames.get(t.id)!));
+  const fits: { score: number; id: number; f: LocalFile }[] = [];
+  for (const f of loose) {
+    const ft = norm(f.base).split(" ").filter(Boolean);
+    for (const [i, t] of tracks.entries()) {
+      if (have.has(t.id) || !ft.some((w) => toks[i].has(w))) continue;
+      const [, score] = bestTrackNames([f.base], f.dur, [t], tnames);
+      if (score >= min) fits.push({ score, id: t.id, f });
+    }
+  }
+  // the closest fits first: a track gets its best file, a file is one track's
+  const taken = new Set<string>();
+  for (const { score, id, f } of fits.sort((a, b) => b.score - a.score)) {
+    if (have.has(id) || taken.has(f.path)) continue;
+    have.set(id, fileHave(f, Math.min(1, score)));
+    taken.add(f.path);
+  }
+}
+
 export async function scLikesCheck(token: string, force = false): Promise<any> {
   const me = await scMe(token);
   const tracks = await likedTracks(me, force);
   const ids = new Set(tracks.map((t) => t.id));
-  type Have = { lib: string; file: string; path: string; lossy: boolean; score: number | null };
-  const have = new Map<number, Have>();
+  const have = new Map<number, CollHave>();
   const inPl = new Map<number, string[]>();
   const usedPaths = new Set<string>();
   for (const lib of STATE.libraries) {
@@ -1862,25 +1921,7 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
       if (r.have && r.file && !have.has(r.id)) have.set(r.id, { lib: libName(lib), file: collDisplay(r.file), path: r.path, lossy: !!r.lossy, score: null });
     }
   }
-  // the rest of the collection: a found record first, then name + length matching, with a
-  // cheap shared-word filter (the collection can be large)
-  const files = await scanCollection();
-  const loose: LocalFile[] = [];
-  for (const f of files) {
-    if (usedPaths.has(f.path)) continue;
-    const fnd = STATE.found["x:" + f.path];
-    if (fnd && ids.has(fnd.id)) { if (!have.has(fnd.id)) have.set(fnd.id, { lib: "", file: collDisplay(f.path), path: f.path, lossy: LOSSY.test(f.fmt[0]), score: null }); }
-    else loose.push(f);
-  }
-  const tnames = trackMatchNames(tracks);
-  const toks = tracks.map((t) => nameToks(tnames.get(t.id)!));
-  for (const f of loose) {
-    const ft = norm(f.base).split(" ").filter(Boolean);
-    const cands = tracks.filter((t, i) => !have.has(t.id) && ft.some((w) => toks[i].has(w)));
-    if (!cands.length) continue;
-    const [t, score] = bestTrackNames([f.base], f.dur, cands, tnames);
-    if (t && score >= 0.6) have.set(t.id, { lib: "", file: collDisplay(f.path), path: f.path, lossy: LOSSY.test(f.fmt[0]), score: Math.min(1, score) });
-  }
+  collectionHave(tracks, await scanCollection(), usedPaths, have);   // the rest of the collection
   const active = activeLib();
   const rows = tracks.map((t, i) => {
     const { artist, title } = artistTitle(t);
@@ -2078,13 +2119,13 @@ async function scanCollection(away?: FolderAway[], sweep = true): Promise<LocalF
   const out: LocalFile[] = [];
   const got: FolderAway[] = [];
   const seenPath = new Set<string>();
-  SCAN_BUSY++;
+  if (!SCAN_BUSY++) SCANNED = { found: 0, probed: 0 };
   try {
     for (const r of collRoots()) {
       const d = r.path;
       const why = folderTrouble(d);
       if (why) { got.push({ dir: d, why, ...(why === "missing" && driveMissing(d) ? { drive: true as const } : {}) }); continue; }
-      const list = await scanFolder(d, !!r.subfolders, sweep);
+      const list = await scanFolder(d, !!r.subfolders, sweep, SCANNED);
       if (!list.length) got.push({ dir: d, why: "empty" });
       for (const f of list) {
         if (seenPath.has(f.path)) continue;
@@ -2108,6 +2149,9 @@ async function scanCollection(away?: FolderAway[], sweep = true): Promise<LocalF
 /** scans of the collection going on now (GET /api/collection/availability says so) */
 let SCAN_BUSY = 0;
 export const scanBusy = () => SCAN_BUSY > 0;
+/** audio files seen and files probed by the collection scan running now, else by the last one */
+let SCANNED = { found: 0, probed: 0 };
+export const scanProgress = (): { busy: boolean; found: number; probed: number } => ({ busy: scanBusy(), ...SCANNED });
 /** Every file of the collection (a scan, or the index while the watcher keeps it fresh). */
 export const collectionFiles = (): Promise<LocalFile[]> => scanCollection();
 /** The files the last scan found (null: none yet), without scanning. */
@@ -2134,7 +2178,7 @@ function staleTmp(p: string, name: string): boolean {
 const goneNow = (e: unknown): boolean => { const c = (e as { code?: unknown } | null)?.code; return c === "ENOENT" || c === "ENOTDIR"; };
 /** `sweep` (library folders only, never the downloads folder): a stale temp file of DJ HQ's
  *  (staleTmp) is removed, best effort. A quit in the middle of a write can leave one. */
-async function scanFolder(d: string, recursive = false, sweep = false): Promise<LocalFile[]> {
+async function scanFolder(d: string, recursive = false, sweep = false, count?: { found: number; probed: number }): Promise<LocalFile[]> {
   const cache = STATE.dur_cache;
   const files: LocalFile[] = [];
   const seen = new Set<string>();
@@ -2164,6 +2208,7 @@ async function scanFolder(d: string, recursive = false, sweep = false): Promise<
       if (stand && !names.has(stand) && AUDIO_EXT.includes(path.extname(stand).toLowerCase()) && !/\.tmp\.[^.]+$/i.test(stand)) {
         const p = path.join(dir, stand);
         seen.add(p);
+        if (count) count.found++;
         listed(rel, stand, p, cache[p] as CacheEntry | undefined, "online_only");
         continue;
       }
@@ -2180,6 +2225,7 @@ async function scanFolder(d: string, recursive = false, sweep = false): Promise<
       let st: fs.Stats;
       try { st = fs.statSync(p); } catch (err) { if (goneNow(err)) continue; throw err; }
       seen.add(p);
+      if (count) count.found++;
       const c = cache[p] as CacheEntry | undefined;
       const same = !!c && c[0] === st.size && c[1] === Math.floor(st.mtimeMs / 1000) && c.length >= 5;
       const avail = availOf(p, st);
@@ -2190,6 +2236,7 @@ async function scanFolder(d: string, recursive = false, sweep = false): Promise<
       // a FLAC or ALAC probed before its depth was read (bits_per_raw_sample) is probed once more
       if (!same || (!c![3][2] && /^(flac|alac)$/.test(c![3][0]))) {
         try { await refreshCache(p); } catch (err) { if (goneNow(err)) { seen.delete(p); continue; } throw err; }
+        if (count) count.probed++;
       } else if (c!.length < 6 || (c![5]?.length ?? 0) < 7) c![5] = keyEntry(readKeyInfo(p));   // once per older entry
       listed(rel, f, p, cache[p] as CacheEntry, avail === "unknown" ? "unknown" : undefined);
     }
@@ -3109,17 +3156,20 @@ export async function scBuyLookup(data: any): Promise<{ looked: number; changed:
   return { looked, changed, view: await buildView() };
 }
 
+/** a track as a found record keeps it */
+const trackFacts = (t: PlTrack): Found => ({ id: t.id, url: t.url, title: t.title, user: t.user, dur: t.dur });
 /** One of a track's links, by its address: the only thing a download request may name. The track
- *  is one of a library's, or of the likes list. `name`: a file name for a server that gives none. */
-export function knownLink(id: string, url: string): { id: number; url: string; name: string; link: BuyLink } | null {
-  const all = [...STATE.libraries.flatMap((l) => l.playlist?.tracks || []), ...(likesSnap?.tracks || [])];
+ *  is one of a library's, of the likes list, or the one playing in Discover. `name`: a file name for a
+ *  server that gives none. */
+export function knownLink(id: string, url: string): { id: number; url: string; name: string; link: BuyLink; track: Found } | null {
+  const all = [...STATE.libraries.flatMap((l) => l.playlist?.tracks || []), ...(likesSnap?.tracks || []), ...(playingTrack ? [playingTrack] : [])];
   // without an id (a link from Work through) the track is the one that carries the link
   const linksFor = (x: PlTrack) => withFound(x.id, trackLinks(x, deadOf(x.id)));
   const t = id ? all.find((x) => String(x.id) === id) : all.find((x) => linksFor(x).some((l) => l.url === url));
   const link = t && linksFor(t).find((l) => l.url === url);
   if (!t || !link) return null;
   const nm = artistTitle(t);
-  return { id: t.id, url: t.url, name: [nm.artist, nm.title].filter(Boolean).join(" - "), link };
+  return { id: t.id, url: t.url, name: [nm.artist, nm.title].filter(Boolean).join(" - "), link, track: trackFacts(t) };
 }
 /** Where SoundCloud's download button gets the file (signed in; a short-lived address) */
 export async function scDownloadUrl(token: string, id: number, trackUrl: string): Promise<string> {
@@ -6699,7 +6749,7 @@ function undoSet(u: any): void {
  *  zip goes to the backups' replaced/, the zip still has it), a file it replaced comes back, and
  *  the records are as before. A WAV that became an AIFF on the way goes back as the AIFF. */
 function undoMove(u: any): void {
-  const lib = STATE.libraries.find((l) => l.id === u.lib) || workLib();
+  const lib = STATE.libraries.find((l) => l.id === u.lib) || (u.lib === LOOSE_ID ? looseLib() : workLib());
   const at = String(u.at);
   let to: string | null = null;   // where the file is in the downloads folder again (not for a zip)
   if (!fs.existsSync(at)) throw appError("undo_file_gone", `${path.basename(at)}: no longer in the collection`, { name: path.basename(at) });
@@ -8290,10 +8340,11 @@ export function noteDownload(trackId: unknown, url: string, r: any): void {
   if (!k || !sameDir(path.dirname(file), inboxDir())) return;
   // keyed the way the folder scan names the file (inboxDir + name), whatever form of the folder's
   // path the download reported (a link, a trailing separator, another spelling of the same folder)
-  (STATE.dl_origin || (STATE.dl_origin = {}))[path.join(inboxDir(), path.basename(file))] = { track: Number(trackId), url, at: Date.now() };
+  (STATE.dl_origin || (STATE.dl_origin = {}))[path.join(inboxDir(), path.basename(file))] = { track: Number(trackId), url, at: Date.now(), of: k.track };
   saveState();
 }
-type DlOrigin = { track: number; url: string; at: number };
+/** what a Free DL record says: the track, the link used, when, and the track as it was then (`of`) */
+type DlOrigin = { track: number; url: string; at: number; of?: Found };
 /** the key of the Free DL record of a file (or zip) in the downloads folder: its path as scanned,
  *  or the same path in the other Unicode form (a name with "ø" or "é" may be spelled either way) */
 function dlOriginKey(orig: Record<string, DlOrigin>, p: string): string | undefined {
@@ -8399,13 +8450,13 @@ export async function setInboxHidden(data: any): Promise<any> {
 }
 
 export async function inboxView(): Promise<any> {
-  const lib = requireLib();
+  const lib = workLib();   // the whole collection: nothing is matched to tracks
   const dir = inboxDir();
   // hidden: downloads that match nothing and were hidden with Don't show (setInboxHidden)
   const base = { dir, exists: fs.existsSync(dir), items: [] as any[], unmatched: [] as any[], hidden: [] as any[], others: 0, already: 0,
                  moved: [] as string[], moved_undo: [] as HistRef[], move_errors: [] as string[], zip_errors: [] as string[],
                  move_error_items: [] as ErrorItem[], zip_error_items: [] as ErrorItem[], aiff_kept: [] as ErrorItem[] };
-  if (!base.exists || !lib.playlist) return base;
+  if (!base.exists || (!lib.playlist && !isLooseLib(lib))) return base;
   const view = await buildView();
   const rows = new Map<number, any>(view.tracks.map((r: any) => [r.id, r]));
   const libFiles = await scanLocal(lib);
@@ -8417,7 +8468,7 @@ export async function inboxView(): Promise<any> {
   const scan = await scanInbox(dir);
   base.zip_errors = scan.errors;
   base.zip_error_items = scan.error_items;
-  const trackFor = inboxMatcher(dir, scan.files, lib.playlist.tracks);
+  const trackFor = inboxMatcher(dir, scan.files, lib.playlist?.tracks || []);
   const hidden = inboxHidden(dir, scan.files);
   const orig = STATE.dl_origin || {};
   for (const f of scan.files) {
@@ -8558,7 +8609,7 @@ export function setRbBackHook(fn: ((at: string, to: string | null, restored: str
 type MoveResult = { key: string; path: string; track_id: number | null; ref: HistRef; aiff?: { ok: boolean; item?: ErrorItem } };
 /** inboxMoveIn inside the lease of the folder the file goes into (and of the one a replaced file leaves) */
 export async function inboxMoveOne(data: any): Promise<MoveResult> {
-  const lib = requireLib();
+  const lib = workLib();
   const name = path.basename(String(data.file || ""));
   if (!name) throw appError("no_file", "no file given");
   const leases = [await fileLease([path.join(resolveMoveDest(lib, data.dest).dir, name)], "move")];
@@ -8566,7 +8617,7 @@ export async function inboxMoveOne(data: any): Promise<MoveResult> {
   finally { for (const l of leases) l.release(); }
 }
 async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> {
-  const lib = requireLib();
+  const lib = workLib();
   const name = path.basename(String(data.file || ""));
   const zip = data.zip ? path.basename(String(data.zip)) : "";
   if (!name) throw appError("no_file", "no file given");
@@ -8683,6 +8734,10 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   const ref = logAction(tid ? "t:" + tid : "f:" + key, "move", { file: path.basename(at), ...(zip ? { zip } : {}) }, undo);
   for (const a of Object.keys(STATE.assigned)) if (STATE.assigned[a] === key) { delete STATE.assigned[a]; delete STATE.by_hand[a]; }
   delete STATE.found["x:" + at];
+  // with the whole collection open, a Free DL is remembered as the track it was downloaded for (of a zip:
+  // when it holds that one file)
+  const dlFor = collectionScope() && origin && (!zip || listEntries(src).filter(zipEntryAudio).length === 1)
+    ? origin.of || STATE.libraries.flatMap((l) => l.playlist?.tracks || []).filter((t) => t.id === origin.track).map(trackFacts)[0] : undefined;
   if (tid) {
     STATE.assigned[tid] = key;   // pinned to the track, but not "by hand": the download is the file for it
     delete STATE.by_hand[tid];
@@ -8694,7 +8749,7 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   } else if (found && found.url) {   // not in the playlist yet: Not in playlist shows it as found, one Add away
     STATE.found["x:" + at] = { id: Number(found.id), url: String(found.url), title: String(found.title || ""),
                                user: String(found.user || ""), dur: Number(found.dur) || 0 };
-  }
+  } else if (dlFor) STATE.found["x:" + at] = { ...dlFor };
   // a row rekordbox gets at `at` from now on is this file's, not the one's it replaced: Undo takes it along
   if (RB_HOOK) try { if (RB_HOOK(at, zip ? undefined : src, kept?.[0] === at) && kept && !zip) undo.rb_own = true; } catch { /* never the move's problem */ }
   saveState();
@@ -8704,7 +8759,7 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
 /** Search SoundCloud for a download that matches nothing in the playlist:
  *  {file, zip?, q?} → {q, candidates}, scored like Not in playlist's Find. */
 export async function inboxFind(data: any): Promise<any> {
-  const lib = requireLib();
+  const lib = workLib();
   const name = path.basename(String(data.file || ""));
   const zip = data.zip ? path.basename(String(data.zip)) : "";
   const f = (await scanInbox(inboxDir())).files.find((x) => x.name === name && (x.zip || "") === zip);
