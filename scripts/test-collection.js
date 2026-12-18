@@ -505,6 +505,22 @@ test("a download record from 3.x (no snapshot of the track) is resolved when it 
   assert.deepStrictEqual(core.STATE.dl_origin[at], { track: 999, url: songUrl(999), at: 1 }, "the origin moved with the file");
 });
 
+test("the new error codes have their text in English and Polish, sc_disabled right after last_library", () => {
+  const want = {
+    en: { sc_disabled: "SoundCloud is turned off in Settings", scope_files: "pick files or a folder first", scope_playlist: "this works on a playlist: pick one in the sidebar" },
+    pl: { sc_disabled: "SoundCloud jest wyłączony w Ustawieniach", scope_files: "najpierw zaznacz pliki albo folder", scope_playlist: "to działa na playliście: wybierz ją w pasku bocznym" },
+  };
+  for (const lang of ["en", "pl"]) {
+    const file = path.join(__dirname, "..", "web", "lang", lang, "err.js");
+    const text = fs.readFileSync(file, "utf8");
+    const s = {};
+    new Function("I18N", text)({ add: (_l, _a, v) => { Object.assign(s, v); } });
+    for (const [k, v] of Object.entries(want[lang])) assert.strictEqual(s[k], v, `${lang}: ${k}`);
+    const keys = Object.keys(s);
+    assert.strictEqual(keys[keys.indexOf("last_library") + 1], "sc_disabled", `${lang}: sc_disabled follows last_library`);
+  }
+});
+
 // ---------------- run ----------------
 
 (async () => {

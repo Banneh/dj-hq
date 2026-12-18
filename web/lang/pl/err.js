@@ -10,6 +10,7 @@ I18N.add('pl', 'err', {
   library_changed: 'aktywna playlista się zmieniła, więc nic nie zrobiono',
   library_not_found: 'tej playlisty nie ma już w DJ HQ',
   last_library: 'nie można usunąć ostatniej playlisty',
+  sc_disabled: 'SoundCloud jest wyłączony w Ustawieniach',
   scope_files: 'najpierw zaznacz pliki albo folder',
   scope_playlist: 'to działa na playliście: wybierz ją w pasku bocznym',
   url_not_full: 'podaj pełny link do playlisty albo polubień na SoundCloud',
