@@ -102,6 +102,30 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
 }
 
+// ---------------- what goes out ----------------
+/** Tests (DJHQ_NET_LOG, never in the packaged app): every request the app sends is appended to this file,
+ *  one URL per line; "blocked <url>" for one that was stopped before it left. */
+const NET_LOG = (!__dirname.includes("app.asar") && process.env.DJHQ_NET_LOG) || "";
+function netLog(line: string): void {
+  if (!NET_LOG) return;
+  try { fs.appendFileSync(NET_LOG, line + "\n"); } catch (e) { console.error("[net log]", e); }
+}
+/** The pages' own requests (artwork, the embedded view): with SoundCloud turned off none reaches its hosts. */
+function watchNet(): void {
+  for (const ses of [session.defaultSession, session.fromPartition(SC_PARTITION)])
+    ses.webRequest.onBeforeRequest((d, done) => {
+      const cancel = !core.scOn() && core.isScHost(d.url);
+      netLog(cancel ? "blocked " + d.url : d.url);
+      done(cancel ? { cancel: true } : {});
+    });
+  if (!NET_LOG) return;
+  const real = globalThis.fetch;   // the main process's own requests don't pass a session
+  globalThis.fetch = (input, init) => {
+    netLog(input instanceof Request ? input.url : String(input));
+    return real(input, init);
+  };
+}
+
 // ---------------- embedded SoundCloud ----------------
 const SC_HOME = "https://soundcloud.com/discover";
 /** hosts that may load inside the view: SoundCloud itself, the sign-in providers it offers and
@@ -152,6 +176,7 @@ const scSessionToken = scTokens({
 });
 
 function scEnsure(): WebContentsView {
+  core.assertScOn();
   if (scView) return scView;
   const ses = session.fromPartition(SC_PARTITION);
   // a plain Chrome user agent: Google's sign-in refuses browsers that announce Electron
@@ -175,7 +200,7 @@ function scEnsure(): WebContentsView {
     return { action: "deny" };
   });
   wc.on("will-navigate", (e, url) => { if (!inView(url)) { e.preventDefault(); shell.openExternal(url); } });
-  wc.on("did-finish-load", () => { if (scView && scShown) scFit(scView, scView.getBounds().width); scHeal().then(scTokenDomain).catch(() => {}); });
+  wc.on("did-finish-load", () => { if (scView && scShown) scFit(scView, scView.getBounds().width); void scCookies(); });
   // player keys pressed while the SoundCloud page has the focus: a small listener in the page
   // reports them through the console (the view is sandboxed, with no preload), and they are
   // handed to the UI's dcKey(), the same place that handles keys pressed on the app's own page
@@ -532,6 +557,18 @@ async function scCaptcha(): Promise<boolean> {
   try { return wc.mainFrame.framesInSubtree.some((f) => SC_CAPTCHA_URL.test(f.url)); } catch { return false; }
 }
 
+/** SoundCloud was turned off: the view goes, and whatever it plays or loads with it. The sign-in stays. */
+function scDrop(): void {
+  scGoSeq++; scStart = null;
+  const v = scView;
+  if (!v) return;
+  if (win && scShown) win.contentView.removeChildView(v);
+  scShown = false; scView = null;
+  v.webContents.close();
+}
+/** the session's cookies put right (scHeal, scTokenDomain); no request goes out */
+const scCookies = () => scHeal().then(scTokenDomain).catch(() => {});
+
 const sc: ScView = {
   async show(rect: ScRect, url?: string, play?: boolean) {
     if (!win) return;
@@ -584,7 +621,7 @@ const sc: ScView = {
   },
   starting() { return scStart; },
   captcha: scCaptcha,
-  token: scSessionToken.token,
+  token: async () => { core.assertScOn(); return scSessionToken.token(); },
   async api(method, url, headers, body, before) {
     const wc = scEnsure().webContents;
     if (SC_CAPTCHA_URL.test(wc.getURL())) throw core.scCaptchaError();   // on the check itself: don't navigate away from it
@@ -743,8 +780,7 @@ function accessStoreAt(dir: string): access.Store {
 
 
 app.whenReady().then(async () => {
-  await scHeal().catch(() => {});
-  await scTokenDomain().catch(() => {});
+  watchNet();
   let server: Awaited<ReturnType<typeof startServer>>;
   // the addon loads before the server starts and never waits for the network; a failure here
   // never keeps the app from starting
@@ -795,6 +831,8 @@ app.whenReady().then(async () => {
     return;
   }
   const port = (server.address() as any).port;
+  if (core.scOn()) await scCookies();
+  core.setScSwitchHook((on) => { if (on) void scCookies(); else scDrop(); });
   buildMenu();
 
   const mac = process.platform === "darwin";

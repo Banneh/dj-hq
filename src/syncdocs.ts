@@ -347,7 +347,7 @@ export function normalizeKeys(data: Record<string, unknown>, writerPlatform: str
 
 // ---------------- what is shared ----------------
 
-export const SHARED_SETTINGS = ["auto_move", "refresh_min", "like_on_add", "sc_open", "aiff_auto", "convert_rules", "originals",
+export const SHARED_SETTINGS = ["auto_move", "refresh_min", "like_on_add", "sc_open", "sc_enabled", "aiff_auto", "convert_rules", "originals",
   "bandcamp", "bandcamp_days", "key_format", "key_names", "wave_style", "cue_view", "cue_colors", "grid_round", "bar_marks", "bar_phrase",
   "cue_templates", "cue_template", "cue_template_libs"] as const;
 export const SHARED_PREFS = ["theme", "palette", "lang", "updateEvery"] as const;
@@ -356,7 +356,7 @@ const isBool = (v: unknown) => typeof v === "boolean";
 const RULE_LOSSLESS = oneOf("auto", "aiff", "wav", "keep", "skip");
 /** a value of a shared setting this DJ HQ can use (else it passes through, see carry) */
 const SETTING_OK: Record<string, (v: any) => boolean> = {
-  auto_move: isBool, like_on_add: isBool, aiff_auto: isBool, bandcamp: isBool, grid_round: isBool,
+  auto_move: isBool, like_on_add: isBool, aiff_auto: isBool, sc_enabled: isBool, bandcamp: isBool, grid_round: isBool,
   refresh_min: (v) => core.REFRESH_CHOICES.includes(v),
   bandcamp_days: (v) => core.BANDCAMP_DAYS.includes(v),
   sc_open: oneOf("discover", "browser"),

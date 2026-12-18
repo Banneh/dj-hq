@@ -70,7 +70,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/dl-dead` | route | `core.setDlDead`, `linksearch.refresh`, `linksearch.start` |
 | `/api/edit` | route | `core.setEdit` |
 | `/api/export-xml` | route | `core.exportRekordboxXml` |
-| `/api/fetch-link` | direct | `core.knownLink`, `directdl.download`, `core.scTokenUse` |
+| `/api/fetch-link` | direct | `core.knownLink`, `core.isScHost`, `core.assertScOn` |
 | `/api/find` | route | `core.findTrack` |
 | `/api/find-all` | route | `core.findAll` |
 | `/api/found` | route | `core.setFound` |

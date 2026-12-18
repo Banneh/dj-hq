@@ -202,6 +202,7 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
   if (s.bandcamp === false) settings.bandcamp = false;
   if (core.BANDCAMP_DAYS.includes(s.bandcamp_days ?? -1)) settings.bandcamp_days = s.bandcamp_days;
   if (s.sc_open) settings.sc_open = s.sc_open;
+  if (typeof s.sc_enabled === "boolean") settings.sc_enabled = s.sc_enabled;
   const machine: any = {};
   if (S.inbox_dir) machine.inbox_dir = S.inbox_dir;
   const moveTarget = S.collection?.move_target ? relOf(S.collection.move_target) : null;
@@ -688,6 +689,7 @@ export async function apply(data: any): Promise<any> {
   if (typeof fs_.auto_move === "boolean") st.auto_move = fs_.auto_move;
   if (core.REFRESH_CHOICES.includes(fs_.refresh_min)) st.refresh_min = fs_.refresh_min;
   if (typeof fs_.like_on_add === "boolean") st.like_on_add = fs_.like_on_add;
+  if (typeof fs_.sc_enabled === "boolean") st.sc_enabled = fs_.sc_enabled;
   if (typeof fs_.aiff_auto === "boolean") st.aiff_auto = fs_.aiff_auto;
   if (fs_.bandcamp === false) st.bandcamp = false;
   if (core.BANDCAMP_DAYS.includes(fs_.bandcamp_days)) st.bandcamp_days = fs_.bandcamp_days;
@@ -850,6 +852,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   if (typeof fs_.auto_move === "boolean") st.auto_move = fs_.auto_move;
   if (core.REFRESH_CHOICES.includes(fs_.refresh_min)) st.refresh_min = fs_.refresh_min;
   if (typeof fs_.like_on_add === "boolean") st.like_on_add = fs_.like_on_add;
+  if (typeof fs_.sc_enabled === "boolean") st.sc_enabled = fs_.sc_enabled;
   if (typeof fs_.aiff_auto === "boolean") st.aiff_auto = fs_.aiff_auto;
   if (fs_.bandcamp === false) st.bandcamp = false;
   if (core.BANDCAMP_DAYS.includes(fs_.bandcamp_days)) st.bandcamp_days = fs_.bandcamp_days;

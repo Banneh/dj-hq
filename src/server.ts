@@ -237,6 +237,11 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
   }
   async function scRoute(action: string, data: any): Promise<any> {
     const sc = opts.sc;
+    // turned off: the poll is answered without a look at the view; only hiding it still works
+    if (!core.scOn() && action !== "hide") {
+      if (action === "status") return { available: false, disabled: true };
+      core.assertScOn();
+    }
     if (!sc) return { available: false };
     switch (action) {
       case "show":   await sc.show(rect(data), data.url ? String(data.url) : undefined, !!data.play); return { ok: true };
@@ -637,6 +642,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             const url = String(data.url || "");
             const known = core.knownLink(String(data.id || ""), url);
             if (!known) return { unsupported: true };
+            // SoundCloud turned off: nothing from its hosts, nor a link that needs a signed-in session
+            if (core.isScHost(url) || known.link.via) core.assertScOn();
             // a direct file (Drive, Dropbox, an audio file, SoundCloud's own download button)
             if (known.link.direct) {
               const r = await directdl.download(known.id, url, async () => opts.sc ? core.scTokenUse(await opts.sc.token()) : null);

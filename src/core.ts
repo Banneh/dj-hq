@@ -401,6 +401,8 @@ export interface AppState {
   settings?: { auto_move?: boolean; refresh_min?: number; like_on_add?: boolean; sc_open?: "discover" | "browser";
                /** WAV files DJ HQ moves into a library become AIFF files (wavToAiff); off by default */
                aiff_auto?: boolean;
+               /** false: SoundCloud is turned off (scOn); nothing stored: on */
+               sc_enabled?: boolean;
                /** the Keys page: how a key is written into a file's tag, and how notes are named */
                key_format?: "camelot" | "musical" | "openkey"; key_names?: "pl" | "us" | "hybrid" | "both";
                wave_style?: "3band" | "rgb" | "blue";
@@ -620,7 +622,18 @@ function saved(): void { if (SAVE_HOOK) try { SAVE_HOOK(); } catch { /* never th
  *  hook hears of it only when a row changed: every scan ends with a save, and where nothing
  *  watches the collection (Linux) every view scans, so a hook told of saves that changed nothing
  *  kept sync "syncing" (a change pending) after each view, for nothing to push. */
+/** told when SoundCloud is switched off or on (Settings, sync, an import): the app closes Discover then */
+let SC_HOOK: ((on: boolean) => void) | null = null;
+let scSeen = true;
+export function setScSwitchHook(fn: ((on: boolean) => void) | null): void { SC_HOOK = fn; scSeen = scOn(); }
+function noteScSwitch(): void {
+  if (scOn() === scSeen) return;
+  scSeen = scOn();
+  try { SC_HOOK?.(scSeen); } catch (e) { console.error("[sc switch]", e); }
+}
+
 export function saveState(): void {
+  noteScSwitch();
   if (SAVE_BLOCKED) return;
   if (store.save(STATE) > 0) saved();
 }
@@ -665,11 +678,13 @@ export function replaceState(next: AppState): () => void {
   STATE = next;
   STATE_GEN++;
   saved();
+  noteScSwitch();
   return () => {
     store.save(prev);
     STATE = prev;
     STATE_GEN++;
     saved();
+    noteScSwitch();
   };
 }
 export const dataDir = () => DATA_DIR;
@@ -734,6 +749,9 @@ export function getSettings(): any {
     like_on_add: !!s.like_on_add,
     sc_open: s.sc_open === "browser" ? "browser" : "discover",
     aiff_auto: !!s.aiff_auto,
+    sc_enabled: s.sc_enabled !== false,
+    /** the user (or the wizard) has chosen it */
+    sc_choice: typeof s.sc_enabled === "boolean",
     convert_rules: convertRules(), originals: originalsPolicy(), can_trash: !!TRASH,
     key_format: keyFormat(), key_names: keyNames(),
     wave_style: (["3band", "rgb", "blue"] as const).find((x) => x === s.wave_style) || "3band",
@@ -803,6 +821,7 @@ export async function setSettings(data: any): Promise<any> {
   if ("auto_move" in data) s.auto_move = !!data.auto_move;
   if ("like_on_add" in data) s.like_on_add = !!data.like_on_add;
   if ("aiff_auto" in data) s.aiff_auto = !!data.aiff_auto;
+  if ("sc_enabled" in data) s.sc_enabled = !!data.sc_enabled;
   if ("convert_rules" in data) {
     // the rules card sends every rule; a value it doesn't know keeps the rule as it is
     const src = data.convert_rules && typeof data.convert_rules === "object" ? data.convert_rules : {};
@@ -1036,7 +1055,17 @@ async function namedFiles(named: unknown, only?: string): Promise<LocalFile[]> {
 
 // ---------------- soundcloud ----------------
 
+/** SoundCloud is on unless Settings turned it off (nothing stored: on). Off: nothing connects to it. */
+export const scOn = (): boolean => STATE?.settings?.sc_enabled !== false;
+/** the guard of every SoundCloud request, right where it would go out */
+export function assertScOn(): void { if (!scOn()) throw appError("sc_disabled", "SoundCloud is turned off in Settings"); }
+/** one of SoundCloud's own hosts (the site, its API, its media) */
+export const isScHost = (url: string): boolean => {
+  try { return /(^|\.)(soundcloud\.com|sndcdn\.com|soundcloud\.cloud)$/i.test(new URL(url).hostname); } catch { return false; }
+};
+
 async function httpGet(url: string): Promise<string> {
+  assertScOn();
   let r: Response;
   try { r = await fetch(url, { headers: { "User-Agent": UA } }); }
   catch (e: any) { throw appError("sc_offline", String(e?.message || e), { error: String(e?.cause?.code || e?.message || e) }); }   // no connection
@@ -1075,6 +1104,7 @@ export function normScUrl(raw: string): string {
 async function expandScUrl(raw: string): Promise<string> {
   const url = normScUrl(raw);
   if (!/^https?:\/\/on\.soundcloud\.com\//i.test(url)) return url;
+  assertScOn();
   const r = await fetch(url, { headers: { "User-Agent": UA } });
   return normScUrl(r.url);
 }
@@ -1404,6 +1434,7 @@ async function ensureClientId(): Promise<string> {
  *  before: called right before the request goes out; a throw sends nothing. */
 async function scFetch(method: string, pathAndQuery: string, token?: string | null, body?: any, before?: () => Promise<void>, signal?: AbortSignal): Promise<any> {
   for (let attempt = 0; ; attempt++) {
+    assertScOn();
     const cid = await ensureClientId();
     const sep = pathAndQuery.includes("?") ? "&" : "?";
     const url = `https://api-v2.soundcloud.com/${pathAndQuery}${sep}client_id=${cid}`;
@@ -2988,6 +3019,7 @@ export function buyModuleCard(ans: any): { url: string; title: string; kind: "fr
 /** POST to SoundCloud's GraphQL with the app's client_id (scraped again once when refused), then,
  *  still refused, through the signed-in Discover page when there is one. Throws on any failure. */
 async function scGraph(body: string): Promise<any> {
+  assertScOn();
   const headers = { Accept: "application/json", "Content-Type": "application/json" };
   let status = 0;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -3033,6 +3065,7 @@ function buyLookupWanted(t: PlTrack): boolean {
  *  the ones buyLookupWanted picks. Answers how many were looked up and changed,
  *  with the fresh view when a link changed. */
 export async function scBuyLookup(data: any): Promise<{ looked: number; changed: number; view?: any }> {
+  assertScOn();
   const lib = activeLib();
   if (!lib?.playlist || buyRunning || Date.now() < buyOffUntil) return { looked: 0, changed: 0 };
   const want = new Set((Array.isArray(data?.ids) ? data.ids : []).slice(0, 2000).map(String));
@@ -3366,6 +3399,7 @@ function pictureMime(b: Buffer): string | null {
  *  or PNG under 2 MB or an error. The body is counted as it arrives: a server that sends
  *  no length can't fill memory. */
 async function fetchArt(url: string): Promise<Picture> {
+  assertScOn();   // SoundCloud's artwork
   let status = 0;
   for (const u of artSizes(url)) {
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(Object.assign(new Error("timed out"), { name: "TimeoutError" })), ART_TIMEOUT);
@@ -5201,6 +5235,7 @@ async function artRun(preview: boolean): Promise<any> {
   const todo: { key: string; path: string; art: string; stamp: string }[] = (view.tracks || [])
     .filter((r: any) => r.art_why === "add" && r.path && !r.cloud_only).map((r: any) => ({ key: r.file, path: r.path, art: r.art, stamp: fileStamp(r.path, true) }));
   if (preview) return { writes: todo.length, wav: todo.filter((x) => path.extname(x.path).toLowerCase() === ".wav").length, left, ...(cloud ? { cloud_only: cloud } : {}) };
+  assertScOn();
   TAG_RUN.total = todo.length;
   const pics = new Map<string, Promise<Picture>>();
   const pic = (u: string) => { let q = pics.get(u); if (!q) { q = fetchArt(u); q.catch(() => {}); pics.set(u, q); } return q; };
@@ -6142,6 +6177,7 @@ export async function libraryOp(data: any): Promise<any> {
     return lib;
   };
   if (op === "add") {
+    assertScOn();   // before anything is added: a new playlist is read right away
     const url = await expandScUrl(data.url);
     if (!url.startsWith("http")) throw appError("url_not_full", "please give a full SoundCloud playlist or likes URL");
     if (data.dir) addRoot(userDir(data.dir));   // the setup page brings the first folder along
@@ -6180,6 +6216,7 @@ export async function libraryOp(data: any): Promise<any> {
     // a new link for the same library, typically the same playlist made private (its share link):
     // read it first; only a good read replaces the link and the snapshot. Everything keyed by
     // track id or file stays as it is, and refresh's merge keeps the first-seen times.
+    assertScOn();
     const lib = target();
     const url = await expandScUrl(data.url);
     if (!url.startsWith("http")) throw appError("url_not_full", "please give a full SoundCloud playlist or likes URL");
@@ -7455,6 +7492,7 @@ const FIND_ALL = { cap: 300 };
  *  Find. `left`: files that still have no record after the run. */
 export async function findAll(): Promise<any> {
   const lib = requireLib();
+  assertScOn();
   const cv = await collectionView();
   const fmap = new Map((await scanCollection()).map((f) => [f.name, f]));
   let found = 0, in_playlist = 0, unsure = 0, none = 0;
