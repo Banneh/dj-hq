@@ -2959,7 +2959,7 @@ rbTest("the first write of a session takes a backup of master.db and masterPlayl
   await doEdit({ op: "rename", id: "103", name: "One" });
   await doEdit({ op: "rename", id: "103", name: "Two" });
   const files = backups(w);
-  assert.deepStrictEqual(files.map((f) => f.replace(/^[^-]*-[^-]*-[^-]*-[^-]*-[^-]*-[^-]*-/, "")).sort(), ["master.db", "masterPlaylists6.xml"], "one backup, once a session");
+  assert.deepStrictEqual(files.map((f) => f.replace(/^[^-]*-[^-]*-[^-]*-[^-]*-[^-]*-[^-]*-/, "")).sort(), ["master.db", "master.db.src", "masterPlaylists6.xml"], "one backup, once a session");
   const dir = path.join(w.data, "rekordbox-backups");
   assert.strictEqual(sha1(path.join(dir, files.find((f) => f.endsWith("master.db")))), db0);
   assert.strictEqual(sha1(path.join(dir, files.find((f) => f.endsWith("masterPlaylists6.xml")))), xml0);
@@ -2973,8 +2973,100 @@ rbTest("the first write of a session takes a backup of master.db and masterPlayl
   await rb.op({ op: "set", on: true });
   fs.rmSync(dir, { recursive: true, force: true });
   await doEdit({ op: "create", parent: "root", name: "No file" });
-  assert.deepStrictEqual(backups(w).map((f) => f.replace(/^.*-(master\.db|masterPlaylists6\.xml)$/, "$1")), ["master.db"]);
+  assert.deepStrictEqual(backups(w).map((f) => f.replace(/^.*-(master\.db(?:\.src)?|masterPlaylists6\.xml)$/, "$1")), ["master.db", "master.db.src"]);
   assert.ok(!fs.existsSync(xmlFile));
+});
+
+/** a second made-up rekordbox database B, a copy of the current one (and its playlist file) in its own temp folder */
+function secondDb() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-rb-b-"));
+  const file = path.join(dir, "master.db");
+  fs.copyFileSync(dbFile, file);
+  if (fs.existsSync(xmlFile)) fs.copyFileSync(xmlFile, path.join(dir, "masterPlaylists6.xml"));
+  const inB = (fn) => { const db = new Driver(file); try { rb.applyKey(db); return fn(db); } finally { db.close(); } };
+  return { dir, file, inB };
+}
+
+rbTest("U42: after the database moves, Restore only puts back a backup of the database in use", async () => {
+  const w = await rbWorld("u42-moved");
+  playlistDb(w);
+  restart(w);
+  await rb.op({ op: "set", on: true });
+  const dir = path.join(w.data, "rekordbox-backups");
+  const B = secondDb();
+  try {
+    await doEdit({ op: "rename", id: "103", name: "In A" });
+    const bakA = backups(w).filter((f) => f.endsWith("-master.db"));
+    assert.strictEqual(bakA.length, 1);
+    assert.strictEqual(fs.readFileSync(path.join(dir, bakA[0] + ".src"), "utf8"), dbFile, "the backup names the database it came from");
+    const a1 = sha1(dbFile);
+    fs.copyFileSync(dbFile, B.file);
+    B.inB((db) => db.prepare("UPDATE djmdPlaylist SET Name = 'Only in B' WHERE ID = '104'").run());
+    const b0 = sha1(B.file);
+    process.env.DJHQ_RB_DB = B.file;
+    // the database moved: A's backup is not for it
+    assert.strictEqual((await rb.op({ op: "status" })).backup, null);
+    closed();
+    try { await assert.rejects(rb.op({ op: "restore" }), code("rb_no_backup")); } finally { opened(); }
+    assert.strictEqual(sha1(B.file), b0, "B is untouched");
+    // the first write to B takes its own backup
+    await doEdit({ op: "rename", id: "103", name: "In B" });
+    const bakB = backups(w).filter((f) => f.endsWith("-master.db") && !bakA.includes(f));
+    assert.strictEqual(bakB.length, 1, "a new backup for B");
+    assert.strictEqual(fs.readFileSync(path.join(dir, bakB[0] + ".src"), "utf8"), B.file);
+    assert.notStrictEqual(sha1(B.file), b0);
+    closed();
+    try { await rb.op({ op: "restore" }); } finally { opened(); }
+    assert.strictEqual(sha1(B.file), b0, "B's own pre-write bytes are back");
+    assert.strictEqual(sha1(dbFile), a1, "A is untouched");
+  } finally {
+    process.env.DJHQ_RB_DB = dbFile;
+    fs.rmSync(B.dir, { recursive: true, force: true });
+  }
+});
+
+rbTest("U42: a backup made before the source was recorded counts as one of the default place", async () => {
+  const w = await rbWorld("u42-old");
+  playlistDb(w);
+  restart(w);
+  await rb.op({ op: "set", on: true });
+  const dir = path.join(w.data, "rekordbox-backups");
+  const db0 = sha1(dbFile);
+  await doEdit({ op: "rename", id: "103", name: "Changed" });
+  for (const f of backups(w).filter((f) => f.endsWith(".src"))) fs.unlinkSync(path.join(dir, f));
+  assert.ok((await rb.op({ op: "status" })).backup, "found without a sidecar");
+  closed();
+  try { await rb.op({ op: "restore" }); } finally { opened(); }
+  assert.strictEqual(sha1(dbFile), db0);
+});
+
+rbTest("U42: the copy of rekordbox's database (sync) is not read once the database it came from is no longer the one in use", async () => {
+  const w = await rbWorld("u42-sync");
+  playlistDb(w);
+  const B = secondDb();
+  try {
+    const synced = path.join(w.data, "rekordbox-sync");
+    await rb.op({ op: "sync_set", min: 30 });
+    rb.syncNow(true);
+    assert.strictEqual(fs.readFileSync(path.join(synced, "master.db.src"), "utf8"), dbFile);
+    B.inB((db) => db.prepare("INSERT INTO djmdContent (ID, FolderPath, FileNameL, rb_local_deleted) VALUES ('2000', '/b/only-in-b.wav', 'only-in-b.wav', 0)").run());
+    process.env.DJHQ_RB_DB = B.file;
+    assert.ok(rb.readCollection().rows.some((r) => r.path === "/b/only-in-b.wav"), "reads follow the database in use, not the old copy");
+    rb.syncNow(false);
+    assert.strictEqual(fs.readFileSync(path.join(synced, "master.db.src"), "utf8"), B.file, "the copy is made again from B");
+    assert.ok(rb.readCollection().rows.some((r) => r.path === "/b/only-in-b.wav"));
+  } finally {
+    process.env.DJHQ_RB_DB = dbFile;
+    await rb.op({ op: "sync_set", min: 0 });
+    fs.rmSync(B.dir, { recursive: true, force: true });
+  }
+});
+
+test("U42: samePath is exact elsewhere and ignores case and slash form on Windows", () => {
+  assert.strictEqual(rb.samePath("/a/b/../c/master.db", "/a/c/master.db", "darwin"), true);
+  assert.strictEqual(rb.samePath("/a/C/master.db", "/a/c/master.db", "darwin"), false);
+  assert.strictEqual(rb.samePath("D:\\rb\\Master.DB", "d:/rb/master.db", "win32"), true);
+  assert.strictEqual(rb.samePath("D:\\rb\\master.db", "E:\\rb\\master.db", "win32"), false);
 });
 
 rbTest("a check after the write that fails puts the rows and the file back and logs nothing", async () => {

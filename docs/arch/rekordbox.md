@@ -5,9 +5,13 @@ Verified at 2b572b2, 2026-12-06.
 master.db is SQLCipher-encrypted; driver `better-sqlite3-multiple-ciphers` loaded lazily (`loadDriver`,
 null if missing), key de-obfuscated by `dbKey()`. `masterDbPath()` (the default place, or the moved database
 below; `DJHQ_RB_DB` override when unpackaged), `openDb(readonly)` (callers currently open read-write), `checkSchema` (djmdContent columns). Writes only while rekordbox isn't
-running (`isRunning`), after `backupMaster()` once per session (`<data>/rekordbox-backups/`, keep 5; a sweep
-takes it only when `mightWrite`;
-`restoreBackup`). `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
+running (`isRunning`), after `backupMaster()` once per session and per database path (`<data>/rekordbox-backups/`, keep 5; a sweep
+takes it only when `mightWrite`; `BACKED_UP_SESSION` / `BACKED_UP_PL` hold the path they backed up, so a moved
+database takes a new backup before its first write). Each backup has a sidecar `<stamp>-master.db.src` with the
+path of the database it was copied from (UTF-8, no newline); one without it (an older version) counts as made
+from the default place. `latestBackup(forPath)` is the newest backup of that database (default: the one in use;
+`samePath` compares: case-insensitive and `\`-normalized on Windows, exact elsewhere), so `restoreBackup` and
+the status's `backup` (what shows Restore) never offer another database's backup; none: `rb_no_backup`. `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
 (codes `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent` (pyrekordbox add_content
 fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath, FileNameL; `refreshRows` =
 UPDATE FileType, FileSize, SampleRate, BitDepth (the last two from `dur_cache`, where the columns exist; a
@@ -104,7 +108,8 @@ djmdContent ⨝ djmdKey for the Keys page (key ScaleName, BPM/100 and `cues`, th
 master.db size+mtime. Periodic sync (`settings.rekordbox.sync_min` 1|5|15|30): `syncNow` copies master.db
 with master.db-wal to `<data>/rekordbox-sync/master.db` (checkpoint on the copy; skipped while a -journal
 has data or either file changed during the copy); every read (`analysis`, `trackInfo`) goes through
-`readPath()`; `afterWrite()` refreshes the copy. `trackInfo(p, hint)` also lists `others`: the same
+`readPath()`, which uses the copy only when its sidecar `<data>/rekordbox-sync/master.db.src` names the database
+in use (else master.db itself; `syncNow` copies again when the source path changed); `afterWrite()` refreshes the copy. `trackInfo(p, hint)` also lists `others`: the same
 recording under other paths, with their cues ("Take these cues"). Keys page polls status (`kRbWatch`) and
 reloads on a new `sync.n`.
 
