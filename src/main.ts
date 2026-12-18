@@ -17,7 +17,7 @@ import { SC_PARTITION } from "./partitions";
 import { scTokens } from "./sctoken";
 import { IN_USE_TEXT, PickKind, ScRect, ScView, startServer } from "./server";
 import { Lang, mainLang, mt } from "./lang";
-import { menuRolesFreed } from "./shortcuts";
+import { menuRolesFreed, freeMenuItems, MenuTplItem } from "./shortcuts";
 import { createUpdater } from "./updater";
 
 // Packaged app keeps its data (djhq.db) in the OS user-data dir; running from source uses
@@ -48,9 +48,22 @@ function uiLang(): Lang {
 /** The application menu in the app's language (Electron's default one is English only):
  *  role items with our own labels, rebuilt when Settings → Language changes. */
 let menuLang: Lang | null = null, menuFreed = "";
-/** menu items whose key a shortcut of the user's took (web/shortcuts.js: Cmd+M for a cue, say):
- *  their accelerator is not registered, so the key reaches the page */
+/** menu items whose key a shortcut of the user's took (web/shortcuts.js: Cmd+M for a cue, say), so the
+ *  key reaches the page: on Windows and Linux the accelerator is not registered; on macOS, where
+ *  registerAccelerator does nothing, the item loses its role and key and keeps its click */
 let freedRoles = new Set<string>();
+/** what each freeable role does on click (what Electron's role does), for the items that lose their role on macOS */
+const MENU_ACTIONS: Record<string, () => void> = {
+  hide: () => app.hide(),
+  hideOthers: () => Menu.sendActionToFirstResponder("hideOtherApplications:"),
+  minimize: () => win?.minimize(),
+  reload: () => win?.webContents.reload(),
+  toggleDevTools: () => win?.webContents.toggleDevTools(),
+  resetZoom: () => { if (win) win.webContents.zoomLevel = 0; },
+  zoomIn: () => { if (win) win.webContents.zoomLevel += 0.5; },
+  zoomOut: () => { if (win) win.webContents.zoomLevel -= 0.5; },
+  togglefullscreen: () => { if (win) win.setFullScreen(!win.isFullScreen()); },
+};
 function freeMenuKeys(combos: string[]) {
   freedRoles = new Set(menuRolesFreed(combos, process.platform));
   buildMenu();
@@ -84,13 +97,7 @@ function buildMenu() {
               : [{ role: "close", label: m("menu.close") }] as Electron.MenuItemConstructorOptions[]),
     ] },
   ];
-  const free = (items: Electron.MenuItemConstructorOptions[]) => {
-    for (const it of items) {
-      if (it.role && freedRoles.has(it.role)) it.registerAccelerator = false;
-      if (Array.isArray(it.submenu)) free(it.submenu as Electron.MenuItemConstructorOptions[]);
-    }
-  };
-  free(tpl);
+  freeMenuItems(tpl as MenuTplItem[], freedRoles, process.platform, MENU_ACTIONS);
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
 }
 

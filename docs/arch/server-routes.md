@@ -82,7 +82,8 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **`/api/prefs`** is not queued: it must not wait behind a long run.
 - **`/api/menu/keys`** `{taken}` is not queued and not a SoundCloud route (no SoundCloud switch applies): the app menu stops
   registering the accelerators of these keys (`ServerOpts.menuKeys`, `src/main.ts` `freeMenuKeys`, `src/shortcuts.ts`
-  `menuRolesFreed`); headless answers `{unsupported: true}`. A SoundCloud gate on `/api/sc/*` must leave it out.
+  `menuRolesFreed`, `freeMenuItems`: on Windows and Linux the accelerator is not registered, on macOS the item loses
+  its role and key and keeps its click); headless answers `{unsupported: true}`. A SoundCloud gate on `/api/sc/*` must leave it out.
 - **`/api/notices`** (`GET` the list, `POST` `notices.op`) is `direct`: the list never waits behind a run.
 - **Extension routes** `/api/addon/<id>/<name>` → `addons.route`, direct; unknown names answer
   `{unsupported: true}`. `GET /addons/<id>/ui.js|ui.css` serves the extension's page side from memory
