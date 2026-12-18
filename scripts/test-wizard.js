@@ -11,6 +11,10 @@
  * - U6: the automatic tour waits for a playlist whose read failed or never finished;
  * - U7: a restarted wizard shows the saved SoundCloud answer;
  *
+ * - U12: a SoundCloud answer a joined sync brought is not asked again, also when the wizard was drawn before the
+ *   sync status arrived (the real syncTake of web/sync.js);
+ * - U8: with SoundCloud off the tour's sample data and its step texts leave SoundCloud out;
+ *
  * Nothing is read but the web folder: no server, no data folder, no music file. Prints one line per test and
  * "N passed, N failed"; exit 1 when a test failed. */
 const assert = require('assert');
@@ -55,7 +59,7 @@ const view = (over = {}) => ({
 
 /** A page: the scripts of the wizard in one context, English, render and toast stubbed. Its fetch answers
  *  /api/state, /api/settings, /api/library and /api/prefs from P.server; P.calls records every request. */
-function page() {
+function page({ sync = false } = {}) {
   const store = new Map();
   const storage = { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
   const document = {
@@ -89,7 +93,7 @@ function page() {
     const text = JSON.stringify(r.json);
     return { status: r.status, ok: r.status < 300, json: async () => J.parse(text), text: async () => text, headers: { get: () => 'application/json' } };
   };
-  for (const s of SCRIPTS) vm.runInContext(readFrom(s), ctx, { filename: (OLD && ['pages/welcome.js', 'tour.js', 'demo.js'].includes(s) ? OLD : 'web') + '/' + s });
+  for (const s of sync ? [...SCRIPTS, 'sync.js'] : SCRIPTS) vm.runInContext(readFrom(s), ctx, { filename: (OLD && ['pages/welcome.js', 'tour.js', 'demo.js'].includes(s) ? OLD : 'web') + '/' + s });
   ctx.__P = P;
   vm.runInContext(`
     I18N.init('en');
@@ -254,6 +258,49 @@ test('U12-b: walking the wizard from step 2 with the synced answer sends no sett
   assert.strictEqual(P.calls.filter(c => c.path === '/api/settings').length, 0);
 });
 
+/** the page is drawn (as the shell does) before the sync status exists, then the real syncTake delivers it */
+function drawnBeforeSync() {
+  const P = page({ sync: true });
+  P.set('PREFS', { setupPending: true });
+  P.set('DATA', view({ settings: { sc_choice: true, sc_enabled: false } }));
+  P.run(`__P.draws = 0; render = () => { __P.draws++; PAGES.welcome.body(); };
+         WZ = wzFresh(); render(); WZ.step = 2; render();`);
+  return P;
+}
+test('U12-c: drawn before the sync status: the resume filled the answer, then the status skips the step', () => {
+  const P = drawnBeforeSync();
+  assert.strictEqual(P.run('wzSteps().includes(3)'), true, 'before the status the question is open');
+  assert.strictEqual(P.run('WZ.sc'), false, 'the resume filled the answer');
+  const draws = P.run('__P.draws');
+  P.run(`syncTake({ enabled: true, state: 'idle' })`);
+  assert.strictEqual(P.run('wzSteps().includes(3)'), false, 'the question is not asked');
+  assert.strictEqual(P.run('__P.draws'), draws + 1, 'the page is drawn again');
+});
+test('U12-d: drawn before the sync status: Next from step 2 goes to step 4 and sends no settings', async () => {
+  const P = drawnBeforeSync();
+  P.run(`syncTake({ enabled: true, state: 'idle' }); WZ_SAVE[2] = async () => true; WZ_SAVE[4] = async () => true;`);
+  await P.run('wzNext()');
+  assert.strictEqual(P.run('WZ.step'), 4);
+  assert.strictEqual(P.calls.filter(c => c.path === '/api/settings').length, 0);
+});
+test('U12-e: the status arrives while the question is open: the page moves on and Yes posts nothing', async () => {
+  const P = drawnBeforeSync();
+  P.run(`WZ.step = 3; render(); WZ.sc = true; syncTake({ enabled: true, state: 'idle' });`);
+  assert.strictEqual(P.run('WZ.step'), 4, 'the question is gone from the page');
+  assert.strictEqual(await P.run('WZ_SAVE[3](WZ)'), true);
+  assert.strictEqual(P.calls.filter(c => c.path === '/api/settings').length, 0, 'the synced answer is not overwritten');
+});
+test('U12-f: the wizard stored its own answer with sync on: the question stays in the steps', async () => {
+  const P = page({ sync: true });
+  P.set('PREFS', { setupPending: true });
+  P.set('DATA', view());
+  P.run(`render = () => {}; syncTake({ enabled: true, state: 'idle' }); WZ = wzFresh(); PAGES.welcome.body(); WZ.step = 3; WZ.sc = true;`);
+  assert.strictEqual(await P.run('WZ_SAVE[3](WZ)'), true);
+  assert.strictEqual(P.calls.filter(c => c.path === '/api/settings').length, 1, 'the wizard asked and stored the answer');
+  P.sync();
+  assert.strictEqual(P.run('wzSteps().includes(3)'), true, 'its own answer is not a synced one');
+});
+
 // ---------------- U8: the sample data keeps the SoundCloud switch ----------------
 
 const SC_ON = `const scOn = () => !!APP.sc && !(DATA && DATA.settings && DATA.settings.sc_enabled === false);`;
@@ -287,6 +334,42 @@ test('U8-d: without the shell, the tour has the SoundCloud steps when SoundCloud
   P.set('DATA', view({ settings: { sc_enabled: true, sc_choice: true } }));
   const ids = P.run(`TOUR_STEPS().map(s => s.id)`);
   assert.ok(ids.includes('library') && ids.includes('discover'), JSON.stringify(ids));
+});
+
+const DEMO_SC_WORDS = /soundcloud|find on|add to playlist/i;
+test('U8-e: with SoundCloud off the sample files and downloads offer no SoundCloud action', () => {
+  const P = page();
+  P.set('DATA', view({ settings: { sc_enabled: false, sc_choice: true } }));
+  P.run('DATA = demoView(); __coll = demoCollection(); __inbox = demoInbox();');
+  assert.strictEqual(P.run('DATA.loose.length'), 0);
+  assert.strictEqual(P.run('__coll.files.filter(f => f.unmatched || f.found).length'), 0, 'no file waits for a SoundCloud match');
+  assert.strictEqual(P.run('__inbox.unmatched.length'), 0, 'no download offers Find on SoundCloud');
+  assert.ok(P.run('__coll.files.length') > 0 && P.run('__inbox.items.length') > 0, 'the samples are not empty');
+});
+test('U8-f: with SoundCloud on the sample files and downloads keep their SoundCloud rows', () => {
+  const P = page();
+  P.set('DATA', view({ settings: { refresh_min: 15 } }));
+  P.run('DATA = demoView(); __coll = demoCollection(); __inbox = demoInbox();');
+  assert.ok(P.run('__coll.files.some(f => f.unmatched)') && P.run('__coll.files.some(f => f.found)'));
+  assert.strictEqual(P.run('__inbox.unmatched.length'), 1);
+});
+for (const lang of ['en', 'pl']) test(`U8-g: the tour's text of a SoundCloud-off step does not speak of SoundCloud (${lang})`, () => {
+  const P = page();
+  P.run(`I18N.init('${lang}'); APP.sc = true;`);
+  P.set('DATA', view({ settings: { sc_enabled: false, sc_choice: true } }));
+  const steps = P.run('TOUR_STEPS().map(s => [s.id, s.key || s.id])');
+  assert.deepStrictEqual(Array.from(steps, s => Array.from(s)), [['extras', 'extrasOff'], ['prepare', 'prepare'], ['inbox', 'inboxOff'], ['guide', 'guide'], ['end', 'endOff']]);
+  for (const [, key] of steps) {
+    const text = P.run(`t('tour.s.${key}.title') + ' ' + t('tour.s.${key}.text')`);
+    assert.ok(!/tour\.s\./.test(text), `tour.s.${key} has no text in ${lang}`);
+    assert.ok(!DEMO_SC_WORDS.test(text), `tour.s.${key} (${lang}) says: ${text}`);
+  }
+});
+test('U8-h: with SoundCloud on the steps keep their own texts', () => {
+  const P = page();
+  P.run('APP.sc = true;');
+  P.set('DATA', view({ settings: { sc_enabled: true, sc_choice: true } }));
+  assert.ok(!P.run('TOUR_STEPS().some(s => s.key)'));
 });
 
 (async () => {

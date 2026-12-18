@@ -96,6 +96,8 @@ const wzFresh = () => ({
   // collection by this wizard, errors of the last Next, the typed path, the reading progress
   picks: {}, subs: {}, added: [], done: {}, errs: {}, typed: '', scan: null,
   sc: null, url: '', urlErr: null,
+  scOwn: false,                // this wizard stored the SoundCloud answer (wzSaveSc): not one a joined sync brought
+  scAsked: null,               // whether the SoundCloud step applied when the page was drawn last (wzSyncTaken)
   resumed: false,              // what an earlier run of the wizard saved is in (wzResume)
   inboxOpen: false, inboxTyped: '',   // the typed downloads folder (setup.js)
   busy: false,
@@ -112,10 +114,16 @@ function wzActive() {
 /** rekordbox exists for these systems only */
 const wzRbPlatform = () => APP.platform === 'darwin' || APP.platform === 'win32';
 const wzRbFound = d => !!d && !d.error && d.driver !== false && !!(d.db_found || d.db_moved);
-/** a joined sync brought the SoundCloud answer: the settings hold it, and it is not asked again, also after a resume */
-const wzSyncedSc = () => typeof syncOn === 'function' && syncOn() && !!(DATA && DATA.settings && DATA.settings.sc_choice);
+/** a joined sync brought the SoundCloud answer: the settings hold it, and it is not asked again, whatever `WZ.sc`
+ *  holds (the first draw comes before the sync status, so a resume may have filled it) */
+const wzSyncedSc = () => !WZ.scOwn && typeof syncOn === 'function' && syncOn() && !!(DATA && DATA.settings && DATA.settings.sc_choice);
 /** the SoundCloud question: not without the SoundCloud view, and not when a joined sync brought the answer */
-const wzScStep = () => !!APP.sc && !(wzSyncedSc() && WZ.sc === null);
+const wzScStep = () => !!APP.sc && !wzSyncedSc();
+/** a sync status arrived (sync.js syncTake), after the page was drawn without it: draw again when that moves
+ *  the SoundCloud question in or out of the steps */
+function wzSyncTaken() {
+  if (typeof wzActive === 'function' && wzActive() && WZ.step && WZ.scAsked !== wzScStep()) render();
+}
 /** the numbered steps this install goes through */
 function wzSteps() {
   const steps = [];
@@ -423,10 +431,12 @@ async function wzSaveFolders(w) {
  *  whose read fails leaves nothing behind, so a corrected link of either kind is a new add, and No, Back and
  *  Finish have nothing to clean up. */
 async function wzSaveSc(w) {
+  if (wzSyncedSc()) return true;   // the status came while the question was open: the synced answer stands, nothing is posted
   const url = w.sc ? w.url.trim() : '';
   w.urlErr = null;
   if (url && !wlLooksLikeSoundCloud(url)) { w.urlErr = { key: 'welcome.field.errNotSc' }; w.want = 'wz-url'; return false; }
   DATA = await api('/api/settings', { sc_enabled: w.sc });
+  w.scOwn = true;
   if (!url) return true;
   try {
     DATA = await api('/api/library', { op: 'add', url, drop_failed: true });
@@ -489,6 +499,7 @@ PAGES.welcome = {
     wzKeepFocus();
     if (!WZ.step) return wzWelcomeHtml();
     const steps = wzSteps();
+    WZ.scAsked = wzScStep();
     if (!steps.includes(WZ.step)) WZ.step = steps.find(n => n > WZ.step) || 4;   // a step that turned out not to apply
     return wzStepHtml(steps);
   },

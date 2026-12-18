@@ -55,5 +55,18 @@ I18N.add('pl', 'tour', {
       title: 'To już wszystko',
       text: 'Tryb jasny lub ciemny i Ustawienia są obok tego przycisku; w Ustawieniach zmienisz też język (English albo Polski). Menu ⋯ otwiera playlistę na SoundCloud, eksportuje plik XML rekordbox i w każdej chwili pokazuje to oprowadzanie jeszcze raz.',
     },
+    // wersje dla kogoś, kto wyłączył SoundCloud: te same kroki, bez jego słów i przykładowych przycisków
+    extrasOff: {
+      title: 'Kolekcja: wszystkie twoje pliki',
+      text: 'Każdy plik w twojej kolekcji: długość, tagi i to, co trzeba poprawić, zanim go zagrasz.',
+    },
+    inboxOff: {
+      title: 'Pobrane',
+      text: 'DJ HQ obserwuje twój folder Pobrane. Pobrany plik, który pasuje do utworu, pojawia się tutaj i jednym kliknięciem trafia do twojej kolekcji. Nazwy się nie zmieniają. Gdy pobrany plik bezstratny pasuje do utworu, który masz tylko w MP3, DJ HQ zaproponuje podmianę.',
+    },
+    endOff: {
+      title: 'To już wszystko',
+      text: 'Tryb jasny lub ciemny i Ustawienia są obok tego przycisku; w Ustawieniach zmienisz też język (English albo Polski). Menu ⋯ eksportuje plik XML rekordbox i w każdej chwili pokazuje to oprowadzanie jeszcze raz.',
+    },
   },
 });

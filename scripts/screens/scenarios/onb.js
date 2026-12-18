@@ -322,7 +322,18 @@ module.exports = {
       },
       assert: both(tourStep("extras", 0), stepsAre(STEPS_NO_SC.length),
         async (win) => (await win.js(`return DATA.settings.sc_enabled === false && DATA.settings.sc_choice === true`)) || "the sample data lost the SoundCloud switch",
-        async (win) => (await win.js(`return !TOUR.steps.some((s) => ['library', 'missing', 'status', 'have', 'discover', 'new', 'refresh'].includes(s.id))`)) || "the tour has a SoundCloud step"),
+        async (win) => (await win.js(`return !TOUR.steps.some((s) => ['library', 'missing', 'status', 'have', 'discover', 'new', 'refresh'].includes(s.id))`)) || "the tour has a SoundCloud step",
+        // the Collection step: its card and the sample rows under it leave SoundCloud out
+        async (win) => {
+          const r = await win.js(`const body = document.querySelector('#page-body');
+            return { card: (document.querySelector('.tour-card') || {}).textContent || '', rows: body ? body.querySelectorAll('.tr').length : 0,
+              acts: body ? [...body.querySelectorAll('button')].map((b) => b.textContent.trim()).filter((x) => x.includes(t('tags.findOnSc')) || x.includes(t('extras.addToPlaylist'))) : [],
+              words: body ? body.textContent.includes('SoundCloud') : false }`);
+          if (/soundcloud/i.test(r.card)) return `the card speaks of SoundCloud: ${r.card}`;
+          if (!r.rows) return "the sample Collection has no rows";
+          if (r.acts.length) return `the sample rows offer ${r.acts.join(", ")}`;
+          return !r.words || "the sample Collection page names SoundCloud";
+        }),
       async leave(win) { await endTour(win); await win.js(`DATA = window.__data; window.__data = null; render(); return true;`); } },
 
     // ---- the "Add playlist" dialog (ONB-10)

@@ -71,7 +71,9 @@ function demoView() {
     edited: false, name_conf: 'high', name_why: 'file-name', name_ok: false, check_name: false,
     tagged: true, incompat: null, lossy: false, key: null, in: [], found: null, ...extra,
   });
-  const loose = [
+  // SoundCloud off: no file waits for a SoundCloud match, so no row offers Find on SoundCloud or Add to playlist
+  const scOff = real.sc_enabled === false;
+  const loose = scOff ? [] : [
     looseRow('Rook & Finch - Velvet Hours.wav', '6:03', 'Rook & Finch', 'Velvet Hours', {
       found: { id: 900101, url: 'https://soundcloud.com/sample/velvet-hours', title: 'Velvet Hours', user: 'Rook & Finch', dur: '6:03' } }),
     looseRow('Unknown - Live Jam 03.aiff', '8:12', 'Unknown', 'Live Jam 03', {
@@ -114,8 +116,11 @@ function demoView() {
   };
 }
 
-/** A fake /api/inbox result: three downloads that match sample tracks, one of them an upgrade. */
+/** A fake /api/inbox result: three downloads that match sample tracks, one of them an upgrade, and (with SoundCloud
+ *  on) one that matches nothing, which offers Find on SoundCloud. */
 function demoInbox() {
+  const real = (typeof DATA === 'object' && DATA && DATA.settings) || {};
+  const scOff = real.sc_enabled === false;
   return {
     dir: DEMO_HOME + '/Downloads', exists: true,
     items: [
@@ -127,10 +132,10 @@ function demoInbox() {
         id: 900006, n: 6, artist: 'Luma District', title: 'Northern Sky', score: 1, action: 'upgrade',
         cur_file: 'Luma District - Northern Sky.mp3' },
     ],
-    unmatched: [
+    unmatched: scOff ? [] : [
       { name: 'Vela Sound - Afterglow (Club Mix).wav', zip: null, dur: '7:04', lossy: false, artist: 'Vela Sound', title: 'Afterglow (Club Mix)', n: 1 },
     ],
-    others: 1, already: 0,
+    others: scOff ? 0 : 1, already: 0,
   };
 }
 

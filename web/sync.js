@@ -158,6 +158,7 @@ function syncTake(st) {
   } else if (prev && prev.enabled && st.enabled && st.last_sync && st.last_sync !== prev.last_sync && now > SYNC.quiet) SYNC.viewCheck = true;
   if (SYNC.later.conflicts !== undefined && SYNC.later.conflicts !== st.conflicts) delete SYNC.later.conflicts;
   syncPaint();
+  if (typeof wzSyncTaken === 'function') wzSyncTaken();   // the first-run wizard skips a question the sync answered (pages/welcome.js)
   if (SYNC.due || SYNC.viewCheck) syncReload();
 }
 /** the page's own state import (a configuration file, a join): a new mark right after it is no news */

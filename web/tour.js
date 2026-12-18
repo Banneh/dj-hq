@@ -13,16 +13,17 @@ let TOUR = null;
 
 /* Each step may switch pages first (page), then spotlights `target`; if that element
    isn't there `fallback` is used, and with neither the card sits in the middle.
-   Its title and text are tour.s.<id>.title / .text, looked up when the card is drawn. */
+   Its title and text are tour.s.<key or id>.title / .text, looked up when the card is drawn. */
 const TOUR_STEPS = () => {
   const hasSc = typeof APP !== 'undefined' && !!APP.sc;
   // asked before the sample data is in place: the answer is the user's own
   // (without the shell's scOn: the same rule, SoundCloud is on unless the user turned it off)
   const sc = typeof scOn === 'function' ? scOn() : hasSc && !(typeof DATA === 'object' && DATA && DATA.settings && DATA.settings.sc_enabled === false);
   return [
-    { id: 'extras', page: 'collection', target: '#page-body .tr .cell .btn', fallback: '.nav-item[data-page="collection"]', place: 'left' },
+    // a step whose words or sample rows speak of SoundCloud has a `key` for its text when SoundCloud is off (tour.s.<key>)
+    { id: 'extras', ...(sc ? {} : { key: 'extrasOff' }), page: 'collection', target: '#page-body .tr .cell .btn', fallback: '.nav-item[data-page="collection"]', place: 'left' },
     { id: 'prepare', page: 'prepare', target: '#page-body .pp-steps', fallback: '.nav-item[data-page="prepare"]', place: 'bottom' },
-    { id: 'inbox', page: 'inbox', target: '#page-body .tr .ib-act', fallback: '.nav-item[data-page="inbox"]', place: 'left' },
+    { id: 'inbox', ...(sc ? {} : { key: 'inboxOff' }), page: 'inbox', target: '#page-body .tr .ib-act', fallback: '.nav-item[data-page="inbox"]', place: 'left' },
     // the playlist steps, only with SoundCloud on
     ...(sc ? [
       { id: 'library', target: '.lib-card', place: 'right' },
@@ -37,7 +38,7 @@ const TOUR_STEPS = () => {
     // without SoundCloud there is no refresh button to fall back to, and no Missing page to go to
     sc ? { id: 'guide', page: 'missing', target: '#btn-guide', fallback: '#btn-refresh', place: 'bottom' }
        : { id: 'guide', target: '#btn-guide', place: 'bottom' },
-    { id: 'end', target: '#btn-libmenu', place: 'top' },
+    { id: 'end', ...(sc ? {} : { key: 'endOff' }), target: '#btn-libmenu', place: 'top' },
   ];
 };
 
@@ -134,7 +135,7 @@ function tourShow() {
   t.card.className = 'tour-card';
   t.card.innerHTML = `<div class="tour-top"><span class="tour-step">${th('common.iOfN', { i: I18N.num(t.i + 1), n: I18N.num(n) })}</span><span class="tour-dots">${
       t.steps.map((_, k) => `<i class="${k === t.i ? 'on' : ''}"></i>`).join('')}</span></div>
-    <h4>${th(`tour.s.${s.id}.title`)}</h4><p>${th(`tour.s.${s.id}.text`)}</p>
+    <h4>${th(`tour.s.${s.key || s.id}.title`)}</h4><p>${th(`tour.s.${s.key || s.id}.text`)}</p>
     <div class="tour-acts"><button class="btn btn-ghost btn-sm" data-a="skip">${th('tour.skip')}</button><span class="spacer"></span>
       ${t.i > 0 ? `<button class="btn btn-sm" data-a="back">${th('common.back')}</button>` : ''}
       <button class="btn btn-primary btn-sm" data-a="next">${th(t.i === n - 1 ? 'common.done' : 'common.next')}</button></div>`;
