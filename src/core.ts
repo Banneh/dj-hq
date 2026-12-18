@@ -6272,7 +6272,9 @@ function userDir(raw: any): string {
  *  of, had}: how many of the tracks were already in the old playlist (rows of tracks gone from
  *  SoundCloud are left out of that; they stay when the new link shows any of the other ones). When the new link
  *  misses tracks the library had, set_url changes nothing and answers {confirm: report}
- *  (not a view) unless `confirm: true` was sent. */
+ *  (not a view) unless `confirm: true` was sent.
+ *  remove refuses the last playlist (`last_library`) when it has a snapshot; a last one that was
+ *  never read (`playlist` null) goes, and the whole collection (`ALL_ID`) opens. */
 export async function libraryOp(data: any): Promise<any> {
   const op = data.op;
   const libs = STATE.libraries;
@@ -6355,11 +6357,13 @@ export async function libraryOp(data: any): Promise<any> {
   } else if (op === "select") {
     if (data.id === ALL_ID || libs.some((l) => l.id === data.id)) STATE.active = data.id;
   } else if (op === "remove") {
-    if (libs.length <= 1) throw appError("last_library", "the last playlist can't be removed");
     const gone = libs.find((l) => l.id === data.id);
+    // the last playlist stays, unless it was never read (no snapshot: nothing of it would be lost)
+    if (libs.length <= 1 && (!gone || gone.playlist)) throw appError("last_library", "the last playlist can't be removed");
     if (gone) rememberRemoved(STATE, gone);
     STATE.libraries = libs.filter((l) => l.id !== data.id);
-    if (STATE.active === data.id) STATE.active = STATE.libraries[0].id;   // the whole collection stays open
+    // the whole collection stays open; with no playlist left it is the one scope there is
+    if (STATE.active === data.id) STATE.active = STATE.libraries[0]?.id ?? ALL_ID;
   } else if (op === "files_ready") {
     // an imported library whose music was being copied: the user says the copy is complete, so
     // pins whose file still isn't there are dropped with the next view, as for any other library

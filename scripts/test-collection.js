@@ -203,6 +203,35 @@ test("the collection is chosen in the sidebar and stays chosen when a playlist i
   assert.deepStrictEqual([v.scope, v.libraries.length, core.STATE.active], ["all", 1, "_all"]);
 });
 
+test("the last playlist can be removed only when it was never read", async () => {
+  const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
+  try {
+    const mk = (id, playlist) => ({ id, uid: "c1c1c1c1c1c10001", dir: "", url: "https://soundcloud.com/velourstatic/sets/never", playlist });
+    // a last playlist with a snapshot stays
+    core.STATE.libraries = [mk("libS", { title: "Read", url: "https://soundcloud.com/velourstatic/sets/never", tracks: [] })];
+    core.STATE.active = "libS";
+    core.saveState();
+    await refused("/api/library", { op: "remove", id: "libS" }, "last_library");
+    assert.deepStrictEqual([core.STATE.libraries.length, core.STATE.active], [1, "libS"]);
+    // one never read goes, and the whole collection opens
+    core.STATE.libraries = [mk("libN", null)];
+    core.STATE.active = "libN";
+    core.saveState();
+    const v = await post("/api/library", { op: "remove", id: "libN" });
+    assert.deepStrictEqual([v.scope, v.libraries.length, v.ready, core.STATE.libraries.length, core.STATE.active], ["all", 0, true, 0, "_all"]);
+    // with another playlist left, the rule is the old one
+    core.STATE.libraries = [mk("libN", null), { ...mk("libS", { title: "Read", url: "x", tracks: [] }), uid: "c1c1c1c1c1c10002" }];
+    core.STATE.active = "libN";
+    core.saveState();
+    await post("/api/library", { op: "remove", id: "libN" });
+    assert.deepStrictEqual([core.STATE.libraries.map((l) => l.id), core.STATE.active], [["libS"], "libS"]);
+  } finally {
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    core.saveState();
+  }
+});
+
 // ---------------- SoundCloud off and on ----------------
 
 // (a final dot names the same host: "cf-media.sndcdn.com." is SoundCloud's too)
