@@ -41,9 +41,14 @@ A value naming an existing file is the database only when its name is `master.db
 default place; Windows compares without regard to letter case and takes `/` for `\`); a value naming an existing
 folder gets `master.db` appended and counts when that file exists or is gone (a directory called `master.db` inside does not count); a value
 naming a file called `master.db` that is gone counts when its folder is still there. So a moved database whose `master.db`
-was deleted is still the database in use (its backup shows and Restore makes the file again there); a folder that is gone too falls
-back. A missing, broken, relative or non-string value, or any other path, falls back to the default with `moved: false`. `status` resolves once, so
-its `db_path` and `backup` always belong together. `resolved()` adds the real
+was deleted is still the database in use (its backup shows and Restore makes the file again there). When neither the value nor its folder
+is there (the database's drive is not connected) the moved place stays the target and the answer carries `away: true`: the path is the value
+when it is named `master.db`, else the value plus `master.db`, and it is never turned into the default place (a value that is the default
+place resolves to the default). A missing value whose folder exists but is not named `master.db` still falls back (see below). A missing,
+broken, relative or non-string value, or any other path, falls back to the default with `moved: false`. `status` resolves once (`resolved()`),
+so its `db_path` and `backup` always belong together; it adds `db_away` (`away`) and then `backup` is null, so a backup of the default
+place is never offered for a database whose drive is gone. The Settings card (`stRbxCard`) names that path (`settings.rbx.dbAway`) and has no
+Restore button; the confirmation of `stRbxRestore` names the file it will overwrite (`db_path` of the status it showed). `resolved()` adds the real
 `env` and reads the options text through a cache keyed by the file's mtime and size (`masterStamp` asks often);
 with `DJHQ_RB_DB` set (unpackaged only) nothing real is read: no options file, no home folder, `moved` false. The
 location and format of the options file and the name `datafile.edb` below are taken from pyrekordbox and Pioneer

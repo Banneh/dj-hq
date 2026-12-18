@@ -76,7 +76,7 @@ function optionsFile(env: Pick<MasterEnv, "platform" | "home" | "appData">): str
 /** where rekordbox 6 / 7 keeps master.db: its default place, or the file `db-path` in the agent's
  *  options file names when that file is called master.db (also a folder: its master.db). The file may be gone while its
  *  folder is still there: that place is still the database in use. `moved`: the database is not in the default place. Anything unreadable falls back to the default. */
-export function resolveMasterDb(env: MasterEnv): { path: string; moved: boolean; defaultPath: string } {
+export function resolveMasterDb(env: MasterEnv): { path: string; moved: boolean; defaultPath: string; away?: true } {
   const win = env.platform === "win32";
   const P = win ? path.win32 : path.posix;
   const defaultPath = win ? P.join(env.appData, "Pioneer", "rekordbox", "master.db") : P.join(env.home, "Library", "Pioneer", "rekordbox", "master.db");
@@ -99,7 +99,15 @@ export function resolveMasterDb(env: MasterEnv): { path: string; moved: boolean;
       const mk = env.kind(m);
       if (mk === "file" || mk === null) candidate = m;
     } else if (P.basename(v).toLowerCase() === "master.db" && env.kind(P.dirname(v)) === "dir") candidate = v;
-    if (!candidate) return dflt;
+    if (!candidate) {
+      // neither the value nor its folder is there (a disconnected drive): that place stays the database in use, reported
+      // as `away`; it never turns into the default place, which would send a Restore to the wrong database
+      if (k === null && env.kind(P.dirname(v)) === null) {
+        const gone = P.basename(v).toLowerCase() === "master.db" ? v : P.join(v, "master.db");
+        if (!samePath(gone, defaultPath, env.platform)) return { path: gone, moved: true, defaultPath, away: true };
+      }
+      return dflt;
+    }
     return { path: candidate, moved: !samePath(candidate, defaultPath, env.platform), defaultPath };
   } catch { return dflt; }
 }
@@ -124,7 +132,7 @@ const realKind = (p: string): "file" | "dir" | null => {
 
 /** the master.db in use and whether it is away from the default place. DJHQ_RB_DB (tests; never in the
  *  packaged app) wins and then nothing real is read: no options file, no home folder */
-function resolved(): { path: string; moved: boolean; defaultPath: string } {
+function resolved(): { path: string; moved: boolean; defaultPath: string; away?: true } {
   const test = !__dirname.includes("app.asar") && process.env.DJHQ_RB_DB;
   if (test) return { path: test, moved: false, defaultPath: test };
   const home = os.homedir();
@@ -980,15 +988,18 @@ const waitingCount = (r: any): number => new Set([...(r.pending || []), ...(r.re
 export async function status(): Promise<any> {
   recheck();
   const driver = !!loadDriver();
-  // one resolution for the whole answer: db_path and backup always belong together
-  const dbp = masterDbPath();
-  const bak = latestBackup(dbp);
+  // one resolution for the whole answer: db_path and backup always belong together; while the database's drive is
+  // away there is no backup to offer (a backup of the default place must never be offered for a moved database)
+  const r = resolved();
+  const dbp = r.path;
+  const bak = r.away ? null : latestBackup(dbp);
   const found = driver && fs.existsSync(dbp);
   return {
     on: isOn(),
     driver,
     db_found: fs.existsSync(dbp),
     db_path: dbp,
+    db_away: !!r.away,
     running: found ? await runningState() : false,   // null: couldn't tell
     pending: pendingList().length + renameList().length + changedList().length,
     renames: renameList().length,

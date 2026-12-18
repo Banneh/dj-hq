@@ -3318,6 +3318,51 @@ test("U42: Restore writes nothing at the default place when the drive goes after
   });
 });
 
+test("U42: after the drive goes, a second Restore click writes nothing to the default database", async () => {
+  const w = await world("u42-second");
+  await inFakeHome("u42-second", async (h) => {
+    const p = twoPlaces(w, h);
+    const dflt0 = p.dflt0();
+    const s1 = await rb.op({ op: "status" });
+    assert.strictEqual(s1.db_path, p.moved);
+    assert.strictEqual(s1.backup, p.bakE);
+    assert.strictEqual(s1.db_away, false);
+    fs.rmSync(p.E, { recursive: true, force: true });   // the drive goes between the clicks
+    await assert.rejects(restoreShown(s1), code("rb_db_missing"));
+    const s2 = await rb.op({ op: "status" });
+    assert.strictEqual(s2.db_path, p.moved, "the moved place stays the target");
+    assert.strictEqual(s2.db_found, false);
+    assert.strictEqual(s2.db_away, true);
+    assert.strictEqual(s2.backup, null, "no backup is offered for the default place");
+    await assert.rejects(restoreShown(s2), code("rb_no_backup"));
+    // the default database's own backup, sent by hand with the default path, is refused too
+    const dOld = fs.readdirSync(path.join(w.data, "rekordbox-backups")).filter((f) => /-master\.db$/.test(f)).sort()[0];
+    closed();
+    try { await assert.rejects(rb.op({ op: "restore", backup: dOld, db_path: h.dflt }), code("rb_restore_changed")); } finally { opened(); }
+    assert.deepStrictEqual(p.dflt0(), dflt0, "the default library and its playlist file keep their bytes");
+    assert.ok(!fs.existsSync(p.E), "the drive's folder is not made again");
+  });
+});
+
+test("U42: the card names a disconnected drive and offers no Restore", async () => {
+  const src = fs.readFileSync(path.join(WEB, "pages", "settings.js"), "utf8");
+  const from = src.indexOf("function stRbxCard");
+  const to = src.indexOf("/** periodic sync");
+  assert.ok(from > 0 && to > from);
+  const ctx = vm.createContext({
+    ST_RBX: { driver: true, db_found: false, db_away: true, db_path: "/v/master.db", backup: null },
+    stCard: (...a) => a[a.length - 1],
+    esc: (x) => String(x), icon: () => "", badge: () => "",
+    t: (k, v) => k + (v ? JSON.stringify(v) : ""), th: (k, v) => k + (v ? JSON.stringify(v) : ""), tn: (k) => k,
+    stRbxAutoRow: () => "", stRbxSyncRow: () => "",
+  });
+  vm.runInContext(src.slice(from, to), ctx);
+  const out = vm.runInContext("stRbxCard()", ctx);
+  assert.ok(out.includes("settings.rbx.dbAway") && out.includes("/v/master.db"), out);
+  assert.ok(!out.includes("stRbxRestore"), "no Restore button");
+  assert.ok(!out.includes("settings.rbx.noDb"), "not the generic line");
+});
+
 rbTest("U42: Restore refuses a backup or path that no longer matches", async () => {
   const w = await rbWorld("u42-match");
   playlistDb(w);
@@ -3357,25 +3402,34 @@ test("U42: Settings sends the backup and path it showed", async () => {
   const from = src.indexOf("async function stRbxRestore");
   const to = src.indexOf("/* ---------- the Collection card");
   assert.ok(from > 0 && to > from);
-  const calls = [];
+  const calls = [], bodies = [];
+  const confirmRecording = async (opts) => { bodies.push(opts.body); return true; };
   const plain = (x) => JSON.parse(JSON.stringify(x));   // objects made inside the vm are not of this realm
   const ctx = vm.createContext({
     ST_RBX: { backup: "b-master.db", db_path: "/x/master.db" },
-    uiConfirm: async () => true,
+    uiConfirm: confirmRecording,
     api: async (url, body) => { calls.push(["api", url, plain(body)]); return { restored: "b-master.db" }; },
     render: () => {}, toast: (m, bad) => calls.push(["toast", m, !!bad]),
-    t: (k) => k, th: (k) => k, errText: (e) => e.code || "err",
+    t: (k) => k, th: (k, v) => k + (v ? JSON.stringify(v) : ""), errText: (e) => e.code || "err",
     stRbxLoad: async () => { calls.push(["load"]); },
   });
   vm.runInContext(src.slice(from, to), ctx);
   await vm.runInContext("stRbxRestore()", ctx);
   assert.deepStrictEqual(calls[0], ["api", "/api/rekordbox", { op: "restore", backup: "b-master.db", db_path: "/x/master.db" }]);
   assert.ok(!calls.some((c) => c[0] === "load"), "a good Restore does not reload");
+  assert.ok(bodies[0].includes("/x/master.db"), "the confirmation names the file it will overwrite: " + bodies[0]);
   // what the card showed is read before the question: the card changing while it is open does not change what is sent
   calls.length = 0;
   vm.runInContext("ST_RBX = { backup: 'b-master.db', db_path: '/x/master.db' }; uiConfirm = async () => { ST_RBX = { backup: 'c-master.db', db_path: '/y/master.db' }; return true; };", ctx);
   await vm.runInContext("stRbxRestore()", ctx);
   assert.deepStrictEqual(calls[0][2], { op: "restore", backup: "b-master.db", db_path: "/x/master.db" });
+  // the card now shows another target: the next confirmation names it
+  calls.length = 0;
+  ctx.uiConfirm = confirmRecording;
+  vm.runInContext("ST_RBX = { backup: 'c-master.db', db_path: '/y/master.db' };", ctx);   // a good Restore answers the view; the card shows the new target
+  await vm.runInContext("stRbxRestore()", ctx);
+  assert.ok(bodies[bodies.length - 1].includes("/y/master.db"), "a new confirmation names the new target: " + bodies[bodies.length - 1]);
+  assert.deepStrictEqual(calls[0][2], { op: "restore", backup: "c-master.db", db_path: "/y/master.db" });
   // a refused Restore shows its error and loads the current state of the card
   calls.length = 0;
   vm.runInContext("uiConfirm = async () => true; api = async () => { throw { code: 'rb_restore_changed' }; };", ctx);
@@ -3390,6 +3444,15 @@ test("U42: the refusal of a changed Restore is worded in both languages", () => 
     vm.runInNewContext(fs.readFileSync(path.join(WEB, "lang", lang, "keys.js"), "utf8"), { I18N: { add: (l, a, d) => { if (a === "err") Object.assign(err, d); } } });
     assert.ok(typeof err.rb_restore_changed === "string" && err.rb_restore_changed.length > 20, lang);
     assert.ok(typeof err.rb_db_missing === "string", lang + ": the area is the right one");
+  }
+});
+
+test("U42: the disconnected-drive line and the Restore question name the path in both languages", () => {
+  for (const lang of ["en", "pl"]) {
+    let rbx = null;
+    vm.runInNewContext(fs.readFileSync(path.join(WEB, "lang", lang, "collection.js"), "utf8"), { I18N: { add: (l, a, d) => { if (a === "settings") rbx = d.rbx; } } });
+    assert.ok(rbx, lang);
+    for (const k of ["dbAway", "restoreBody"]) assert.ok(typeof rbx[k] === "string" && rbx[k].includes("{path}"), `${lang}: ${k}`);
   }
 });
 
@@ -3650,7 +3713,6 @@ test("without a usable options file rekordbox's database is in its default place
     const none = rb.resolveMasterDb(envOf(sys, null));
     assert.deepStrictEqual(none, dflt, name + " no options file");
     const cases = {
-      "a path that is not there": [optionsOf("array", sys.file), {}],
       "a relative path": [optionsOf("array", "rb/master.db"), { "rb/master.db": "file" }],
       "a number": [optionsOf("object", 7), {}],
       "an empty value": [optionsOf("object", ""), {}],
@@ -3689,10 +3751,22 @@ test("U55: a moved database whose master.db is gone is still the one in use whil
       assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf(form, sys.dir), { [sys.dir]: "dir" })), moved, `${name} ${form}: a folder without master.db`);
       assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf(form, sys.file), { [sys.dir]: "dir" })), moved, `${name} ${form}: a master.db that is gone, its folder there`);
     }
-    assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf("array", sys.file), {})), dflt, name + ": neither the file nor its folder is there");
+    assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf("array", sys.file), {})), { path: sys.file, moved: true, defaultPath: sys.dflt, away: true }, name + ": neither the file nor its folder is there");
     assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf("array", sys.dir), { [sys.dir]: "dir", [sys.file]: "dir" })), dflt, name + ": a folder called master.db is not a database");
     const other = sys.dir + sys.sep + "synthetic.wav";
     assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf("array", other), { [sys.dir]: "dir" })), dflt, name + ": a missing file that is not called master.db");
+  }
+});
+
+test("U42: a moved database's place that is gone is reported away, never the default", () => {
+  for (const [name, sys] of Object.entries(SYSTEMS)) {
+    const away = { path: sys.file, moved: true, defaultPath: sys.dflt, away: true };
+    for (const form of ["array", "object"]) {
+      assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf(form, sys.file), {})), away, `${name} ${form}: the file form, nothing there`);
+      assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf(form, sys.dir), {})), away, `${name} ${form}: the folder form, nothing there`);
+    }
+    // a gone value that is the default place is the default, not a moved database
+    assert.deepStrictEqual(rb.resolveMasterDb(envOf(sys, optionsOf("array", sys.dflt), {})), { path: sys.dflt, moved: false, defaultPath: sys.dflt }, name + ": the default place itself");
   }
 });
 
