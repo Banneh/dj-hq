@@ -53,6 +53,8 @@
 .rbl-tbl th { padding: var(--sp-2); text-align: left; font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 600; color: var(--text-3); background: var(--surface-2); }
 .rbl-tbl td { padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rbl-tbl .rbl-no, .rbl-tbl .rbl-num { font-variant-numeric: tabular-nums; }
+.rbl-tbl td.rbl-num, .rbl-tbl td.rbl-no { font-family: var(--mono); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.rbl-tbl td.rbl-key { font-family: var(--mono); font-size: var(--fs-meta); font-weight: 600; color: var(--text); }
 .rbl-tbl .c-art { width: 28px; }
 .rbl-tbl .rbl-art { padding-inline: 0; text-overflow: clip; line-height: 0; }
 .rbl-tbl .art { width: 28px; height: 28px; vertical-align: middle; }

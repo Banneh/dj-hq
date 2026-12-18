@@ -19,9 +19,9 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 
 /* the columns, each scrolling on its own. Three from 1180 px up (the Bank, the set, the hints); two where the Bank and the hints
    share the left column as tabs (a narrower window). The Bank and the hints (or the left column) fold to a rail of 40 px and the
-   set takes the room. They take the height the Listen panel leaves, down to 240 px; the page scrolls only when the window is lower
+   set takes the room. They take the height the Listen panel leaves, down to 224 px; the page scrolls only when the window is lower
    than the head, that and the panel */
-.sbl-cols { display: grid; flex: 1 1 0; min-height: 240px; gap: var(--sp-3); grid-template-rows: minmax(0, 1fr);
+.sbl-cols { display: grid; flex: 1 1 0; min-height: 224px; gap: var(--sp-3); grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr); grid-template-areas: "bank set hints"; }
 .sbl-cols.sbl-tabs { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-areas: "left set"; }
 @media (min-width: 1180px) { .sbl-cols.sbl-tabs { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); } }
@@ -33,7 +33,7 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-col { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; min-height: 0;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); box-shadow: var(--shadow-1); }
 .sbl-pane { display: flex; flex-direction: column; gap: var(--sp-2); flex: 1 1 auto; min-height: 0; }
-.sbl-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.sbl-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin-right: calc(-1 * var(--sp-2)); padding-right: var(--sp-2); scrollbar-gutter: stable; }
 /* one column only below the smallest window (900 px, and its content is a little narrower on Windows) */
 @media (max-width: 760px) {
   .sbl-cols, .sbl-cols.fb, .sbl-cols.fh, .sbl-cols.fb.fh, .sbl-cols.sbl-tabs, .sbl-cols.sbl-tabs.sbl-lfold { flex: none; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "bank" "set" "hints"; }
@@ -162,7 +162,7 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 
 /* the Listen panel above the columns: a toolbar, the waveforms (A's overview over its close-up, B's close-up over its overview,
    the close-ups touching), and one row with deck A's line, the mixer and deck B's line. It can be hidden to a bar */
-.sbl-deck { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); box-shadow: var(--shadow-1); }
+.sbl-deck { --sbl-zoom-h: clamp(56px, 8vh, 80px); container: sbl-deck / inline-size; display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); box-shadow: var(--shadow-1); }
 .sbl-deck.min { padding: var(--sp-2) var(--sp-3); }
 .sbl-bar { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .sbl-bar .spacer { flex: 1 1 0; }
@@ -188,13 +188,13 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-wg { grid-row: span 2; display: grid; place-items: center; }
 .sbl-wg .sbl-badge { grid-area: 1 / 1; }
 /* an empty lane is as high as a loaded one (an overview, a gap and a close-up): the panel does not change height with a track */
-.sbl-wnote { grid-row: span 2; display: flex; align-items: center; align-self: stretch; margin: 0; padding: 0 var(--sp-3); min-height: calc(var(--sp-5) + var(--sp-1) + 56px);
+.sbl-wnote { grid-row: span 2; display: flex; align-items: center; align-self: stretch; margin: 0; padding: 0 var(--sp-3); min-height: calc(var(--sp-5) + var(--sp-1) + var(--sbl-zoom-h));
   background: var(--surface-2); border-radius: var(--r-sm); }
 .sbl-waves.sbl-mk { gap: var(--sp-1) var(--sp-2); }
 .sbl-mk .sbl-wg { grid-row: span 1; align-self: center; }
 .sbl-mk:not(:has(*)) { display: none; }
 .sbl-wave-over canvas { height: var(--sp-5); }
-.sbl-wave-zoom canvas { height: 56px; touch-action: none; }
+.sbl-wave-zoom canvas { height: var(--sbl-zoom-h); touch-action: none; }
 .sbl-wave-zoom { position: relative; }
 .sbl-follow { position: absolute; top: var(--sp-1); right: var(--sp-1); z-index: 1; }
 .sbl-follow[hidden] { display: none; }
@@ -203,10 +203,11 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-deck .sbl-wave canvas { border-radius: var(--r-sm); }
 /* one row per deck that does not wrap: the exit or entry text in a cell of its own width, the button that sets it, then the cues
    and suggestions in one line that scrolls sideways */
-.sbl-marks { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-control); }
+.sbl-marks { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: var(--sp-2); min-width: 0; font-size: var(--fs-control); }
 .sbl-marks > .btn { flex: none; }
-.sbl-at { flex: none; width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); line-height: var(--lh-meta); font-variant-numeric: tabular-nums; color: var(--text-2); }
-.sbl-chips { display: flex; flex: 1 1 0; align-items: center; gap: var(--sp-1); min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.sbl-at { flex: none; width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); line-height: var(--ctl-sm); font-variant-numeric: tabular-nums; color: var(--text-2); }
+.sbl-chips { display: flex; flex: 1 1 0; align-items: center; gap: var(--sp-1); min-width: 0; overflow-x: auto; scrollbar-width: thin;
+  padding-bottom: var(--sp-2); }   /* the scrollbar's own strip under the chips: it never lies over them */
 .sbl-chips > * { flex: none; white-space: nowrap; }
 .sbl-chips .btn:focus-visible { outline-offset: -2px; }
 .sbl-mark { border-left-width: 3px; }
@@ -282,9 +283,10 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 @media (max-height: 759px) {
   .sbl-cols { min-height: 200px; }
   .sbl-wave-over { display: none; }
-  .sbl-wave-zoom canvas { height: 44px; }
+  .sbl-deck { --sbl-zoom-h: 48px; }
+  .sbl-wave-zoom canvas { height: var(--sbl-zoom-h); }
   .sbl-wg, .sbl-wnote { grid-row: span 1; }
-  .sbl-wnote { min-height: 44px; }
+  .sbl-wnote { min-height: var(--sbl-zoom-h); }
   .sbl-deck { gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 }
 /* a deck's line that has less than 240 px drops the artist, the facts and the grid tag, and keeps the title and the key */
@@ -300,4 +302,16 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
   .sbl-mixer { gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); }
   .sbl-drift { min-width: 0; }
   .sbl-jog-strip { width: 120px; }
+}
+/* the toolbar goes by the panel's width, not the window's: under 1040 px Scroll together and Hide decks are icons with
+   their names as tooltips, and the set tempo's label is for screen readers only; under 800 px the gaps are 4 px and the
+   tempo field is narrower, so the bar fits the smallest panel */
+@container sbl-deck (max-width: 1039px) {
+  .sbl-bar .sbl-ib { width: var(--ctl-sm); padding: 0; }
+  .sbl-bar .sbl-ib .sbl-lbl { display: none; }
+  .sbl-bar .sbl-tempo label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+@container sbl-deck (max-width: 799px) {
+  .sbl-bar { gap: var(--sp-1); }
+  .sbl-bar .sbl-tempo input { width: 56px; }
 }

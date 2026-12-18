@@ -1767,6 +1767,14 @@ function renderTop() { render(); const b = $('#page-body'); if (b) b.scrollTop =
 const libValue = () => scopeAll() ? '__all' : (DATA && DATA.active) || '';
 function renderSidebar() {
   const libs = DATA.libraries || [], all = scopeAll();
+  // the switch between the whole collection and a playlist, at the top of the card (only with a playlist to switch to)
+  const scope = $('#lib-scope'), hasLibs = libs.length > 0;
+  if (scope) {
+    scope.hidden = !hasLibs;
+    scope.innerHTML = hasLibs ? [['all', 'app.lib.all', all], ['pl', 'app.lib.scopePl', !all]].map(([v, key, on]) =>
+      `<button type="button" class="${on ? 'on' : ''}" aria-pressed="${on}" data-scope="${v}" onclick="libScope('${v}')">${esc(t(key))}</button>`).join('') : '';
+  }
+  const row = document.querySelector('.lib-row'); if (row) row.hidden = hasLibs && all;
   const sel = $('#lib');
   // the switcher: the whole collection, then each playlist; also this playlist's settings and "Add a playlist"
   const acts = (libs.length && !all ? `<option value="__settings">${esc(t('app.lib.plSettingsOption'))}</option>` : '')
@@ -1868,6 +1876,12 @@ async function selectLibrary(id) {
     if (PAGE === 'likes' && typeof loadLikes === 'function') { if (polled) await polled; loadLikes({ quiet: true }); }
     return true;
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); return false; }
+}
+/** the card's switch: the whole collection, or back to the playlist that was open last */
+function libScope(v) {
+  const libs = DATA.libraries || [];
+  if (v === 'all' && !scopeAll()) { if (DATA.active && DATA.active !== '_all') setPref('lastPlaylist', DATA.active); return selectLibrary('_all'); }
+  if (v === 'pl' && scopeAll() && libs.length) return selectLibrary((libs.find(l => l.id === PREFS.lastPlaylist) || libs[0]).id);
 }
 /** remove a playlist from DJ HQ, the active one unless `id` names another, after a confirmation that says what goes.
  *  Never pass it bare as a click handler: the event would arrive as the id */

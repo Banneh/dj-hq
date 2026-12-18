@@ -46,6 +46,8 @@ const UNC_ROOTS = JSON.stringify([{ path: UNC_FIRST, subfolders: false }, { path
 const wholeShown = async (win) => (await ask(win, `PAGE === 'collection' && document.getElementById('lib').value === '__all'
   && document.querySelector('.lib-progress').hidden && document.getElementById('lib-sub').textContent === tn('app.lib.allSub', DATA.local_count)
   && !document.querySelector('.nav-item[data-page="missing"]') && !document.querySelector('.nav-item[data-page="all"]')`)) || "the sidebar is not in the whole collection";
+/** the card's switch has "Whole collection" pressed, and the select row (it would repeat the name) is gone */
+const switchOnAll = async (win) => (await ask(win, `document.querySelector('#lib-scope [data-scope="all"]').getAttribute('aria-pressed') === 'true' && document.querySelector('.lib-row').hidden`)) || "the switch does not press Whole collection with the select row hidden";
 async function wholeLeave(win) { await win.js(OWN_VIEW); await home(win); }
 
 // ---- SHL-06: the update card ----
@@ -84,16 +86,18 @@ const states = [
   // SHL-01a is ported: the sidebar on a normal day (the one frame of the control layer, the palettes, the focus ring, the Windows layout)
   sidebar("SHL-01a", { layers: ["core", "min", "control", "stress", "stress-min", "palettes", "focus", "plain-titlebar"], covers: ["renderSidebar"],
     async enter(win) { await win.js(`go('missing'); return true;`); },
-    async assert(win) { return both(async (w) => (await ask(w, `PAGE === 'missing'`)) || "page missing is not shown", shows(".sidebar #nav"))(win); } }),
+    async assert(win) { return both(async (w) => (await ask(w, `PAGE === 'missing'`)) || "page missing is not shown", shows(".sidebar #nav"),
+      async (w) => (await ask(w, `document.querySelector('#lib-scope [data-scope="pl"]').getAttribute('aria-pressed') === 'true'`)) || "the switch does not press Playlist")(win); } }),
 
   // the whole collection: the switcher's first entry, a folder for the artwork, no bar, no playlist pages
   sidebar("SHL-03e", { covers: [], leave: wholeLeave,
     async enter(win) { await win.js(`${GO_MISSING} ${WHOLE_COLLECTION} render(); return true;`); },
-    assert: wholeShown }),
+    assert: both(wholeShown, switchOnAll) }),
   // no playlist at all: the app shows its usual shell, on Collection
   { id: "SHL-03f", kind: "page", profile: "typical", layers: CM, covers: [], leave: wholeLeave,
     async enter(win) { await win.js(`${GO_MISSING} ${WHOLE_COLLECTION} DATA.libraries = []; render(); return true;`); },
-    assert: both(wholeShown, async (win) => (await ask(win, `!document.getElementById('app').hidden && document.getElementById('welcome').hidden`)) || "the welcome screen is shown") },
+    assert: both(wholeShown, async (win) => (await ask(win, `!document.getElementById('app').hidden && document.getElementById('welcome').hidden`)) || "the welcome screen is shown",
+      async (win) => (await ask(win, `document.getElementById('lib-scope').hidden`)) || "the switch is shown with no playlist to switch to") },
 
   // SHL-02: the status line under the navigation
   // the fetch in flight (its answer held): "Fetching playlist…", neutral; a second press sends no second request

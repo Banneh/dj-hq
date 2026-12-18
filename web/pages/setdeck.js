@@ -1352,7 +1352,7 @@ function sbDeckPaintPlay() {
   el.disabled = !sbDeckPlayable(SB.deck);
   sbDeckPaintLive(SB.deck, sbDeckNow(SB.deck, true));
 }
-/** Hide decks, or Show decks on the bar: one control with one key. Under 1180 px the label is only the tooltip */
+/** Hide decks, or Show decks on the bar: one control with one key. When the panel is narrower than 1040 px the label is only the tooltip */
 function sbDeckHideBtn() {
   const hidden = SB.decksHidden, label = t(hidden ? 'setbuilder.deck.show' : 'setbuilder.deck.hide');
   return `<button class="btn btn-ghost sbl-ib" data-sbk="dk:hide" title="${esc(label)}" aria-label="${esc(label)}" aria-expanded="${!hidden}" aria-controls="sbl-deck" onclick="sbDeckShow(${hidden})">${icon(hidden ? 'chevronUp' : 'chevronDown')}<span class="sbl-lbl">${esc(label)}</span></button>`;

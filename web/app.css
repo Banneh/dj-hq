@@ -344,6 +344,16 @@ b, strong { font-weight: 600; }
 .fieldrow { display: flex; gap: var(--sp-2); }
 .fieldrow .input, .fieldrow input { flex: 1; }
 
+/* ---------- choice cards (ChoiceCard: names.js, the wizard) ---------- */
+.tr-choice { border: 0; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.tr-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tr-opt { display: flex; align-items: flex-start; gap: var(--sp-2); padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); cursor: pointer; }
+.tr-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.tr-opt input { margin: 3px 0 0; flex-shrink: 0; accent-color: var(--accent); }
+.tr-opt-main { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; font-size: var(--fs-control); }
+.tr-opt-main b { font-weight: 600; }
+.tr-opt-main span { font-size: var(--fs-meta); color: var(--text-2); line-height: 1.45; }
+
 /* ---------- popover menu ----------
    showMenu / showPopover / the queue panel (app.js placeLayer). The frame holds one scroll list between two
    12 px strips; the strips take room only while the list scrolls (.scrolls) and show a chevron while there is
@@ -449,6 +459,12 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E") center/contain no-repeat;
           mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E") center/contain no-repeat;
 }
+/* the switch between the whole collection and a playlist (SegmentedControl), the card's whole width */
+.lib-scope { display: flex; width: 100%; margin: 0 0 var(--sp-2); }
+.lib-scope[hidden] { display: none; }
+.lib-scope button { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-control); }
+.lib-scope button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.lib-row[hidden] { display: none; }
 .lib-name .sub { font-size: var(--fs-meta); color: var(--text-3); overflow-wrap: anywhere; }
 .lib-progress { display: flex; align-items: center; gap: var(--sp-2); margin-top: 6px; }
 .bar { flex: 1; height: 6px; border-radius: var(--r-sm); background: var(--surface-3); overflow: hidden; }
@@ -548,7 +564,7 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
   .sidebar { padding-left: 8px; padding-right: 8px; align-items: stretch; }
   /* the rail is too narrow for a scrollbar; the wheel and the keys still scroll it */
   .sb-scroll { margin: -2px -8px; padding: 2px 8px; scrollbar-width: none; }
-  .sb-brand h1, .sb-brand .ver, .nav-item .lbl, .nav-item .nav-beta, .lib-row, .lib-name, .lib-progress, .lib-foot, .sb-status, .sb-row .seg, .sb-row .lbl, .sb-update, #btn-playlists { display: none; }
+  .sb-brand h1, .sb-brand .ver, .nav-item .lbl, .nav-item .nav-beta, .lib-scope, .lib-row, .lib-name, .lib-progress, .lib-foot, .sb-status, .sb-row .seg, .sb-row .lbl, .sb-update, #btn-playlists { display: none; }
   /* the rail keeps the icons; section headers become thin dividers */
   .nav-item > .ic { display: block; }
   .nav-item .led { display: none; }

@@ -220,7 +220,7 @@ module.exports = {
     // ---- the Key tab: the three keys, the piano and its steps (KEY-02, KEY-03) ----
     { ...base, id: "KEY-02a", kind: "page", layers: [...PAGE, "focus", "plain-titlebar"], covers: ["page:keys"],
       routes: L.routes(), enter: opens({ file: "same", step: "1" }),
-      assert: both(onPage("keys"), onKey, LIST_AT_HAND, L.holds("KP.step === '1' && !document.querySelector('.kp-sp[data-step=\"1\"]').hidden")) },
+      assert: both(onPage("keys"), onKey, LIST_AT_HAND, L.holds("KP.step === '1' && !document.querySelector('.kp-sp[data-step=\"1\"]').hidden"), L.holds("getComputedStyle(document.querySelector('#kp-kb .l:not(:empty)')).display === 'grid'", "the piano's letters are not shown before a key is played")) },
     // the list folded under the transport (one column); with two columns it stays beside the deck
     { ...base, id: "KEY-02e", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       routes: L.routes(), enter: opens({ file: "same", step: "1" }, (win) => win.js(`kListFold(true); return true;`)),

@@ -1,6 +1,6 @@
 /* The rows of the wizard's cards (pages/setup.js, welcome.js): in the welcome container, so they share its layout.
    Each section is a Settings row: name, what it does right under it, controls, on one left edge */
-.welcome-box.su-box { width: min(600px, 100%); }
+.welcome-box.su-box { width: min(640px, 100%); }
 .su-card { padding: var(--sp-1) var(--sp-5); }
 .su-sec { padding: var(--sp-4) 0; }
 .su-sec + .su-sec { border-top: 1px solid var(--line); }

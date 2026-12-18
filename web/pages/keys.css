@@ -238,10 +238,12 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-kb .w.on { background: #ffe08f !important; }
 .kp-kb .b.on { background: #d89b1e !important; }
 .kp-kb .w.mk::after, .kp-kb .b.mk::after { content: ""; position: absolute; top: 9px; left: 50%; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: #e0a93a; box-shadow: 0 0 0 2px rgba(0,0,0,.15); }
-/* the computer's letters: only while the piano is played from the keyboard */
+/* the computer's letters: always on the keys the keyboard plays (the accent window); a little stronger while the piano is played from it */
 .kp-kb .l { display: none; font: 600 var(--fs-meta) var(--font); min-width: 17px; height: 17px; place-items: center; border-radius: 4px; background: rgba(0,0,0,.07); color: #6b675f; }
-.kp-kb.typing .l:not(:empty) { display: grid; }
+.kp-kb .l:not(:empty) { display: grid; }
 .kp-kb .b .l { background: rgba(255,255,255,.14); color: #ddd; }
+.kp-kb.typing .w .l:not(:empty) { background: rgba(0,0,0,.14); color: #2a2622; }
+.kp-kb.typing .b .l:not(:empty) { background: rgba(255,255,255,.26); color: #fff; }
 .kp-win { position: absolute; bottom: -9px; height: 4px; background: var(--accent); border-radius: var(--r-sm); transition: left .2s, width .2s; }
 .kp-keytab.marking .kp-kb { cursor: crosshair; }
 
