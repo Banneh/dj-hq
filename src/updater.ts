@@ -1,9 +1,8 @@
 /* The desktop app's own updates (electron-updater): look at the newest GitHub release, download it
    in the background and install it when the user restarts (or, if they don't, when the app quits).
    macOS installs through Squirrel.Mac, which only takes an update signed like the running app
-   (Developer ID); Windows runs the new NSIS installer silently; Linux replaces the AppImage.
-   Not available unpackaged, nor on Linux outside an AppImage: the page then keeps its own
-   "Download" link to the release. DJHQ_UPDATE_FEED (a URL with latest*.yml and the files) points a
+   (Developer ID); Windows runs the new NSIS installer silently.
+   Not available unpackaged: the page then keeps its own "Download" link to the release. DJHQ_UPDATE_FEED (a URL with latest*.yml and the files) points a
    test build at a local feed instead of GitHub. Which GitHub repos are asked, and in what order
    (Banneh/dj-hq, then the old Banneh/playlist-app while the move lasts): src/updatefeed.ts. */
 import { app } from "electron";
@@ -13,7 +12,6 @@ import { checkFeeds, feedsFor } from "./updatefeed";
 export function createUpdater(): Updater | null {
   const feed = process.env.DJHQ_UPDATE_FEED || "";
   if (!app.isPackaged) return null;
-  if (process.platform === "linux" && !process.env.APPIMAGE) return null;
   let au: import("electron-updater").AppUpdater;
   try { au = require("electron-updater").autoUpdater; }
   catch (e) { console.error("[update] electron-updater missing:", e); return null; }
