@@ -703,6 +703,28 @@ testAsync("a file of two playlists reads in Collection as the active one has it"
   } finally { core.STATE.active = "lib1"; }
 });
 
+testAsync("a file on two playlists, tagged with either one's genre, is tagged in both; a genre of a playlist it is not on is not", async () => {
+  if (!HAS_FFMPEG) return "no ffmpeg here";
+  const p = fold("Rook Ames - Tall Grass.wav", 36, 550), q = fold("Rook Ames - Low Sun.wav", 37, 560);
+  await looseSetup();
+  const [lib1, lib2] = ["lib1", "lib2"].map((id) => core.STATE.libraries.find((l) => l.id === id));
+  lib1.playlist.tracks.push(track(61, "Tall Grass", "Rook Ames", 36), track(63, "Low Sun", "Rook Ames", 37));
+  lib2.playlist.tracks.push(track(62, "Tall Grass", "Rook Ames", 36));
+  Object.assign(core.STATE.assigned, { 61: p, 62: p, 63: q });
+  await core.matchInternals.writeTags(p, "Rook Ames", "Tall Grass", lib1.playlist.title);
+  await core.matchInternals.writeTags(q, "Rook Ames", "Low Sun", lib2.playlist.title);
+  core.collDirty();
+  const tagged = (v, id) => v.tracks.find((r) => r.id === id).tagged;
+  try {
+    let v = await core.buildView();
+    assert.deepStrictEqual([tagged(v, 61), tagged(v, 63)], [true, false], "q carries the genre of a playlist it is not on");
+    core.STATE.active = "lib2";
+    core.collDirty();
+    v = await core.buildView();
+    assert.strictEqual(tagged(v, 62), true, "the other playlist's genre is in the file: nothing to write here");
+  } finally { core.STATE.active = "lib1"; }
+});
+
 testAsync("Undo of Write tags asks before it takes a later change by another app with it", async () => {
   if (!HAS_FFMPEG) return "no ffmpeg here";
   const p = fold("Pia Roth - Late Note.wav", 35, 540);

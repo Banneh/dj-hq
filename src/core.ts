@@ -4958,9 +4958,12 @@ function settledPins(l: Library, ids: Set<number>, fmap: Map<string, LocalFile>,
   return settled;
 }
 
-/** the keys of the files matched to a track of any library (the rest are in no playlist) */
-function matchedKeys(files: LocalFile[], away: boolean, gone: (p: string) => boolean): Set<string> {
-  const out = new Set<string>();
+/** the genre Write tags puts into a playlist's files: the playlist's name */
+const libGenre = (pl: { title?: string }): string => pl.title || "Trance";
+/** every file matched to a track of any library, with the genres of the libraries that hold it (libGenre). A file
+ *  on two playlists is tagged once it carries either one's genre: Write tags in one of them must not undo the other */
+function fileGenres(files: LocalFile[], away: boolean, gone: (p: string) => boolean): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
   const fmap = new Map(files.map((f) => [f.name, f]));
   for (const l of STATE.libraries) {
     if (!l.playlist) continue;
@@ -4970,7 +4973,11 @@ function matchedKeys(files: LocalFile[], away: boolean, gone: (p: string) => boo
     if (l.files_pending) filesPending(l, files, fmap, ids);
     const keep = away || !!l.files_pending;
     const { manual, rejected } = matchInput(l.playlist.tracks, settledPins(l, ids, fmap, keep, gone));
-    for (const [f] of matchLib(l, files, l.playlist.tracks, manual, rejected).matched.values()) out.add(f);
+    for (const [f] of matchLib(l, files, l.playlist.tracks, manual, rejected).matched.values()) {
+      const g = out.get(f) || new Set<string>();
+      g.add(libGenre(l.playlist));
+      out.set(f, g);
+    }
   }
   return out;
 }
@@ -5047,7 +5054,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   const files = await scanCollection(away);
   if (gen !== STATE_GEN) return buildView(undefined, opts);   // the state was replaced (an import) while the folders were scanned
   const pl = lib.playlist;
-  const genre = pl.title || "Trance";
+  const genre = libGenre(pl);
   const fmap = new Map(files.map((f) => [f.name, f]));
   const byPath = fmap;   // keys are the files' absolute paths
   const trackIds = new Set(keptIds(pl.tracks));
@@ -5131,6 +5138,10 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   // an old upload's gone row stands aside; the row that stands in for it uses its pin (standIns)
   const { manual, rejected, pins } = matchInput(pl.tracks);
   const { matched, fileHit, doubt } = matchLib(lib, files, pl.tracks, manual, rejected);
+  // the genres of the other playlists each file is on: one of them in the file is as good as this one's. Only the
+  // page's own view (the one Write tags and Add cover art work from) matches every playlist for it; a view of one
+  // playlist alone (a move, a convert) stays with that playlist's genre
+  const genresOf = libArg ? new Map<string, Set<string>>() : fileGenres(files, notAvailable.some((a) => a.why !== "waiting"), gone);
   // the inbox is part of the index: a fresh download already matches its track and the row
   // says "in inbox" instead of "missing", before anything is moved into the collection
   const inboxMatch = new Map<number, { name: string; zip: string | null; score: number }>();
@@ -5192,7 +5203,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
       // only in the cloud and never read here: its tags and format are not known (nothing to do yet)
     } else if (m) {
       const f = mf!;
-      tagged = isTagged(f, a, ti, genre, handFields(ed));
+      tagged = [genre, ...(genresOf.get(f.name) || [])].some((g) => isTagged(f, a, ti, g, handFields(ed)));
       artWhy = artReason(f, t.art, tagged);
       differs = fileDiffers(f, a, ti);
       if (!tagged || opts.plans) plan = tagPlan(f, a, ti, handFields(ed), keptOver(ed, confirmed, differs));
@@ -5239,7 +5250,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   // the files in no playlist go with the page's own view only (the active library, no argument)
   let loose: any[] | null = null;
   if (!libArg) {
-    const used = matchedKeys(files, notAvailable.some((a) => a.why !== "waiting"), gone);
+    const used = genresOf;   // the files on any playlist (fileGenres above): nothing between changes a match
     const dirs = dirsOfFiles(matchedFiles);
     loose = files.filter((f) => !used.has(f.name)).map((f) => {
       const near = dirs.has(path.dirname(f.path));
@@ -5668,8 +5679,8 @@ export async function addArt(opts: { preview?: boolean } = {}): Promise<any> {
   } finally { TAG_RUN.running = false; }
 }
 async function artRun(preview: boolean): Promise<any> {
-  const lib = requireLib();
-  let view = await buildView(lib);
+  requireLib();
+  let view = await buildView();   // the page's view: a file tagged with another playlist's genre counts as tagged there
   const left = view.art?.left || Object.fromEntries(ART_LEFT.map((k) => [k, 0]));
   const cloud = (view.tracks || []).filter((r: any) => r.art_why === "add" && r.path && r.cloud_only).length;
   const todo: { key: string; path: string; art: string; stamp: string }[] = (view.tracks || [])

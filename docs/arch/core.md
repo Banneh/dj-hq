@@ -243,8 +243,11 @@ so on Windows a rename, replace or delete of a file being read fails with EBUSY.
 counts, `collection`, `can_pick`, `can_reveal`, `folders_away`, `art`, `aiff`, `convert_rules`, `addons`,
 `sync` …). Restarts if `STATE_GEN` changed (state import). Built without `lib` (the active library) it
 also carries `loose`, one `looseRow` per collection file matched to no track of any library
-(`matchedKeys`: `matchInput` per library, settled as that library's next view would: waiting pins
-(`filesPending`), pins to files that are gone dropped, pins made of `found` records; `no_name`: nobody knows the artist, so it is neither tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`, and `incompatible_loose` (the loose files Convert would convert, `can_convert` on a row) with `loose_backup_dir`; a loose row also has `genre` (the open playlist's, only for a file in a folder that holds files of that playlist, `looseRow`; it counts in `tagged`) and, with `plans`, a `tag_plan` on tagged rows. That matches
+(`fileGenres`: `matchInput` per library, settled as that library's next view would: waiting pins
+(`filesPending`), pins to files that are gone dropped, pins made of `found` records; `no_name`: nobody knows the artist, so it is neither tagged nor renamed), and `loose_untagged`, `loose_renames`, `loose_names`, and `incompatible_loose` (the loose files Convert would convert, `can_convert` on a row) with `loose_backup_dir`; a loose row also has `genre` (the open playlist's, only for a file in a folder that holds files of that playlist, `looseRow`; it counts in `tagged`) and, with `plans`, a `tag_plan` on tagged rows. The genre Write tags puts into a playlist's files is its name (`libGenre`); built without `lib`, a track's file
+counts as tagged with the genre of any playlist it is on (`fileGenres` gives each file the genres of the libraries
+that hold it), so Write tags in one playlist never undoes another's; a view of one library alone compares that
+library's genre only, and Add cover art (`artRun`) works from the view without `lib`. That matches
 every playlist again after any file change, so a step that only looks rows up, and runs once per file (`inboxMoveIn`),
 passes the library. `untagged`, `renames` and
 `name_checks` count the playlist only. `rename` on a row is the name Rename files would give it.
