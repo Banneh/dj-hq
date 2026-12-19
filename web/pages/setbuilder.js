@@ -23,6 +23,7 @@ const SB = {
   tempoSent: new Map(),   // set id -> { bpm }: the last tempo_set sent for it, until its answer is back (sbTempoNow)
   slot: '',            // the chosen slot
   lim: null,           // how many rows the Bank and Add tracks lists draw, past SB_ROWS (sbLim): { bank, add }
+  hintEn: 'all',       // the hints' energy filter: 'all' | 'up' | 'same' | 'down' (sbHintEnergy), kept from slot to slot
   hintSel: '',         // the hint for it heard last (Listen together, the keys sb.hintPrev / sb.hintNext); marked in the list
   tab: 'bank',         // the Bank column: 'bank' | 'add'
   leftTab: null,       // the left column's tab where Hints, Bank and Add tracks share it: 'hints' | 'bank' | 'add'; null: Hints once a slot is chosen
@@ -595,8 +596,16 @@ function sbWhyHtml(fit, after) {
   if (fit.energy) out.push(tag(fit.energy.diff === 0 ? t('setbuilder.hints.energySame') : t('setbuilder.hints.energy', { diff: sbSigned(fit.energy.diff) }), fit.energy.score === 1 ? 'ok' : ''));
   return out.join('');
 }
-/** the hints for the chosen slot, best first: { set, slot, prev, next, ranked } (at most SB_ROWS), or { why } (the
- *  dictionary key of the line shown instead) */
+/** a hint's energy against the track before the slot (without one: the track after it): 1 higher, 0 the same, -1
+ *  lower, null when either is not measured yet. The same sign as its energy tag */
+function sbHintEnergy(x) {
+  const d = x.prev ? (x.prev.energy ? x.prev.energy.diff : null) : x.next && x.next.energy ? -x.next.energy.diff : null;
+  return d == null ? null : Math.sign(d);
+}
+const SB_HINT_EN = { up: 1, same: 0, down: -1 };
+/** the hints for the chosen slot, best first and through the energy filter: { set, slot, prev, next, ranked, counts }
+ *  (at most SB_ROWS; counts: how many each filter lets through), or { why } (the dictionary key of the line shown
+ *  instead), with `counts` when it is the filter that leaves none */
 function sbHintList() {
   const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === SB.slot) : -1;
   if (i < 0) return { why: 'setbuilder.hints.pick' };
@@ -606,8 +615,29 @@ function sbHintList() {
   const scale = sbScale(set), slot = set.slots[i], here = new Set([slot.main, ...slot.alts, before, after]);
   const prev = before ? sbTrack(before, scale) : null, next = after ? sbTrack(after, scale) : null;
   const list = set.bank.filter(p => !here.has(p) && sbFile(p)).map(p => sbTrack(p, scale));
-  const ranked = sbRank(list, prev, next).slice(0, SB_ROWS);
-  return ranked.length ? { set, slot, prev, next, ranked } : { why: 'setbuilder.hints.none' };
+  const all = sbRank(list, prev, next);
+  if (!all.length) return { why: 'setbuilder.hints.none' };
+  const en = all.map(sbHintEnergy), counts = { all: all.length };
+  for (const [k, v] of Object.entries(SB_HINT_EN)) counts[k] = en.filter(e => e === v).length;
+  const want = SB_HINT_EN[SB.hintEn];
+  const ranked = (want === undefined ? all : all.filter((_, j) => en[j] === want)).slice(0, SB_ROWS);
+  return ranked.length ? { set, slot, prev, next, ranked, counts } : { why: 'setbuilder.hints.noneFilter', counts };
+}
+/** the hints' energy filter above their list: All, Higher, Same, Lower, each with how many it lets through; none while
+ *  there is nothing to filter */
+function sbHintFilterHtml() {
+  const h = sbHintList();
+  if (!h.counts) return '';
+  const b = (v, label) => `<button type="button" data-sbk="hen:${v}" class="${SB.hintEn === v ? 'on' : ''}" aria-pressed="${SB.hintEn === v}" onclick="sbHintEn('${v}')">${esc(label)}<span class="tnum faint">${I18N.num(h.counts[v])}</span></button>`;
+  return `<div class="sbl-filter" title="${esc(t('setbuilder.hints.fTip'))}"><span class="sbl-filter-l">${esc(t('setbuilder.hints.fEnergy'))}</span>
+    <div class="seg" role="group" aria-label="${esc(t('setbuilder.hints.fEnergy'))}">${b('all', t('setbuilder.hints.fAll'))}${b('up', t('setbuilder.hints.fUp'))}${b('same', t('setbuilder.hints.fSame'))}${b('down', t('setbuilder.hints.fDown'))}</div></div>`;
+}
+/** another energy filter: the hints are drawn again from the top */
+function sbHintEn(v) {
+  if (!(v === 'all' || v in SB_HINT_EN) || SB.hintEn === v) return;
+  SB.hintEn = v;
+  SB.scroll.hints = 0;
+  sbPaint(['hints']);
 }
 /** the hints' rows (the column's head or the tab says which slot they are for); the one last heard is marked */
 function sbHintsBody() {
@@ -632,14 +662,14 @@ function sbHintsBody() {
 function sbHintsHtml() {
   const i = sbSet().slots.findIndex(s => s.id === SB.slot);
   return `<div class="sbl-head"><h3>${esc(t('setbuilder.hints.title'))}</h3>${i >= 0 ? `<span class="sbl-meta">${esc(t('setbuilder.hints.forSlot', { n: i + 1 }))}</span>` : ''}<span class="spacer"></span>${sbFoldBtn('hints', false)}</div>
-    <div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div>`;
+    ${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div>`;
 }
 /** the left column of tabbed columns: Hints for the chosen slot, the Bank and Add tracks as tabs, and the one shown */
 function sbLeftHtml() {
   const left = sbLeft(), i = sbSet().slots.findIndex(s => s.id === SB.slot);
   const tab = (v, label) => `<button role="tab" data-sbk="left:tab:${v}" class="${left === v ? 'on' : ''}" aria-selected="${left === v}" onclick="sbLeftTab('${v}')">${esc(label)}</button>`;
   const tabs = tab('hints', i >= 0 ? t('setbuilder.hints.tab', { n: i + 1 }) : t('setbuilder.hints.title')) + tab('bank', t('setbuilder.bank.title')) + tab('add', t('setbuilder.bank.add'));
-  const body = left === 'hints' ? `<div class="sbl-pane" id="sbl-hints"><div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div></div>`
+  const body = left === 'hints' ? `<div class="sbl-pane" id="sbl-hints">${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div></div>`
     : `<div class="sbl-pane" id="sbl-bank">${left === 'bank' ? sbBankTabHtml() : sbAddTabHtml()}</div>`;
   return `<div class="sbl-head"><div class="seg" role="tablist">${tabs}</div><span class="spacer"></span>${sbFoldBtn('left', false)}</div>${body}`;
 }

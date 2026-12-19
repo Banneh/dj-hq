@@ -52,6 +52,8 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-head .spacer { flex: 1 1 0; }
 .sbl-head .seg { min-width: 0; max-width: 100%; }
 .sbl-head .seg button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the left column's tabs give way before its fold button wraps under them (onto what follows) */
+.sbl-left > .sbl-head { flex-wrap: nowrap; }
 .sbl-meta { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
 .sbl-line { padding: var(--sp-2) 0; font-size: var(--fs-control); line-height: var(--lh-control); }
 .sbl-lab { font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 600; color: var(--text-3); }
@@ -319,3 +321,9 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 }
 /* under a list cut short: how many it shows, Show more and Show all */
 .sbl-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* the hints' energy filter, between the column's head and its list */
+.sbl-filter { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-2); padding: 0 0 var(--sp-2); font-size: var(--fs-control); }
+.sbl-filter-l { color: var(--text-2); }
+.sbl-filter .seg { min-width: 0; max-width: 100%; }
+.sbl-filter .seg button { white-space: nowrap; min-width: 0; }
+.sbl-filter .seg .faint { margin-left: var(--sp-1); }

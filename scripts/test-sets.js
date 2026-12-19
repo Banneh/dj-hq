@@ -3929,6 +3929,30 @@ test("page A11: a long list shows 300 rows, Show more adds 300 and Show all the 
   assert.ok(rows() <= 300 && p.run("sbLim('add')") === 300, "a new search starts again at 300");
 });
 
+test("page A12: the hints' energy filter lets through Higher, Same or Lower against the track before, with its counts", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c", "d", "e", "f"] });
+  p.run(`SB.energy = Object.fromEntries([...SB.files.keys()].map((path, i) => [path, { rms: -20 + (i % 3), bass: 0 }])); SB.checked = new Set(SB.files.keys()); sbPaint();`);
+  const h = () => p.run("sbHintList()");
+  const all = h();
+  assert.ok(all.counts && !all.why, JSON.stringify(all.why));
+  const c = all.counts;
+  assert.strictEqual(c.all, all.ranked.length);
+  assert.ok(c.up + c.same + c.down <= c.all && c.up + c.same + c.down > 0, JSON.stringify(c));
+  for (const v of ["up", "same", "down"]) {
+    await act(p, `sbHintEn('${v}')`);
+    const got = h();
+    if (!c[v]) { assert.strictEqual(got.why, "setbuilder.hints.noneFilter"); continue; }
+    assert.strictEqual(got.ranked.length, c[v], v);
+    assert.ok(got.ranked.every((x) => p.ctx.sbHintEnergy(x) === { up: 1, same: 0, down: -1 }[v]), v);
+    assert.strictEqual(p.by("hen:" + v).attrs["aria-pressed"], "true");
+  }
+  await act(p, "sbChoose(" + JSON.stringify(p.s1) + ")");
+  assert.strictEqual(p.run("SB.hintEn"), "down", "the filter stays from slot to slot");
+  await act(p, "sbChoose(" + JSON.stringify(p.s2) + ")");
+  await act(p, "sbHintEn('all')");
+  assert.strictEqual(h().ranked.length, h().counts.all);
+});
+
 /** the key pressed in the tempo field, through the handler its markup names; whether the field's own action was stopped */
 async function tempoKey(p, key, extra = {}) {
   const el = p.$("#sbl-tempo");
