@@ -183,28 +183,31 @@ function sbPairNow() {
 }
 /** the pair a Listen together next to track `p` of a slot (one of its alternatives, or a hint for it) plays: the
  *  transition INTO it, the track the decks play for the nearest slot before with a main (its pick, else its main; its
- *  slot is the chosen one) as deck A and p as deck B; with none before, p as deck A (the slot of p is the chosen one)
- *  and the one of the nearest slot after it; null when there is none */
+ *  slot is `slot`) as deck A and p as deck B (its slot is `bslot`); with none before, p as deck A and the one of the
+ *  nearest slot after it; null when there is none */
 function sbPairInto(set, slot, p) {
   const i = set.slots.indexOf(slot), j = sbNeighbourAt(set, i, -1), k = sbNeighbourAt(set, i, 1);
   const before = j >= 0 ? sbSlotTrack(set, set.slots[j]) : null, after = k >= 0 ? sbSlotTrack(set, set.slots[k]) : null;
   const ok = (a, b) => sbFile(a) && sbFile(b);
-  if (before && before !== p && ok(before, p)) return { a: before, b: p, slot: set.slots[j].id };
-  if (after && after !== p && ok(p, after)) return { a: p, b: after, slot: slot.id };
+  if (before && before !== p && ok(before, p)) return { a: before, b: p, slot: set.slots[j].id, bslot: slot.id };
+  if (after && after !== p && ok(p, after)) return { a: p, b: after, slot: slot.id, bslot: set.slots[k].id };
   return null;
 }
 /** Listen together next to an alternative or a hint: an alternative is picked for its slot, so the deck shows it, and
- *  the transition into it plays */
+ *  the transition into it plays. The chosen slot stays (its hints stay listed), and a hint heard is the one the keys
+ *  go on from (sbHintStep) */
 function sbListenInto(slotId, p) {
   const set = sbSet(), slot = set && set.slots.find(s => s.id === slotId), pair = slot && sbPairInto(set, slot, p);
   if (!pair) return;
   if (slot.alts.includes(p)) sbPickSet(set, slot, p);
-  return sbListen(pair.a, pair.b, pair.slot);
+  else if (slot.main !== p) SB.hintSel = p;
+  return sbListen(pair.a, pair.b, pair.slot, pair.bslot);
 }
-/** the slot a deck's track belongs to for the picker: the chosen slot for deck A, the next one for deck B, else the
- *  first slot whose main it is, else one that has it as an alternative */
+/** the slot a deck's track belongs to for the picker: the slots of the pair picked by hand, else the chosen slot for
+ *  deck A and the next one for deck B; failing that the first slot whose main it is, else one that has it as an alternative */
 function sbDeckSlot(set, side, p) {
-  const i = set.slots.findIndex(s => s.id === SB.slot), mine = set.slots[side === 'a' ? i : i + 1];
+  const c = SB.cand, own = c && (side === 'a' ? c.at : c.bt);
+  const i = set.slots.findIndex(s => s.id === SB.slot), mine = own ? set.slots.find(s => s.id === own) : set.slots[side === 'a' ? i : i + 1];
   const has = s => !!s && (s.main === p || s.alts.includes(p));
   return has(mine) ? mine : set.slots.find(s => s.main === p && s.alts.length) || set.slots.find(s => s.alts.includes(p)) || null;
 }
@@ -237,12 +240,13 @@ async function sbDeckMakeMain(side) {
   const el = document.querySelector(`#sbl-deck [data-sbk="dk:pick:${side}"]`);
   if (el) el.focus({ preventScroll: true });
 }
-/** picks a pair by hand, choosing the slot it belongs to; answers once its waveforms are there */
-function sbDeckPick(a, b, slot) {
+/** picks a pair by hand: `slot` is deck A's slot, `bslot` deck B's. The chosen slot stays when it is one of the two (a
+ *  preview never moves the selection); else deck A's slot is chosen. Answers once its waveforms are there */
+function sbDeckPick(a, b, slot, bslot) {
   const set = sbSet();
-  if (slot) SB.slot = slot;
+  if (slot && SB.slot !== slot && SB.slot !== bslot) SB.slot = slot;
   const s = set.slots.find(x => x.id === SB.slot);
-  SB.cand = { set: set.id, main: s && s.main || null, a, b };
+  SB.cand = { set: set.id, main: s && s.main || null, a, b, at: slot || null, bt: bslot || null };
   const ready = sbDeckSelect();
   sbPaint(['set', 'hints']);
   return ready;
@@ -346,11 +350,11 @@ function sbDeckShow(on) {
   sbDeckPaint();
 }
 /** "Preview transition": the pair on the Transition tab */
-async function sbDeckOpen(a, b, slot) {
+async function sbDeckOpen(a, b, slot, bslot) {
   if (!sbSet()) return;
   sbDeckShow(true);
   SB.dtab = 'trans';
-  const ready = sbDeckPick(a, b, slot), d = SB.deck;
+  const ready = sbDeckPick(a, b, slot, bslot), d = SB.deck;
   if (d && !d.playing) sbDeckLook(d);
   sbDeckPaint();
   sbDeckReveal();
@@ -358,7 +362,7 @@ async function sbDeckOpen(a, b, slot) {
   if (d && SB.deck === d) sbDeckReveal();   // the panel has its full height only now
 }
 /** "Listen together": the pair is picked and plays at once; pressed again while it plays, it pauses */
-async function sbListen(a, b, slot) {
+async function sbListen(a, b, slot, bslot) {
   const was = SB.deck, same = !!was && was.a.path === a && !!was.b && was.b.path === b;
   if (same && was.playing && SB.dtab === 'together') return sbDeckPause();
   sbSound();
@@ -366,7 +370,7 @@ async function sbListen(a, b, slot) {
   if (same && was.playing) sbDeckPause();
   if (!same) { SB.xfade = .5; sbLevels(); }
   SB.dtab = 'together';
-  const ready = sbDeckPick(a, b, slot), d = SB.deck;
+  const ready = sbDeckPick(a, b, slot, bslot), d = SB.deck;
   sbDeckPaint();
   sbDeckReveal();
   await ready;

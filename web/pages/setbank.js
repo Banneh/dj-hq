@@ -102,7 +102,7 @@ function sbRowHtml(tr, o) {
     + (tr.noAn ? tag(t('setbuilder.track.noAn'), 'warn', '', t('setbuilder.track.noAnTip')) : '')
     + (tr.gone ? tag(t('setbuilder.track.gone'), 'bad', '', t('setbuilder.track.goneTip')) : '');
   const facts = sbFactsHtml(tr, o, cols);
-  return `<div class="sbl-row${tr.gone ? ' gone' : ''}${o.alt ? ' alt' : ''}"${drag}>
+  return `<div class="sbl-row${tr.gone ? ' gone' : ''}${o.alt ? ' alt' : ''}${o.heard ? ' heard' : ''}"${o.heard ? ' aria-current="true"' : ''}${drag}>
     <div class="sbl-play" data-sbk="${esc(o.col + ':play:' + tr.path)}">${tr.gone ? ''
       : coArt({ path: tr.path, pic: !!(tr.file && tr.file.pic), title: tr.title, artist: tr.artist, base: sbBase(tr.path) })}</div>
     <div class="sbl-tx">
@@ -159,7 +159,8 @@ function sbBankMenu(anchor, path) {
     const chosen = set.slots.findIndex(s => s.id === SB.slot);
     if (chosen >= 0) items.push(...into(set.slots[chosen], chosen), '-');
     items.push({ label: t('setbuilder.bank.newSlot'), icon: 'plus', onclick: () => sbNewSlot(path) });
-    set.slots.forEach((s, i) => { if (i !== chosen) items.push('-', ...into(s, i)); });
+    // the empty slot at the end is the new slot itself: listed only when it is the chosen one
+    set.slots.forEach((s, i) => { if (i !== chosen && !sbIsTrail(set, s)) items.push('-', ...into(s, i)); });
     items.push('-');
   }
   items.push({ label: t('setbuilder.bank.remove'), icon: 'trash', danger: true, onclick: () => sbRemove('bank_remove', { paths: [path] }, tn('setbuilder.bank.removed', 1)) });

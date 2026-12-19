@@ -69,6 +69,16 @@ const clampAt = (v: unknown, len: number): number => {
   return v === undefined || v === null || !isFinite(n) ? len : Math.max(0, Math.min(len, n));
 };
 
+/** a slot with nothing in it: no main track, no alternatives */
+const isEmptySlot = (s: SetSlot): boolean => !s.main && !s.alts.length;
+/** the set ends with an empty slot, the place the next track goes (while the set has room); answers whether one was added */
+export function trailSlot(set: SetRec): boolean {
+  const last = set.slots[set.slots.length - 1];
+  if ((last && isEmptySlot(last)) || set.slots.length >= SLOTS_MAX) return false;
+  set.slots.push({ id: randomUUID(), main: null, alts: [] });
+  return true;
+}
+
 /** add to the Bank what is not there yet; all or nothing when it would not fit */
 function toBank(set: SetRec, add: string[]): number {
   const have = new Set(set.bank), fresh: string[] = [];
@@ -86,6 +96,7 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
     if (Object.keys(sets).length >= SETS_MAX) throw full();
     const id = randomUUID();
     sets[id] = { id, name, at: Date.now(), rev: 1, bank: [], slots: [], trans: [], bpm: null };
+    trailSlot(sets[id]);
     return { changed: true, id };
   }
   const id = String(data?.id || "");
@@ -116,7 +127,9 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
     if (next.slots.length >= SLOTS_MAX) throw full();
     const p = path1(data.path);
     const made: SetSlot = { id: randomUUID(), main: p, alts: [] };
-    next.slots.splice(clampAt(data.at, next.slots.length), 0, made);
+    // the empty slot at the end stays last: a slot added at the end goes before it
+    const last = next.slots[next.slots.length - 1], end = last && isEmptySlot(last) ? next.slots.length - 1 : next.slots.length;
+    next.slots.splice(Math.min(clampAt(data.at, next.slots.length), end), 0, made);
     if (p) toBank(next, [p]);
     out.id = made.id;
     out.changed = true;
@@ -183,7 +196,7 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
   } else {
     throw fail("bad_request", `unknown set operation: ${op}`);
   }
-  if (out.changed) { next.rev = set.rev + 1; sets[id] = next; }
+  if (out.changed) { trailSlot(next); next.rev = set.rev + 1; sets[id] = next; }
   return out;
 }
 

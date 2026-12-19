@@ -13,7 +13,7 @@ import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, co
 import { listEntries, extractEntry, ZipEntry } from "./zip";
 import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { applyTemplate, beatLevels, CueTemplate, DEFAULT_TEMPLATE, nearestBeat, phraseFixes, RuleSuggestion, templateProblem, TEMPLATES_MAX } from "./cuesuggest";
-import { applySetOp, remapSets, REMOVALS as SET_REMOVALS, SetRec } from "./sets";
+import { applySetOp, remapSets, REMOVALS as SET_REMOVALS, SetRec, trailSlot } from "./sets";
 import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import * as notices from "./notices";
@@ -7119,7 +7119,13 @@ const setList = (): SetRec[] => Object.values(STATE.sets || {}).sort((a, b) => a
  *  collection folder is left out and counted in `skipped`. A removal is logged with Undo. */
 export function setsOp(data: any): any {
   const op = String(data?.op || "");
-  if (op === "list") return { sets: setList() };
+  if (op === "list") {
+    // a set saved before the empty slot at its end was kept gets it now (no new rev: an Undo of a removal still applies)
+    let added = false;
+    for (const set of Object.values(STATE.sets || {})) if (trailSlot(set)) added = true;
+    if (added) saveState();
+    return { sets: setList() };
+  }
   let skipped = 0;
   const there = (v: unknown): string | null => {
     if (typeof v !== "string" || !v) return null;

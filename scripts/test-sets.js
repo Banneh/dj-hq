@@ -79,7 +79,9 @@ function mentions(w, names = ["a.wav", "b.wav", "c.wav"]) {
   op({ op: "trans_set", id, a, b: c, out_ms: 1000, in_ms: 2000, note: "go" });
   return { id, s1, s2, a, b, c };
 }
-const allPaths = (set) => [...set.bank, ...set.slots.flatMap((s) => [s.main, ...s.alts]), ...set.trans.flatMap((t) => [t.a, t.b])];
+const allPaths = (set) => [...set.bank, ...set.slots.flatMap((s) => [...(s.main ? [s.main] : []), ...s.alts]), ...set.trans.flatMap((t) => [t.a, t.b])];
+/** the slots without the empty one that always ends a set (sets.trailSlot) */
+const filled = (set) => { const last = set.slots[set.slots.length - 1]; return last && !last.main && !last.alts.length ? set.slots.slice(0, -1) : set.slots; };
 
 // ---------------- the sets ----------------
 
@@ -87,7 +89,7 @@ test("create, rename and list; names have 1 to 100 characters", async () => {
   await world();
   const a = op({ op: "create", name: "  First  " });
   assert.ok(a.id);
-  assert.deepStrictEqual([only(a).name, only(a).bank, only(a).slots, only(a).trans, only(a).rev], ["First", [], [], [], 1]);
+  assert.deepStrictEqual([only(a).name, only(a).bank, only(a).slots.map((s) => [s.main, s.alts]), only(a).trans, only(a).rev], ["First", [], [[null, []]], [], 1], "a new set has its empty slot at the end");
   const b = op({ op: "create", name: "Second" });
   assert.deepStrictEqual(op({ op: "list" }).sets.map((s) => s.name), ["First", "Second"], "oldest first");
   const r = op({ op: "rename", id: b.id, name: "Late" });
@@ -142,13 +144,32 @@ test("slots are added at a place and moved to an index of the list without them"
   const order = () => only(op({ op: "list" })).slots.map((s) => ids.indexOf(s.id));
   const first = op({ op: "slot_add", id, at: 0 }).id;
   ids.push(first);
-  assert.deepStrictEqual(order(), [3, 0, 1, 2]);
+  assert.deepStrictEqual(order(), [3, 0, 1, 2, -1], "the empty slot at the end stays last");
   op({ op: "slot_move", id, slot: first, at: 3 });
-  assert.deepStrictEqual(order(), [0, 1, 2, 3]);
+  assert.deepStrictEqual(order(), [0, 1, 2, 3, -1]);
   op({ op: "slot_move", id, slot: ids[2], at: 0 });
-  assert.deepStrictEqual(order(), [2, 0, 1, 3]);
+  assert.deepStrictEqual(order(), [2, 0, 1, 3, -1]);
   assert.strictEqual(op({ op: "slot_move", id, slot: ids[2], at: 0 }).unchanged, true);
   assert.strictEqual(op({ op: "slot_move", id, slot: "gone", at: 0 }).unchanged, true);
+});
+
+test("a set always ends with an empty slot: filled, it brings a new one; a slot added at the end goes before it", async () => {
+  const w = await world();
+  const [a, b] = ["a.wav", "b.wav"].map((n) => stub(w.file(n)));
+  const id = op({ op: "create", name: "N" }).id;
+  const slots = () => only(op({ op: "list" })).slots;
+  const trail = slots()[0].id;
+  op({ op: "put", id, slot: trail, path: a, as: "main" });
+  assert.deepStrictEqual([slots().map((s) => s.main), slots()[0].id], [[a, null], trail], "the empty slot filled: a new one after it");
+  const added = op({ op: "slot_add", id, path: b }).id;
+  assert.deepStrictEqual(slots().map((s) => [s.id === added, s.main]), [[false, a], [true, b], [false, null]], "added at the end: before the empty slot");
+  op({ op: "slot_remove", id, slot: slots()[2].id });
+  assert.deepStrictEqual(slots().map((s) => s.main), [a, b, null], "the empty slot at the end comes back");
+  assert.deepStrictEqual(setbuilder.exportOrder(only(op({ op: "list" })), "main"), { paths: [a, b], repeated: [], empty: 0 }, "the empty slot at the end is no gap");
+  // a set saved without it gets it when listed, with no new rev
+  core.STATE.sets[id].slots.pop();
+  const rev = core.STATE.sets[id].rev;
+  assert.deepStrictEqual([slots().map((s) => s.main), only(op({ op: "list" })).rev], [[a, b, null], rev]);
 });
 
 test("limits: a full set refuses and stays as it was", async () => {
@@ -291,10 +312,10 @@ test("a set saved before there was a set tempo loads unchanged, reads as Auto an
   core.shutdown();
   core.init(w.data, false);
   const set = () => only(op({ op: "list" }));
-  assert.deepStrictEqual(["bpm" in set(), set().trans.length, set().slots.length], [false, 1, 2]);
+  assert.deepStrictEqual(["bpm" in set(), set().trans.length, filled(set()).length], [false, 1, 2]);
   assert.strictEqual(op({ op: "tempo_set", id, bpm: null }).unchanged, true, "absent is Auto already");
   op({ op: "tempo_set", id, bpm: 131 });
-  assert.deepStrictEqual([set().bpm, set().trans.length, set().slots.length], [131, 1, 2]);
+  assert.deepStrictEqual([set().bpm, set().trans.length, filled(set()).length], [131, 1, 2]);
 });
 
 test("a set is there after the store is reopened", async () => {
@@ -2126,7 +2147,7 @@ test("decks: the next slot's main or the candidate of Listen together; another s
   op({ op: "put", id: p.id, slot: p.s2, path: p.c, as: "alt" });
   await p.run("sbReload()");
   await press(`slot:${p.s2}:pre:${p.c}`);
-  assert.deepStrictEqual([p.run("SB.slot"), ...lastPlan(p).decks.map((d) => d.path)], [p.s1, p.a, p.c], "an alternative plays as the transition into it: the slot before is chosen");
+  assert.deepStrictEqual([p.run("SB.slot"), ...lastPlan(p).decks.map((d) => d.path)], [p.s1, p.a, p.c], "an alternative plays as the transition into it: the chosen slot before stays");
 });
 
 test("decks: the crossfader and the volumes set the two levels", async () => {
@@ -2709,7 +2730,7 @@ test("page U2: a drag holds the energy facts and the hints, also past a release,
 
 test("page U2: leaving the page removes every listener and holds nothing", async () => {
   const p = await pageWorld({ hold: true });
-  assert.deepStrictEqual(p.listening(), { document: { pointerdown: 1, pointerup: 1, pointercancel: 1, keydown: 1, keyup: 1 }, window: { blur: 1 } });
+  assert.deepStrictEqual(p.listening(), { document: { pointerdown: 1, pointerup: 1, pointercancel: 1, keydown: 2, keyup: 1 }, window: { blur: 1 } });
   p.fire("pointerdown", { target: p.by("bank:more:" + p.a) });
   while (p.waiting.length) await p.step();
   p.run("PAGES.setbuilder.onHide()");
@@ -3790,7 +3811,7 @@ test("page A6: Listen together next to an alternative plays the transition into 
   assert.ok(p.by(`slot:${p.s2}:pre:${p.d}`).attrs.onclick.includes("sbListenInto"), "the alternative's button");
   assert.ok(p.by(`slot:${p.s1}:pre:${p.c}`).attrs.onclick.includes("sbListenInto"));
   await act(p, `sbListenInto(${JSON.stringify(p.s2)}, ${JSON.stringify(p.d)})`);
-  assert.strictEqual(p.run("SB.slot"), p.s1, "the slot before is chosen");
+  assert.strictEqual(p.run("SB.slot"), p.s1, "the slot before was chosen and stays");
   assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.a, p.d], "the main before, then the alternative");
   assert.strictEqual(p.run("SB.pick[SB.setId][" + JSON.stringify(p.s2) + "]"), p.d);
   assert.deepStrictEqual(p.options("b").map((o) => o[2]), [false, true], "deck B's picker shows it");
@@ -3834,16 +3855,60 @@ test("page A8: a hint's Listen together plays the transition into it, as an alte
   assert.ok(hint(), "c is an alternative of slot 1, so a hint for slot 2");
   assert.ok(hint().attrs.onclick.includes("sbListenInto"));
   await act(p, hint().attrs.onclick);
-  assert.strictEqual(p.run("SB.slot"), p.s1, "the slot before is chosen");
+  assert.strictEqual(p.run("SB.slot"), p.s2, "the chosen slot stays: its hints stay listed");
+  assert.strictEqual(p.run("SB.hintSel"), p.c, "the hint heard is marked");
   assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.a, p.c], "the track before, then the hint");
   assert.strictEqual(p.run("Object.keys(SB.pick[SB.setId] || {}).length"), 0, "a hint is no pick");
-  assert.deepStrictEqual(p.sets().find((x) => x.id === p.id).slots.map((x) => x.main), [p.a, p.b, p.e], "the set is untouched");
+  assert.deepStrictEqual(p.sets().find((x) => x.id === p.id).slots.map((x) => x.main), [p.a, p.b, p.e, null], "the set is untouched");
   // the slot before plays its alternative, which is the hint itself: the main after the slot comes next
   await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
   await p.pick("a", p.c);
   await act(p, `sbChoose(${JSON.stringify(p.s2)})`);
   await act(p, hint().attrs.onclick);
   assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.c, p.e], "no other track before: the hint, then the main after");
+});
+
+test("page A9: Preview transition and Listen together between two slots keep the chosen slot when it is one of the two", async () => {
+  const p = await altWorld();
+  await act(p, `sbChoose(${JSON.stringify(p.s2)})`);
+  for (const k of ["between:", "listen:"]) {
+    await act(p, p.by(k + p.s1).attrs.onclick);
+    assert.strictEqual(p.run("SB.slot"), p.s2, k + " the chosen slot (deck B's) stays");
+    assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.a, p.b]);
+  }
+  await act(p, `sbChoose(${JSON.stringify(p.s3)})`);
+  await act(p, p.by("between:" + p.s1).attrs.onclick);
+  assert.strictEqual(p.run("SB.slot"), p.s1, "a pair without the chosen slot chooses deck A's");
+});
+
+test("page A10: the keys step through the slots and hear the hints one after another; the empty slot at the end has no menu", async () => {
+  const p = await altWorld();
+  const keys = { ArrowUp: "sb.slotPrev", ArrowDown: "sb.slotNext", "Shift+ArrowUp": "sb.hintPrev", "Shift+ArrowDown": "sb.hintNext", Enter: "sb.hintMain", KeyL: "sb.listen" };
+  p.ctx.kbFind = (e, pre) => { const id = keys[(e.shiftKey ? "Shift+" : "") + e.code] || ""; return id.startsWith(pre) ? id : ""; };
+  const key = async (code, shiftKey = false) => { let taken = false;
+    p.ctx.sbKeydown({ code, key: code, shiftKey, target: p.ctx.document.body, preventDefault: () => { taken = true; } }); await settle(); return taken; };
+  const slots = p.slots();
+  assert.strictEqual(slots.length, 4, "three slots and the empty one");
+  assert.ok(!p.by(`slot:${slots[3].id}:more`) && p.by(`slot:${p.s3}:more`), "the empty slot at the end has no menu");
+  assert.ok(await key("ArrowDown"));
+  assert.strictEqual(p.run("SB.slot"), p.s2);
+  await key("ArrowDown"); await key("ArrowDown"); await key("ArrowDown");
+  assert.strictEqual(p.run("SB.slot"), slots[3].id, "down to the empty slot at the end, and no further");
+  const heard = [];
+  for (let i = 0; i < 2; i++) {
+    await key("ArrowDown", true);
+    heard.push(p.run("SB.hintSel"));
+    assert.strictEqual(p.run("SB.slot"), slots[3].id, "hearing a hint keeps the chosen slot");
+    assert.deepStrictEqual([p.deck().a.path, p.deck().b.path], [p.e, heard[i]], "the transition from the last track into the hint");
+    assert.ok(p.$(".sbl-row.heard"), "the hint heard is marked");
+  }
+  assert.ok(heard[0] && heard[1] && heard[0] !== heard[1], "the next hint each time");
+  await key("ArrowUp", true);
+  assert.strictEqual(p.run("SB.hintSel"), heard[0], "and back");
+  await key("Enter");
+  assert.deepStrictEqual(p.slots().map((s) => s.main), [p.a, p.b, p.e, heard[0], null], "the hint heard is the slot's track, a new empty slot after it");
+  const field = p.$("#sbl-tempo");
+  if (field) p.ctx.sbKeydown({ code: "ArrowUp", key: "ArrowUp", target: field, preventDefault: () => assert.fail("a field keeps its keys") });
 });
 
 /** the key pressed in the tempo field, through the handler its markup names; whether the field's own action was stopped */

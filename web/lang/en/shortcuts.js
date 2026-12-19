@@ -57,7 +57,7 @@ I18N.add('en', 'shortcuts', {
       secure: '{key} opens the security screen',
     },
   },
-  group: { hot: 'Hot cues and memory cues', note: 'Piano notes', player: 'Player and queue', app: 'Everywhere', dc: 'Discover (SoundCloud)', piano: 'Track analysis: piano', cue: 'Track analysis: grid & cues', rbl: 'rekordbox playlists' },
+  group: { hot: 'Hot cues and memory cues', note: 'Piano notes', player: 'Player and queue', app: 'Everywhere', dc: 'Discover (SoundCloud)', piano: 'Track analysis: piano', cue: 'Track analysis: grid & cues', rbl: 'rekordbox playlists', sb: 'Set builder' },
   act: {
     player: { toggle: 'Play / pause', back: '10 s back', fwd: '10 s forward' },
     queue: { prev: 'Previous track in the queue', next: 'Next track in the queue', menu: 'Show the queue' },
@@ -69,5 +69,6 @@ I18N.add('en', 'shortcuts', {
     cue: { jumpBack: 'Beat jump back', jumpFwd: 'Beat jump forward', jumpMore: 'Longer jump', jumpLess: 'Shorter jump', reloop: 'Reloop / exit the loop', cuePoint: 'Cue (the cue point)', callPrev: 'Previous memory cue (call)', callNext: 'Next memory cue (call)', memory: 'Memory cue', loop: 'Loop',
       loop4: 'Loop of 4 beats (again: exit)', loop8: 'Loop of 8 beats (again: exit)', loop16: 'Loop of 16 beats (again: exit)', loop32: 'Loop of 32 beats (again: exit)', loopLess: 'Shorter loop', loopMore: 'Longer loop', quant: 'Quantize on / off', tap: 'Tap tempo', metro: 'Metronome', suggest: 'Suggest cues', zoomOut: 'Zoom out', zoomIn: 'Zoom in' },
     rbl: { add: 'Add the selection to the playlist', remove: 'Remove the selection from the playlist', up: 'Move the selection up', down: 'Move the selection down' },
+    sb: { slotPrev: 'Previous slot', slotNext: 'Next slot', hintPrev: 'Hear the previous hint', hintNext: 'Hear the next hint', hintMain: 'The hint heard becomes the slot\'s track', hintAlt: 'The hint heard becomes an alternative', listen: 'Listen together / pause', preview: 'Preview transition', slotUp: 'Move the slot up', slotDown: 'Move the slot down', slotRemove: 'Remove the slot' },
   },
 });

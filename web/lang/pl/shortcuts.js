@@ -57,7 +57,7 @@ I18N.add('pl', 'shortcuts', {
       secure: '{key} otwiera ekran zabezpieczeń',
     },
   },
-  group: { hot: 'Hot cue i memory cue', note: 'Nuty pianina', player: 'Odtwarzacz i kolejka', app: 'Wszędzie', dc: 'Discover (SoundCloud)', piano: 'Analiza utworu: pianino', cue: 'Analiza utworu: grid i cue', rbl: 'Playlisty rekordboxa' },
+  group: { hot: 'Hot cue i memory cue', note: 'Nuty pianina', player: 'Odtwarzacz i kolejka', app: 'Wszędzie', dc: 'Discover (SoundCloud)', piano: 'Analiza utworu: pianino', cue: 'Analiza utworu: grid i cue', rbl: 'Playlisty rekordboxa', sb: 'Kreator setów' },
   act: {
     player: { toggle: 'Odtwarzaj / pauza', back: '10 s wstecz', fwd: '10 s naprzód' },
     queue: { prev: 'Poprzedni utwór w kolejce', next: 'Następny utwór w kolejce', menu: 'Pokaż kolejkę' },
@@ -69,5 +69,6 @@ I18N.add('pl', 'shortcuts', {
     cue: { jumpBack: 'Beat jump wstecz', jumpFwd: 'Beat jump naprzód', jumpMore: 'Dłuższy skok', jumpLess: 'Krótszy skok', reloop: 'Reloop / wyjście z pętli', cuePoint: 'Cue (punkt cue)', callPrev: 'Poprzedni memory cue (call)', callNext: 'Następny memory cue (call)', memory: 'Memory cue', loop: 'Pętla',
       loop4: 'Pętla na 4 beaty (jeszcze raz: wyjście)', loop8: 'Pętla na 8 beatów (jeszcze raz: wyjście)', loop16: 'Pętla na 16 beatów (jeszcze raz: wyjście)', loop32: 'Pętla na 32 beaty (jeszcze raz: wyjście)', loopLess: 'Krótsza pętla', loopMore: 'Dłuższa pętla', quant: 'Kwantyzacja wł. / wył.', tap: 'Tap tempo', metro: 'Metronom', suggest: 'Proponuj cue', zoomOut: 'Oddal', zoomIn: 'Przybliż' },
     rbl: { add: 'Dodaj zaznaczone do playlisty', remove: 'Usuń zaznaczone z playlisty', up: 'Przesuń zaznaczone w górę', down: 'Przesuń zaznaczone w dół' },
+    sb: { slotPrev: 'Poprzedni slot', slotNext: 'Następny slot', hintPrev: 'Posłuchaj poprzedniej podpowiedzi', hintNext: 'Posłuchaj następnej podpowiedzi', hintMain: 'Słuchana podpowiedź staje się utworem slotu', hintAlt: 'Słuchana podpowiedź staje się alternatywą', listen: 'Posłuchaj razem / pauza', preview: 'Posłuchaj przejścia', slotUp: 'Przesuń slot w górę', slotDown: 'Przesuń slot w dół', slotRemove: 'Usuń slot' },
   },
 });

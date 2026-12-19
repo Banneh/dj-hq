@@ -26,7 +26,7 @@
 
    Where a key works (ctx): 'all' anywhere, 'dc' on Discover and while its bar is up, 'piano' on
    Track analysis' Key tab, 'cue' on Track analysis (both tabs; on the Key tab the piano's keys come
-   first), 'rbl' on the rekordbox page. Two keys clash when their places overlap, unless both have the same `share` (Space plays /
+   first), 'rbl' on the rekordbox page, 'sb' on the Set builder. Two keys clash when their places overlap, unless both have the same `share` (Space plays /
    pauses whichever player has the track). A clash is never kept: a key another action has swaps
    with it, and what can't be swapped is refused. An action added after you could have taken its
    default key is marked `late`: where a key you saved is that default, yours stays and the new action
@@ -101,6 +101,18 @@ const KB_DEF = [
   { g: 'rbl', id: 'rbl.remove', k: 'Alt+Shift+ArrowLeft', ctx: 'rbl', late: true },
   { g: 'rbl', id: 'rbl.up', k: 'Alt+Shift+ArrowUp', ctx: 'rbl', late: true },
   { g: 'rbl', id: 'rbl.down', k: 'Alt+Shift+ArrowDown', ctx: 'rbl', late: true },
+  // the Set builder (pages/setbuilder.js sbKeydown): the chosen slot, its hints heard one after another, the decks
+  { g: 'sb', id: 'sb.slotPrev', k: 'ArrowUp', ctx: 'sb', late: true },
+  { g: 'sb', id: 'sb.slotNext', k: 'ArrowDown', ctx: 'sb', late: true },
+  { g: 'sb', id: 'sb.hintPrev', k: 'Shift+ArrowUp', ctx: 'sb', late: true },
+  { g: 'sb', id: 'sb.hintNext', k: 'Shift+ArrowDown', ctx: 'sb', late: true },
+  { g: 'sb', id: 'sb.hintMain', k: 'Enter', ctx: 'sb', late: true },
+  { g: 'sb', id: 'sb.hintAlt', k: 'Shift+Enter', ctx: 'sb', late: true },
+  { g: 'sb', id: 'sb.listen', k: 'KeyL', ctx: 'sb', late: true },
+  { g: 'sb', id: 'sb.preview', k: 'KeyT', ctx: 'sb', late: true },
+  { g: 'sb', id: 'sb.slotUp', k: 'Alt+Shift+ArrowUp', ctx: 'sb', late: true },
+  { g: 'sb', id: 'sb.slotDown', k: 'Alt+Shift+ArrowDown', ctx: 'sb', late: true },
+  { g: 'sb', id: 'sb.slotRemove', k: 'Backspace', ctx: 'sb', late: true },
   // the piano's notes, C up to the F above it: a key alone, no modifiers
   ...['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon', 'Quote']
     .map((k, i) => ({ g: 'note', id: 'note.' + i, k, ctx: 'piano' })),
@@ -482,7 +494,7 @@ function kbWarnings(id, ix) {
 }
 
 /* ---------- the editor (Settings › Keyboard shortcuts) ---------- */
-const KB_GROUPS = ['player', 'app', 'dc', 'hot', 'piano', 'cue', 'rbl'];
+const KB_GROUPS = ['player', 'app', 'dc', 'hot', 'piano', 'cue', 'rbl', 'sb'];
 let KBE = null;   // the open editor: { dlg, done, wait: the action waiting for its key, msg, note: a key's warnings }
 
 function kbSettingsCard() {

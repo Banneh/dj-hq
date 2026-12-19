@@ -171,7 +171,7 @@ async function createList(base: string): Promise<{ id: string; name: string; und
 export type ExportMode = "main" | "alts" | "end";
 /** The files of an export in order, each once at its first place; a file left out for having one is named in
  *  `repeated`, as is an alternative that is the main track of any slot (it keeps its place as one). `empty`: the
- *  slots with no main track. */
+ *  slots with no main track, the empty one at the end left out. */
 export function exportOrder(set: SetRec, mode: ExportMode): { paths: string[]; repeated: string[]; empty: number } {
   const paths: string[] = [], seen = new Set<string>(), repeated = new Set<string>();
   const mains = new Set(set.slots.filter((s) => s.main).map((s) => core.rbPathKey(s.main!)));
@@ -185,7 +185,9 @@ export function exportOrder(set: SetRec, mode: ExportMode): { paths: string[]; r
     if (mode === "alts") for (const p of s.alts) put(p, true);
   }
   if (mode === "end") for (const s of set.slots) for (const p of s.alts) put(p, true);
-  return { paths, repeated: [...repeated], empty: set.slots.filter((s) => !s.main).length };
+  // the empty slot that always ends a set (sets.trailSlot) is no gap in it
+  const last = set.slots[set.slots.length - 1], trail = !!last && !last.main && !last.alts.length ? 1 : 0;
+  return { paths, repeated: [...repeated], empty: set.slots.filter((s) => !s.main).length - trail };
 }
 
 /** POST /api/sets/export {id, mode}: the tracks of a set (exportOrder; `mode` "alts", "end", else the main ones

@@ -101,6 +101,8 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
    focus is in it). The chosen slot is one soft box, gutter and all, and its number reads in the accent's text colour */
 .sbl-slot { --sbl-main: 60px; display: grid; grid-template-columns: var(--sp-5) minmax(0, 1fr); column-gap: var(--sp-1); padding-right: var(--sp-1); border-radius: var(--r-md); }
 .sbl-slot.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-soft-2); }
+/* the hint heard last (Listen together, or the keys that step through the hints) */
+.sbl-row.heard { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-soft-2); border-radius: var(--r-md); }
 .sbl-gut { display: grid; place-items: center; align-self: start; height: var(--sbl-main); }
 .sbl-gut > * { grid-area: 1 / 1; }
 .sbl-handle { display: none; color: var(--text-3); cursor: grab; }
