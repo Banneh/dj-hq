@@ -1869,6 +1869,58 @@ function touch(db: any, cid: string, usn: number | null, now: string) {
 }
 /** Undo a write exactly: the inserted rows go, the deleted rows come back with every column, the
  *  colours go back. Refused when the cues were changed in rekordbox since (a row missing or altered). */
+/** the record of a comment write, for Undo: each row's comment before and after */
+export interface CommentUndo { rows: { id: string; before: string | null; after: string }[] }
+/** `mark` put in front of the comment of each file (rekordbox closed, master.db backed up once a session); a file
+ *  rekordbox does not have, or whose comment starts with `mark` already, is left. Answers what it changed. */
+export async function markComments(paths: string[], mark: string): Promise<CommentUndo> {
+  await assertClosed();
+  const probe = openDb(true);
+  try { checkSchema(probe); if (!columns(probe).has("Commnt")) throw core.appError("rb_schema", "this rekordbox has no comment column"); }
+  finally { try { probe.close(); } catch { /* ignore */ } }
+  const out: CommentUndo = { rows: [] };
+  if (!paths.length) return out;
+  if (!sessionBackedUp()) { backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
+  const db = openDb(false);
+  try {
+    db.transaction(() => {
+      const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
+      const usn = usnRow ? Number(usnRow.int_1) + 1 : null, now = rbNow(), seen = new Set<string>();
+      for (const p of paths) {
+        const c = contentOf(db, p);
+        if (!c || seen.has(String(c.ID))) continue;
+        seen.add(String(c.ID));
+        const row = db.prepare("SELECT Commnt FROM djmdContent WHERE ID = ?").get(String(c.ID)) as any;
+        const before: string | null = row ? row.Commnt ?? null : null, was = String(before || "");
+        if (was.startsWith(mark)) continue;
+        const after = (was ? mark + " " + was : mark).slice(0, 255);
+        db.prepare("UPDATE djmdContent SET Commnt = ?, updated_at = ?, rb_local_usn = COALESCE(?, rb_local_usn) WHERE ID = ?").run(after, now, usn, String(c.ID));
+        out.rows.push({ id: String(c.ID), before, after });
+      }
+      if (usn !== null && out.rows.length) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
+    })();
+  } finally { try { db.close(); } catch { /* ignore */ } }
+  return out;
+}
+/** the comments back as they were; a row whose comment changed since stays */
+export async function undoComments(u: CommentUndo): Promise<void> {
+  await assertClosed();
+  if (!u || !Array.isArray(u.rows)) throw core.appError("undo_gone", "this change can no longer be undone");
+  if (!sessionBackedUp()) { backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
+  const db = openDb(false);
+  try {
+    db.transaction(() => {
+      const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
+      const usn = usnRow ? Number(usnRow.int_1) + 1 : null, now = rbNow();
+      for (const x of u.rows) {
+        const row = db.prepare("SELECT Commnt FROM djmdContent WHERE ID = ?").get(String(x.id)) as any;
+        if (!row || String(row.Commnt ?? "") !== x.after) continue;
+        db.prepare("UPDATE djmdContent SET Commnt = ?, updated_at = ?, rb_local_usn = COALESCE(?, rb_local_usn) WHERE ID = ?").run(x.before, now, usn, String(x.id));
+      }
+      if (usn !== null) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
+    })();
+  } finally { try { db.close(); } catch { /* ignore */ } }
+}
 export async function undoCues(p: string, u: CueUndo): Promise<void> {
   await assertClosed();
   const changed = () => core.appError("undo_cues_changed", "the cues of {name} were changed in rekordbox since, so they stay", { name: path.basename(p) });

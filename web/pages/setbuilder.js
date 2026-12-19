@@ -841,14 +841,15 @@ function sbExportAsk(set, n) {
     body: `<p>${tnh('setbuilder.export.body', n, { name: set.name })}</p>
       <fieldset class="sbl-modes"><legend>${esc(t('setbuilder.export.mode'))}</legend>${radio('alts', 'setbuilder.export.modeAlts')}${radio('main', 'setbuilder.export.modeMain')}${radio('end', 'setbuilder.export.modeEnd')}</fieldset>
       <p class="tnum" id="sbl-alt-n">${esc(t('setbuilder.export.alts', { n: sbAltCount(set, mode) }))}</p>
+      <label class="sbl-mode"><input type="checkbox" id="sbl-mark"${PREFS.setBuilderMarkAlts ? ' checked' : ''}${mode === 'main' ? ' disabled' : ''}><span>${esc(t('setbuilder.export.mark'))}</span></label>
       <p>${esc(t('setbuilder.export.altsSafe'))}</p><p>${esc(t('setbuilder.export.safe'))}</p>`,
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button><button class="btn btn-primary" data-a="ok">${esc(t('setbuilder.export.ok'))}</button>`,
     open(dlg, done) {
       dlg.querySelectorAll('input[name=sbl-mode]').forEach(input => {
-        input.onchange = () => { mode = input.value; dlg.querySelector('#sbl-alt-n').textContent = t('setbuilder.export.alts', { n: sbAltCount(set, mode) }); };
+        input.onchange = () => { mode = input.value; dlg.querySelector('#sbl-alt-n').textContent = t('setbuilder.export.alts', { n: sbAltCount(set, mode) }); dlg.querySelector('#sbl-mark').disabled = mode === 'main'; };
       });
       const ok = dlg.querySelector('[data-a=ok]');
-      ok.onclick = () => done(mode);
+      ok.onclick = () => done({ mode, mark: dlg.querySelector('#sbl-mark').checked });
       ok.focus();
     },
   });
@@ -856,12 +857,15 @@ function sbExportAsk(set, n) {
 async function sbExport() {
   const set = sbSet(), n = sbMains(set);
   if (!n || SB.exporting) return;
-  const mode = await sbExportAsk(set, n);
-  if (!mode) return;
+  const got = await sbExportAsk(set, n);
+  if (!got) return;
+  // (an answer of the mode alone: no marks)
+  const mode = typeof got === 'string' ? got : got.mode, mark = typeof got === 'object' && !!got.mark;
   setPref('setBuilderExport', mode);
+  if (typeof got === 'object') setPref('setBuilderMarkAlts', mark);
   SB.exporting = true;
   sbPaint(['head']);
-  try { sbExported(await api('/api/sets/export', { id: set.id, mode })); }
+  try { sbExported(await api('/api/sets/export', { id: set.id, mode, mark_alts: mark && mode !== 'main' })); }
   catch (e) {
     toast(errText(e, 'rblib'), true, 0, e.code === 'rb_off' ? { label: t('setbuilder.export.settings'), icon: 'settings', onclick: kSyncSettings } : null);
   } finally {
@@ -871,7 +875,8 @@ async function sbExport() {
 }
 /** all written: a toast with Undo; something left out: a dialog that names it */
 function sbExported(r) {
-  const done = tn('setbuilder.export.done', r.added, { name: r.name });
+  const done = tn('setbuilder.export.done', r.added, { name: r.name })
+    + (r.marked ? ' ' + tn('setbuilder.export.marked', r.marked) : '') + (r.mark_failed ? ' ' + t('setbuilder.export.markFailed') : '');
   if (!r.missing.length && !r.repeated.length && !r.empty && !r.also_skipped) return toast(done, false, 0, undoAction(r.undo));
   const names = (label, list) => list.length ? `<p>${esc(label)}</p><ul class="sbl-names">${list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
   dialog({

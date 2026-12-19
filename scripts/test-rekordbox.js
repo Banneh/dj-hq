@@ -3647,6 +3647,36 @@ function makeAltSet(w) {
   return id;
 }
 
+rbTest("an export can mark the alternatives: ALT in front of their rekordbox comment, once, and Undo takes it out", async () => {
+  const w = await setWorld("set-mark");
+  const id = makeAltSet(w);
+  const cols = withDb((db) => db.prepare("PRAGMA table_info(djmdContent)").all().map((c) => c.name));
+  if (!cols.includes("Commnt")) withDb((db) => db.exec("ALTER TABLE djmdContent ADD COLUMN Commnt VARCHAR(255)"));
+  withDb((db) => db.prepare("UPDATE djmdContent SET Commnt = 'warm' WHERE ID = '1004'").run());   // e
+  const comments = () => withDb((db) => Object.fromEntries(db.prepare("SELECT ID, Commnt FROM djmdContent WHERE ID IN ('1000','1001','1002','1003','1004','1005') ORDER BY ID").all().map((r) => [r.ID, r.Commnt])));
+  const before = comments();
+  delete require.cache[require.resolve("../dist/setbuilder")];
+  const setbuilder = require("../dist/setbuilder");
+  const run = async (data) => { closed(); try { return await setbuilder.exportSet(data); } finally { opened(); } };
+  const main = await run({ id, mode: "main", mark_alts: true });
+  assert.strictEqual(main.marked, 0, "main tracks alone: nothing is marked");
+  assert.deepStrictEqual(comments(), before);
+  const r = await run({ id, mode: "alts", mark_alts: true });
+  // d, e and f are alternatives only; c is slot 4's main as well, and it stays unmarked? no: it is an alternative of slot 1 too
+  const now = comments();
+  assert.strictEqual(now["1000"], before["1000"], "a main track alone keeps its comment");
+  assert.strictEqual(now["1003"], "ALT");
+  assert.strictEqual(now["1004"], "ALT warm", "ALT goes in front of what was there");
+  assert.strictEqual(now["1005"], "ALT");
+  assert.strictEqual(r.marked, Object.values(now).filter((c) => String(c || "").startsWith("ALT")).length);
+  const again = await run({ id, mode: "end", mark_alts: true });
+  assert.strictEqual(again.marked, 0, "a comment that starts with ALT is not marked twice");
+  closed();
+  try { await core.historyUndo({ refs: again.undo }); await core.historyUndo({ refs: r.undo }); await core.historyUndo({ refs: main.undo }); } finally { opened(); }
+  assert.deepStrictEqual(comments(), before, "Undo takes ALT out");
+  assert.deepStrictEqual(quickCheck(), ["ok"]);
+});
+
 rbTest("an export's order: main tracks alone, each with its alternatives under it, or the alternatives at the end", async () => {
   const w = await setWorld("set-order");
   const id = makeAltSet(w), set = core.setsOp({ op: "list" }).sets.find((s) => s.id === id);

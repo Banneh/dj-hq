@@ -6967,6 +6967,9 @@ function logAction(key: string, kind: string, vars: Record<string, string | numb
 }
 let histSave: ReturnType<typeof setTimeout> | null = null;
 /** for syncmusic.ts: a history line, a snapshot of records and putting one back */
+/** Undo of a history line whose type another module handles (registered at its load) */
+const UNDO_HOOKS: Record<string, (u: any) => Promise<void>> = {};
+export function onUndo(type: string, fn: (u: any) => Promise<void>): void { UNDO_HOOKS[type] = fn; }
 export const historyLog = (key: string, kind: string, vars: Record<string, string | number>, undo?: any): HistRef => logAction(key, kind, vars, undo);
 export const historySnap = (pairs: [string, string][]): Snap => snapOf(pairs);
 export const historyPut = (snap: Snap): void => putSnap(snap);
@@ -7105,6 +7108,7 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   else if (u.type === "rbcues") await undoRbCues(u);
   else if (u.type === "rbphrases") await undoRbPhrases(u);
   else if (u.type === "rbpl") await undoRbPl(u);
+  else if (u.type in UNDO_HOOKS) await UNDO_HOOKS[u.type](u);
   else if (u.type === "gone") undoForget(u);
   else if (u.type === "set") undoSet(u);
   else if (u.type === "sync" && SYNC.undo) await SYNC.undo(u);

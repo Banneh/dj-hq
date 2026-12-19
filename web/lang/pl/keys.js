@@ -157,7 +157,7 @@ I18N.add('pl', 'settings', {
 });
 I18N.add('pl', 'common', {
   undoShort: { key: 'Cofnij klucz', key_off: 'Cofnij klucz', rb_cues: 'Cofnij cue' },
-  history: { kind: { key: 'Zapisano klucz: {key}', key_off: 'Usunięto klucz z tagu', rb_cues: 'Zapisano cue w rekordboxie: {n}', rb_pl_add: 'Dodano do {name}: {n}', rb_pl_remove: 'Usunięto z {name}: {n}', rb_pl_reorder: 'Zapisano kolejność w {name}', rb_pl_create: 'Utworzono {name}', rb_pl_rename: 'Zmieniono nazwę na {name}', rb_pl_move: 'Przeniesiono {name}', rb_pl_delete: 'Usunięto {name}' } },
+  history: { kind: { rb_alt_mark: 'Dopisano ALT w komentarzach rekordboxa: {n}', key: 'Zapisano klucz: {key}', key_off: 'Usunięto klucz z tagu', rb_cues: 'Zapisano cue w rekordboxie: {n}', rb_pl_add: 'Dodano do {name}: {n}', rb_pl_remove: 'Usunięto z {name}: {n}', rb_pl_reorder: 'Zapisano kolejność w {name}', rb_pl_create: 'Utworzono {name}', rb_pl_rename: 'Zmieniono nazwę na {name}', rb_pl_move: 'Przeniesiono {name}', rb_pl_delete: 'Usunięto {name}' } },
 });
 I18N.add('pl', 'err', {
   key_file_gone: '{name} nie ma już w kolekcji',

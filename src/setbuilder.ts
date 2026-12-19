@@ -220,6 +220,10 @@ export function setOf(id: unknown): SetRec {
   return sets[k];
 }
 
+core.onUndo("rbcomment", (u) => rekordbox.undoComments(u));
+/** what is put in front of the rekordbox comment of an exported alternative */
+export const ALT_MARK = "ALT";
+
 export async function exportSet(data: any): Promise<any> {
   const sets = core.STATE.sets || {}, id = String(data?.id || "");
   const set = Object.prototype.hasOwnProperty.call(sets, id) ? sets[id] : null;
@@ -252,6 +256,17 @@ export async function exportSet(data: any): Promise<any> {
     if (undone) throw first;
     throw core.appError("set_export_left", `an empty playlist ${list.name} was left in rekordbox`, { name: list.name });
   }
-  return { name: list.name, added: added.added || 0, missing, repeated, empty,
-           undo: [...list.undo, ...(added.undo || [])], ...(added.skipped ? { also_skipped: added.skipped } : {}) };
+  const undo = [...list.undo, ...(added.undo || [])];
+  // the alternatives marked in their rekordbox comment (asked for): after the playlist, so a refused mark leaves it whole
+  let marked = 0, markFailed: string | null = null;
+  if (data?.mark_alts && mode !== "main") {
+    const alts = [...new Set(set.slots.flatMap((s) => s.main ? s.alts : []))].filter((p) => wanted.includes(p) && ids.has(core.rbPathKey(p)));
+    try {
+      const u = await rekordbox.markComments(alts, ALT_MARK);
+      marked = u.rows.length;
+      if (marked) undo.push(core.historyLog("rb:lib", "rb_alt_mark", { n: marked }, { type: "rbcomment", ...u }));
+    } catch (e: any) { markFailed = String(e?.code || e?.message || e); }
+  }
+  return { name: list.name, added: added.added || 0, missing, repeated, empty, marked, ...(markFailed ? { mark_failed: markFailed } : {}),
+           undo, ...(added.skipped ? { also_skipped: added.skipped } : {}) };
 }
