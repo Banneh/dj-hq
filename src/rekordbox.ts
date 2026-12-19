@@ -1887,7 +1887,8 @@ export async function markComments(paths: string[], mark: string): Promise<Comme
       const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
       const usn = usnRow ? Number(usnRow.int_1) + 1 : null, now = rbNow(), seen = new Set<string>();
       for (const p of paths) {
-        const c = contentOf(db, p);
+        const found = rowPath(db, p);
+        const c = found === null ? null : db.prepare("SELECT ID FROM djmdContent WHERE FolderPath = ? LIMIT 1").get(found) as any;
         if (!c || seen.has(String(c.ID))) continue;
         seen.add(String(c.ID));
         const row = db.prepare("SELECT Commnt FROM djmdContent WHERE ID = ?").get(String(c.ID)) as any;

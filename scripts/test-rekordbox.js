@@ -3662,7 +3662,7 @@ rbTest("an export can mark the alternatives: ALT in front of their rekordbox com
   assert.strictEqual(main.marked, 0, "main tracks alone: nothing is marked");
   assert.deepStrictEqual(comments(), before);
   const r = await run({ id, mode: "alts", mark_alts: true });
-  // d, e and f are alternatives only; c is slot 4's main as well, and it stays unmarked? no: it is an alternative of slot 1 too
+  assert.ok(!r.mark_failed, String(r.mark_failed));
   const now = comments();
   assert.strictEqual(now["1000"], before["1000"], "a main track alone keeps its comment");
   assert.strictEqual(now["1003"], "ALT");

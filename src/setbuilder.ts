@@ -260,7 +260,9 @@ export async function exportSet(data: any): Promise<any> {
   // the alternatives marked in their rekordbox comment (asked for): after the playlist, so a refused mark leaves it whole
   let marked = 0, markFailed: string | null = null;
   if (data?.mark_alts && mode !== "main") {
-    const alts = [...new Set(set.slots.flatMap((s) => s.main ? s.alts : []))].filter((p) => wanted.includes(p) && ids.has(core.rbPathKey(p)));
+    // a track that is a main track somewhere in the set is no alternative
+    const mains = new Set(set.slots.map((s) => s.main).filter(Boolean));
+    const alts = [...new Set(set.slots.flatMap((s) => s.alts))].filter((p) => !mains.has(p) && wanted.includes(p) && ids.has(core.rbPathKey(p)));
     try {
       const u = await rekordbox.markComments(alts, ALT_MARK);
       marked = u.rows.length;
