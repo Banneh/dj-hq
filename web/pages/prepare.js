@@ -76,6 +76,20 @@ function ppPickClick(box, ev) {
   render();
   const c = document.querySelector(`.pp-ck[data-path="${CSS.escape(path)}"]`); if (c) c.focus({ preventScroll: true });
 }
+/** the box in the list's head: every file the list shows picked, or none when all of them were */
+function ppPickAll(box) {
+  const shown = [...document.querySelectorAll('.pp-ck')].map(c => c.dataset.path);
+  const every = shown.length > 0 && shown.every(p => PP_PICK.has(p));
+  for (const p of shown) if (every) PP_PICK.delete(p); else PP_PICK.add(p);
+  PP_PICK_LAST = '';
+  render();
+  const c = $('#pp-ck-all'); if (c) c.focus({ preventScroll: true });
+}
+/** the head's box: checked when every row is picked, half when some are */
+function ppPickAllHtml(rows) {
+  const n = rows.filter(r => PP_PICK.has(r.path)).length, every = n > 0 && n === rows.length;
+  return `<input type="checkbox" class="pp-ck-all" id="pp-ck-all" ${every ? 'checked' : ''} data-some="${n > 0 && !every ? 1 : ''}" onclick="ppPickAll(this)" aria-label="${esc(t('prepare.scope.all'))}" title="${esc(t('prepare.scope.all'))}">`;
+}
 function ppPickClear() { PP_PICK.clear(); PP_PICK_LAST = ''; render(); }
 /** above the steps: what the runs take, the folder list, the count and Clear */
 function ppPickBarHtml() {
@@ -286,6 +300,8 @@ PAGES.prepare = {
   },
   actions: () => `<button class="btn pp-more" id="pp-more" onclick="ppMore(this)" aria-haspopup="menu">${icon('more')}${esc(t('prepare.more'))}</button>`,
   search: false,
+  // the head's box shows a part picked as half checked, which only the property can say
+  after: () => { const c = $('#pp-ck-all'); if (c) c.indeterminate = !!c.dataset.some; },
   body: () => {
     const rows = ppAttention(), f = ppFiles();
     ppAllResume();   // once: a run started before a reload
@@ -305,7 +321,7 @@ PAGES.prepare = {
     const list = rows.length ? `
       <div class="section pp-head"><span>${esc(t('prepare.attention'))}</span> ${badge(I18N.num(rows.length))}${all ? '' : `<span class="pp-scope">${esc(t('prepare.list.scope', { playlist: lib ? lib.name : '' }))}</span>`}${stale}</div>
       <div class="table pp-table${all ? ' pp-picks' : ''}" role="table" aria-label="${esc(t('prepare.attention'))}">
-        <div class="thead pp-tr" role="row">${all ? '<span></span>' : ''}<span></span><span role="columnheader">${esc(t('prepare.list.track'))}</span><span role="columnheader">${esc(t('prepare.needed'))}</span><span class="r" role="columnheader">${esc(t('common.length'))}</span></div>
+        <div class="thead pp-tr" role="row">${all ? ppPickAllHtml(rows) : ''}<span></span><span role="columnheader">${esc(t('prepare.list.track'))}</span><span role="columnheader">${esc(t('prepare.needed'))}</span><span class="r" role="columnheader">${esc(t('common.length'))}</span></div>
         ${rows.map(ppRow).join('')}
       </div>` : ppStateHtml(f);
     return pick + steps + cloud + ppJobHtml() + ppConvOutHtml() + check + list;

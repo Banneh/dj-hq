@@ -45,6 +45,7 @@ I18N.add('en', 'prepare', {
     folderNone: 'Choose a folder…',
     selected: { one: '{n} file picked', other: '{n} files picked' },
     clear: 'Clear',
+    all: 'Select all',
     none: 'Pick files or a folder first',
     noneAiff: 'Pick files your conversion rules cover first',
   },

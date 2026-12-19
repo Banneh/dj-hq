@@ -208,6 +208,23 @@ test('U34: Prepare lists the WAV files the AIFF rule covers, with check boxes; o
   assert.ok(/class="pp-ck"/.test(html) && /Conversion rule/.test(html), 'a check box and the tag');
 });
 
+test('Prepare, whole collection: the box in the list head picks every row shown, and again none', () => {
+  const P = page(VIEW_ALL());
+  const paths = plain(P.run('ppAttention()')).map(r => r.path);
+  assert.ok(paths.length >= 2);
+  const head = () => P.run('ppPickAllHtml(ppAttention())');
+  assert.ok(/id="pp-ck-all"/.test(head()) && !/ checked/.test(head()) && /data-some=""/.test(head()), 'nothing picked: empty');
+  P.run(`PP_PICK.add(${JSON.stringify(paths[0])})`);
+  assert.ok(/data-some="1"/.test(head()) && !/ checked/.test(head()), 'some picked: half');
+  P.run(`document.querySelectorAll = (s) => s === '.pp-ck' ? ${JSON.stringify(paths)}.map(p => ({ dataset: { path: p } })) : []; render = () => {}`);
+  P.run('ppPickAll()');
+  assert.deepStrictEqual(plain(P.run('[...PP_PICK]')).sort(), [...paths].sort(), 'all picked');
+  assert.ok(/ checked/.test(head()) && /data-some=""/.test(head()));
+  P.run('ppPickAll()');
+  assert.deepStrictEqual(plain(P.run('[...PP_PICK]')), [], 'all picked: the box clears them');
+  assert.ok(/<div class="thead pp-tr" role="row"><input type="checkbox" class="pp-ck-all"/.test(P.run('PAGES.prepare.body()')), 'the box is in the head');
+});
+
 test('U34: with the rule off, or in a playlist, nothing is listed for AIFF', () => {
   const off = page(VIEW_ALL());
   off.run(`DATA.convert_rules.wav = 'keep'; DATA.loose.forEach(r => { delete r.rule; })`);   // (the server names no rule for a file no rule covers)

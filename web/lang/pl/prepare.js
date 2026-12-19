@@ -43,6 +43,7 @@ I18N.add('pl', 'prepare', {
     folderNone: 'Wybierz folder…',
     selected: { one: 'Zaznaczony {n} plik', few: 'Zaznaczone {n} pliki', many: 'Zaznaczonych {n} plików', other: 'Zaznaczone {n} pliku' },
     clear: 'Wyczyść',
+    all: 'Zaznacz wszystkie',
     none: 'Najpierw zaznacz pliki albo folder',
     noneAiff: 'Najpierw zaznacz pliki objęte regułami konwersji',
   },

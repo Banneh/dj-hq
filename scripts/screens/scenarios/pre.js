@@ -224,6 +224,11 @@ const wholeStates = [
     async enter(win) { await whole(win); await win.js(pickRange); },
     assert: both(stepButtons(false), inPage(`PP_PICK.size === 3 && document.querySelector('.pp-pick-n').textContent === tn('prepare.scope.selected', 3)`, "the range is not picked")),
     leave: leaveWhole },
+  // the box in the list head: every row shown is picked, and the box shows it
+  { id: "PRE-08j", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) { await whole(win); await win.js(`document.getElementById('pp-ck-all').click(); return true;`); },
+    assert: both(stepButtons(false), inPage(`PP_PICK.size === document.querySelectorAll('.pp-ck').length && PP_PICK.size > 0 && document.getElementById('pp-ck-all').checked`,
+      "the head's box did not pick every row")), leave: leaveWhole },
   // a folder of the list: its files and its subfolders' files; a collection folder itself is not offered
   { id: "PRE-08c", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) {
