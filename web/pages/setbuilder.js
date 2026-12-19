@@ -22,6 +22,7 @@ const SB = {
   tempoStale: false,   // the tempo group was not drawn with it, as the tempo field had the keyboard
   tempoSent: new Map(),   // set id -> { bpm }: the last tempo_set sent for it, until its answer is back (sbTempoNow)
   slot: '',            // the chosen slot
+  lim: null,           // how many rows the Bank and Add tracks lists draw, past SB_ROWS (sbLim): { bank, add }
   hintSel: '',         // the hint for it heard last (Listen together, the keys sb.hintPrev / sb.hintNext); marked in the list
   tab: 'bank',         // the Bank column: 'bank' | 'add'
   leftTab: null,       // the left column's tab where Hints, Bank and Add tracks share it: 'hints' | 'bank' | 'add'; null: Hints once a slot is chosen
@@ -380,7 +381,7 @@ function sbSetMenu(anchor) {
 function sbPick(id) {
   if (id === SB.setId) return;
   sbRemember(id);
-  SB.slot = ''; SB.hintSel = ''; SB.scroll = {};
+  SB.slot = ''; SB.hintSel = ''; SB.scroll = {}; SB.lim = null;
   sbFix();
   sbPaint();
   sbEnergyRun();

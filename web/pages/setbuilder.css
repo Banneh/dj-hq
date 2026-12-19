@@ -317,3 +317,5 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
   .sbl-bar { gap: var(--sp-1); }
   .sbl-bar .sbl-tempo input { width: 56px; }
 }
+/* under a list cut short: how many it shows, Show more and Show all */
+.sbl-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

@@ -3911,6 +3911,24 @@ test("page A10: the keys step through the slots and hear the hints one after ano
   if (field) p.ctx.sbKeydown({ code: "ArrowUp", key: "ArrowUp", target: field, preventDefault: () => assert.fail("a field keeps its keys") });
 });
 
+test("page A11: a long list shows 300 rows, Show more adds 300 and Show all the rest; a new search starts again", async () => {
+  const p = await pageWorld();
+  p.run(`for (let i = 0; i < 650; i++) { const path = '/fake/t' + i + '.wav'; SB.files.set(path, { path, disp: 't' + i + '.wav', dur: 200, bpm: 128, key: '8A' }); }
+    SB.tab = 'add'; SB.source = 'all'; sbPaint(['bank']);`);
+  const rows = () => p.$("#sbl-add-list").querySelectorAll(".sbl-row").length;
+  const total = p.run("sbAddRows().length");
+  assert.ok(total > 650 - 1, String(total));
+  assert.strictEqual(rows(), 300);
+  assert.ok(p.by("more:add") && p.by("moreall:add"), "Show more and Show all under it");
+  await act(p, p.by("more:add").attrs.onclick);
+  assert.strictEqual(rows(), 600);
+  await act(p, p.by("moreall:add").attrs.onclick);
+  assert.strictEqual(rows(), total);
+  assert.ok(!p.by("more:add") && !p.by("moreall:add"), "all shown: no more buttons");
+  p.run("sbSearch('add', 't1')");
+  assert.ok(rows() <= 300 && p.run("sbLim('add')") === 300, "a new search starts again at 300");
+});
+
 /** the key pressed in the tempo field, through the handler its markup names; whether the field's own action was stopped */
 async function tempoKey(p, key, extra = {}) {
   const el = p.$("#sbl-tempo");

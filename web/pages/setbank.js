@@ -122,7 +122,33 @@ function sbBankHtml() {
   return `<div class="sbl-head"><div class="seg" role="tablist">${tabs}</div><span class="spacer"></span>${sbFoldBtn('bank', false)}</div>${SB.tab === 'bank' ? sbBankTabHtml() : sbAddTabHtml()}`;
 }
 const sbMatch = (tr, q) => !q || (tr.title + ' ' + tr.artist + ' ' + (tr.file ? tr.file.disp : tr.path)).toLowerCase().includes(q);
-const sbMoreLine = n => n > SB_ROWS ? `<p class="sbl-line faint">${esc(t('setbuilder.add.more', { n: SB_ROWS }))}</p>` : '';
+/** how many rows a list draws (SB.lim, SB_ROWS at first): Show more adds SB_ROWS, Show all takes every one. A new search,
+ *  source or set starts again at SB_ROWS */
+const sbLim = which => (SB.lim && SB.lim[which]) || SB_ROWS;
+function sbLimReset(which) { if (SB.lim) delete SB.lim[which]; }
+/** under a list cut short: how many it shows of how many, Show more and Show all */
+function sbMoreLine(n, which) {
+  const lim = sbLim(which);
+  if (n <= lim) return '';
+  const next = Math.min(SB_ROWS, n - lim);
+  return `<div class="sbl-line sbl-more"><span class="faint">${esc(t('setbuilder.add.more', { shown: I18N.num(lim), n: I18N.num(n) }))}</span>
+    <button class="btn btn-sm" data-sbk="more:${which}" onclick="sbMore('${which}')">${esc(t('setbuilder.add.moreNext', { n: I18N.num(next) }))}</button>
+    <button class="btn btn-sm btn-ghost" data-sbk="moreall:${which}" onclick="sbMore('${which}', true)">${esc(t('setbuilder.add.moreAll', { n: I18N.num(n) }))}</button></div>`;
+}
+/** Show more (all: Show all) under a list: the list is drawn again with its scroll place, and the focus goes to the
+ *  first row that came in */
+function sbMore(which, all) {
+  const before = sbLim(which);
+  SB.lim = { ...(SB.lim || {}), [which]: all ? Infinity : before + SB_ROWS };
+  const box = document.getElementById(which === 'bank' ? 'sbl-bank-list' : 'sbl-add-list');
+  if (!box) return;
+  const top = box.scrollTop;
+  box.innerHTML = which === 'bank' ? sbBankListHtml() : sbAddListHtml();
+  box.scrollTop = top;
+  sbDraw();
+  const row = box.querySelectorAll('.sbl-row')[before], el = row && row.querySelector('button, [tabindex]');
+  if (el) el.focus({ preventScroll: true });
+}
 
 function sbBankTabHtml() {
   return `<input type="search" class="input" id="sbl-q" data-sbk="q" value="${esc(SB.q)}" placeholder="${esc(t('setbuilder.bank.search'))}" aria-label="${esc(t('setbuilder.bank.search'))}" spellcheck="false" autocomplete="off" oninput="sbSearch('bank', this.value)">
@@ -141,11 +167,11 @@ function sbBankListHtml() {
   const scale = sbScale(set), q = SB.q.trim().toLowerCase(), used = sbUsed(set);
   const rows = set.bank.map(p => sbTrack(p, scale)).filter(tr => sbMatch(tr, q));
   if (!rows.length) return `<p class="sbl-line faint">${esc(t('setbuilder.bank.noMatch'))}</p>`;
-  return rows.slice(0, SB_ROWS).map(tr => sbRowHtml(tr, {
+  return rows.slice(0, sbLim('bank')).map(tr => sbRowHtml(tr, {
     col: 'bank', energy: true, drag: { from: 'bank' },
     mark: sbUsedTag(used, tr.path),
     acts: sbIconBtn('more', t('setbuilder.bank.more', { name: tr.title }), `sbBankMenu(this, ${sbArg(tr.path)})`, 'bank:more:' + tr.path, ' aria-haspopup="menu"'),
-  })).join('') + sbMoreLine(rows.length);
+  })).join('') + sbMoreLine(rows.length, 'bank');
 }
 /** a drag has no keyboard, so a track's menu does what a drop does; the chosen slot's entries come first */
 function sbBankMenu(anchor, path) {
@@ -203,7 +229,7 @@ function sbAddListHtml() {
   const s = sbSourcePaths();
   if (s.error) return `<p class="sbl-line faint">${esc(errText(s.error, 'rblib'))}</p>`;
   if (s.busy) return `<p class="sbl-line faint" role="status"><span class="spin"></span> ${esc(t('setbuilder.add.loading'))}</p>`;
-  const set = sbSet(), bank = new Set(set.bank), rows = sbAddRows(), shown = rows.slice(0, SB_ROWS);
+  const set = sbSet(), bank = new Set(set.bank), rows = sbAddRows(), shown = rows.slice(0, sbLim('add'));
   const fresh = shown.filter(tr => !bank.has(tr.path)).length;
   const away = s.away ? `<p class="sbl-line faint">${esc(tn('setbuilder.add.away', s.away))}</p>` : '';
   if (!rows.length) return away + `<p class="sbl-line faint">${esc(t((s.paths || []).length ? 'setbuilder.bank.noMatch' : 'setbuilder.add.empty'))}</p>`;
@@ -211,17 +237,18 @@ function sbAddListHtml() {
     + shown.map(tr => sbRowHtml(tr, {
       col: 'add', drag: { from: 'add' },
       acts: bank.has(tr.path) ? tag(t('setbuilder.add.inBank'), 'ok') : sbIconBtn('plus', t('setbuilder.add.one'), `sbOp('bank_add', { paths: [${sbArg(tr.path)}] })`, 'add:one:' + tr.path),
-    })).join('') + sbMoreLine(rows.length);
+    })).join('') + sbMoreLine(rows.length, 'add');
 }
 async function sbAddShown() {
   const set = sbSet(), before = set.bank.length;
-  const paths = sbAddRows().slice(0, SB_ROWS).map(tr => tr.path);
+  const paths = sbAddRows().slice(0, sbLim('add')).map(tr => tr.path);
   const r = await sbOp('bank_add', { paths });
   const n = r && sbSet() ? sbSet().bank.length - before : 0;
   if (n > 0) toast(tn('setbuilder.add.done', n));
 }
 function sbSearch(which, value) {
   if (which === 'bank') SB.q = value; else SB.addQ = value;
+  sbLimReset(which);
   const box = document.getElementById(which === 'bank' ? 'sbl-bank-list' : 'sbl-add-list');
   if (!box) return;
   box.innerHTML = which === 'bank' ? sbBankListHtml() : sbAddListHtml();
@@ -236,6 +263,7 @@ function sbTab(v) {
 }
 function sbSource(v) {
   SB.source = v; SB.src = null; SB.scroll.add = 0;
+  sbLimReset('add');
   const list = document.getElementById('sbl-add-list');
   if (list) list.scrollTop = 0;
   sbPaint(['bank']);

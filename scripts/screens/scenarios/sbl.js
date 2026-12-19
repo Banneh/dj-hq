@@ -131,7 +131,7 @@ module.exports = {
         holds("[...document.querySelectorAll('.sbl-folded')].every((c) => c.getBoundingClientRect().width === 40)", "a rail is not 40 px wide"),
         holds("document.getElementById('sbl-set').getBoundingClientRect().width > 400", "the set did not take the room")) }),
     state("SBL-01c", "page", ["stress"], { profile: "stress", routes: D.routes(D.big()), enter: opens(slot("l2"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
-      assert: both(onPage("setbuilder"), count("#sbl-set .sbl-slot", 60), count("#sbl-bank .sbl-row", 300), says("#sbl-bank", "setbuilder.add.more", { n: 300 }), holds("document.querySelectorAll('#sbl-bank .sbl-play .co-art img').length > 0", "no cover in the Bank")) }),
+      assert: both(onPage("setbuilder"), count("#sbl-set .sbl-slot", 60), count("#sbl-bank .sbl-row", 300), holds("!!document.querySelector('#sbl-bank [data-sbk=\"more:bank\"]') && !!document.querySelector('#sbl-bank [data-sbk=\"moreall:bank\"]')", "no Show more under the Bank"), holds("document.querySelectorAll('#sbl-bank .sbl-play .co-art img').length > 0", "no cover in the Bank")) }),
     // a track of the Bank is in the bottom player: its row shows the waveform
     state("SBL-01d", "page", CORE, { covers: ["page:setbuilder", "playFile"], routes: D.routes(lib),
       enter: async (win) => {
