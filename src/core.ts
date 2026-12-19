@@ -8303,6 +8303,35 @@ export async function rbWriteCues(data: any): Promise<any> {
   saveState();
   return { written: cues.length, backup: r.backup ? path.basename(r.backup) : null, undo: [ref] };
 }
+/** One memory cue on each side of a transition (Set builder): at `out_ms` of `a`, where it is left, and at `in_ms` of
+ *  `b`, where it comes in, each with its `comment`. A file already holding a memory cue within 50 ms of the time keeps
+ *  its cues. The cues are added to the file's own (DJ HQ's draft, else rekordbox's) and written into rekordbox as
+ *  `rbWriteCues` does (rekordbox closed, backed up, one Undo per file); a file not in rekordbox's collection, or with
+ *  the connection off, keeps them as DJ HQ's draft (Track analysis sends it later). */
+export async function setMemoryCues(data: any): Promise<any> {
+  const sides = [{ p: trackFile({ path: data?.a }), ms: Math.round(Number(data?.out_ms)), comment: String(data?.out_comment || "") },
+    { p: trackFile({ path: data?.b }), ms: Math.round(Number(data?.in_ms)), comment: String(data?.in_comment || "") }];
+  if (sides.some((x) => !isFinite(x.ms) || x.ms < 0)) throw appError("bad_request", "a memory cue needs a time");
+  const out = { written: 0, drafts: 0, had: 0, undo: [] as string[] };
+  for (const s of sides) {
+    const info = RB_TRACK ? RB_TRACK.info(s.p) : { error: "rb_driver_missing" };
+    const own = cueMap()[s.p], base: TrackCue[] = own || (!info.error && Array.isArray(info.cues) ? info.cues : []);
+    if (base.some((c) => c.kind === "memory" && Math.abs(c.ms - s.ms) <= 50)) { out.had++; continue; }
+    const cues = cleanCues([...base, { kind: "memory", ms: s.ms, comment: s.comment }]);
+    if (!info.error && info.in_rb) {
+      let r: any;
+      try { r = await rbWriteCues({ path: s.p, cues }); }
+      catch (e) { if (!out.undo.length) throw e; return { ...out, failed: (e as any)?.code || String((e as any)?.message || e) }; }   // the first one written keeps its Undo
+      out.written++;
+      if (r.undo) out.undo.push(...r.undo);
+    } else {
+      cueMap()[s.p] = cues;
+      saveState();
+      out.drafts++;
+    }
+  }
+  return out;
+}
 /** Change a file's phrases in rekordbox's analysis (rekordbox closed, the old file backed up):
  *  `phrases` = [{beat, from}] where each phrase starts and which of rekordbox's it continues (the
  *  ones left out are merged into the one before); `sha` = the analysis file as the page read it.

@@ -668,11 +668,11 @@ async function pickFile(kind: PickKind): Promise<string | null> {
 }
 
 /** Export configuration (or the raw data): a save dialog (Documents by default), then the file written whole. */
-async function saveFile(defaultName: string, text: string, kind: "config" | "raw" | "m3u" = "config"): Promise<string | null> {
+async function saveFile(defaultName: string, text: string, kind: "config" | "raw" | "m3u" | "txt" = "config"): Promise<string | null> {
   const lang = uiLang();
-  const opt: Electron.SaveDialogOptions = { title: mt(lang, kind === "m3u" ? "save.m3u" : kind === "raw" ? "save.raw" : "save.config"),
+  const opt: Electron.SaveDialogOptions = { title: mt(lang, kind === "m3u" ? "save.m3u" : kind === "txt" ? "save.txt" : kind === "raw" ? "save.raw" : "save.config"),
     defaultPath: path.join(app.getPath("documents"), defaultName),
-    filters: [kind === "m3u" ? { name: mt(lang, "filter.m3u"), extensions: ["m3u8"] }
+    filters: [kind === "m3u" ? { name: mt(lang, "filter.m3u"), extensions: ["m3u8"] } : kind === "txt" ? { name: mt(lang, "filter.txt"), extensions: ["txt"] }
       : { name: mt(lang, kind === "raw" ? "filter.raw" : "filter.config"), extensions: ["json"] }] };
   const r = win ? await dialog.showSaveDialog(win, opt) : await dialog.showSaveDialog(opt);
   if (r.canceled || !r.filePath) return null;

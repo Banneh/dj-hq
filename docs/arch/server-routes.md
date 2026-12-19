@@ -90,6 +90,13 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   `main.ts` `saveFile` (kind `"m3u"`; `setbuilder.setM3u`: the files of `exportOrder` in that order by absolute path,
   rekordbox imports it with File, Import, Import Playlist; nothing is read from rekordbox). `{path, n}`, `{canceled}`,
   or `{unsupported}` headless (the page offers it only where `can_pick`).
+- **`/api/sets/txt`** `{id, text}` (`enqueue`) saves the text the page wrote of a set (`sbSetText`: one tab-separated
+  row per track, slot, main or alternative, artist, title, BPM, key, energy, length, the saved transition, file) through
+  the save dialog (kind `"txt"`, named by `setbuilder.setFileName`). `{path}`, `{canceled}` or `{unsupported}` headless.
+- **`/api/sets/cues`** `{a, b, out_ms, in_ms, out_comment, in_comment}` (`idle`) puts a memory cue at A's out point and
+  B's in point (`core.setMemoryCues`): added to the file's cues and written into rekordbox as `rbWriteCues` does (one
+  Undo per file), or kept as DJ HQ's draft of a file rekordbox does not have; a memory cue within 50 ms already there
+  is kept. `{written, drafts, had, undo, failed?}`.
 - **`/api/sets/export`** `{id, mode}` (`idle`) makes a rekordbox playlist of a set (`setbuilder.exportSet`; rekordbox
   closed): `mode` `"alts"` (each main track with its alternatives under it), `"end"` (all main tracks, then the
   alternatives slot by slot), else the main tracks only (`exportOrder`). `{name, added, missing, repeated, empty,

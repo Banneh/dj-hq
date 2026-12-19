@@ -1107,6 +1107,20 @@ async function sbDeckSave() {
   sbDeckRefocus();
   toast(t('setbuilder.mix.savedNow'));
 }
+/** a memory cue at the out point of A and at the in point of B (POST /api/sets/cues): written into rekordbox
+ *  (closed) with one Undo, or kept as DJ HQ's draft of a file rekordbox does not have */
+async function sbDeckCues() {
+  const d = SB.deck;
+  if (!sbDeckReady(d)) return;
+  let r;
+  try {
+    r = await api('/api/sets/cues', { a: d.a.path, b: d.b.path, out_ms: Math.round(d.out), in_ms: Math.round(d.inn),
+      out_comment: t('setbuilder.mix.cueOut'), in_comment: t('setbuilder.mix.cueIn') });
+  } catch (e) { return toast(errText(e), true); }
+  const parts = [r.written ? tn('setbuilder.mix.cuesRb', r.written) : '', r.drafts ? tn('setbuilder.mix.cuesDraft', r.drafts) : '',
+    r.had ? tn('setbuilder.mix.cuesHad', r.had) : '', r.failed ? errText({ code: r.failed, message: r.failed }) : ''].filter(Boolean);
+  toast(parts.join(' '), !!r.failed, 0, undoAction(r.undo || []));
+}
 async function sbDeckClear() {
   const d = SB.deck;
   if (!d || !d.b) return;
@@ -1420,6 +1434,7 @@ function sbDeckSaveHtml(d) {
       <button class="btn" id="sbl-dk-save" data-sbk="dk:save" onclick="sbDeckSave()"${state.save ? '' : ' disabled'}>${icon('pin')}${esc(t('setbuilder.mix.save'))}</button>
       <span class="sbl-state" id="sbl-dk-state" role="status">${esc(t('setbuilder.mix.' + state.key))}</span>
       <button class="btn btn-ghost" id="sbl-dk-discard" data-sbk="dk:discard" onclick="sbDeckDiscard()"${state.discard ? '' : ' disabled'}>${esc(t('setbuilder.mix.discard'))}</button>
+      <button class="btn btn-ghost" data-sbk="dk:cues" onclick="sbDeckCues()"${sbDeckReady(d) ? '' : ' disabled'} title="${esc(t('setbuilder.mix.cuesTip'))}">${icon('disc')}${esc(t('setbuilder.mix.cues'))}</button>
       <button class="btn btn-ghost" data-sbk="dk:clear" onclick="sbDeckClear()"${set && sbPair(set, d.a.path, d.b.path) ? '' : ' disabled'}>${esc(t('setbuilder.mix.clear'))}</button>
     </div>`;
 }

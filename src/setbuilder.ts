@@ -207,8 +207,17 @@ export function setM3u(data: any): { name: string; text: string; n: number } {
   if (!paths.length) throw core.appError("set_m3u_none", "the set has no main track yet");
   const lines = ["#EXTM3U", `#PLAYLIST:${set.name}`];
   for (const p of paths) lines.push(`#EXTINF:-1,${path.basename(p, path.extname(p))}`, p);
-  const name = (set.name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "") || "set") + ".m3u8";
-  return { name, text: lines.join("\n") + "\n", n: paths.length };
+  return { name: setFileName(set, "m3u8"), text: lines.join("\n") + "\n", n: paths.length };
+}
+/** a set's name as a file name any system takes, with `ext` */
+export function setFileName(set: SetRec, ext: string): string {
+  return (set.name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "") || "set") + "." + ext;
+}
+/** the set of `id`, or set_gone */
+export function setOf(id: unknown): SetRec {
+  const sets = core.STATE.sets || {}, k = String(id || "");
+  if (!Object.prototype.hasOwnProperty.call(sets, k)) throw core.appError("set_gone", "this set is not there any more");
+  return sets[k];
 }
 
 export async function exportSet(data: any): Promise<any> {

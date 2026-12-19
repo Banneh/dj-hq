@@ -34,7 +34,7 @@ export interface ServerOpts {
   pickFile?: (kind: PickKind) => Promise<string | null>;
   /** ask where to save a file (a save dialog) and write `text` there; null when cancelled (Electron only).
    *  kind: a configuration (default) or the raw data (state.json) */
-  saveFile?: (defaultName: string, text: string, kind?: "config" | "raw" | "m3u") => Promise<string | null>;
+  saveFile?: (defaultName: string, text: string, kind?: "config" | "raw" | "m3u" | "txt") => Promise<string | null>;
   /** show a file in the OS file manager (Electron only) */
   reveal?: (p: string) => void;
   /** move a file to the system's trash (Electron's shell.trashItem); none headless */
@@ -599,6 +599,13 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/sets/mix": return direct(() => setbuilder.mix(data));
           // a set's main tracks as a new rekordbox playlist (closed rekordbox only; the answer carries its Undo)
           case "/api/sets/export": return idle(() => setbuilder.exportSet(data));
+          case "/api/sets/cues": return idle(() => core.setMemoryCues(data));
+          case "/api/sets/txt": {   // {id, text}: the set as a text file the page wrote (its rows), through a save dialog; headless answers {unsupported}
+            if (!opts.saveFile) return json({ unsupported: true });
+            const save = opts.saveFile;
+            return void enqueue(async () => ({ name: setbuilder.setFileName(setbuilder.setOf(data.id), "txt"), text: String(data.text || "").slice(0, 4e6) }))
+              .then((f) => save(f.name, f.text, "txt").then((p) => json(p ? { path: p } : { canceled: true })), (e) => json(errBody(e), 400));
+          }
           case "/api/sets/m3u": {   // {id, mode}: the set as an M3U8 playlist file, through a save dialog; headless answers {unsupported}
             if (!opts.saveFile) return json({ unsupported: true });
             const save = opts.saveFile;

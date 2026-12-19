@@ -384,9 +384,38 @@ async function sbSaveM3u() {
     if (r.path) toast(tn('setbuilder.m3u.done', r.n, { path: shortPath(r.path) }));
   } catch (e) { toast(errText(e), true); }
 }
+/** the set as text, one tab-separated row per track: slot, role (main or alternative), artist, title, BPM, key,
+ *  energy, length, the saved transition out of a main track into the next one (out, in, note) and the file */
+function sbSetText(set) {
+  const scale = sbScale(set), T = k => t('setbuilder.txt.' + k), cell = x => String(x ?? '').replace(/[\t\r\n]+/g, ' ');
+  const st = sbSetTime(set), mains = set.slots.map(s => s.main).filter(Boolean);
+  const out = [set.name, [tn('setbuilder.sub.slots', sbSlotCount(set)), st.len ? t('setbuilder.sub.len', { len: sbLen(st.len) }) : '',
+    st.saved ? t('setbuilder.sub.trans', { n: st.saved, of: st.pairs }) : ''].filter(Boolean).join(' · '), '',
+    ['slot', 'role', 'artist', 'title', 'bpm', 'key', 'energy', 'len', 'out', 'in', 'note', 'file'].map(T).join('\t')];
+  const ms = v => v == null ? '' : sbLen(v / 1000);
+  set.slots.forEach((s, i) => {
+    if (!s.main) return;
+    const nx = mains[mains.indexOf(s.main) + 1], tr = nx ? sbPair(set, s.main, nx) : null;
+    for (const p of [s.main, ...s.alts]) {
+      const x = sbTrack(p, scale), main = p === s.main, f = sbFile(p);
+      out.push([i + 1, T(main ? 'main' : 'alt'), x.artist, x.title, x.bpm ? sbBpm(x.bpm) : '', x.key || x.shown || '', x.energy || '',
+        f && f.dur ? sbLen(f.dur) : '', main && tr ? ms(tr.out_ms) : '', main && tr ? ms(tr.in_ms) : '', main && tr ? tr.note : '', p].map(cell).join('\t'));
+    }
+  });
+  return out.join('\n') + '\n';
+}
+async function sbSaveTxt() {
+  const set = sbSet();
+  if (!set) return;
+  try {
+    const r = await api('/api/sets/txt', { id: set.id, text: sbSetText(set) });
+    if (r.path) toast(t('setbuilder.txt.done', { path: shortPath(r.path) }));
+  } catch (e) { toast(errText(e), true); }
+}
 function sbSetMenu(anchor) {
   showMenu(anchor, [
-    ...(DATA && DATA.can_pick ? [{ label: t('setbuilder.m3u.menu'), icon: 'download', onclick: sbSaveM3u }, '-'] : []),
+    ...(DATA && DATA.can_pick ? [{ label: t('setbuilder.m3u.menu'), icon: 'download', onclick: sbSaveM3u },
+      { label: t('setbuilder.txt.menu'), icon: 'file', onclick: sbSaveTxt }, '-'] : []),
     { label: t('setbuilder.set.rename'), icon: 'pencil', onclick: sbRenameSet },
     { label: t('setbuilder.set.delete'), icon: 'trash', danger: true, onclick: sbDeleteSet },
   ]);
@@ -436,11 +465,13 @@ function sbSlotHtml(set, s, i, scale) {
   const main = s.main
     ? sbRowHtml(sbTrack(s.main, scale), { col: key, energy: true, layout: 'set', badge: true, acts: more })
     : `<div class="sbl-row sbl-row-empty"><p class="sbl-drop">${esc(t('setbuilder.slots.drop'))}</p><div class="sbl-acts">${more}</div></div>`;
+  const pick = sbPickOf(set, s);
   const alts = s.alts.map(p => sbRowHtml(sbTrack(p, scale), {
     col: key + ':alt', energy: true, layout: 'set', badge: true, alt: true, drag: { from: 'alt', slot: s.id },
-    acts: sbIconBtn('swap', t('setbuilder.slots.makeMain'), `sbOp('put', { slot: ${sbArg(s.id)}, path: ${sbArg(p)}, as: 'main' })`, key + ':main:' + p, sbFile(p) ? '' : ' disabled')
+    mark: pick === p ? tag(t('setbuilder.slots.inTrans'), 'info', '', t('setbuilder.slots.inTransTip')) : '',
+    acts: sbIconBtn('sliders', t(pick === p ? 'setbuilder.slots.transMain' : 'setbuilder.slots.transAlt'), `sbAltTrans(${sbArg(s.id)}, ${sbArg(p)})`, key + ':tr:' + p, (sbFile(p) ? '' : ' disabled') + ` aria-pressed="${pick === p}"`)
       + sbListenBtn(set, s, p, key + ':pre:' + p)
-      + sbIconBtn('x', t('setbuilder.slots.removeAlt'), `sbRemove('alt_remove', { slot: ${sbArg(s.id)}, path: ${sbArg(p)} }, t('setbuilder.slots.altRemoved'))`, key + ':rm:' + p),
+      + sbIconBtn('more', t('setbuilder.slots.altMore'), `sbAltMenu(this, ${sbArg(s.id)}, ${sbArg(p)})`, key + ':more:' + p, ' aria-haspopup="menu"'),
   })).join('');
   const label = t('setbuilder.slots.slot', { n });
   return `<div class="sbl-slot${SB.slot === s.id ? ' on' : ''}" data-slotid="${esc(s.id)}" onclick="sbSlotClick(event, ${sbArg(s.id)})">
@@ -457,20 +488,46 @@ function sbSlotHtml(set, s, i, scale) {
     </div>
   </div>`;
 }
+/** an alternative used in the transitions of its slot, or the main again when it already is: the rows between this
+ *  slot and its neighbours (Preview transition, saved, cleared) and the decks then take it in the main's place */
+function sbAltTrans(slotId, p) {
+  const set = sbSet(), slot = set && set.slots.find(s => s.id === slotId);
+  if (!slot || !slot.alts.includes(p) || !sbFile(p)) return;
+  sbPickSet(set, slot, sbPickOf(set, slot) === p ? slot.main : p);
+  sbPaint(['set']);
+}
 /** the empty slot that ends every set (src/sets.ts trailSlot): the place the next track goes */
 const sbIsTrail = (set, s) => !!s && set.slots[set.slots.length - 1] === s && !s.main && !s.alts.length;
 /** how many slots the set has, the empty one at the end left out */
 const sbSlotCount = set => set.slots.length - (sbIsTrail(set, set.slots[set.slots.length - 1]) ? 1 : 0);
 /** the length of the set's main tracks, s */
-const sbSetLen = set => set.slots.reduce((sum, x) => { const f = x.main && sbFile(x.main); return sum + (f ? f.dur : 0); }, 0);
+/** how long the set plays, s, and how many of its transitions are saved: each main track from where the saved
+ *  transition into it enters it (else its start) to where the saved one out of it leaves it (else its end), at the
+ *  tracks' own speed. { len, saved, pairs } */
+function sbSetTime(set) {
+  const mains = set.slots.map(x => x.main).filter(p => p && sbFile(p));
+  let ms = 0, saved = 0;
+  mains.forEach((p, i) => {
+    const into = i > 0 ? sbPair(set, mains[i - 1], p) : null, out = i < mains.length - 1 ? sbPair(set, p, mains[i + 1]) : null;
+    if (out) saved++;
+    ms += Math.max(0, (out ? out.out_ms : sbFile(p).dur * 1000) - (into ? into.in_ms : 0));
+  });
+  return { len: ms / 1000, saved, pairs: Math.max(0, mains.length - 1) };
+}
+/** the facts of a set's length: the time, and how many transitions it counts when some are saved */
+function sbLenFacts(set, text) {
+  const st = sbSetTime(set);
+  if (!st.len) return [];
+  return [esc(text(sbLen(st.len))), st.saved ? esc(t('setbuilder.sub.trans', { n: st.saved, of: st.pairs })) : ''];
+}
 function sbSlotsHtml() {
-  const set = sbSet(), scale = sbScale(set), len = sbSetLen(set);
+  const set = sbSet(), scale = sbScale(set);
   const list = set.slots.map((s, i) => {
     const next = set.slots[i + 1];
     const between = s.main && next && next.main && sbFile(sbSlotTrack(set, s)) && sbFile(sbSlotTrack(set, next)) ? sbBetweenHtml(set, s, next) : '';
     return sbSlotHtml(set, s, i, scale) + between;
   }).join('');
-  return `<div class="sbl-head"><h3>${esc(t('setbuilder.slots.title'))}</h3><span class="sbl-meta">${factsHtml([esc(tn('setbuilder.sub.slots', sbSlotCount(set))), len ? esc(sbLen(len)) : ''])}</span></div>
+  return `<div class="sbl-head"><h3>${esc(t('setbuilder.slots.title'))}</h3><span class="sbl-meta">${factsHtml([esc(tn('setbuilder.sub.slots', sbSlotCount(set))), ...sbLenFacts(set, x => x)])}</span></div>
     <div class="sbl-scroll" data-sbscroll="set" id="sbl-slots" ondragover="sbListOver(event)" ondrop="sbListDrop(event)" ondragleave="sbDragLeave(event)">
       ${list || `<p class="sbl-line faint">${esc(t('setbuilder.slots.empty'))}</p>`}
     </div>`;
@@ -497,6 +554,14 @@ async function sbNewSlot(path, at) {
   if (path) sbLeftPin();
   const r = await sbOp('slot_add', { ...(path ? { path } : {}), ...(at != null ? { at } : {}) });
   if (r && r.id) sbChoose(r.id);
+}
+/** an alternative's More: Make main (its file must be there) and Remove */
+function sbAltMenu(anchor, slotId, p) {
+  showMenu(anchor, [
+    { label: t('setbuilder.slots.makeMain'), icon: 'swap', disabled: !sbFile(p), onclick: () => sbOp('put', { slot: slotId, path: p, as: 'main' }) },
+    '-',
+    { label: t('setbuilder.slots.removeAlt'), icon: 'x', danger: true, onclick: () => sbRemove('alt_remove', { slot: slotId, path: p }, t('setbuilder.slots.altRemoved')) },
+  ]);
 }
 function sbSlotMenu(anchor, id) {
   const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === id) : -1;
@@ -840,9 +905,8 @@ PAGES.setbuilder = {
   noData: true,
   sub: () => {
     const set = sbState() === 'cols' ? sbSet() : null;
-    const len = set ? sbSetLen(set) : 0;
     return '<span class="nav-beta">BETA</span> ' + (sbState() === 'loading' ? esc(t('setbuilder.loading'))
-      : set ? factsHtml([esc(tn('setbuilder.sub.slots', sbSlotCount(set))), len ? esc(t('setbuilder.sub.len', { len: sbLen(len) })) : '']) : '');
+      : set ? factsHtml([esc(tn('setbuilder.sub.slots', sbSlotCount(set))), ...sbLenFacts(set, len => t('setbuilder.sub.len', { len }))]) : '');
   },
   actions: () => {
     const set = sbState() === 'cols' ? sbSet() : null;

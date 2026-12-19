@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (104)
+## POST (106)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -107,11 +107,13 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/scan/progress` | direct | `core.scanProgress` |
 | `/api/seen` | route | `core.markSeen` |
 | `/api/sets` | direct | `core.setsOp` |
+| `/api/sets/cues` | idle | `core.setMemoryCues` |
 | `/api/sets/energy` | direct | `setbuilder.energy` |
 | `/api/sets/export` | idle | `setbuilder.exportSet` |
 | `/api/sets/library` | direct | `setbuilder.library` |
 | `/api/sets/m3u` | inline | `setbuilder.setM3u` |
 | `/api/sets/mix` | direct | `setbuilder.mix` |
+| `/api/sets/txt` | inline | `setbuilder.setFileName`, `setbuilder.setOf` |
 | `/api/settings` | route | `core.setSettings` |
 | `/api/state/raw` | inline |  |
 | `/api/sync/audio-conflicts/resolve` | idle | `syncmusic.resolveAudioConflicts` |

@@ -185,9 +185,11 @@ module.exports = {
     state("SBL-04a", "menu", CORE, { covers: ["sbBankMenu"], routes: D.routes(lib), enter: menu("#sbl-bank .sbl-row:nth-child(7) .sbl-acts button", `sbBankMenu(document.querySelector('[data-sbk="bank:more:' + CSS.escape(sbSet().bank[7]) + '"]'), sbSet().bank[7])`),
       assert: both(onPage("setbuilder"), says(".menu", "setbuilder.bank.newSlot"), says(".menu", "setbuilder.bank.asAlt", { n: 5 }), says(".menu", "setbuilder.bank.remove")) }),
     state("SBL-04b", "menu", CORE, { covers: ["sbSetMenu"], routes: D.routes(lib), enter: menu("#sbl-more", "sbSetMenu(document.getElementById('sbl-more'))"),
-      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.set.rename"), says(".menu", "setbuilder.set.delete")) }),
+      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.set.rename"), says(".menu", "setbuilder.set.delete"), says(".menu", "setbuilder.m3u.menu"), says(".menu", "setbuilder.txt.menu")) }),
     state("SBL-04c", "menu", CORE, { covers: ["sbSlotMenu"], routes: D.routes(lib), enter: menu('[data-sbk="slot:l2:more"]', `sbSlotMenu(document.querySelector('[data-sbk="slot:l2:more"]'), 'l2')`),
       assert: both(onPage("setbuilder"), says(".menu", "setbuilder.slots.up"), says(".menu", "setbuilder.slots.remove")) }),
+    state("SBL-04h", "menu", CORE, { covers: ["sbAltMenu"], routes: D.routes(lib), enter: menu('[data-sbk^="slot:l2:more:"]', `(b => sbAltMenu(b, 'l2', sbSet().slots[1].alts[0]))(document.querySelector('[data-sbk^="slot:l2:more:"]'))`),
+      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.slots.makeMain"), says(".menu", "setbuilder.slots.removeAlt")) }),
     // the help of the Listen panel: what the mouse and the keys do on the waveforms
     state("SBL-04g", "popover", CORE, { covers: ["sbDeckHelp"], routes: D.routes(lib),
       enter: async (win) => {

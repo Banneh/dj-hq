@@ -188,6 +188,18 @@ test("a set as an M3U8 playlist file: the export order by absolute path, a safe 
   assert.throws(() => setbuilder.setM3u({ id: "nope" }), (e) => e.code === "set_gone");
 });
 
+test("memory cues of a transition: one at A's out and B's in, kept as a draft without rekordbox, none twice", async () => {
+  const w = await world();
+  const [a, b] = ["a.wav", "b.wav"].map((n) => stub(w.file(n)));
+  const r = await core.setMemoryCues({ a, b, out_ms: 90000, in_ms: 20000.4, out_comment: "out", in_comment: "in" });
+  assert.deepStrictEqual([r.written, r.drafts, r.had], [0, 2, 0], "no rekordbox here: both drafts");
+  assert.deepStrictEqual(core.STATE.cues[a], [{ kind: "memory", ms: 90000, out: null, comment: "out" }]);
+  assert.deepStrictEqual(core.STATE.cues[b], [{ kind: "memory", ms: 20000, out: null, comment: "in" }]);
+  const again = await core.setMemoryCues({ a, b, out_ms: 90020, in_ms: 20000 });
+  assert.strictEqual(again.had, 2, "a memory cue within 50 ms is not added again");
+  await assert.rejects(core.setMemoryCues({ a, b, out_ms: -1, in_ms: 1 }), (e) => e.code === "bad_request");
+});
+
 test("limits: a full set refuses and stays as it was", async () => {
   const w = await world();
   const files = Array.from({ length: 52 }, (_, i) => stub(w.file(`f${i}.wav`)));
@@ -2861,7 +2873,10 @@ test("page U7: an alternative whose file is missing can't be made the main track
   op({ op: "put", id: p.id, slot: p.s1, path: p.b, as: "alt" });
   op({ op: "put", id: p.id, slot: p.s1, path: p.c, as: "alt" });
   await p.run("sbReload()");
-  const button = (path) => p.by(`slot:${p.s1}:main:${path}`);
+  let items = null;
+  p.ctx.showMenu = (_a, list) => { items = list; };
+  const button = (path) => { p.run(`sbAltMenu(null, ${JSON.stringify(p.s1)}, ${JSON.stringify(path)})`); return { disabled: !!items[0].disabled }; };
+  assert.ok(p.by(`slot:${p.s1}:more:${p.b}`), "each alternative has its More");
   assert.deepStrictEqual([button(p.b).disabled, button(p.c).disabled], [false, false]);
   p.run(`SB.files.delete(${JSON.stringify(p.b)}); sbPaint()`);
   assert.deepStrictEqual([button(p.b).disabled, button(p.c).disabled], [true, false]);
@@ -3967,6 +3982,31 @@ test("page A12: the hints' energy filter lets through Higher, Same or Lower agai
   await act(p, "sbChoose(" + JSON.stringify(p.s2) + ")");
   await act(p, "sbHintEn('all')");
   assert.strictEqual(h().ranked.length, h().counts.all);
+});
+
+test("page A13: the set's time runs from saved transitions; an alternative used in transitions takes the main's place between slots", async () => {
+  const p = await pageWorld();
+  const [a, b, c] = p.run("[...SB.files.keys()]");
+  const S = (x) => JSON.stringify(x);
+  await act(p, `sbOp('put', { slot: ${S(p.s2)}, path: ${S(b)}, as: 'main' })`);
+  await act(p, `sbOp('put', { slot: ${S(p.s2)}, path: ${S(c)}, as: 'alt' })`);
+  const time = () => JSON.parse(p.run("JSON.stringify(sbSetTime(sbSet()))"));
+  assert.deepStrictEqual(time(), { len: 100 + 101, saved: 0, pairs: 1 }, "no transition saved: the tracks' whole lengths");
+  await act(p, `sbOp('trans_set', { a: ${S(a)}, b: ${S(b)}, out_ms: 90000, in_ms: 20000, note: '' })`);
+  assert.deepStrictEqual(time(), { len: 90 + 81, saved: 1, pairs: 1 }, "A plays to its out point, B from its in point");
+  await act(p, `sbAltTrans(${S(p.s2)}, ${S(c)})`);
+  assert.strictEqual(p.run(`sbSlotTrack(sbSet(), sbSet().slots[1])`), c);
+  assert.strictEqual(p.by(`slot:${p.s2}:tr:${c}`).attrs["aria-pressed"], "true");
+  assert.ok(p.run(`sbSlotHtml(sbSet(), sbSet().slots[1], 1, null)`).includes("setbuilder.slots.inTrans"), "the alternative is marked");
+  assert.ok(p.run(`sbBetweenHtml(sbSet(), sbSet().slots[0], sbSet().slots[1])`).includes(c), "Preview transition between the slots takes the alternative");
+  assert.deepStrictEqual(time(), { len: 90 + 81, saved: 1, pairs: 1 }, "the set's time stays the main tracks'");
+  await act(p, `sbAltTrans(${S(p.s2)}, ${S(c)})`);
+  assert.strictEqual(p.run(`sbSlotTrack(sbSet(), sbSet().slots[1])`), b, "pressed again: the main again");
+  const txt = p.run("sbSetText(sbSet())").split("\n");
+  assert.strictEqual(txt[0], "Night");
+  const rows = txt.slice(4).filter(Boolean).map((l) => l.split("\t"));
+  assert.deepStrictEqual(rows.map((r) => [r[0], r[1], r[11]]), [["1", "setbuilder.txt.main", a], ["2", "setbuilder.txt.main", b], ["2", "setbuilder.txt.alt", c]]);
+  assert.ok(rows[0][8] && rows[0][9], "the saved transition's out and in on the main track it leaves");
 });
 
 /** the key pressed in the tempo field, through the handler its markup names; whether the field's own action was stopped */
