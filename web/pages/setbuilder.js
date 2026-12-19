@@ -373,8 +373,20 @@ async function sbDeleteSet() {
   const r = await sbOp('delete', { id: set.id });
   if (r && r.undo_ref) toast(t('setbuilder.set.deleted', { name: set.name }), false, 0, sbUndoAct(r.undo_ref, set.id));
 }
+/** the set as an M3U8 playlist file (a save dialog), which rekordbox imports with File, Import, Import Playlist: in
+ *  the order Export to rekordbox last used (the preference setBuilderExport) */
+async function sbSaveM3u() {
+  const set = sbSet();
+  if (!set) return;
+  const mode = ['alts', 'main', 'end'].includes(PREFS.setBuilderExport) ? PREFS.setBuilderExport : 'alts';
+  try {
+    const r = await api('/api/sets/m3u', { id: set.id, mode });
+    if (r.path) toast(tn('setbuilder.m3u.done', r.n, { path: shortPath(r.path) }));
+  } catch (e) { toast(errText(e), true); }
+}
 function sbSetMenu(anchor) {
   showMenu(anchor, [
+    ...(DATA && DATA.can_pick ? [{ label: t('setbuilder.m3u.menu'), icon: 'download', onclick: sbSaveM3u }, '-'] : []),
     { label: t('setbuilder.set.rename'), icon: 'pencil', onclick: sbRenameSet },
     { label: t('setbuilder.set.delete'), icon: 'trash', danger: true, onclick: sbDeleteSet },
   ]);

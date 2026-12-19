@@ -115,6 +115,7 @@ const TABLE = {
   "POST /api/seen": P(SANDBOX),
   "POST /api/sets": P(SANDBOX),
   "POST /api/sets/export": F(RB),
+  "POST /api/sets/m3u": F(DIALOG + " (the save dialog)"),
   "POST /api/sets/energy": P("reads sandbox audio with the bundled ffmpeg"),
   "POST /api/sets/library": P(SANDBOX + "; rekordbox's database path points into the sandbox, where no file exists"),
   "POST /api/sets/mix": P(SANDBOX + "; rekordbox's database path points into the sandbox, where no file exists"),
@@ -154,7 +155,7 @@ for (const a of ["add", "bounds", "hide", "keys", "like", "likes", "nav", "playe
 /** the routes the runbook says are fake at the least */
 const MUST_FAKE = ["POST /api/refresh", "POST /api/find", "POST /api/find-all", "POST /api/inbox-find", "POST /api/buy-lookup", "POST /api/bandcamp/start",
   "POST /api/bandcamp/find", "POST /api/beatport/start", "POST /api/fetch-link", "POST /api/update/check", "POST /api/update/install", "POST /api/sc/<action>",
-  "POST /api/pick-folder", "POST /api/reveal", "POST /api/config/export", "GET /api/state/raw", "POST /api/rekordbox", "POST /api/track/rb-write",
+  "POST /api/pick-folder", "POST /api/reveal", "POST /api/config/export", "POST /api/sets/m3u", "GET /api/state/raw", "POST /api/rekordbox", "POST /api/track/rb-write",
   "POST /api/track/phrases", "POST /api/access/check"];
 
 /** web assets: every GET that is neither an /api/ nor an /addons/ path is the page's own file */

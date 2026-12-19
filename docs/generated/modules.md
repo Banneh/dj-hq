@@ -38,7 +38,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/scfind.ts` | `find`, `forget`, `hints`, `ScResult`, `setGap` |
 | `src/sctoken.ts` | `SC_RENEW_MS`, `ScToken`, `ScTokenDeps`, `scTokenExp`, `scTokens`, `ScTokenTrouble` |
 | `src/server.ts` | `IN_USE_TEXT`, `PickKind`, `ScRect`, `ScView`, `ServerOpts`, `startServer`, `Updater`, `UpdState` |
-| `src/setbuilder.ts` | `energy`, `ExportMode`, `exportOrder`, `exportSet`, `library`, `Loudness`, `mix`, `MixTrack`, `playlistFiles` |
+| `src/setbuilder.ts` | `energy`, `ExportMode`, `exportOrder`, `exportSet`, `library`, `Loudness`, `mix`, `MixTrack`, `playlistFiles`, `setM3u` |
 | `src/sets.ts` | `ALTS_MAX`, `applySetOp`, `BANK_MAX`, `NAME_MAX`, `NOTE_MAX`, `NUDGE_MAX`, `remapSets`, `REMOVALS`, `SetOpResult`, `SetRec`, `Sets`, `SETS_MAX`, `SetSlot`, `SetTrans`, `SLOTS_MAX`, `trailSlot`, `TRANS_MAX` |
 | `src/shortcuts.ts` | `freeMenuItems`, `KEYS_FORMAT`, `KEYS_FORMAT_FIELD`, `MENU_KEYS`, `menuRolesFreed`, `MenuTplItem`, `migrateKeys`, `neutralCombo`, `primaryMod` |
 | `src/store.ts` | `canSave`, `close`, `DB_FILE`, `dbPath`, `getPrefs`, `hardwareKey`, `HostInfo`, `keepMachineId`, `machineId`, `machineInfo`, `MachineInfo`, `newMachineId`, `open`, `OpenResult`, `Problem`, `save`, `setPrefs`, `snapshot`, `thisHost` |

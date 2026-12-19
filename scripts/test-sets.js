@@ -172,6 +172,22 @@ test("a set always ends with an empty slot: filled, it brings a new one; a slot 
   assert.deepStrictEqual([slots().map((s) => s.main), only(op({ op: "list" })).rev], [[a, b, null], rev]);
 });
 
+test("a set as an M3U8 playlist file: the export order by absolute path, a safe file name, none without a main track", async () => {
+  const w = await world();
+  const [a, b, c] = ["a.wav", "b.wav", "c.wav"].map((n) => stub(w.file(n)));
+  const id = op({ op: "create", name: "Nite: 1/2?" }).id;
+  assert.throws(() => setbuilder.setM3u({ id, mode: "main" }), (e) => e.code === "set_m3u_none");
+  const s1 = op({ op: "slot_add", id, path: a }).id;
+  op({ op: "put", id, slot: s1, path: b, as: "alt" });
+  op({ op: "slot_add", id, path: c });
+  const main = setbuilder.setM3u({ id, mode: "main" });
+  assert.deepStrictEqual([main.name, main.n], ["Nite 1 2.m3u8", 2]);
+  assert.strictEqual(main.text, ["#EXTM3U", "#PLAYLIST:Nite: 1/2?", "#EXTINF:-1,a", a, "#EXTINF:-1,c", c, ""].join("\n"));
+  const alts = setbuilder.setM3u({ id, mode: "alts" });
+  assert.deepStrictEqual(alts.text.split("\n").filter((l) => !l.startsWith("#") && l), [a, b, c], "each main with its alternatives under it");
+  assert.throws(() => setbuilder.setM3u({ id: "nope" }), (e) => e.code === "set_gone");
+});
+
 test("limits: a full set refuses and stays as it was", async () => {
   const w = await world();
   const files = Array.from({ length: 52 }, (_, i) => stub(w.file(`f${i}.wav`)));

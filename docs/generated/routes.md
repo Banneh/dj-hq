@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (103)
+## POST (104)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -110,6 +110,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/sets/energy` | direct | `setbuilder.energy` |
 | `/api/sets/export` | idle | `setbuilder.exportSet` |
 | `/api/sets/library` | direct | `setbuilder.library` |
+| `/api/sets/m3u` | inline | `setbuilder.setM3u` |
 | `/api/sets/mix` | direct | `setbuilder.mix` |
 | `/api/settings` | route | `core.setSettings` |
 | `/api/state/raw` | inline |  |

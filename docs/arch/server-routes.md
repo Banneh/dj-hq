@@ -86,6 +86,10 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   `round` true or false a guessed grid is rounded or exact whatever the setting says), with `groove`
   (ms, the first 16-bar phrase heard in full, `mixpoints.grooveBar`, or null). Each path is
   checked like `trackOf` (inside a collection folder, an existing file).
+- **`/api/sets/m3u`** `{id, mode}` (`enqueue`) saves a set as an M3U8 playlist file through the save dialog of
+  `main.ts` `saveFile` (kind `"m3u"`; `setbuilder.setM3u`: the files of `exportOrder` in that order by absolute path,
+  rekordbox imports it with File, Import, Import Playlist; nothing is read from rekordbox). `{path, n}`, `{canceled}`,
+  or `{unsupported}` headless (the page offers it only where `can_pick`).
 - **`/api/sets/export`** `{id, mode}` (`idle`) makes a rekordbox playlist of a set (`setbuilder.exportSet`; rekordbox
   closed): `mode` `"alts"` (each main track with its alternatives under it), `"end"` (all main tracks, then the
   alternatives slot by slot), else the main tracks only (`exportOrder`). `{name, added, missing, repeated, empty,

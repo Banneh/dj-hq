@@ -195,6 +195,22 @@ export function exportOrder(set: SetRec, mode: ExportMode): { paths: string[]; r
  *  nothing about a track is changed. Tracks rekordbox doesn't have are left out and named, as are the repeats.
  *  Answers {name, added, missing, repeated, empty, undo, also_skipped?}; `undo` takes the playlist away again.
  *  When the tracks can't be added, the empty playlist is taken back. */
+/** A set as an M3U8 playlist file, which rekordbox imports (File, Import, Import Playlist) and other players read:
+ *  the files of `exportOrder` in that order, each by its absolute path. Nothing is read from rekordbox, so it needs no
+ *  connection. Answers the file's name (the set's, made safe for any system) and its text. */
+export function setM3u(data: any): { name: string; text: string; n: number } {
+  const sets = core.STATE.sets || {}, id = String(data?.id || "");
+  const set = Object.prototype.hasOwnProperty.call(sets, id) ? sets[id] : null;
+  if (!set) throw core.appError("set_gone", "this set is not there any more");
+  const mode: ExportMode = data?.mode === "alts" || data?.mode === "end" ? data.mode : "main";
+  const { paths } = exportOrder(set, mode);
+  if (!paths.length) throw core.appError("set_m3u_none", "the set has no main track yet");
+  const lines = ["#EXTM3U", `#PLAYLIST:${set.name}`];
+  for (const p of paths) lines.push(`#EXTINF:-1,${path.basename(p, path.extname(p))}`, p);
+  const name = (set.name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "") || "set") + ".m3u8";
+  return { name, text: lines.join("\n") + "\n", n: paths.length };
+}
+
 export async function exportSet(data: any): Promise<any> {
   const sets = core.STATE.sets || {}, id = String(data?.id || "");
   const set = Object.prototype.hasOwnProperty.call(sets, id) ? sets[id] : null;
