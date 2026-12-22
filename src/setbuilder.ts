@@ -39,7 +39,7 @@ export async function playlistFiles(data: any): Promise<{ files: string[]; away:
 export type Loudness = EnergyResult;
 /** the cache's records; one without `v` (the loudness of DJ HQ 4.0) is measured again */
 type EnergyMap = Record<string, { size: number; mtime: number; v?: number } & Partial<EnergyResult>>;
-const ENERGY_V = 2;
+const ENERGY_V = 3;
 /** how many files the energy cache keeps (the newest) */
 const ENERGY_KEPT = 5000;
 const energyFile = () => path.join(core.dataDir(), "set-energy.json");

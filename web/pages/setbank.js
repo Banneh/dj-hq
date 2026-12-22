@@ -29,7 +29,15 @@ function sbSetPaths(set) {
 }
 /** energy 1 to 10 of every measured track of the set */
 function sbScale(set) {
-  return sbEnergyScale(sbSetPaths(set).filter(p => SB.energy[p]).map(p => ({ path: p, ...SB.energy[p] })));
+  return sbEnergyScale(sbEnergyItems(set), sbEnergyInSet());
+}
+/** the measured tracks of the set, as sbEnergyScale takes them */
+const sbEnergyItems = set => sbSetPaths(set).filter(p => SB.energy[p]).map(p => ({ path: p, ...SB.energy[p] }));
+/** energy on the set scale (the preference setBuilderEnergyScale, 'set' at first) or on the fixed one ('fixed') */
+const sbEnergyInSet = () => PREFS.setBuilderEnergyScale !== 'fixed';
+/** a part's energy as the scale in use shows it */
+function sbEnergyShown(set, e) {
+  return sbEnergyNum(e, sbEnergyInSet() ? sbEnergyRange(sbEnergyItems(set)) : null);
 }
 /** one track as the page shows it. `scale` is sbScale()'s answer */
 function sbTrack(path, scale) {

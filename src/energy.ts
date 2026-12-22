@@ -33,7 +33,7 @@ const ONSET_MIN = .1;
 export interface EnergyResult {
   /** the track's energy, 1 to 10 with one decimal; null when nothing could be heard */
   e: number | null;
-  /** each part's energy, 1 to 10 (whole numbers), a part every `step` ms from 0 */
+  /** each part's energy, 1 to 10 with one decimal, a part every `step` ms from 0 */
   parts: { step: number; e: number[] };
 }
 
@@ -145,5 +145,5 @@ export function energyOf(raw: Buffer, sr = ENERGY_SR): EnergyResult {
   const scores = parts.map(score);
   const full = parts.map((p, i) => ({ p, s: scores[i] })).filter((x) => x.s != null && x.p.level >= top - FULL_DB);
   const e = full.length ? full.reduce((a, x) => a + (x.s as number), 0) / full.length : null;
-  return { e: e == null ? null : Math.round(e * 10) / 10, parts: { step, e: scores.map((s) => s == null ? 1 : Math.round(s)) } };
+  return { e: e == null ? null : Math.round(e * 10) / 10, parts: { step, e: scores.map((s) => s == null ? 1 : Math.round(s * 10) / 10) } };
 }

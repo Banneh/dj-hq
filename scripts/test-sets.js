@@ -894,6 +894,20 @@ audioTest("energy as heard: a trim changes nothing, a dense bright groove is abo
   assert.deepStrictEqual(energyOf(Buffer.alloc(ENERGY_SR * 2 * 10)), { e: null, parts: { step: 4000, e: [] } }, "silence");
 });
 
+test("the set scale: the set's heard energies stretched 1 to 10 between their 5th and 95th percentiles; too few or too even keeps the fixed one", () => {
+  const items = [6.1, 6.3, 6.4, 6.6, 6.8, 7.0].map((e, i) => ({ path: "p" + i, e }));
+  assert.deepStrictEqual(copy(M.sbEnergyScale(items)), { p0: 6, p1: 6, p2: 6, p3: 7, p4: 7, p5: 7 }, "fixed: a like set is flat");
+  assert.deepStrictEqual(Object.values(copy(M.sbEnergyScale(items, true))), [1, 3, 4, 6, 8, 10], "the set scale spreads it");
+  // one far off: it is held at an end and the rest keep their spread
+  const odd = [...Array.from({ length: 20 }, (_, i) => ({ path: "q" + i, e: 6 + i * .1 })), { path: "far", e: 9.5 }];
+  const sc = copy(M.sbEnergyScale(odd, true));
+  assert.strictEqual(sc.far, 10);
+  assert.ok(sc.q0 === 1 && sc.q18 >= 9, JSON.stringify(sc));
+  assert.deepStrictEqual(copy(M.sbEnergyScale(items.slice(0, 2), true)), { p0: 6, p1: 6 }, "two tracks: the fixed scale");
+  assert.strictEqual(M.sbEnergyRange([{ e: 6 }, { e: 6.1 }, { e: 6.2 }]), null, "a spread under 0.3: the fixed scale");
+  assert.deepStrictEqual([M.sbEnergyNum(6.5, { lo: 6, hi: 7 }), M.sbEnergyNum(5, { lo: 6, hi: 7 }), M.sbEnergyNum(null, null)], [6, 1, null]);
+});
+
 test("the energy of the part at a time, from the server's parts", () => {
   const parts = { step: 4000, e: [3, 5, 8] };
   assert.deepStrictEqual([0, 3999, 4000, 9000, 60000, -5].map((ms) => M.sbEnergyAt(parts, ms)), [3, 3, 5, 8, 8, 3]);
@@ -4061,6 +4075,25 @@ test("page A14: the key filter lets through Matching (green), + Jokers (yellow t
   assert.deepStrictEqual(JSON.parse(JSON.stringify(h().kcounts)), { fit: 2, joker: 2, all: 2 });
   await act(p, "sbHintKeyF('joker')");
   assert.deepStrictEqual([h().counts.up, h().counts.same], [2, 2]);
+});
+
+test("page A15: the energy scale is the set's at first; More switches it to the fixed one, the rows and the deck follow", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c", "d"] });
+  const es = { a: 6.2, b: 6.5, c: 6.8, d: 7.1 };
+  p.run(`SB.energy = Object.fromEntries([...SB.files.keys()].map((path) => [path, { e: ${JSON.stringify(es)}[path.split("/").pop()[0]], parts: { step: 4000, e: [${es.a}] } }])); SB.checked = new Set(SB.files.keys()); sbPaint();`);
+  const scale = () => JSON.parse(p.run("JSON.stringify(Object.values(sbScale(sbSet())).sort())"));
+  assert.deepStrictEqual(scale(), [1, 10, 4, 7].sort());
+  assert.strictEqual(p.run(`sbEnergyShown(sbSet(), ${es.a})`), 1, "a part on the same scale");
+  let items = null;
+  p.ctx.showMenu = (_a, list) => { items = list; };
+  p.run("sbSetMenu(null)");
+  const fixed = items.find((x) => x.label === "setbuilder.enScale.fixed");
+  assert.deepStrictEqual([items.find((x) => x.label === "setbuilder.enScale.set").checked, fixed.checked], [true, false]);
+  fixed.onclick();
+  await settle();
+  assert.strictEqual(p.ctx.PREFS.setBuilderEnergyScale, "fixed");
+  assert.deepStrictEqual(scale(), [6, 7, 7, 7].sort());
+  assert.strictEqual(p.run(`sbEnergyShown(sbSet(), ${es.a})`), 6);
 });
 
 /** the key pressed in the tempo field, through the handler its markup names; whether the field's own action was stopped */

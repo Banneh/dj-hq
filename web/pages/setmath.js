@@ -105,11 +105,29 @@ function sbRanks(values) {
   }
   return out;
 }
-/** energy 1 to 10 of each of `items`: the number the server heard (`e`, src/energy.ts, one scale for every track),
- *  rounded; items with only {rms, bass} (a loudness of before) are ranked among themselves, the lowest 1, the highest 10 */
-function sbEnergyScale(items) {
-  const out = {};
-  for (const x of items) if (x && Number.isFinite(x.e)) out[x.path] = Math.max(1, Math.min(10, Math.round(x.e)));
+/** the set scale: below this many measured tracks, or a spread narrower than `flat`, the fixed scale stands */
+const SB_EN_SET = { least: 3, lo: .05, hi: .95, flat: .3 };
+/** the range the set scale stretches over 1 to 10: the 5th to the 95th percentile of the heard energies (`e`) of
+ *  `items`, so that one track far off does not squeeze the rest; null when the set is too small or too even */
+function sbEnergyRange(items) {
+  const es = items.filter(x => x && Number.isFinite(x.e)).map(x => x.e).sort((a, b) => a - b);
+  if (es.length < SB_EN_SET.least) return null;
+  const at = q => es[Math.round(q * (es.length - 1))], lo = at(SB_EN_SET.lo), hi = at(SB_EN_SET.hi);
+  return hi - lo >= SB_EN_SET.flat ? { lo, hi } : null;
+}
+/** a heard energy as the scale in use shows it, 1 to 10 whole: stretched over `range` (the set scale), else as heard */
+function sbEnergyNum(e, range) {
+  if (!Number.isFinite(e)) return null;
+  const v = range ? 1 + 9 * (e - range.lo) / (range.hi - range.lo) : e;
+  return Math.max(1, Math.min(10, Math.round(v)));
+}
+/** energy 1 to 10 of each of `items`: the number the server heard (`e`, src/energy.ts) on the fixed scale, or
+ *  stretched over the items themselves when `inSet` (the set scale: the set's weakest near 1, its strongest near 10,
+ *  so a set of like tracks is not flattened); items with only {rms, bass} (a loudness of before) are ranked among
+ *  themselves, the lowest 1, the highest 10 */
+function sbEnergyScale(items, inSet = false) {
+  const out = {}, range = inSet ? sbEnergyRange(items) : null;
+  for (const x of items) if (x && Number.isFinite(x.e)) out[x.path] = sbEnergyNum(x.e, range);
   const known = items.filter(x => x && !Number.isFinite(x.e) && Number.isFinite(x.rms) && Number.isFinite(x.bass));
   if (!known.length) return out;
   const rms = sbRanks(known.map(x => x.rms)), bass = sbRanks(known.map(x => x.bass));

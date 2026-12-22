@@ -1287,9 +1287,10 @@ const sbBarText = (grid, ms) => sbHasGrid(grid) ? ', ' + t('setbuilder.mix.bar',
  *  the change is large, and the key */
 /** the energy of the part a deck leaves (A, at the exit) or comes in at (B, at the entry), with the track's own in the tooltip */
 function sbDeckEnergyHtml(d, dk) {
-  const m = SB.energy[dk.path], side = dk === d.a ? 'a' : 'b', at = m ? sbEnergyAt(m.parts, side === 'a' ? d.out : d.inn) : null;
+  const m = SB.energy[dk.path], side = dk === d.a ? 'a' : 'b', set = sbSet(), raw = m ? sbEnergyAt(m.parts, side === 'a' ? d.out : d.inn) : null;
+  const at = raw == null ? null : sbEnergyShown(set, raw);
   if (at == null) return '';
-  const whole = Number.isFinite(m.e) ? Math.round(m.e) : null;
+  const whole = sbEnergyShown(set, m.e);
   const tip = t(side === 'a' ? 'setbuilder.deck.energyOut' : 'setbuilder.deck.energyIn', { n: at }) + (whole != null ? ' · ' + t('setbuilder.deck.energyWhole', { n: whole }) : '');
   return `<span class="sbl-dkf sbl-dk-en tnum" title="${esc(tip)}" aria-label="${esc(tip)}">${esc(t('setbuilder.track.energy', { n: at }))}</span>`;
 }

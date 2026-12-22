@@ -413,10 +413,20 @@ async function sbSaveTxt() {
     if (r.path) toast(t('setbuilder.txt.done', { path: shortPath(r.path) }));
   } catch (e) { toast(errText(e), true); }
 }
+/** the energy scale: the set's (stretched over its tracks) or the fixed one; every number is drawn again */
+function sbEnergyScaleSet(v) {
+  setPref('setBuilderEnergyScale', v);
+  sbPaint();
+  if (typeof sbDeckPaint === 'function') sbDeckPaint();
+}
 function sbSetMenu(anchor) {
   showMenu(anchor, [
     ...(DATA && DATA.can_pick ? [{ label: t('setbuilder.m3u.menu'), icon: 'download', onclick: sbSaveM3u },
       { label: t('setbuilder.txt.menu'), icon: 'file', onclick: sbSaveTxt }, '-'] : []),
+    { header: true, label: t('setbuilder.enScale.title') },
+    { label: t('setbuilder.enScale.set'), checked: sbEnergyInSet(), hint: t('setbuilder.enScale.setTip'), onclick: () => sbEnergyScaleSet('set') },
+    { label: t('setbuilder.enScale.fixed'), checked: !sbEnergyInSet(), hint: t('setbuilder.enScale.fixedTip'), onclick: () => sbEnergyScaleSet('fixed') },
+    '-',
     { label: t('setbuilder.set.rename'), icon: 'pencil', onclick: sbRenameSet },
     { label: t('setbuilder.set.delete'), icon: 'trash', danger: true, onclick: sbDeleteSet },
   ]);
