@@ -109,6 +109,7 @@ const TABLE = {
   "POST /api/rekordbox": F(RB + "; " + APPS),
   "POST /api/rename": P(SANDBOX),
   "POST /api/rescan": P("reads the sandbox folders; fetches nothing"),
+  "POST /api/scan/progress": P("how far the folder scan is; reads the run's own memory only"),
   "POST /api/restore": P(SANDBOX),
   "POST /api/reveal": F(DIALOG),
   "POST /api/sc/<action>": F(SC),

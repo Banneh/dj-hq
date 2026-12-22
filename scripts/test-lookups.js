@@ -42,7 +42,7 @@ const track = (id, title, extra = {}) => core.trackFromApi({
   id, title, full_duration: 300000, permalink_url: `https://soundcloud.com/uploader/t${id}`,
   user: { username: "uploader" }, ...extra,
 }, 0);
-const row = async (id) => (await core.buildView()).tracks.find((r) => r.id === id);
+const row = async (id) => (await core.buildView()).tracks.find((r) => r.id === String(id));
 
 const SC_PAGE = "https://soundcloud.com/velour/glass-lanterns";
 const FREE_GATE = "https://hypeddit.com/velour/glass-lanterns";
@@ -54,96 +54,96 @@ const proposal = (extra = {}) => ({ src: "soundcloud", url: SC_PAGE, title: "Gla
 
 test("a link the SoundCloud search found only fills a gap, and can be fetched", async () => {
   reset([track(1, "Velour - Glass Lanterns")]);
-  assert.deepStrictEqual((await row(1)).links, []);
-  lookups.setLooked(1, { at: 5, sig: "x", link: { url: FREE_GATE, kind: "free", title: "Free DL" }, page: SC_PAGE });
-  const r = await row(1);
+  assert.deepStrictEqual((await row("1")).links, []);
+  lookups.setLooked("1", { at: 5, sig: "x", link: { url: FREE_GATE, kind: "free", title: "Free DL" }, page: SC_PAGE });
+  const r = await row("1");
   assert.deepStrictEqual(r.links.map((l) => [l.url, l.kind, l.found, l.src, l.pick]), [[FREE_GATE, "free", true, "soundcloud", SC_PAGE]]);
   assert.strictEqual(r.sc_at, 5);
   assert.strictEqual(core.knownLink("1", FREE_GATE).link.url, FREE_GATE);
-  assert.strictEqual(core.knownLink("", FREE_GATE).id, 1);
-  assert.deepStrictEqual(core.linksOf(1).map((l) => l.url), [FREE_GATE]);
+  assert.strictEqual(core.knownLink("", FREE_GATE).id, "1");
+  assert.deepStrictEqual(core.linksOf("1").map((l) => l.url), [FREE_GATE]);
   assert.deepStrictEqual(core.trackLinks(core.STATE.libraries[0].playlist.tracks[0]), [], "never part of trackLinks");
   assert.deepStrictEqual(core.trackFreeUrls(core.STATE.libraries[0].playlist.tracks[0]), []);
   // the uploader's own free link stays; the found one adds nothing
   core.STATE.libraries[0].playlist.tracks = [track(1, "Velour - Glass Lanterns", { purchase_url: "https://hypeddit.com/own/gate", purchase_title: "Free DL" })];
-  assert.deepStrictEqual((await row(1)).links.map((l) => l.url), ["https://hypeddit.com/own/gate"]);
+  assert.deepStrictEqual((await row("1")).links.map((l) => l.url), ["https://hypeddit.com/own/gate"]);
 });
 
 test("marking a track not available stores the same signature with a found link and without one", async () => {
   reset([track(1, "Velour - Glass Lanterns")]);
-  await core.setOverride({ id: 1, status: "na" });
+  await core.setOverride({ id: "1", status: "na" });
   const without = core.STATE.na["1"].sig;
-  await core.setOverride({ id: 1, status: null });
-  lookups.setLooked(1, { at: 5, sig: "x", link: { url: FREE_GATE, kind: "free", title: "Free DL" }, page: SC_PAGE });
-  await core.setOverride({ id: 1, status: "na" });
+  await core.setOverride({ id: "1", status: null });
+  lookups.setLooked("1", { at: 5, sig: "x", link: { url: FREE_GATE, kind: "free", title: "Free DL" }, page: SC_PAGE });
+  await core.setOverride({ id: "1", status: "na" });
   assert.strictEqual(core.STATE.na["1"].sig, without);
-  const r = await row(1);
+  const r = await row("1");
   assert.strictEqual(r.na, true, "the found link does not end the mark");
 });
 
 test("Use this link, then taken back, gives the view there was before; a refused page never returns", async () => {
   reset([track(1, "Velour - Glass Lanterns")]);
-  lookups.setSeen(1, "soundcloud", [proposal()]);
-  const before = await row(1);
+  lookups.setSeen("1", "soundcloud", [proposal()]);
+  const before = await row("1");
   assert.deepStrictEqual(before.proposals.map((p) => p.url), [SC_PAGE]);
-  assert.strictEqual(lookups.say(1, SC_PAGE, "yes"), null);
-  const used = await row(1);
+  assert.strictEqual(lookups.say("1", SC_PAGE, "yes"), null);
+  const used = await row("1");
   assert.deepStrictEqual(used.links.map((l) => [l.url, l.src, l.pick]), [[FREE_GATE, "soundcloud", SC_PAGE]]);
   assert.strictEqual(used.proposals, undefined);
-  assert.strictEqual(lookups.say(1, SC_PAGE, "yes"), "yes", "said already: nothing changes");
-  assert.strictEqual(lookups.say(1, SC_PAGE, null), "yes");
-  assert.deepStrictEqual(await row(1), before);
-  assert.strictEqual(lookups.say(1, SC_PAGE, "no"), null);
-  assert.strictEqual((await row(1)).proposals, undefined);
-  assert.ok(core.bandcampNo(1, SC_PAGE));
-  lookups.setSeen(1, "soundcloud", [proposal()]);
-  assert.strictEqual((await row(1)).proposals, undefined, "found again, still not offered");
-  assert.strictEqual(lookups.say(1, SC_PAGE, null), "no");
-  assert.strictEqual((await row(1)).proposals.length, 1);
+  assert.strictEqual(lookups.say("1", SC_PAGE, "yes"), "yes", "said already: nothing changes");
+  assert.strictEqual(lookups.say("1", SC_PAGE, null), "yes");
+  assert.deepStrictEqual(await row("1"), before);
+  assert.strictEqual(lookups.say("1", SC_PAGE, "no"), null);
+  assert.strictEqual((await row("1")).proposals, undefined);
+  assert.ok(core.bandcampNo("1", SC_PAGE));
+  lookups.setSeen("1", "soundcloud", [proposal()]);
+  assert.strictEqual((await row("1")).proposals, undefined, "found again, still not offered");
+  assert.strictEqual(lookups.say("1", SC_PAGE, null), "no");
+  assert.strictEqual((await row("1")).proposals.length, 1);
 });
 
 test("a link taken and then refused can be taken back: the link returns", async () => {
   reset([track(1, "Velour - Glass Lanterns")]);
-  lookups.setSeen(1, "bandcamp", [proposal({ src: "bandcamp", url: SHOP, link: { url: SHOP, kind: "buy", title: "Glass Lanterns" } })]);
-  lookups.say(1, SHOP, "yes");
-  assert.deepStrictEqual((await row(1)).links.map((l) => [l.kind, l.src, l.pick]), [["buy", "bandcamp", SHOP]]);
-  lookups.setSeen(1, "bandcamp", []);   // a later search no longer has it
-  assert.strictEqual(lookups.say(1, SHOP, "no"), "yes");
-  assert.deepStrictEqual((await row(1)).links, []);
-  assert.strictEqual(lookups.say(1, SHOP, "yes"), "no");
-  assert.deepStrictEqual((await row(1)).links.map((l) => l.url), [SHOP]);
+  lookups.setSeen("1", "bandcamp", [proposal({ src: "bandcamp", url: SHOP, link: { url: SHOP, kind: "buy", title: "Glass Lanterns" } })]);
+  lookups.say("1", SHOP, "yes");
+  assert.deepStrictEqual((await row("1")).links.map((l) => [l.kind, l.src, l.pick]), [["buy", "bandcamp", SHOP]]);
+  lookups.setSeen("1", "bandcamp", []);   // a later search no longer has it
+  assert.strictEqual(lookups.say("1", SHOP, "no"), "yes");
+  assert.deepStrictEqual((await row("1")).links, []);
+  assert.strictEqual(lookups.say("1", SHOP, "yes"), "no");
+  assert.deepStrictEqual((await row("1")).links.map((l) => l.url), [SHOP]);
 });
 
 test("suggestions: three per source, https pages only, none for a track that has a Buy link, no Use for a kind it has", async () => {
   reset([track(1, "Velour - Glass Lanterns")]);
-  lookups.setSeen(1, "soundcloud", [0.6, 0.9, 0.7, 0.8].map((score) => proposal({ url: SC_PAGE + "-" + score, score }))
+  lookups.setSeen("1", "soundcloud", [0.6, 0.9, 0.7, 0.8].map((score) => proposal({ url: SC_PAGE + "-" + score, score }))
     .concat(proposal({ url: "http://soundcloud.com/plain/http", score: 1 })));
-  assert.deepStrictEqual((await row(1)).proposals.map((p) => p.score), [0.9, 0.7, 0.8], "the best three, in the order given");
-  assert.throws(() => (lookups.setSeen(1, "soundcloud", [proposal({ link: undefined })]), lookups.say(1, SC_PAGE, "yes")), { code: "bad_request" });
-  lookups.setSeen(1, "soundcloud", [proposal()]);
+  assert.deepStrictEqual((await row("1")).proposals.map((p) => p.score), [0.9, 0.7, 0.8], "the best three, in the order given");
+  assert.throws(() => (lookups.setSeen("1", "soundcloud", [proposal({ link: undefined })]), lookups.say("1", SC_PAGE, "yes")), { code: "bad_request" });
+  lookups.setSeen("1", "soundcloud", [proposal()]);
   core.STATE.libraries[0].playlist.tracks = [track(1, "Velour - Glass Lanterns", { purchase_url: "https://hypeddit.com/own/gate", purchase_title: "Free DL" })];
-  assert.strictEqual((await row(1)).proposals, undefined, "the track has a Free DL already: the suggestion would add nothing, so none is shown");
+  assert.strictEqual((await row("1")).proposals, undefined, "the track has a Free DL already: the suggestion would add nothing, so none is shown");
   core.STATE.libraries[0].playlist.tracks = [track(1, "Velour - Glass Lanterns", { purchase_url: SHOP, purchase_title: "Buy" })];
-  assert.strictEqual((await row(1)).proposals, undefined);
+  assert.strictEqual((await row("1")).proposals, undefined);
 });
 
 test("a suggestion stored without a link is neither shown nor counted", async () => {
   const OTHER = "https://soundcloud.com/other/glass-lanterns";
   reset([track(1, "Velour - Glass Lanterns"), track(2, "Velour - Tidewater")]);
-  lookups.setSeen(1, "soundcloud", [proposal({ url: OTHER, link: undefined, score: 0.95 }), proposal()]);
-  lookups.setSeen(1, "bandcamp", [proposal({ src: "bandcamp", url: SHOP, link: undefined, embed: 7, score: 0.9 })]);
-  lookups.setSeen(2, "soundcloud", [proposal({ url: OTHER, link: undefined })]);
-  assert.strictEqual(lookups.proposals(2).length, 1, "stored, as an older search left it");
+  lookups.setSeen("1", "soundcloud", [proposal({ url: OTHER, link: undefined, score: 0.95 }), proposal()]);
+  lookups.setSeen("1", "bandcamp", [proposal({ src: "bandcamp", url: SHOP, link: undefined, embed: 7, score: 0.9 })]);
+  lookups.setSeen("2", "soundcloud", [proposal({ url: OTHER, link: undefined })]);
+  assert.strictEqual(lookups.proposals("2").length, 1, "stored, as an older search left it");
   const v = await core.buildView();
-  assert.deepStrictEqual(v.tracks.find((r) => r.id === 1).proposals.map((p) => p.url), [SC_PAGE], "only the one with a link");
-  assert.strictEqual(v.tracks.find((r) => r.id === 2).proposals, undefined, "a track with only such ones drops out");
-  assert.deepStrictEqual(v.tracks.filter((r) => r.proposals && r.proposals.length).map((r) => r.id), [1], "what the page and its counts read");
-  assert.deepStrictEqual(core.rowProposals(2, false, false, []), []);
+  assert.deepStrictEqual(v.tracks.find((r) => r.id === "1").proposals.map((p) => p.url), [SC_PAGE], "only the one with a link");
+  assert.strictEqual(v.tracks.find((r) => r.id === "2").proposals, undefined, "a track with only such ones drops out");
+  assert.deepStrictEqual(v.tracks.filter((r) => r.proposals && r.proposals.length).map((r) => r.id), ["1"], "what the page and its counts read");
+  assert.deepStrictEqual(core.rowProposals("2", false, false, []), []);
   // the run's own copy and a lookup from the menu count the same
-  assert.strictEqual(core.rowProposals(1, false, false, []).length, 1);
+  assert.strictEqual(core.rowProposals("1", false, false, []).length, 1);
   scWorld([]);
   world([]);
-  assert.deepStrictEqual(await linksearch.findOne(2), { found: false, proposals: 0 });
+  assert.deepStrictEqual(await linksearch.findOne("2"), { found: false, proposals: 0 });
 });
 
 test("a link-lookups.json that does not parse counts as empty", async () => {
@@ -151,9 +151,9 @@ test("a link-lookups.json that does not parse counts as empty", async () => {
   tmps.push(tmp);
   fs.writeFileSync(path.join(tmp, "link-lookups.json"), "{ not json");
   core.init(tmp, false);
-  assert.strictEqual(lookups.looked(1), undefined);
-  assert.deepStrictEqual(lookups.proposals(1), []);
-  lookups.setLooked(1, { at: 1, sig: "s" });
+  assert.strictEqual(lookups.looked("1"), undefined);
+  assert.deepStrictEqual(lookups.proposals("1"), []);
+  lookups.setLooked("1", { at: 1, sig: "s" });
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, "link-lookups.json"), "utf8")).looked, { 1: { at: 1, sig: "s" } });
 });
 
@@ -224,7 +224,7 @@ scfind.setGap(0);
 function world(pages, refuse = 0) { BC.pages = pages; BC.refuse = refuse; BC.calls = 0; bandcamp.forget(); }
 function scWorld(uploads, { info = [], refuse = 0 } = {}) { Object.assign(SC, { uploads, info, refuse, calls: [] }); core.STATE.client_id = "test"; scfind.forget(); }
 
-const wanted = (artist, title, extra = {}) => ({ id: 1, artist, title, names: [artist, "uploader"], dur: 300, prio: 0,
+const wanted = (artist, title, extra = {}) => ({ id: "1", artist, title, names: [artist, "uploader"], dur: 300, prio: 0,
   profile: "", hosts: [], raw: title, sure: true, labels: [], ...extra });
 const search = async (w) => { const maybe = []; const hit = await bandcamp.find(w, maybe); return { hit, maybe }; };
 
@@ -279,11 +279,11 @@ test("Bandcamp: a label's page named in the title, and not a page that only has 
 test("Bandcamp: the bracketed label comes from the SoundCloud title", async () => {
   reset([track(1, "Velour - Tidewater [Night Shift]"), track(2, "Velour - Tidewater [NS004]"), track(3, "Velour - Tidewater [Free Download]")]);
   const list = await core.bandcampWanted();
-  const of = (id) => list.find((w) => w.id === id);
-  assert.deepStrictEqual(of(1).labels, ["Night Shift"]);
-  assert.deepStrictEqual(of(2).labels, []);
-  assert.deepStrictEqual(of(3).labels, []);
-  assert.strictEqual(of(1).raw, "Velour - Tidewater [Night Shift]");
+  const of = (id) => list.find((w) => w.id === String(id));
+  assert.deepStrictEqual(of("1").labels, ["Night Shift"]);
+  assert.deepStrictEqual(of("2").labels, []);
+  assert.deepStrictEqual(of("3").labels, []);
+  assert.strictEqual(of("1").raw, "Velour - Tidewater [Night Shift]");
 });
 
 test("Bandcamp: letters without an accent mark are the plain ones", async () => {
@@ -316,7 +316,7 @@ test("Bandcamp: a stranger's page is a suggestion, never a sure hit, and a refus
   assert.strictEqual(r.hit, null);
   assert.deepStrictEqual(r.maybe.map((p) => [p.src, p.url, p.embed, p.why, p.link && p.link.kind]),
     [["bandcamp", "https://ripstation.bandcamp.com/track/140", 140, "uploader", "buy"]]);
-  lookups.say(1, r.maybe[0].url, "no");
+  lookups.say("1", r.maybe[0].url, "no");
   world(pages);
   assert.deepStrictEqual((await search(w)).maybe, []);
 });
@@ -397,13 +397,13 @@ test("SoundCloud: another length or another remixer is only a suggestion", async
 
 test("SoundCloud: an equal ISRC is the same recording under another title", async () => {
   reset();
-  const w = wanted("Velour", TITLE, { id: 30 });
+  const w = wanted("Velour", TITLE, { id: "30" });
   const uploads = [upload(30, "uploader", "Velour " + TITLE), upload(31, "Velour", "Velour " + TITLE + " Tideline",
     { ...BUY("velour.bandcamp.com"), publisher_metadata: { isrc: "GB-AAA-26-00001" } })];
   assert.strictEqual((await onSc(w, uploads)).link, undefined);
   const r = await onSc({ ...w, labels: [] }, uploads, { info: [{ id: 30, label_name: "Night Shift", publisher_metadata: { isrc: "gbaaa2600001" } }] });
   assert.strictEqual(r.page, "https://soundcloud.com/velour/u31", "never the track itself");
-  const w2 = wanted("Velour", TITLE, { id: 30 });
+  const w2 = wanted("Velour", TITLE, { id: "30" });
   scWorld([], { info: [{ id: 30, label_name: "Night Shift" }] });
   await scfind.hints([w2]);
   assert.deepStrictEqual(w2.labels, ["Night Shift"], "the label SoundCloud names");
@@ -413,7 +413,7 @@ test("SoundCloud: a refused page never returns", async () => {
   reset();
   const w = wanted("Velour", TITLE);
   const uploads = [upload(27, "Some Label", "Velour - " + TITLE, BUY("somelabel.bandcamp.com"))];
-  lookups.say(1, "https://soundcloud.com/some-label/u27", "no");
+  lookups.say("1", "https://soundcloud.com/some-label/u27", "no");
   const r = await onSc(w, uploads);
   assert.deepStrictEqual([r.link, r.proposals], [undefined, []]);
 });
@@ -495,7 +495,7 @@ test("the run: SoundCloud refusing, Bandcamp finishes the list", async () => {
   const R = await run();
   assert.deepStrictEqual([R.done, R.found, R.stopped], [2, 2, ["SoundCloud"]]);
   assert.strictEqual(SC.calls.length, 1);
-  assert.strictEqual(lookups.looked(1).at, 0, "SoundCloud has not looked");
+  assert.strictEqual(lookups.looked("1").at, 0, "SoundCloud has not looked");
   assert.ok(linksearch.scDue(wanted("Velour", TITLE)), "and will");
   assert.ok(R.checked["1"].bc_at && !R.checked["1"].sc_at);
 });
@@ -525,7 +525,7 @@ test("the run: a Buy link from SoundCloud spares the Bandcamp search; suggestion
   assert.strictEqual(core.STATE.bandcamp["1"], undefined);
   assert.ok(core.STATE.bandcamp["2"] && !core.STATE.bandcamp["2"].url);
   assert.deepStrictEqual(R.proposals["2"].map((p) => p.why), ["uploader"]);
-  assert.deepStrictEqual((await row(2)).proposals.map((p) => p.why), ["uploader"]);
+  assert.deepStrictEqual((await row("2")).proposals.map((p) => p.why), ["uploader"]);
 });
 
 test("a SoundCloud find the row does not show is a miss, and is searched again as usual", async () => {
@@ -535,19 +535,19 @@ test("a SoundCloud find the row does not show is a miss, and is searched again a
   scWorld([upload(36, "Velour", TITLE, GATE)]);
   const R = await run();
   assert.deepStrictEqual([R.done, R.found, R.log.map((x) => x.found), R.links], [1, 0, [""], {}]);
-  assert.deepStrictEqual((await row(1)).links.map((l) => l.url), [OWN], "the uploader's Free DL stays");
-  assert.strictEqual(lookups.looked(1).link.url, GATE.purchase_url);
+  assert.deepStrictEqual((await row("1")).links.map((l) => l.url), [OWN], "the uploader's Free DL stays");
+  assert.strictEqual(lookups.looked("1").link.url, GATE.purchase_url);
   const [w] = await core.bandcampWanted();
   assert.ok(!linksearch.scDue(w), "just looked up");
   assert.ok(linksearch.scDue(w, true), "Search now");
   assert.ok(linksearch.scDue({ ...w, title: "Another" }), "another name");
-  lookups.setLooked(1, { ...lookups.looked(1), at: Date.now() - 400 * 24 * 3600e3 });
+  lookups.setLooked("1", { ...lookups.looked("1"), at: Date.now() - 400 * 24 * 3600e3 });
   assert.ok(linksearch.scDue(w), "the days from Settings are over");
 
   reset([track(1, "Velour - " + TITLE, { purchase_url: SHOP, purchase_title: "Buy" })]);
   world([]);
   scWorld([upload(37, "Some Label", "Velour - " + TITLE, BUY("somelabel.bandcamp.com"))]);
-  assert.deepStrictEqual(await linksearch.findOne(1), { found: false, proposals: 0 });
+  assert.deepStrictEqual(await linksearch.findOne("1"), { found: false, proposals: 0 });
 });
 
 test("Bandcamp refusing in the first run: tracks not found before still wait for its new queries", async () => {
@@ -560,17 +560,17 @@ test("Bandcamp refusing in the first run: tracks not found before still wait for
   scWorld([]);
   const R = await run(false);
   assert.deepStrictEqual([R.done, R.stopped], [2, ["Bandcamp"]]);
-  assert.ok(lookups.looked(1).at && lookups.looked(2).at, "SoundCloud finished");
+  assert.ok(lookups.looked("1").at && lookups.looked("2").at, "SoundCloud finished");
   const list = await core.bandcampWanted();
   assert.deepStrictEqual(list.map((w) => linksearch.bcDue(w)), [true, true]);
   world([]);
   scWorld([]);
   await run();
   assert.deepStrictEqual(list.map((w) => linksearch.bcDue(w)), [false, false], "a real miss");
-  await linksearch.findOne(1);
+  await linksearch.findOne("1");
   world([], 403);
-  await linksearch.findOne(1);
-  assert.ok(!linksearch.bcDue(list.find((w) => w.id === 1)), "SoundCloud's later answers keep the mark");
+  await linksearch.findOne("1");
+  assert.ok(!linksearch.bcDue(list.find((w) => w.id === "1")), "SoundCloud's later answers keep the mark");
 });
 
 test("the run: with the search switched off nothing runs", async () => {
@@ -591,22 +591,22 @@ test("due again after the days from Settings (0 = never), and once for a record 
   assert.ok(linksearch.scDue(w) && linksearch.bcDue(w), "never looked up");
   bc(1 * DAY);
   assert.ok(linksearch.bcDue(w), "not found before this version: the new queries have not seen it");
-  lookups.setLooked(1, { at: Date.now() - DAY, sig });
+  lookups.setLooked("1", { at: Date.now() - DAY, sig });
   assert.ok(!linksearch.scDue(w) && linksearch.bcDue(w), "SoundCloud's record says nothing about Bandcamp");
-  lookups.setLooked(1, { at: Date.now() - DAY, sig, bc: true });
+  lookups.setLooked("1", { at: Date.now() - DAY, sig, bc: true });
   assert.ok(!linksearch.scDue(w) && !linksearch.bcDue(w));
   assert.ok(linksearch.scDue({ ...w, title: "Another" }) && linksearch.bcDue({ ...w, title: "Another" }), "another name");
   assert.ok(linksearch.scDue(w, true) && linksearch.bcDue(w, true), "Search now");
   bc(8 * DAY);
-  lookups.setLooked(1, { at: Date.now() - 8 * DAY, sig, bc: true });
+  lookups.setLooked("1", { at: Date.now() - 8 * DAY, sig, bc: true });
   assert.ok(linksearch.scDue(w) && linksearch.bcDue(w));
   days(0);
   assert.ok(!linksearch.scDue(w) && !linksearch.bcDue(w), "never again");
   assert.ok(!linksearch.scDue({ ...w, prio: 2 }), "a file you have is not searched on SoundCloud");
-  lookups.setLooked(1, { at: 1, sig, link: { url: GATE.purchase_url, kind: "free", title: "" }, page: SC_PAGE, bc: true });
+  lookups.setLooked("1", { at: 1, sig, link: { url: GATE.purchase_url, kind: "free", title: "" }, page: SC_PAGE, bc: true });
   days(1);
   assert.ok(!linksearch.scDue(w) && !linksearch.scDue(w, true), "a link in hand");
-  lookups.say(1, SC_PAGE, "no");
+  lookups.say("1", SC_PAGE, "no");
   assert.ok(linksearch.scDue(w), "the link refused: none in hand");
 });
 
@@ -614,20 +614,20 @@ test("a lookup from the menu asks both, says what it has, and fails only when bo
   twoTracks();
   world([], 403);
   scWorld([upload(34, "Rip Station", "Velour - " + TITLE, GATE)]);
-  assert.deepStrictEqual(await linksearch.findOne(1), { found: false, proposals: 1 });
+  assert.deepStrictEqual(await linksearch.findOne("1"), { found: false, proposals: 1 });
   world(bcShop());
   scWorld([], { refuse: 403 });
-  const f = await linksearch.findOne(1);
+  const f = await linksearch.findOne("1");
   assert.deepStrictEqual([f.found, f.title], [true, TITLE]);
-  assert.strictEqual(lookups.looked(1).at > 0, true, "SoundCloud's record of the last good lookup stays");
+  assert.strictEqual(lookups.looked("1").at > 0, true, "SoundCloud's record of the last good lookup stays");
   world([], 403);
   scWorld([], { refuse: 403 });
-  await assert.rejects(linksearch.findOne(1), { code: "bandcamp_failed" });
+  await assert.rejects(linksearch.findOne("1"), { code: "bandcamp_failed" });
 });
 
 test("POST /api/proposals: the view with what the answer replaced, unchanged when it changed nothing", async () => {
   reset([track(1, "Velour - " + TITLE)]);
-  lookups.setSeen(1, "soundcloud", [proposal()]);
+  lookups.setSeen("1", "soundcloud", [proposal()]);
   const used = await lookups.answer({ id: 1, url: SC_PAGE, say: "yes" });
   assert.deepStrictEqual([used.proposal_was, used.unchanged, used.tracks[0].links[0].url], [null, undefined, FREE_GATE]);
   const again = await lookups.answer({ id: 1, url: SC_PAGE, say: "yes" });
@@ -644,14 +644,14 @@ test("an answer given while a search runs is not undone by the run's own copy", 
   scWorld([upload(35, "Rip Station", "Velour - Tidewater", GATE)]);
   const R = await run();
   const url = R.proposals["2"][0].url;
-  lookups.say(2, url, "no");
-  linksearch.refresh(2);
+  lookups.say("2", url, "no");
+  linksearch.refresh("2");
   assert.deepStrictEqual(R.proposals["2"], []);
-  lookups.say(2, url, null);
-  linksearch.refresh(2);
+  lookups.say("2", url, null);
+  linksearch.refresh("2");
   assert.deepStrictEqual(R.proposals["2"].map((p) => p.url), [url]);
-  lookups.say(2, url, "yes");
-  linksearch.refresh(2);
+  lookups.say("2", url, "yes");
+  linksearch.refresh("2");
   assert.deepStrictEqual([R.proposals["2"], R.links["2"]], [[], undefined], "the view carries a link taken, not the run");
 });
 

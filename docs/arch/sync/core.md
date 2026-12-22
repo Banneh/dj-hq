@@ -19,6 +19,12 @@ What every change to sync must keep (the tests check them; break one and data is
   absent only when the folder is healthy and the document was never there.
 - **Never put `djhq.db`, or another computer's paths, into the shared documents.** Paths live only in a
   computer's own machine document; files are named by path key `@<root uid>/<rel>`.
+- **A playlist of another source stays on this computer.** A library with `source: "youtube"` is not in any
+  document `encodeAll` writes, not in the playlist document list, not in `buildExport` or its `replaces`
+  list (`syncsLibrary` in `src/trackid.ts`); records keyed by its ids are not written either. Applying a peer's
+  documents, or importing a configuration, keeps this computer's YouTube playlists and their records
+  (`keepLocalLibraries` in `src/config.ts`). SoundCloud ids in documents stay JSON numbers (`trackOut`,
+  `trackIn`), so an older release reads them.
 - **Never share private links without the user's yes** (`scrubSecrets`, `includePrivateLinks`).
 - **Never settle a conflict without the user**, except the kinds `autoResolve` settles (snapshots, seen
   mark, Bandcamp lookups, release cards, hints, folder labels).

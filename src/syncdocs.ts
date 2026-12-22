@@ -37,6 +37,7 @@ import * as path from "path";
 import * as core from "./core";
 import * as crypto from "crypto";
 import type { AppState, Library } from "./core";
+import { stateOut, trackOut, trackIn, foundOut, foundIn, scNumber, syncsLibrary } from "./trackid";
 import { isObj, isStr, isNum, relKeyOk, TID, checkEdit, checkFound, checkPlaylist, scLinkOk, scLinkOut, scrubSecrets, isPrivateLink } from "./doccheck";
 export { scrubSecrets, isPrivateLink } from "./doccheck";
 import { canonical, flatten, unflatten, merge3, sigOf, ABSENT, keyOf, pathOf } from "./syncmerge";
@@ -489,8 +490,8 @@ export function keepSecrets<T>(remote: T, local: unknown): T {
   if (Array.isArray(remote)) {
     const loc = Array.isArray(local) ? local : [];
     const byId = new Map<unknown, unknown>();
-    for (const x of loc) if (x && typeof x === "object" && "id" in (x as any)) byId.set((x as any).id, x);
-    return remote.map((x, i) => keepSecrets(x, x && typeof x === "object" && "id" in (x as any) ? byId.get((x as any).id) : loc[i])) as any;
+    for (const x of loc) if (x && typeof x === "object" && "id" in (x as any)) byId.set(String((x as any).id), x);
+    return remote.map((x, i) => keepSecrets(x, x && typeof x === "object" && "id" in (x as any) ? byId.get(String((x as any).id)) : loc[i])) as any;
   }
   if (isObj(remote)) {
     const loc: any = isObj(local) ? local : {};
@@ -605,7 +606,8 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
     const bl = isObj(baseColl.roots) && isObj(baseColl.roots[r.uid]) ? baseColl.roots[r.uid] : null;
     roots[r.uid] = bl ? clone(bl) : { label: pathFor(ctx.platform).basename(r.path).normalize("NFC").slice(0, 255) || "Music" };
   }
-  const libs = (st.libraries || []).filter((l) => isUid(l.uid));
+  // only SoundCloud playlists travel: a YouTube playlist stays on this computer (D2), with every record of its tracks
+  const libs = (st.libraries || []).filter((l) => isUid(l.uid) && syncsLibrary(l));
   const basePos = new Map<string, number>();
   if (isObj(baseColl.playlists)) for (const [u, v] of Object.entries(baseColl.playlists)) if (isObj(v) && isNum((v as any).pos)) basePos.set(u, (v as any).pos);
   const pos = stickyPos(libs.map((l) => l.uid!), basePos);
@@ -632,6 +634,7 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
     if (l.source) d.source = l.source;
     if (l.playlist) {
       const pl: any = cut(l.playlist);
+      if (Array.isArray(pl.tracks)) pl.tracks = pl.tracks.map(trackOut);   // a SoundCloud id is a number in the folder, as ever
       if (isStr(pl.url)) pl.url = scLinkOut(pl.url);
       // (the address the snapshot was read from: the folder's spelling, never one with a secret; a
       // short link left out doesn't replace an address the folder has)
@@ -689,7 +692,7 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
   const byX = (m: unknown, fn: (k: string, v: any) => void) => {
     if (isObj(m)) for (const [x, v] of Object.entries(m as Record<string, unknown>)) if (x.startsWith("x:")) { const k = fileKey(x.slice(2)); if (k) fn(k, v); }
   };
-  byX(st.found, (k, v) => { frec(k).found = cut(v); });
+  byX(st.found, (k, v) => { if (scNumber(v?.id) !== null) frec(k).found = cut(foundOut(v)); });
   byX(st.no_sc, (k, v) => { frec(k).no_sc = clone(v); });
   byX(st.edits, (k, v) => { frec(k).edit = clone(v); });
   const cues = (st as any).cues, grids = (st as any).grids;
@@ -1177,7 +1180,7 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
           ok(c);
         }
         else if (p[0] === "snapshot") {
-          if (c.has) { const v: any = c.value; lib.playlist = keepSecrets(clone(v.playlist), lib.playlist); lib.snap_at = v.at || 0; }
+          if (c.has) { const v: any = c.value; lib.playlist = keepSecrets(playlistIn(clone(v.playlist)), lib.playlist); lib.snap_at = v.at || 0; }
           else { lib.playlist = null; delete lib.snap_at; }
           ok(c);
         } else if (p[0] === "source") { if (c.has) lib.source = c.value as Library["source"]; else delete lib.source; ok(c); }
@@ -1234,7 +1237,7 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
         const cuesM: any = (st as any).cues || ((st as any).cues = {}), gridsM: any = (st as any).grids || ((st as any).grids = {});
         // values as the document has them (validateDoc checked every field DJ HQ reads; a newer
         // DJ HQ's extra fields stay, or this computer would write them away again)
-        if (field === "found") { if (c.has) st.found[x] = keepSecrets(clone(c.value), st.found[x]) as any; else delete st.found[x]; }
+        if (field === "found") { if (c.has) st.found[x] = keepSecrets(foundIn(clone(c.value)), st.found[x]) as any; else delete st.found[x]; }
         else if (field === "no_sc") { const m = st.no_sc || (st.no_sc = {}); if (c.has) m[x] = clone(c.value) as any; else delete m[x]; }
         else if (field === "edit") { if (c.has) st.edits[x] = clone(c.value) as any; else delete st.edits[x]; }
         else if (field === "cues") { if (c.has) cuesM[fp] = clone(c.value); else delete cuesM[fp]; }
@@ -1255,12 +1258,15 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
   return res;
 }
 
+/** a playlist as a document has it (its tracks' ids numbers) as the code works on it */
+const playlistIn = <T>(pl: T): T => isObj(pl) && Array.isArray((pl as any).tracks) ? { ...(pl as any), tracks: (pl as any).tracks.map(trackIn) } : pl;
+
 /** A library made from a shared playlist document (the playlist index named one this computer
  *  hasn't got). */
 function libraryFrom(id: string, uid: string, d: Record<string, any>, env: ApplyEnv): Library {
   const lib: Library = { id, uid, dir: "", url: isStr(d.url) ? d.url : "", playlist: null };
   if (isStr(d.source)) lib.source = d.source as Library["source"];
-  if (isObj(d.snapshot)) { lib.playlist = clone(d.snapshot.playlist) ?? null; if (isNum(d.snapshot.at)) lib.snap_at = d.snapshot.at; }
+  if (isObj(d.snapshot)) { lib.playlist = playlistIn(clone(d.snapshot.playlist)) ?? null; if (isNum(d.snapshot.at)) lib.snap_at = d.snapshot.at; }
   if (isNum(d.seen_mark)) lib.seen_mark = d.seen_mark;
   if (isStr(d.target)) { const t = resolveDir(d.target, env.roots, env.isDir || (() => false), env.platform); if (t) lib.target = t; }
   return lib;
@@ -1283,7 +1289,7 @@ export interface SamePlaylists {
 }
 /** title and track ids of a snapshot with tracks, else null: what tells playlists without a link key apart */
 function signature(p: any): string | null {
-  const ids = Array.isArray(p?.tracks) ? [...new Set<number>(p.tracks.map((t: any) => t.id))].sort((a, b) => a - b) : [];
+  const ids = Array.isArray(p?.tracks) ? [...new Set<string>(p.tracks.map((t: any) => String(t.id)))].sort() : [];
   return ids.length ? JSON.stringify([p.title, ids]) : null;
 }
 /** a phone app's short link: it says nothing about its playlist, and may carry a secret */
@@ -1298,7 +1304,7 @@ function samePlaylist(mine: Library["playlist"] | undefined, before: unknown, th
   const was = core.playlistKey(mine?.url) ?? core.playlistKey(isStr(before) ? before as string : "");
   if (!key || was) return !!key && was === key;
   const theirs = there?.snapshot?.playlist;
-  const ids = new Set<number>((theirs?.tracks || []).map((t: any) => t.id));
+  const ids = new Set<string>((theirs?.tracks || []).map((t: any) => String(t.id)));
   return !!mine && mine.tracks.length > 0 && mine.title === theirs?.title && mine.tracks.every((t) => ids.has(t.id));
 }
 /** The uids that name the same playlist, in groups of two or more (each sorted): the same link key
@@ -1398,7 +1404,7 @@ export function joinSame(st: AppState, i: { base: Record<string, unknown> | null
   const index = (d: any): Record<string, unknown> => isObj(d?.playlists) ? d.playlists : {};
   const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
   const named = index(i.remote), before = index(i.base);
-  const local = new Map((st.libraries || []).filter((l) => isUid(l.uid)).map((l) => [l.uid!, l]));
+  const local = new Map((st.libraries || []).filter((l) => isUid(l.uid) && syncsLibrary(l)).map((l) => [l.uid!, l]));
   const doc = (uid: string): any => i.env.playlistData?.(uid) ?? null;
   /** in the index this computer synced, gone from the folder's: another computer took it out */
   const takenOut = (u: string) => has(before, u) && !has(named, u);
@@ -1740,7 +1746,7 @@ export function reconcileDoc(i: ReconcileIn): ReconcileOut {
 /** The documents this computer writes (machines/<id> aside), in the order to apply them:
  *  settings, the collection (adds and removes playlists), the playlists, tracks, files. */
 export function docIds(st: AppState): string[] {
-  return [DOC.settings, DOC.collection, ...(st.libraries || []).filter((l) => isUid(l.uid)).map((l) => playlistDoc(l.uid!)).sort(), DOC.tracks, DOC.files];
+  return [DOC.settings, DOC.collection, ...(st.libraries || []).filter((l) => isUid(l.uid) && syncsLibrary(l)).map((l) => playlistDoc(l.uid!)).sort(), DOC.tracks, DOC.files];
 }
 /** Every path key the given documents' data name (to resolve them in one go). */
 export function keysIn(docs: Iterable<[string, unknown]>): Set<string> {

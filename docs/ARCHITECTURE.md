@@ -83,6 +83,8 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `rblibrary.ts` | the rekordbox library: the tree of folders and playlists, a playlist's tracks and the whole collection matched to collection files, an intelligent playlist's rules as readable text, My Tag (all read only); and the edits of playlists with their history and Undo | `op`, `edit`, `decodeSmart` |
 | `linksearch.ts` | the background link search: which tracks are due, SoundCloud then Bandcamp, pauses per source, what is kept | `start`, `findOne`, `RUN` |
 | `bandcamp.ts` | Bandcamp lookup over HTTP: a sure hit, else near misses | `find` |
+| `trackid.ts` | the text track id (`TrackId`): SoundCloud ids stay JSON numbers on disk (`idOut` / `idIn`, `stateOut` / `stateIn`), `syncsLibrary` (a library that goes into sync documents and configuration files) | `idIn`, `idOut`, `stateIn`, `stateOut`, `syncsLibrary` |
+| `sources/` | where a playlist comes from: `sources/types.ts` (`PlaylistSource`), `sources/index.ts` (`sourceOf`, `recogniseOther`), `sources/soundcloud.ts`, `sources/youtube.ts` (public playlists by link through `youtubei.js`, local to this computer) | `youtube.read`, `youtube.recognise` |
 | `scfind.ts` | SoundCloud lookup without signing in: another upload of the track that says where to get it | `hints`, `find` |
 | `lookups.ts` | what the link searches found and what the user said about it (`link-lookups.json`), handed to core's rows through `core.setFoundLinks` | `links`, `proposals`, `say` |
 | `beatport.ts` | Beatport pages of missing tracks from MusicBrainz (never from Beatport itself) | `start`, `find`, `reject` |
@@ -281,6 +283,7 @@ The app can load one signed extension module; the app's side names nothing about
 | Keys / cues / grid / phrases | [arch/track-analysis.md](arch/track-analysis.md) |
 | Discover / SoundCloud view | `src/main.ts` `scEnsure`, `scGo`; `src/server.ts` `scRoute`; `web/pages/discover.js` |
 | Shown as signed out, or the session unknown | `src/sctoken.ts` `scTokens`; `src/core.ts` `scSession`, `scTokenUse`; `web/pages/discover.js` `scCheckSession`; `scripts/test-links.js` |
+| YouTube playlists, another source | `src/sources/youtube.ts` `recognise`, `read`; `src/sources/index.ts`; `src/core.ts` `libraryOp`, `fetchOther`; `src/trackid.ts`; `web/pages/welcome.js` `uiAddLibrary`; `scripts/test-sources.js`, `scripts/probe-youtube.js` |
 | SoundCloud API | `src/core.ts` `readPlaylist`, `withClientId`, `scApi`, `scMe`, `scSetInPlaylist` |
 | Inbox / auto-move | `src/core.ts` `inboxView`, `inboxMoveOne`, `inboxMatcher`; `web/pages/inbox.js` |
 | Notifications | `src/notices.ts` `add`, `op`; `GET` / `POST /api/notices`; panel `web/notices.js` `ntToggle`, `noticeAct`; `scripts/test-notices.js` |

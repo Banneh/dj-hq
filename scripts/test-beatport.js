@@ -81,7 +81,7 @@ const run = async () => {
   while (beatport.RUN.running) await new Promise((r) => setTimeout(r, 5));
   return beatport.RUN;
 };
-const rowOf = async (id = 1) => (await core.buildView()).tracks.find((r) => r.id === id);
+const rowOf = async (id = 1) => (await core.buildView()).tracks.find((r) => r.id === String(id));
 const buy = async (id = 1) => (await rowOf(id)).links.filter((l) => l.kind === "buy");
 const file = () => path.join(tmp, "beatport-lookups.json");
 const saved = () => (fs.existsSync(file()) ? JSON.parse(fs.readFileSync(file(), "utf8")).t : {});
@@ -108,7 +108,7 @@ test("a release's Beatport page becomes the missing track's Buy link", async () 
   assert.strictEqual(saved()["1"].url, RELEASE);
   assert.strictEqual(saved()["1"].sig, "Neon Harbor\tPaper Tides");
   // the link is on the row only: not one of the track's links
-  assert.deepStrictEqual(core.linksOf(1), []);
+  assert.deepStrictEqual(core.linksOf("1"), []);
   assert.strictEqual(core.knownLink("1", RELEASE), null);
   // found: not looked up again
   asked = [];
@@ -261,7 +261,7 @@ test("the row of a track you have, or that has a Buy link, is unchanged", async 
   assert.strictEqual((await buy()).length, 1);
   // the uploader added a shop link: that one is the row's Buy
   playlist(track(1, "Neon Harbor - Paper Tides", { buy_url: "https://neonharbor.bandcamp.com/track/paper-tides", buy_title: "Buy" }));
-  assert.deepStrictEqual((await rowOf()).links, core.linksOf(1));
+  assert.deepStrictEqual((await rowOf()).links, core.linksOf("1"));
 });
 
 test("a smart link as Buy keeps the row as it is and is not counted as found", async () => {
@@ -292,7 +292,7 @@ test("the link search's own copy of a row has the Beatport page too, until it is
     const row = await rowOf();
     assert.strictEqual(row.links[0].src, "beatport");
     assert.deepStrictEqual([linksearch.RUN.links[1], linksearch.RUN.proposals[1], row.proposals], [row.links, [], undefined]);
-    const v = await beatport.reject(1), after = v.tracks.find((r) => r.id === 1);
+    const v = await beatport.reject(1), after = v.tracks.find((r) => r.id === "1");
     assert.deepStrictEqual([linksearch.RUN.links[1], after.links, linksearch.RUN.proposals[1].length, after.proposals.length], [[], [], 1, 1]);
   } finally { Object.assign(linksearch.RUN, { links: {}, proposals: {} }); }
 });

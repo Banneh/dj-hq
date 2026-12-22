@@ -9,6 +9,7 @@
  *  which both an export and sync can leave out. */
 import * as core from "./core";
 import type { Playlist, PlTrack } from "./core";
+import { idIn, sourceOfId } from "./trackid";
 
 export const isObj = (v: any) => !!v && typeof v === "object" && !Array.isArray(v);
 export const isStr = (v: any) => typeof v === "string";
@@ -58,9 +59,13 @@ export function scLinkOut(u: unknown): string {
 /** a cover image: https, nothing that could end the attribute it sits in */
 export const artOk = (u: unknown) => u === "" || (isStr(u) && /^https:\/\/[^\s'"`<>\\]*$/i.test(u as string));
 export const strOrNull = (v: any) => v === null || isStr(v);
+/** a SoundCloud track id as a document has it (a number; text that is a digit string passes too), as the code works on it */
+const scIdIn = (v: unknown): string | null => { const id = idIn(v); return id !== null && sourceOfId(id) === "soundcloud" ? id : null; };
+/** the link to an old upload (`was`) as it always was: a number only */
+const scNumIn = (v: unknown): string | null => typeof v === "number" ? scIdIn(v) : null;
 export function checkFound(v: any, what: string): core.Found {
-  if (!isObj(v) || !isNum(v.id) || !scLinkOk(v.url) || !isStr(v.title) || !isStr(v.user) || !isNum(v.dur)) throw invalid(what);
-  return { id: v.id, url: v.url, title: v.title, user: v.user, dur: v.dur };
+  if (!isObj(v) || scIdIn(v.id) === null || !scLinkOk(v.url) || !isStr(v.title) || !isStr(v.user) || !isNum(v.dur)) throw invalid(what);
+  return { id: scIdIn(v.id)!, url: v.url, title: v.title, user: v.user, dur: v.dur };
 }
 export function checkTrack(v: any, what: string): TrackRec {
   if (!isObj(v)) throw invalid(what);
@@ -79,7 +84,7 @@ export function checkPlaylist(v: any, what: string): Playlist | null {
   // each track rebuilt from checked fields only: the views trust their types
   const tracks = v.tracks.map((t: any, i: number): PlTrack => {
     const w = `${what}.tracks[${i}]`;
-    if (!isObj(t) || !isNum(t.id) || !isStr(t.title) || !isStr(t.user) || !isNum(t.dur) || !scLinkOk(t.url)) throw invalid(w);
+    if (!isObj(t) || scIdIn(t.id) === null || !isStr(t.title) || !isStr(t.user) || !isNum(t.dur) || !scLinkOk(t.url)) throw invalid(w);
     if (t.art !== undefined && t.art !== null && !artOk(t.art)) throw invalid(w + ".art");
     if (t.pub_artist !== undefined && !strOrNull(t.pub_artist)) throw invalid(w + ".pub_artist");
     if (t.buy_url !== undefined && !strOrNull(t.buy_url)) throw invalid(w + ".buy_url");
@@ -90,16 +95,16 @@ export function checkPlaylist(v: any, what: string): Playlist | null {
     if (t.priv !== undefined && typeof t.priv !== "boolean") throw invalid(w + ".priv");
     if (t.desc_links !== undefined && !(Array.isArray(t.desc_links) && t.desc_links.length <= 1000
         && t.desc_links.every((x: any) => Array.isArray(x) && x.length === 3 && x.every(isStr)))) throw invalid(w + ".desc_links");
-    if (t.was !== undefined && !(Array.isArray(t.was) && t.was.length <= 100 && t.was.every((x: any) => isObj(x) && isNum(x.id) && isNum(x.at)
+    if (t.was !== undefined && !(Array.isArray(t.was) && t.was.length <= 100 && t.was.every((x: any) => isObj(x) && scNumIn(x.id) !== null && isNum(x.at)
         && Array.isArray(x.names) && x.names.length <= 10 && x.names.every(isStr) && (x.free === undefined || typeof x.free === "boolean")))) throw invalid(w + ".was");
-    const r: PlTrack = { id: t.id, title: t.title, user: t.user, pub_artist: t.pub_artist ?? null, dur: t.dur, url: t.url, art: t.art || "" };
+    const r: PlTrack = { id: scIdIn(t.id)!, title: t.title, user: t.user, pub_artist: t.pub_artist ?? null, dur: t.dur, url: t.url, art: t.art || "" };
     if (t.buy_url !== undefined) { r.buy_url = t.buy_url; r.buy_title = t.buy_title ?? null; }
     if (t.sc_dl !== undefined) r.sc_dl = t.sc_dl;
     if (t.desc_links !== undefined) r.desc_links = t.desc_links.map((x: string[]) => [x[0], x[1], x[2]] as [string, string, string]);
     if (t.added !== undefined) r.added = t.added;
     if (t.gone !== undefined) r.gone = t.gone;
     if (t.priv !== undefined) r.priv = t.priv;
-    if (t.was !== undefined) r.was = t.was.map((x: any) => ({ id: x.id, at: x.at, names: [...x.names], ...(x.free ? { free: true } : {}) }));
+    if (t.was !== undefined) r.was = t.was.map((x: any) => ({ id: scNumIn(x.id)!, at: x.at, names: [...x.names], ...(x.free ? { free: true } : {}) }));
     return r;
   });
   return { title: v.title, url: v.url, tracks };

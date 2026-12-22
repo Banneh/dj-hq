@@ -26,7 +26,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/notices` | `notices.list` |
 | `/api/prefs` |  |
 | `/api/state` | `core.buildView` |
-| `/api/state/raw` |  |
+| `/api/state/raw` | `stateOut` |
 | `/api/sync/audio-conflicts` | `syncmusic.audioConflicts` |
 | `/api/sync/conflicts` | `sync.conflicts` |
 | `/api/sync/status` | `sync.status` |
@@ -115,7 +115,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/sets/mix` | direct | `setbuilder.mix` |
 | `/api/sets/txt` | inline | `setbuilder.setFileName`, `setbuilder.setOf` |
 | `/api/settings` | route | `core.setSettings` |
-| `/api/state/raw` | inline |  |
+| `/api/state/raw` | inline | `stateOut` |
 | `/api/sync/audio-conflicts/resolve` | idle | `syncmusic.resolveAudioConflicts` |
 | `/api/sync/check` | syncRoute | `sync.check` |
 | `/api/sync/conflicts` | syncRoute | `sync.conflicts` |

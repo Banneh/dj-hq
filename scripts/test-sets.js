@@ -52,7 +52,7 @@ async function world() {
   core.init(data, false);
   await core.collectionOp({ op: "add_root", dir: music });
   core.STATE.inbox_dir = inbox;
-  const track = (id) => ({ id, title: "T" + id, user: "U", pub_artist: null, dur: 1, url: "https://soundcloud.com/u/t" + id, art: "" });
+  const track = (id) => ({ id: String(id), title: "T" + id, user: "U", pub_artist: null, dur: 1, url: "https://soundcloud.com/u/t" + id, art: "" });
   core.STATE.libraries = [{ id: "lib1", uid: "lib1".padEnd(16, "0"), dir: "", url: "https://soundcloud.com/dj/sets/lib1", snap_at: 1,
     playlist: { title: "List", url: "https://soundcloud.com/dj/sets/lib1", tracks: [1, 2, 3].map(track) } }];
   core.STATE.active = "lib1";

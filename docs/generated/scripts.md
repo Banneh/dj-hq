@@ -29,6 +29,7 @@ rekordbox master.db. CI = run by `.github/workflows/test.yml` on macOS and Windo
 | `npm run test:shortcuts` | `npm run build && node scripts/test-shortcuts.js` | yes | stored shortcut format (`Mod`), matching, recording, editor warnings, per injected OS |
 | `npm run test:rbl-drag` | `node scripts/test-rbl-drag.js` | yes | the rekordbox page's drag and drop, buttons, tree menu and strings, on synthetic events |
 | `npm run test:sync` | `npm run build && node scripts/test-sync.js` | yes | sync core: merge, sync-folder I/O on an in-memory fs, codec, resolver, cloud folders per OS |
+| `npm run test:sources` | `npm run build && node scripts/test-sources.js` | yes | YouTube playlists by link on a stand-in client (links, continuations, titles, the radio edit); nothing leaves the computer |
 | `npm run test:sync-e2e` | `npm run build && node scripts/test-sync-e2e.js` | yes | two headless servers with a music folder in a pretend cloud drive (`scripts/lib/sync-world.js`); nothing lost |
 | `npm run test:sync-int` | `npm run build && node scripts/test-sync-int.js` | yes | two headless servers syncing through a pretend cloud drive (`scripts/lib/fake-cloud.js`) via `/api/sync/*` |
 | `npm run test:sync-music` | `npm run build && node scripts/test-sync-music.js` | yes | music folders in a cloud drive: leases in virtual time, availability, moves, conflict copies |

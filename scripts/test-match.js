@@ -22,7 +22,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-match-"));
 core.init(tmp, false);
 const { matchFiles, trackMatchNames, MATCH_DOUBT } = core.matchInternals;
 
-const track = (id, title, user, dur, pub_artist = null) => ({ id, title, user, pub_artist, dur, url: "https://soundcloud.com/x/" + id, art: "" });
+const track = (id, title, user, dur, pub_artist = null) => ({ id: String(id), title, user, pub_artist, dur, url: "https://soundcloud.com/x/" + id, art: "" });
 const file = (p, dur) => ({ name: p, base: path.basename(p), path: p, dur, fmt: ["pcm_s16le", 44100, 16], tags: ["", "", ""] });
 const run = (files, tracks, origin = new Map()) => matchFiles(files, tracks, new Map(), new Map(), trackMatchNames(tracks), origin);
 
@@ -31,56 +31,56 @@ const kick = track(1, "Kick It (Extended Mix)", "Some Label Records", 300, "Lind
 const kickFile = file("/m/Linds - Kick It (Extended Mix).wav", 301);
 
 test("the shown artist - title is a name the file is compared with", () => {
-  const names = trackMatchNames([kick]).get(1);
+  const names = trackMatchNames([kick]).get("1");
   assert.ok(names.includes("Linds - Kick It (Extended Mix)"), names.join(" | "));
 });
 test("a file named like the shown name matches without a name doubt", () => {
   const r = run([kickFile], [kick]);
-  assert.deepStrictEqual(r.matched.get(1), [kickFile.name, 1.15]);
-  assert.ok(!r.doubt.has(1), JSON.stringify(r.doubt.get(1)));
+  assert.deepStrictEqual(r.matched.get("1"), [kickFile.name, 1.15]);
+  assert.ok(!r.doubt.has("1"), JSON.stringify(r.doubt.get("1")));
 });
 test("a file whose words are only the shown artist's is still a candidate", () => {
   const t = track(2, "Untitled 7", "Label Uploads", 200, "Kroy Dexter");
   const r = run([file("/m/Kroy Dexter - Untitled 7.wav", 200)], [t]);
-  assert.ok(r.matched.has(2));
+  assert.ok(r.matched.has("2"));
 });
 test("a Check names edit is what the file is compared with", () => {
   const t = track(3, "ID 4 (Free)", "Repost Channel", 250);
   core.STATE.edits["3"] = { artist: "Mira Vale", title: "Glasshouse" };
   try {
     const r = run([file("/m/Mira Vale - Glasshouse.wav", 250)], [t]);
-    assert.ok(r.matched.has(3) && !r.doubt.has(3), JSON.stringify([...r.matched]));
+    assert.ok(r.matched.has("3") && !r.doubt.has("3"), JSON.stringify([...r.matched]));
   } finally { delete core.STATE.edits["3"]; }
 });
 test("an exact name may be up to 60 s off before the length is doubted", () => {
   const near = run([file("/m/Linds - Kick It (Extended Mix).wav", 300 + 45)], [kick]);
-  assert.ok(!near.doubt.has(1), JSON.stringify(near.doubt.get(1)));
+  assert.ok(!near.doubt.has("1"), JSON.stringify(near.doubt.get("1")));
   const far = run([file("/m/Linds - Kick It (Extended Mix).wav", 300 + MATCH_DOUBT.durExact + 5)], [kick]);
-  assert.strictEqual(far.doubt.get(1)?.why, "longer");
+  assert.strictEqual(far.doubt.get("1")?.why, "longer");
 });
 test("a name that is only close keeps the 10 s rule", () => {
   const t = track(4, "Kick It Back", "Linds", 300);
   const r = run([file("/m/Linds - Kick It Back VIP.wav", 300 + 20)], [t]);
-  assert.ok(r.matched.has(4));
-  assert.strictEqual(r.doubt.get(4)?.why, "longer");
+  assert.ok(r.matched.has("4"));
+  assert.strictEqual(r.doubt.get("4")?.why, "longer");
 });
 test("a file the track's own Free DL brought is never doubted for its length", () => {
   const t = track(5, "Night Drive", "Sola", 240);
   const f = file("/m/Sola - Night Drive (Final Master).wav", 240 + 30);
   const plain = run([f], [t]);
-  assert.ok(plain.matched.has(5));
-  assert.strictEqual(plain.doubt.get(5)?.why, "longer");
-  const r = run([f], [t], new Map([[f.name, 5]]));
-  assert.ok(r.matched.has(5) && !["longer", "shorter"].includes(r.doubt.get(5)?.why), JSON.stringify(r.doubt.get(5)));
+  assert.ok(plain.matched.has("5"));
+  assert.strictEqual(plain.doubt.get("5")?.why, "longer");
+  const r = run([f], [t], new Map([[f.name, "5"]]));
+  assert.ok(r.matched.has("5") && !["longer", "shorter"].includes(r.doubt.get("5")?.why), JSON.stringify(r.doubt.get("5")));
   // a record of another track changes nothing
-  assert.strictEqual(run([f], [t], new Map([[f.name, 99]])).doubt.get(5)?.why, "longer");
+  assert.strictEqual(run([f], [t], new Map([[f.name, "99"]])).doubt.get("5")?.why, "longer");
 });
 test("a different version still loses to the right one", () => {
   const ext = track(6, "Kick It (Extended Mix)", "Some Label Records", 300, "Linds");
   const radio = track(7, "Kick It (Radio Edit)", "Some Label Records", 180, "Linds");
   const r = run([file("/m/Linds - Kick It (Radio Edit).wav", 180)], [ext, radio]);
-  assert.strictEqual(r.matched.get(7)?.[0], "/m/Linds - Kick It (Radio Edit).wav");
-  assert.ok(!r.matched.has(6));
+  assert.strictEqual(r.matched.get("7")?.[0], "/m/Linds - Kick It (Radio Edit).wav");
+  assert.ok(!r.matched.has("6"));
 });
 
 test("a WAV and an AIFF of one exact name under other file names: no file doubt, the AIFF with AIFF on", () => {
@@ -92,24 +92,24 @@ test("a WAV and an AIFF of one exact name under other file names: no file doubt,
   try {
     for (const order of [[wav, aif], [aif, wav]]) {
       const r = runC(order, new Map());
-      assert.strictEqual(r.matched.get(8)?.[0], aif.name, order.map((f) => f.base).join(" + "));
-      assert.ok(!r.doubt.has(8), JSON.stringify(r.doubt.get(8)));
+      assert.strictEqual(r.matched.get("8")?.[0], aif.name, order.map((f) => f.base).join(" + "));
+      assert.ok(!r.doubt.has("8"), JSON.stringify(r.doubt.get("8")));
     }
     // the file the track is matched to now stays
-    assert.strictEqual(runC([aif, wav], new Map([[8, wav.name]])).matched.get(8)?.[0], wav.name);
+    assert.strictEqual(runC([aif, wav], new Map([["8", wav.name]])).matched.get("8")?.[0], wav.name);
     core.STATE.settings.aiff_auto = false;
-    assert.strictEqual(runC([wav, aif], new Map()).matched.get(8)?.[0], wav.name);   // the first, as before
+    assert.strictEqual(runC([wav, aif], new Map()).matched.get("8")?.[0], wav.name);   // the first, as before
     // lengths more than 1 s apart: two different files, the doubt stays
     const longer = { ...aif, dur: 360.5 };
-    assert.strictEqual(runC([wav, longer], new Map()).doubt.get(8)?.why, "file");
+    assert.strictEqual(runC([wav, longer], new Map()).doubt.get("8")?.why, "file");
   } finally { core.STATE.settings.aiff_auto = false; }
 });
 
 test("a name with a letter a download link spells as _ and a curly apostrophe still matches", () => {
   const t = track(9, "FLØW STATE - Beat Rockin'", "FLØW STATE", 307);
   const r = run([file("/m/FL_W STATE - Beat Rockin’.wav", 307.8)], [t]);
-  assert.strictEqual(r.matched.get(9)?.[0], "/m/FL_W STATE - Beat Rockin’.wav");
-  assert.ok(!r.doubt.has(9), JSON.stringify(r.doubt.get(9)));
+  assert.strictEqual(r.matched.get("9")?.[0], "/m/FL_W STATE - Beat Rockin’.wav");
+  assert.ok(!r.doubt.has("9"), JSON.stringify(r.doubt.get("9")));
 });
 
 test("a path is compared with rekordbox's in NFC on a Mac, as it is elsewhere", () => {
@@ -214,14 +214,14 @@ testAsync("a Free DL named like another track's file is that track's download, a
   core.noteDownload(core.knownLink("12", B.buy_url), { file: path.join(DL, ".", "Let The Music Pay.wav") });
   core.noteDownload(core.knownLink("13", C.buy_url), { file: cDl });
   core.noteDownload(core.knownLink("14", D.buy_url), { file: path.join(DL, dName.normalize("NFC")) });
-  assert.ok(st.dl_origin[bDl] && st.dl_origin[bDl].track === 12, JSON.stringify(st.dl_origin));
+  assert.ok(st.dl_origin[bDl] && st.dl_origin[bDl].track === "12", JSON.stringify(st.dl_origin));
   // a link the track doesn't have is not remembered
   core.noteDownload(core.knownLink("14", "https://www.mediafire.com/file/zzz"), { file: path.join(DL, "Old Tune.wav") });
   assert.ok(!st.dl_origin[path.join(DL, "Old Tune.wav")]);
 
   let v = await core.inboxView();
   const ids = v.items.map((it) => it.id).sort();
-  assert.deepStrictEqual(ids, [12, 13, 14], JSON.stringify(v.items.map((it) => [it.name, it.id])) + " already " + v.already);
+  assert.deepStrictEqual(ids, ["12", "13", "14"], JSON.stringify(v.items.map((it) => [it.name, it.id])) + " already " + v.already);
   assert.ok(v.items.every((it) => it.from_dl && it.action === "move"));
   assert.strictEqual(v.already, 1);   // Old Tune.wav: no Free DL, the library has it
 
@@ -235,7 +235,7 @@ testAsync("a Free DL named like another track's file is that track's download, a
   assert.ok(fs.existsSync(aFile) && !fs.existsSync(bDl));
   const view = await core.buildView();
   const have = new Map(view.tracks.map((r) => [r.id, r.have]));
-  assert.deepStrictEqual([11, 12, 13, 14, 15].map((id) => have.get(id)), [true, true, true, true, true], JSON.stringify([...have]));
+  assert.deepStrictEqual(["11", "12", "13", "14", "15"].map((id) => have.get(id)), [true, true, true, true, true], JSON.stringify([...have]));
   // the records followed the files into the collection; none is left for the downloads folder
   assert.ok(!Object.keys(st.dl_origin).some((k) => k.startsWith(DL + path.sep)), JSON.stringify(Object.keys(st.dl_origin)));
 });
@@ -256,7 +256,7 @@ testAsync("with AIFF instead of WAV: a Free DL WAV whose name another track's AI
   const gDl = wav(path.join(DL, "Pay Day.wav"), 13, 750);
   core.noteDownload(core.knownLink("22", G.buy_url), { file: gDl });
   let v = await core.inboxView();
-  assert.ok(v.items.some((it) => it.id === 22 && it.from_dl), JSON.stringify(v.items) + " already " + v.already);
+  assert.ok(v.items.some((it) => it.id === "22" && it.from_dl), JSON.stringify(v.items) + " already " + v.already);
   st.settings.auto_move = true;
   v = await core.inboxView();
   assert.deepStrictEqual([v.moved, v.move_errors], [["Pay Day.wav"], []]);
@@ -287,7 +287,7 @@ testAsync("a download moved in under a numbered name is held while it is placed 
   };
   try {
     let r;
-    try { r = await core.inboxMoveOne({ file: "Mist Walk.wav", id: 92 }); } finally { fs.renameSync = rename; }
+    try { r = await core.inboxMoveOne({ file: "Mist Walk.wav", id: "92" }); } finally { fs.renameSync = rename; }
     assert.deepStrictEqual(r.aiff, { ok: true }, JSON.stringify(r.aiff));
     assert.ok(seen.length >= 2, JSON.stringify(seen));   // placed there, and set aside once converted
     assert.ok(seen.every(([, held]) => held), JSON.stringify(seen));
@@ -378,7 +378,7 @@ testAsync("a file nobody knows the artist of asks for its name and is left alone
   assert.strictEqual(plan.skipped.find((x) => x.key === p)?.why, "no_artist", JSON.stringify(plan.skipped));
   assert.ok(!plan.items.some((it) => it.key === p));
   // the SoundCloud track found for it names it
-  core.STATE.found["x:" + p] = { id: 4001, url: "https://soundcloud.com/test/found", title: "Nox Arden - Blue Hour", user: "Nox Arden", dur: 24 };
+  core.STATE.found["x:" + p] = { id: "4001", url: "https://soundcloud.com/test/found", title: "Nox Arden - Blue Hour", user: "Nox Arden", dur: 24 };
   const named = looseOf(await core.buildView(), p);
   assert.deepStrictEqual([named.artist, named.title, named.name_why, named.check_name, named.no_name], ["Nox Arden", "Blue Hour", "found-sc", true, undefined]);
   delete core.STATE.found["x:" + p];
@@ -628,7 +628,7 @@ testAsync("names kept from the files in Write tags can be undone, with the tag w
   k = await kept(t, 91);
   assert.ok(k.report.undo.some((r) => r.key === "t:91"), JSON.stringify(k.report));
   assert.deepStrictEqual(st.edits["91"], { artist: "Tag Lark", title: "Tag Pier" });
-  row = (await undone(k)).tracks.find((r) => r.id === 91);
+  row = (await undone(k)).tracks.find((r) => r.id === "91");
   assert.deepStrictEqual([row.artist, row.title], ["Lark Veil", "Old Pier"]);
   // a playlist's file that carries only another artist: its tags are written too, and one Undo takes back both
   const bare = t + ".bare.wav";
@@ -666,7 +666,7 @@ testAsync("a SoundCloud track found for a file makes it its playlist's, before t
   await looseSetup();
   const lib2 = core.STATE.libraries.find((l) => l.id === "lib2");
   lib2.playlist.tracks.push(track(41, "Orla Finch - Night Ferry", "Orla Finch", 32));
-  const found = { id: 41, url: "https://soundcloud.com/test/ferry", title: "Orla Finch - Night Ferry", user: "Orla Finch", dur: 32 };
+  const found = { id: "41", url: "https://soundcloud.com/test/ferry", title: "Orla Finch - Night Ferry", user: "Orla Finch", dur: 32 };
   core.STATE.found["x:" + p] = { ...found };
   const before = fs.readFileSync(p);
   let v = await core.buildView();
@@ -699,7 +699,7 @@ testAsync("a file of two playlists reads in Collection as the active one has it"
   try {
     core.collDirty();
     const row = (await core.collectionView()).files.find((f) => f.name === p);
-    assert.deepStrictEqual([row.title, row.in[0].lib, row.in[0].id, row.in.length], ["Harbor Lights Two", "lib2", 52, 2]);
+    assert.deepStrictEqual([row.title, row.in[0].lib, row.in[0].id, row.in.length], ["Harbor Lights Two", "lib2", "52", 2]);
   } finally { core.STATE.active = "lib1"; }
 });
 
@@ -714,7 +714,7 @@ testAsync("a file on two playlists, tagged with either one's genre, is tagged in
   await core.matchInternals.writeTags(p, "Rook Ames", "Tall Grass", lib1.playlist.title);
   await core.matchInternals.writeTags(q, "Rook Ames", "Low Sun", lib2.playlist.title);
   core.collDirty();
-  const tagged = (v, id) => v.tracks.find((r) => r.id === id).tagged;
+  const tagged = (v, id) => v.tracks.find((r) => r.id === String(id)).tagged;
   try {
     let v = await core.buildView();
     assert.deepStrictEqual([tagged(v, 61), tagged(v, 63)], [true, false], "q carries the genre of a playlist it is not on");
@@ -764,7 +764,7 @@ testAsync("a file pinned to an old upload is its new upload's in another playlis
   const p = fold("untitled bounce 4.wav", 33, 640);
   await looseSetup();
   const st = core.STATE, rows = st.libraries.find((l) => l.id === "lib2").playlist.tracks, had = rows.length;
-  rows.push({ ...track(82, "Salt Road", "Nia Holt", 200), was: [{ id: 81, at: 1, names: ["Nia Holt - Salt Road"] }] });
+  rows.push({ ...track(82, "Salt Road", "Nia Holt", 200), was: [{ id: "81", at: 1, names: ["Nia Holt - Salt Road"] }] });
   st.assigned["81"] = p;
   core.collDirty();
   assert.ok(!looseOf(await core.buildView(), p), "listed as a file in no playlist");
@@ -801,10 +801,10 @@ testAsync("the name of another playlist's file saved as Collection shows it chan
   core.STATE.libraries.find((l) => l.id === "lib2").playlist.tracks.push(track(81, "Summer Bells", "Dusk", 38));
   core.collDirty();
   const row = (await core.collectionView()).files.find((f) => f.name === p);
-  assert.deepStrictEqual([row.in[0].lib, row.in[0].id], ["lib2", 81]);
-  const v = await core.setEdit({ id: 81, lib: "lib2", artist: row.artist, title: row.title });
+  assert.deepStrictEqual([row.in[0].lib, row.in[0].id], ["lib2", "81"]);
+  const v = await core.setEdit({ id: "81", lib: "lib2", artist: row.artist, title: row.title });
   assert.deepStrictEqual([v.unchanged, v.undo_ref, core.STATE.edits["81"]], [true, undefined, undefined]);
-  await core.setEdit({ id: 81, lib: "lib2", artist: "Dusk", title: "Winter Bells" });
+  await core.setEdit({ id: "81", lib: "lib2", artist: "Dusk", title: "Winter Bells" });
   assert.deepStrictEqual(core.STATE.edits["81"], { artist: "Dusk", title: "Winter Bells" });
 });
 

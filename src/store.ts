@@ -20,6 +20,7 @@ import * as path from "path";
 import * as util from "util";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { isMachineId, newMachineUuid } from "./uid";
+import { stateOut } from "./trackid";
 
 /** node:sqlite says it is experimental when loaded (Node 22-24): that one warning is dropped,
  *  every other one goes through. */
@@ -109,7 +110,8 @@ const isIndex = (k: string) => /^(0|[1-9]\d{0,9})$/.test(k) && Number(k) < 42949
  *  (an array) stays a kv row as it is. Other keys go through encKey. A hole in an array is
  *  written as null, as JSON did. The order of a map's keys is the row order (see diff); the
  *  order of the top-level keys is not kept (kv rows, then the maps, then libraries). */
-function rows(st: any): Rows {
+function rows(inMemory: any): Rows {
+  const st = stateOut(inMemory);   // a SoundCloud track id is a JSON number on disk (docs/arch/storage.md)
   const out = emptyRows();
   const kv = out.get("kv")!;
   for (const k of Object.keys(st)) {

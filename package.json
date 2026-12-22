@@ -40,6 +40,7 @@
     "test:shortcuts": "npm run build && node scripts/test-shortcuts.js",
     "test:rbl-drag": "node scripts/test-rbl-drag.js",
     "test:sync": "npm run build && node scripts/test-sync.js",
+    "test:sources": "npm run build && node scripts/test-sources.js",
     "test:sync-e2e": "npm run build && node scripts/test-sync-e2e.js",
     "test:sync-int": "npm run build && node scripts/test-sync-int.js",
     "test:sync-music": "npm run build && node scripts/test-sync-music.js",

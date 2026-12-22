@@ -1,0 +1,12 @@
+{
+  "note": "Invented one-track playlist: a 3:30 radio edit, to be matched against a 6:40 file of the same name.",
+  "title": "Made-up radio edits",
+  "pages": [
+    {
+      "has_continuation": false,
+      "items": [
+        { "id": "bbbbbbbbbb1", "title": "Linds - Kick It (Radio Edit)", "author": "Linds", "seconds": 210, "is_playable": true }
+      ]
+    }
+  ]
+}

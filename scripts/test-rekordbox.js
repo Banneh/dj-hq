@@ -37,7 +37,7 @@ function tone(file, args = ["-c:a", "pcm_s16le"], freq = 440) {
 const wav24 = (file, freq) => tone(file, ["-c:a", "pcm_s24le"], freq);
 const flac = (file, freq) => tone(file, ["-c:a", "flac"], freq);
 
-const track = (id) => ({ id, title: "T" + id, user: "U", pub_artist: null, dur: 1, url: "https://soundcloud.com/u/t" + id, art: "" });
+const track = (id) => ({ id: String(id), title: "T" + id, user: "U", pub_artist: null, dur: 1, url: "https://soundcloud.com/u/t" + id, art: "" });
 const library = (id, ids) => ({ id, uid: id.padEnd(16, "0"), dir: "", url: "https://soundcloud.com/dj/sets/" + id, snap_at: 1,
   playlist: { title: "List " + id, url: "https://soundcloud.com/dj/sets/" + id, tracks: ids.map(track) } });
 

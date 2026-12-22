@@ -74,6 +74,9 @@ jobs:
       # Free DL / Buy links: the page's Free Download banner, dead-marked links (fixture, offline)
       - run: npm run test:links
 
+      # YouTube playlists by link: the links it takes, continuations and repeats, titles, the radio edit (stand-in client, offline)
+      - run: npm run test:sources
+
       # Beatport pages of missing tracks, asked of a stand-in MusicBrainz (offline)
       - run: npm run test:beatport
 

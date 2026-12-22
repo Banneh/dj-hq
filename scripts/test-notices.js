@@ -183,7 +183,7 @@ function vanish(id, listed = false) {
 
 const lib = () => core.STATE.libraries[0];
 const ids = () => lib().playlist.tracks.map((t) => t.id);
-const row = (id) => lib().playlist.tracks.find((t) => t.id === id);
+const row = (id) => lib().playlist.tracks.find((t) => t.id === String(id));
 const ofKind = (kind) => notices.list().items.filter((n) => n.kind === kind);
 
 /** one library, read once from the stand-in, with nothing noted yet */
@@ -213,7 +213,7 @@ for (const listed of [true, false]) {
     vanish(2, listed);
     const view = await core.refresh();
     assert.deepStrictEqual(view.fetch_report, { unreadable: 0, gone: 1 });
-    assert.deepStrictEqual(ids(), [1, 2, 3]);
+    assert.deepStrictEqual(ids(), ["1", "2", "3"]);
     const { gone, ...rest } = row(2);
     assert.ok(gone > 0);
     assert.deepStrictEqual(rest, was);
@@ -228,7 +228,7 @@ for (const listed of [true, false]) {
     SC.calls = [];
     const again = await core.refresh();
     assert.deepStrictEqual(again.fetch_report, { unreadable: 0, gone: 0 });
-    assert.deepStrictEqual([ids(), row(2).gone, lib().snap_at, notices.list().items.length], [[1, 2, 3], gone, at, 1]);
+    assert.deepStrictEqual([ids(), row(2).gone, lib().snap_at, notices.list().items.length], [["1", "2", "3"], gone, at, 1]);
     assert.deepStrictEqual(SC.calls.filter((c) => /^\/tracks\/2\b/.test(c)), []);
     assert.strictEqual(SC.calls.filter((c) => c.startsWith("/tracks?")).length, 1, SC.calls.join("\n"));
   });
@@ -244,7 +244,7 @@ gtest("a track pinned to a file keeps the pin when it vanishes, and its tags can
   vanish(2);
   const view = await core.refresh();
   assert.strictEqual(core.STATE.assigned["2"], file);
-  assert.strictEqual(view.tracks.find((r) => r.id === 2).file, file);
+  assert.strictEqual(view.tracks.find((r) => r.id === "2").file, file);
   const v = await core.tagAll();
   assert.deepStrictEqual(v.tag_report.errors, []);
   const tags = tagsOf(file);
@@ -256,7 +256,7 @@ gtest("alive but no longer listed: the row goes as before, one pl_changed alread
   SC.listed = [1, 3, 4];
   SC.handed.set(4, apiTrack(4));
   const view = await core.refresh();
-  assert.deepStrictEqual([ids(), view.fetch_report.gone], [[1, 3, 4], 0]);
+  assert.deepStrictEqual([ids(), view.fetch_report.gone], [["1", "3", "4"], 0]);
   assert.deepStrictEqual([ofKind("sc_gone").length, notices.list().items.length, notices.summary().unread], [0, 1, 0]);
   const n = ofKind("pl_changed")[0];
   assert.deepStrictEqual([n.read, n.vars], [true, { playlist: "Warm up", added: 1, removed: 1 }]);
@@ -269,7 +269,7 @@ gtest("asked and still alive while the playlist lists it: the row stays unmarked
   SC.handed.delete(2);
   SC.one.set(2, apiTrack(2));
   const view = await core.refresh();
-  assert.deepStrictEqual([ids(), row(2).gone, view.fetch_report], [[1, 2, 3], undefined, { unreadable: 1, gone: 0 }]);
+  assert.deepStrictEqual([ids(), row(2).gone, view.fetch_report], [["1", "2", "3"], undefined, { unreadable: 1, gone: 0 }]);
   assert.strictEqual(notices.list().items.length, 0);
 });
 
@@ -278,16 +278,16 @@ gtest("a 503 for the track, or a failed batch: the row stays unmarked and the ne
   vanish(2);
   SC.one.set(2, 503);
   let view = await core.refresh();
-  assert.deepStrictEqual([ids(), row(2).gone, view.fetch_report.gone, notices.list().items.length], [[1, 2, 3], undefined, 0, 0]);
+  assert.deepStrictEqual([ids(), row(2).gone, view.fetch_report.gone, notices.list().items.length], [["1", "2", "3"], undefined, 0, 0]);
   SC.failBatch = 2;
   SC.calls = [];
   view = await core.refresh();
-  assert.deepStrictEqual([ids(), row(2).gone, view.fetch_report.gone], [[1, 2, 3], undefined, 0]);
+  assert.deepStrictEqual([ids(), row(2).gone, view.fetch_report.gone], [["1", "2", "3"], undefined, 0]);
   assert.deepStrictEqual(SC.calls.filter((c) => /^\/tracks\/2\b/.test(c)), []);
   SC.failBatch = null;
   SC.one.set(2, 410);
   view = await core.refresh();
-  assert.deepStrictEqual([ids(), row(2).gone > 0, view.fetch_report.gone], [[1, 2, 3], true, 1]);
+  assert.deepStrictEqual([ids(), row(2).gone > 0, view.fetch_report.gone], [["1", "2", "3"], true, 1]);
 });
 
 gtest("an answer that is not the track (an error page, an empty or another one) keeps the row and its pin", async () => {
@@ -305,13 +305,13 @@ gtest("an answer that is not the track (an error page, an empty or another one) 
     SC.calls = [];
     const view = await core.refresh();
     const what = JSON.stringify(body);
-    assert.deepStrictEqual([ids(), row(2).gone, core.STATE.assigned["2"], view.fetch_report.gone], [[1, 2, 3], undefined, file, 0], what);
+    assert.deepStrictEqual([ids(), row(2).gone, core.STATE.assigned["2"], view.fetch_report.gone], [["1", "2", "3"], undefined, file, 0], what);
     assert.strictEqual(SC.calls.filter((c) => /^\/tracks\/2\?/.test(c)).length, 1, what);
     assert.strictEqual(notices.list().items.length, 0, what);
   }
   SC.one.set(2, apiTrack(2));
   await core.refresh();
-  assert.deepStrictEqual(ids(), [1, 3]);
+  assert.deepStrictEqual(ids(), ["1", "3"]);
 });
 
 gtest("more lost tracks than one refresh asks about: the ones left waiting are asked first next time", async () => {
@@ -349,12 +349,12 @@ for (const [form, url] of [["in its path", SONG2 + "/s-AbC123"], ["as ?secret_to
     await fresh([1, 2], { 2: secret });
     vanish(2);
     let view = await core.refresh();
-    assert.deepStrictEqual([ids(), view.fetch_report.gone, ofKind("sc_gone").length], [[1], 0, 0]);
+    assert.deepStrictEqual([ids(), view.fetch_report.gone, ofKind("sc_gone").length], [["1"], 0, 0]);
     assert.deepStrictEqual(SC.calls.filter((c) => /^\/tracks\/2\b/.test(c)), []);
     await fresh([1, 2], { 2: secret });
     vanish(2, true);
     view = await core.refresh();
-    assert.deepStrictEqual([ids(), view.fetch_report.gone], [[1, 2], 1]);
+    assert.deepStrictEqual([ids(), view.fetch_report.gone], [["1", "2"], 1]);
     assert.ok(SC.calls.some((c) => /^\/tracks\/2\?client_id=made-up-client&secret_token=s-AbC123$/.test(c)), SC.calls.join("\n"));
   });
 }
@@ -369,26 +369,26 @@ gtest("U2: a private track with a bare link: taken out it goes without a notice,
     assert.ok(!JSON.stringify(core.STATE.libraries).includes(token), "the secret is never kept");
     vanish(2);
     let view = await core.refresh();
-    assert.deepStrictEqual([ids(), view.fetch_report.gone, ofKind("sc_gone").length], [[1], 0, 0], what);
+    assert.deepStrictEqual([ids(), view.fetch_report.gone, ofKind("sc_gone").length], [["1"], 0, 0], what);
     assert.deepStrictEqual(SC.calls.filter((c) => /^\/tracks\/2\b/.test(c)), [], what);
     await fresh([1, 2], { 2: extra });
     vanish(2, true);
     view = await core.refresh();
-    assert.deepStrictEqual([ids(), row(2).gone, row(2).priv, view.fetch_report, ofKind("sc_gone").length], [[1, 2], undefined, true, { unreadable: 1, gone: 0 }, 0], what);
+    assert.deepStrictEqual([ids(), row(2).gone, row(2).priv, view.fetch_report, ofKind("sc_gone").length], [["1", "2"], undefined, true, { unreadable: 1, gone: 0 }, 0], what);
   }
   // a public track says so and behaves as before
   await fresh([1, 2], { 2: { sharing: "public", secret_token: null } });
   assert.ok(!("priv" in row(2)));
   vanish(2);
   const view = await core.refresh();
-  assert.deepStrictEqual([ids(), row(2).gone > 0, view.fetch_report.gone], [[1, 2], true, 1]);
+  assert.deepStrictEqual([ids(), row(2).gone > 0, view.fetch_report.gone], [["1", "2"], true, 1]);
 });
 
 gtest("U3: a gone track offers its other free link, not SoundCloud's dead download, and its N/A mark stays", async () => {
   const gate = "https://hypeddit.com/velour/song2";
   await fresh([1, 2], { 2: { downloadable: true, has_downloads_left: true, purchase_url: gate, purchase_title: "Free Download" } });
   core.STATE.na = {};
-  const free = (view) => view.tracks.find((r) => r.id === 2).links.filter((l) => l.kind === "free").map((l) => l.url);
+  const free = (view) => view.tracks.find((r) => r.id === "2").links.filter((l) => l.kind === "free").map((l) => l.url);
   assert.deepStrictEqual(free(await core.buildView()), [SONG2]);
   await core.setOverride({ id: 2, status: "na" });
   const mark = { ...core.STATE.na["2"] };
@@ -396,13 +396,13 @@ gtest("U3: a gone track offers its other free link, not SoundCloud's dead downlo
   const view = await core.refresh();
   assert.ok(row(2).gone > 0);
   assert.deepStrictEqual(free(view), [gate]);
-  assert.deepStrictEqual([view.reavailable, view.tracks.find((r) => r.id === 2).na, core.STATE.na["2"]], [[], true, mark]);
+  assert.deepStrictEqual([view.reavailable, view.tracks.find((r) => r.id === "2").na, core.STATE.na["2"]], [[], true, mark]);
   // only a file that turns up ends it
   const music = folder("na-music");
   core.STATE.collection = { roots: [{ id: "r1", uid: newUid(), path: music }] };
   wav(music, "Velour Static - Song 2.wav");
   const found = await core.buildView();
-  assert.deepStrictEqual([found.tracks.find((r) => r.id === 2).have, found.tracks.find((r) => r.id === 2).na, core.STATE.na["2"]], [true, false, undefined]);
+  assert.deepStrictEqual([found.tracks.find((r) => r.id === "2").have, found.tracks.find((r) => r.id === "2").na, core.STATE.na["2"]], [true, false, undefined]);
 });
 
 gtest("U4: after the title is edited in Check names, clicking the notice still finds the row", async () => {
@@ -424,7 +424,7 @@ gtest("U4: after the title is edited in Check names, clicking the notice still f
       NT_LIST = [${JSON.stringify(n)}]; ntGo(${n.id}, 0)`);
     return JSON.parse(run("JSON.stringify([Q, DATA.tracks.filter(r => matchesQ(r, Q.trim().toLowerCase())).map(r => r.id)])"));
   };
-  assert.deepStrictEqual(await click(() => {}), ["Another Name", [2]]);
+  assert.deepStrictEqual(await click(() => {}), ["Another Name", ["2"]]);
   // an entry from before the id was kept, and one whose track is no longer listed: what was stored
   assert.deepStrictEqual(await click((item) => { delete item.track; }), ["Song 2", []]);
   assert.deepStrictEqual(await click((item) => { item.track = "99"; }), ["Song 2", []]);
@@ -438,7 +438,7 @@ gtest("a track that comes back gets a fresh row without the mark", async () => {
   assert.ok(row(2).gone);
   soundcloud([1, 2, 3], { 2: { title: "Velour Static - Song 2 (back)" } });
   await core.refresh();
-  assert.deepStrictEqual([ids(), "gone" in row(2), row(2).title, row(2).added], [[1, 2, 3], false, "Velour Static - Song 2 (back)", added]);
+  assert.deepStrictEqual([ids(), "gone" in row(2), row(2).title, row(2).added], [["1", "2", "3"], false, "Velour Static - Song 2 (back)", added]);
 });
 
 gtest("21 lost tracks: 20 are asked about, the 21st is kept unmarked", async () => {
@@ -447,7 +447,7 @@ gtest("21 lost tracks: 20 are asked about, the 21st is kept unmarked", async () 
   for (const id of all.slice(1)) vanish(id);
   const view = await core.refresh();
   assert.strictEqual(SC.calls.filter((c) => /^\/tracks\/\d+\?/.test(c)).length, 20);
-  assert.deepStrictEqual([ids(), view.fetch_report.gone, row(21).gone > 0, row(22).gone], [all, 20, true, undefined]);
+  assert.deepStrictEqual([ids(), view.fetch_report.gone, row(21).gone > 0, row(22).gone], [all.map(String), 20, true, undefined]);
   assert.strictEqual(ofKind("sc_gone")[0].items.length, 20);
 });
 
@@ -463,14 +463,14 @@ gtest("Forget then Undo: the row back at its place with its pin; Forget twice is
   const kept = { ...row(2) };
   await assert.rejects(core.goneForget({ id: 1 }), (e) => e.code === "bad_request");
   const view = await core.goneForget({ id: 2, lib: "lib1" });
-  assert.deepStrictEqual([ids(), core.STATE.assigned["2"], !!view.undo_ref, view.unchanged], [[1, 3], undefined, true, undefined]);
+  assert.deepStrictEqual([ids(), core.STATE.assigned["2"], !!view.undo_ref, view.unchanged], [["1", "3"], undefined, true, undefined]);
   assert.ok(fs.existsSync(file), "the file stays");
   const lines = core.STATE.history["t:2"].length;
   const again = await core.goneForget({ id: 2 });
   assert.deepStrictEqual([again.unchanged, again.undo_ref, core.STATE.history["t:2"].length], [true, undefined, lines]);
   const undone = await core.historyUndo({ refs: [view.undo_ref] });
   assert.deepStrictEqual(undone.undo_report.errors, []);
-  assert.deepStrictEqual([ids(), row(2), core.STATE.assigned["2"], core.STATE.by_hand["2"]], [[1, 2, 3], kept, file, true]);
+  assert.deepStrictEqual([ids(), row(2), core.STATE.assigned["2"], core.STATE.by_hand["2"]], [["1", "2", "3"], kept, file, true]);
 });
 
 gtest("a new link of the same playlist keeps the gone rows and counts without them; another playlist drops them", async () => {
@@ -479,10 +479,10 @@ gtest("a new link of the same playlist keeps the gone rows and counts without th
   await core.refresh();
   let view = await core.libraryOp({ op: "set_url", url: PL });
   assert.deepStrictEqual(view.fetch_report, { unreadable: 0, same: 2, of: 2, had: 2 });
-  assert.deepStrictEqual([ids(), row(2).gone > 0], [[1, 2, 3], true]);
+  assert.deepStrictEqual([ids(), row(2).gone > 0], [["1", "2", "3"], true]);
   soundcloud([7, 8]);
   view = await core.libraryOp({ op: "set_url", url: PL, confirm: true });
-  assert.deepStrictEqual([ids(), view.fetch_report.had], [[7, 8], 2]);
+  assert.deepStrictEqual([ids(), view.fetch_report.had], [["7", "8"], 2]);
 });
 
 gtest("a download moved in on its own is noted", async () => {
@@ -517,7 +517,7 @@ gtest("U2: a configuration document keeps the private mark and refuses one that 
 
 // ---- a re-upload: the gone row and a live row of the same recording ----
 
-const rowOf = (view, id) => view.tracks.find((r) => r.id === id);
+const rowOf = (view, id) => view.tracks.find((r) => r.id === String(id));
 /** `[have, file]` of the gone row 2 and of the new upload 9 */
 const pair = (view) => [2, 9].map((id) => [rowOf(view, id).have, rowOf(view, id).file]);
 /** Track 2 is deleted and the artist's new upload, 9, is in the playlist; one file in the collection.
@@ -545,7 +545,7 @@ gtest("U1: a re-uploaded track gets the file the gone row had matched by itself,
   soundcloud([1]);
   SC.one.set(9, apiTrack(9));
   const after = await core.refresh();
-  assert.deepStrictEqual([ids(), rowOf(after, 2).have, rowOf(after, 2).file], [[1, 2], true, f]);
+  assert.deepStrictEqual([ids(), rowOf(after, 2).have, rowOf(after, 2).file], [["1", "2"], true, f]);
 });
 
 gtest("U1: the re-upload uses a pin made by hand, and Forget or its Undo on the old row leaves it the file", async () => {
@@ -554,9 +554,9 @@ gtest("U1: the re-upload uses a pin made by hand, and Forget or its Undo on the 
   assert.deepStrictEqual([rowOf(view, 9).manual_match, rowOf(view, 2).pinned], [true, false]);
   assert.deepStrictEqual([core.STATE.assigned, core.STATE.by_hand], [{ 2: f }, { 2: true }], "pinned to one track");
   const forgot = await core.goneForget({ id: 2 });
-  assert.deepStrictEqual([ids(), rowOf(forgot, 9).file, rowOf(forgot, 9).manual_match, core.STATE.assigned], [[1, 9], f, true, { 2: f }]);
+  assert.deepStrictEqual([ids(), rowOf(forgot, 9).file, rowOf(forgot, 9).manual_match, core.STATE.assigned], [["1", "9"], f, true, { 2: f }]);
   const undone = await core.historyUndo({ refs: [forgot.undo_ref] });
-  assert.deepStrictEqual([undone.undo_report.errors, ids(), rowOf(undone, 9).file, rowOf(undone, 2).file], [[], [1, 2, 9], f, null]);
+  assert.deepStrictEqual([undone.undo_report.errors, ids(), rowOf(undone, 9).file, rowOf(undone, 2).file], [[], ["1", "2", "9"], f, null]);
   assert.deepStrictEqual([core.STATE.assigned, core.STATE.by_hand, rowOf(undone, 9).manual_match], [{ 2: f }, { 2: true }, true]);
   assert.ok(fs.existsSync(f));
 });
@@ -595,11 +595,11 @@ gtest("U1: a new download goes to the re-upload, also one the old track's Free D
       await reupload("again-inbox-" + dl, { file: "unrelated.wav" });
       core.STATE.inbox_dir = inbox;
       const file = wav(inbox, "Velour Static - Song 2.wav");
-      core.STATE.dl_origin = dl ? { [file]: { track: 2, at: Date.now() } } : {};
+      core.STATE.dl_origin = dl ? { [file]: { track: "2", at: Date.now() } } : {};
       const view = await core.buildView();
       assert.deepStrictEqual([rowOf(view, 2).in_inbox, rowOf(view, 9).in_inbox?.name], [null, "Velour Static - Song 2.wav"], String(dl));
       const r = await core.inboxView({ auto: false });
-      assert.deepStrictEqual(r.items.map((i) => i.id), [9], String(dl));
+      assert.deepStrictEqual(r.items.map((i) => i.id), ["9"], String(dl));
     }
   } finally { core.STATE.inbox_dir = was; core.STATE.dl_origin = {}; }
 });
@@ -628,9 +628,9 @@ gtest("U1: a download from the old row's Free DL goes to the re-upload, whatever
     const inbox = core.STATE.inbox_dir = folder("master-downloads");
     const file = wav(inbox, "master.wav");
     core.noteDownload(core.knownLink("2", gate), { file });
-    assert.strictEqual(core.STATE.dl_origin[file].track, 2);
+    assert.strictEqual(core.STATE.dl_origin[file].track, "2");
     const r = await core.inboxView({ auto: false });
-    assert.deepStrictEqual([r.items.map((i) => [i.id, i.from_dl]), r.unmatched], [[[9, true]], []]);
+    assert.deepStrictEqual([r.items.map((i) => [i.id, i.from_dl]), r.unmatched], [[["9", true]], []]);
     const moved = await core.inboxMove({ file: "master.wav", id: 9 });
     assert.strictEqual(rowOf(moved, 9).file, path.join(path.dirname(f), "master.wav"));
   } finally { core.STATE.inbox_dir = was; core.STATE.dl_origin = {}; }
@@ -723,7 +723,7 @@ gtest("U1: Forget on the old row keeps what the re-upload took over: the pin, No
     core.noteDownload(core.knownLink("2", gate), { file: wav(inbox, "master.wav") });
     await core.goneForget({ id: 2 });
     const r = await core.inboxView({ auto: false });
-    assert.deepStrictEqual(r.items.map((i) => [i.id, i.from_dl]), [[9, true]], "Free DL");
+    assert.deepStrictEqual(r.items.map((i) => [i.id, i.from_dl]), [["9", true]], "Free DL");
   } finally { core.STATE.inbox_dir = was; core.STATE.dl_origin = {}; }
 });
 
@@ -749,11 +749,14 @@ gtest("U1: a later change of the new upload's title does not take it apart from 
 gtest("U1: the link to the old upload is kept in a configuration document, and a broken one is refused", async () => {
   await reupload("link-document");
   const was = row(9).was;
-  assert.deepStrictEqual(was.map((w) => w.id), [2]);
+  assert.deepStrictEqual(was.map((w) => w.id), ["2"]);
   const at = lib().snap_at = 1000;
   await core.refresh();
   assert.deepStrictEqual([lib().snap_at, row(9).was], [at, was], "a read that changes nothing keeps the snapshot's time");
-  assert.deepStrictEqual(checkPlaylist(JSON.parse(JSON.stringify(lib().playlist)), "p").tracks.find((t) => t.id === 9).was, was);
+  // (as the document carries it: SoundCloud ids are numbers there; the state's text ids are written with trackOut)
+  const doc = JSON.parse(JSON.stringify(lib().playlist));
+  doc.tracks = doc.tracks.map(require("../dist/trackid").trackOut);
+  assert.deepStrictEqual(checkPlaylist(doc, "p").tracks.find((t) => t.id === "9").was, was);
   const pl = (x) => ({ title: "Warm up", url: PL, tracks: [{ id: 9, title: "T", user: "U", dur: 30, url: "", art: "", was: x }] });
   for (const bad of ["2", [null], [{ id: "2", at: 1, names: [] }], [{ id: 2, at: 1, names: [3] }], [{ id: 2, at: 1, names: [], free: "yes" }]])
     assert.throws(() => checkPlaylist(pl(bad), "p"), (e) => e.code === "config_invalid", JSON.stringify(bad));
@@ -791,7 +794,7 @@ gtest("U1: removing the new upload and its Undo bring back what it had taken ove
   lib().url = "https://soundcloud.com/velourstatic/likes";
   const url = "https://soundcloud.com/velourstatic/song-9";
   const out = await core.scSetInPlaylist("made-up-token", url, false);
-  assert.deepStrictEqual([ids(), core.STATE.assigned], [[1], {}]);
+  assert.deepStrictEqual([ids(), core.STATE.assigned], [["1"], {}]);
   const back = await core.scSetInPlaylist("made-up-token", url, true, false, { undo: out.sc_result.undo });
   assert.deepStrictEqual([rowOf(back, 9).file, core.STATE.assigned, core.STATE.by_hand], [f, { 2: f }, { 2: true }]);
 });

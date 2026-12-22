@@ -509,19 +509,19 @@ async function removalChecks({ port, view }) {
       const r = await post("/api/sc/remove", { url: A.permalink_url });
       assert.strictEqual(r.status, 200, JSON.stringify(r.body));
       release(); held = null;
-      assert.deepStrictEqual(await liked(), [902]);
+      assert.deepStrictEqual(await liked(), ["902"]);
       assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url })).status, 200);
       writes.length = 0;
     });
     await now("POST /api/sc/remove: the first unforced read of Your Likes after it no longer lists the track", async () => {
-      assert.deepStrictEqual(await liked(), [901, 902]);
+      assert.deepStrictEqual(await liked(), ["901", "902"]);
       const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" });
       assert.strictEqual(r.status, 200, JSON.stringify(r.body));
       assert.deepStrictEqual(writes, ["DELETE /users/7/track_likes/901"]);
-      assert.deepStrictEqual(await liked(), [902]);
+      assert.deepStrictEqual(await liked(), ["902"]);
       // Add puts it back, in the list too
       assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url })).status, 200);
-      assert.deepStrictEqual(await liked(), [901, 902]);
+      assert.deepStrictEqual(await liked(), ["901", "902"]);
     });
     await now("POST /api/sc/remove: meant for a playlist that is no longer the active one, nothing is written", async () => {
       writes.length = 0;
@@ -531,7 +531,7 @@ async function removalChecks({ port, view }) {
       assert.strictEqual(sw.body.active, "other");
       assert.deepStrictEqual([r.status, r.body.code], [500, "library_changed"], JSON.stringify(r.body));
       assert.deepStrictEqual(writes, []);
-      assert.deepStrictEqual(core.STATE.libraries.map((l) => l.playlist.tracks.map((t) => t.id)), [[901, 902], [901]]);
+      assert.deepStrictEqual(core.STATE.libraries.map((l) => l.playlist.tracks.map((t) => t.id)), [["901", "902"], ["901"]]);
     });
     await now("POST /api/sc/remove: meant for a link the playlist no longer has, nothing is written", async () => {
       writes.length = 0;
@@ -554,7 +554,7 @@ async function removalChecks({ port, view }) {
       const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes", playing: A.permalink_url });
       assert.deepStrictEqual([r.status, r.body.code], [500, "track_changed"], JSON.stringify(r.body));
       assert.deepStrictEqual(writes, []);
-      assert.ok(lib0().playlist.tracks.some((t) => t.id === 901));
+      assert.ok(lib0().playlist.tracks.some((t) => t.id === "901"));
     });
     await now("POST /api/sc/remove with playing: nothing playing now, nothing is written", async () => {
       writes.length = 0;
@@ -598,12 +598,12 @@ async function removalChecks({ port, view }) {
       writes.length = 0;
       await post("/api/library", { op: "select", id: "other" });
       const lib = core.activeLib();
-      if (!lib.playlist.tracks.some((t) => t.id === 901)) lib.playlist.tracks.unshift(core.trackFromApi(A, 0));   // its snapshot still has A
+      if (!lib.playlist.tracks.some((t) => t.id === "901")) lib.playlist.tracks.unshift(core.trackFromApi(A, 0));   // its snapshot still has A
       const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "other", link: lib.url });
       assert.strictEqual(r.status, 200, JSON.stringify(r.body));
       assert.deepStrictEqual(writes, []);
       assert.strictEqual(r.body.sc_result.unchanged, true);
-      assert.ok(!lib.playlist.tracks.some((t) => t.id === 901), "the snapshot follows the account");
+      assert.ok(!lib.playlist.tracks.some((t) => t.id === "901"), "the snapshot follows the account");
       await post("/api/library", { op: "select", id: "likes" });
     });
     await now("POST /api/sc/remove: a track not in the likes writes nothing and answers unchanged", async () => {
@@ -618,7 +618,7 @@ async function removalChecks({ port, view }) {
     await now("POST /api/sc/add and remove: a likes list changed on SoundCloud itself since it was read, the write goes", async () => {
       const rows = () => [A, B].map((t) => core.trackFromApi(t, 0));
       try {
-        assert.ok((await liked()).includes(901), "the cache does not list A, so this test proves nothing");
+        assert.ok((await liked()).includes("901"), "the cache does not list A, so this test proves nothing");
         likeIds = [902];   // unliked on SoundCloud
         writes.length = 0;
         assert.strictEqual((await post("/api/sc/add", { url: A.permalink_url, lib: "likes" })).status, 200);
@@ -645,7 +645,7 @@ async function removalChecks({ port, view }) {
         assert.strictEqual(r.status, 200, JSON.stringify(r.body));
         assert.deepStrictEqual(writes, []);
         assert.deepStrictEqual([r.body.sc_result.unchanged, r.body.sc_result.undo], [true, undefined]);
-        assert.deepStrictEqual(lib0().playlist.tracks.map((t) => t.id), [902]);
+        assert.deepStrictEqual(lib0().playlist.tracks.map((t) => t.id), ["902"]);
       } finally {
         likeIds = [901, 902];
         await post("/api/sc/likes", { force: true });
@@ -685,13 +685,13 @@ async function removalChecks({ port, view }) {
         likeIds = [902, 901];
         lib0().playlist.tracks = rows([B, A]);
         await add({});
-        assert.deepStrictEqual(local(), [[902, 1000], [901, 1000]]);
+        assert.deepStrictEqual(local(), [["902", 1000], ["901", 1000]]);
         // liked again on SoundCloud before the Undo, behind a newer like: the row goes back there, not on top
         const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "likes" });
         likeIds = [902, 901];
         await post("/api/sc/likes", { force: true });
         await add({ undo: r.body.sc_result.undo });
-        assert.deepStrictEqual(local(), [[902, 1000], [901, 1000]]);
+        assert.deepStrictEqual(local(), [["902", 1000], ["901", 1000]]);
       } finally {
         likeIds = [901, 902];
         await post("/api/sc/likes", { force: true });
@@ -713,7 +713,7 @@ async function removalChecks({ port, view }) {
     });
     await now("POST /api/sc/add with undo: sent again while the likes are being read, the track keeps its added time", async () => {
       const rows = () => [A, B].map((t) => core.trackFromApi(t, 0));
-      const added = () => lib0().playlist.tracks.find((t) => t.id === 901).added;
+      const added = () => lib0().playlist.tracks.find((t) => t.id === "901").added;
       let release = null, reading = null;
       try {
         lib0().playlist.tracks = rows();
@@ -814,7 +814,7 @@ async function removalChecks({ port, view }) {
       assert.strictEqual(a.status, 200, JSON.stringify(a.body));
       assert.deepStrictEqual(plBodies, [[900, 902], [900, 901, 902]]);
       assert.deepStrictEqual(writes, ["PUT /playlists/55", "PUT /playlists/55"]);
-      assert.deepStrictEqual(core.activeLib().playlist.tracks.map((t) => t.id), [900, 901, 902]);
+      assert.deepStrictEqual(core.activeLib().playlist.tracks.map((t) => t.id), ["900", "901", "902"]);
       // a removal of a track SoundCloud's list does not have: no PUT, unchanged, no place
       const u = await post("/api/sc/remove", { url: D.permalink_url, lib: "warmup", link: PL });
       assert.strictEqual(u.status, 200, JSON.stringify(u.body));
@@ -830,7 +830,7 @@ async function removalChecks({ port, view }) {
         const r = await post("/api/sc/remove", { url: A.permalink_url, lib: "warmup", link: PL, playing: A.permalink_url });
         assert.deepStrictEqual([r.status, r.body.code], [500, "track_changed"], JSON.stringify(r.body));
         assert.strictEqual(plBodies.length, 2, "a PUT was sent");
-        assert.deepStrictEqual(core.activeLib().playlist.tracks.map((t) => t.id), [900, 901, 902]);
+        assert.deepStrictEqual(core.activeLib().playlist.tracks.map((t) => t.id), ["900", "901", "902"]);
       } finally { onPlRead = null; }
       // still A after the read: it goes
       view.playing(playingA);
@@ -847,13 +847,13 @@ async function removalChecks({ port, view }) {
       for (const [f, hz] of [[file, 440], [other, 550]])
         execFileSync(core.FFMPEG, ["-nostdin", "-v", "error", "-f", "lavfi", "-i", `sine=f=${hz}:d=2`, f]);
       const S = core.STATE, roots = S.collection.roots, libraries = S.libraries, lib = core.activeLib();
-      const mark = lib.seen_mark, added = lib.playlist.tracks.find((t) => t.id === 901).added;
-      const rowOf = (v) => v.tracks.find((r) => r.id === 901);
+      const mark = lib.seen_mark, added = lib.playlist.tracks.find((t) => t.id === "901").added;
+      const rowOf = (v) => v.tracks.find((r) => r.id === "901");
       try {
         S.collection.roots = [{ id: "r1", path: dir }];
         S.libraries = [lib];
         lib.seen_mark = 5000;
-        lib.playlist.tracks.find((t) => t.id === 901).added = 1000;
+        lib.playlist.tracks.find((t) => t.id === "901").added = 1000;
         S.assigned["901"] = file; S.by_hand["901"] = 1; S.rejected["901"] = [other];
         const before = rowOf((await post("/api/rescan")).body);
         assert.deepStrictEqual([before.file, before.is_new, before.manual_match], [file, false, true], JSON.stringify(before));
@@ -887,7 +887,7 @@ async function removalChecks({ port, view }) {
           playlist: { title: "Second", url: "", tracks: [core.trackFromApi(D, 0)] } }];
         const moved = await remove();
         await post("/api/library", { op: "select", id: "second" });
-        assert.strictEqual((await post("/api/assign", { id: 903, file })).status, 200);
+        assert.strictEqual((await post("/api/assign", { id: "903", file })).status, 200);
         await post("/api/library", { op: "select", id: "warmup" });
         const shared = await add(moved.at, moved.undo);
         assert.deepStrictEqual(Object.keys(S.assigned).filter((k) => S.assigned[k] === file), ["903"]);
@@ -895,7 +895,7 @@ async function removalChecks({ port, view }) {
         assert.deepStrictEqual([shared.manual_match, shared.rejected_files], [false, [other]], JSON.stringify(shared));
       } finally {
         S.collection.roots = roots; S.libraries = libraries; lib.seen_mark = mark;
-        const t = lib.playlist.tracks.find((x) => x.id === 901);
+        const t = lib.playlist.tracks.find((x) => x.id === "901");
         if (t) t.added = added;
         for (const m of ["assigned", "by_hand", "rejected", "match_ok", "overrides"]) for (const k of ["901", "903"]) delete S[m][k];
         delete S.history["t:903"];
@@ -916,7 +916,7 @@ async function removalChecks({ port, view }) {
           assert.deepStrictEqual([r.status, r.body.code], [500, "track_changed"], id + " " + JSON.stringify(r.body));
           assert.strictEqual(waited, 1, id);
           assert.deepStrictEqual(writes, [], id);
-          assert.ok(core.activeLib().playlist.tracks.some((t) => t.id === 901), id);
+          assert.ok(core.activeLib().playlist.tracks.some((t) => t.id === "901"), id);
         } finally { onWriteWait = null; view.playing(async () => null); }
       }
       await post("/api/library", { op: "select", id: "warmup" });
@@ -952,7 +952,7 @@ async function removalChecks({ port, view }) {
       assert.strictEqual(a.status, 200, JSON.stringify(a.body));
       assert.strictEqual(plBodies.length, n, "a PUT was sent");
       assert.strictEqual(a.body.sc_result.unchanged, true);
-      assert.deepStrictEqual(core.activeLib().playlist.tracks.map((t) => t.id), [900, 902, 901]);
+      assert.deepStrictEqual(core.activeLib().playlist.tracks.map((t) => t.id), ["900", "902", "901"]);
       plIds = [900, 901, 902];   // as the next checks expect
       const lib = core.activeLib(); lib.playlist.tracks = [C, A, B].map((t) => core.trackFromApi(t, 0));
     });
@@ -969,12 +969,12 @@ async function removalChecks({ port, view }) {
         // 950 is on SoundCloud only: DJ HQ's list lacks it
         plIds = [900, 950, 901, 902]; lib.playlist.tracks = rows([C, A, B]);
         await undo();
-        assert.deepStrictEqual(ids(), [900, 901, 902]);
+        assert.deepStrictEqual(ids(), ["900", "901", "902"]);
         assert.deepStrictEqual(plIds, [900, 950, 901, 902]);
         // neither neighbour before it is local: it goes before the one after it
         plIds = [950, 901, 902]; lib.playlist.tracks = rows([A, B]);
         await undo();
-        assert.deepStrictEqual(ids(), [901, 902]);
+        assert.deepStrictEqual(ids(), ["901", "902"]);
       } finally { plIds = [900, 901, 902]; lib.playlist.tracks = rows([C, A, B]); }
     });
     await now("POST /api/sc/add with like: a track already in the playlist but newly liked is no unchanged", async () => {
@@ -994,7 +994,7 @@ async function removalChecks({ port, view }) {
       assert.strictEqual(s.now.in_playlist, false);
       view.playing(async () => ({ url: A.permalink_url, title: "first", artist: "velourstatic", playing: true, at: 0, of: 0, repaired: true }));
       const s2 = await status();
-      assert.strictEqual(s2.now.track && s2.now.track.id, 901, JSON.stringify(s2.now));
+      assert.strictEqual(s2.now.track && s2.now.track.id, "901", JSON.stringify(s2.now));
       assert.strictEqual(s2.now.in_playlist, true);
     });
   } finally { global.fetch = realFetch; view.playing(async () => null); }
@@ -1077,14 +1077,14 @@ async function playerChecks({ port, status, signedInPage, view }) {
       assert.strictEqual(asked.four, 1, "a failed lookup was tried again at once");
       await sleep(3100);
       const s = await status();
-      assert.strictEqual(s.now.track && s.now.track.id, 603, JSON.stringify(s.now));
+      assert.strictEqual(s.now.track && s.now.track.id, "603", JSON.stringify(s.now));
       // a slow one: the answer does not wait for it, and the next poll has the track without asking again
       slow.set("five", 1600);
       view.playing(playing("five"));
       const s1 = await status();
       assert.deepStrictEqual([s1.now.url, s1.now.track], [link("five"), null], JSON.stringify(s1.now));
       const s2 = await status();
-      assert.strictEqual(s2.now.track && s2.now.track.id, 604, JSON.stringify(s2.now));
+      assert.strictEqual(s2.now.track && s2.now.track.id, "604", JSON.stringify(s2.now));
       assert.strictEqual(asked.five, 1);
     });
     await now("POST /api/sc/status: a session read begun before Sign out gives no later poll an account", async () => {
