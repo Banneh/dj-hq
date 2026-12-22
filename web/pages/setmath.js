@@ -8,7 +8,9 @@
 /** the weights of a match */
 const SB_W = { key: .45, bpm: .35, energy: .2 };
 /** how well a key follows a key */
-const SB_KEY = { same: 1, near: .9, mode: .9, boost: .7, far: .25 };
+const SB_KEY = { same: 1, near: .9, mode: .9, boost: .7, diag: .6, far: .25 };
+/** the traffic light of a key change: green fits, yellow is a joker (it can work, on purpose), red does not fit */
+const SB_KEY_LIGHT = { same: 'fit', near: 'fit', mode: 'fit', boost: 'joker', diag: 'joker', far: 'far' };
 /** a tempo difference in percent: `atGood` is the score at `good`, 0 at `zero` */
 const SB_BPM = { good: 6, atGood: .8, zero: 16 };
 /** an energy difference: 1 up to `flat`, 0 at `zero` */
@@ -52,6 +54,7 @@ function sbKeyRel(a, b) {
     else if (step === 1 || step === 11) kind = 'near';
     else if (step === 2 || step === 7) kind = 'boost';
   } else if (step === 0) kind = 'mode';
+  else if ((x.l === 'A' && step === 1) || (x.l === 'B' && step === 11)) kind = 'diag';   // 8A to 9B, 8B to 7A
   return { kind, step, score: SB_KEY[kind] };
 }
 /** from tempo a to tempo b, b taken at its own, double or half tempo, whichever is nearest */
@@ -102,9 +105,12 @@ function sbRanks(values) {
   }
   return out;
 }
-/** energy 1 to 10 of each of `items` ({path, rms, bass}), ranked among them: the lowest is 1, the highest 10 */
+/** energy 1 to 10 of each of `items`: the number the server heard (`e`, src/energy.ts, one scale for every track),
+ *  rounded; items with only {rms, bass} (a loudness of before) are ranked among themselves, the lowest 1, the highest 10 */
 function sbEnergyScale(items) {
-  const known = items.filter(x => x && Number.isFinite(x.rms) && Number.isFinite(x.bass)), out = {};
+  const out = {};
+  for (const x of items) if (x && Number.isFinite(x.e)) out[x.path] = Math.max(1, Math.min(10, Math.round(x.e)));
+  const known = items.filter(x => x && !Number.isFinite(x.e) && Number.isFinite(x.rms) && Number.isFinite(x.bass));
   if (!known.length) return out;
   const rms = sbRanks(known.map(x => x.rms)), bass = sbRanks(known.map(x => x.bass));
   // (rounded, so that equal mixes of ranks are equal numbers)
@@ -112,6 +118,12 @@ function sbEnergyScale(items) {
   const lo = Math.min(...rank), hi = Math.max(...rank);
   known.forEach((x, i) => { out[x.path] = hi > lo ? Math.round(1 + 9 * (rank[i] - lo) / (hi - lo)) : 5; });
   return out;
+}
+
+/** the energy (1 to 10) of the part of a track that plays at `ms`: `parts` is {step, e} of the server; null without */
+function sbEnergyAt(parts, ms) {
+  if (!parts || !Array.isArray(parts.e) || !parts.e.length || !(parts.step > 0) || !Number.isFinite(ms)) return null;
+  return parts.e[Math.max(0, Math.min(parts.e.length - 1, Math.floor(ms / parts.step)))];
 }
 
 // ---------------- the grid ----------------

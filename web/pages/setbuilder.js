@@ -24,6 +24,7 @@ const SB = {
   slot: '',            // the chosen slot
   lim: null,           // how many rows the Bank and Add tracks lists draw, past SB_ROWS (sbLim): { bank, add }
   hintEn: 'all',       // the hints' energy filter: 'all' | 'up' | 'same' | 'down' (sbHintEnergy), kept from slot to slot
+  hintKey: null,       // the hints' key filter: 'fit' | 'joker' | 'all' (sbHintKey); null: the preference setBuilderHintKey
   hintSel: '',         // the hint for it heard last (Listen together, the keys sb.hintPrev / sb.hintNext); marked in the list
   tab: 'bank',         // the Bank column: 'bank' | 'add'
   leftTab: null,       // the left column's tab where Hints, Bank and Add tracks share it: 'hints' | 'bank' | 'add'; null: Hints once a slot is chosen
@@ -664,7 +665,7 @@ const sbSigned = v => (v > 0 ? '+' : '') + I18N.num(v);
  *  candidate follows the neighbour, which decides whether a tempo match is the candidate's half or double */
 function sbWhyHtml(fit, after) {
   const out = [];
-  if (fit.key) out.push(tag(t('setbuilder.hints.key.' + fit.key.kind, { n: fit.key.step }), ['same', 'near', 'mode'].includes(fit.key.kind) ? 'ok' : fit.key.kind === 'far' ? 'warn' : ''));
+  if (fit.key) out.push(tag(t('setbuilder.hints.key.' + fit.key.kind, { n: fit.key.step }), { fit: 'ok', joker: 'warn', far: 'bad' }[SB_KEY_LIGHT[fit.key.kind]]));
   if (fit.bpm) {
     const pct = sbSigned(Math.round(fit.bpm.pct * 10) / 10), half = fit.bpm.mult === (after ? 2 : .5);
     out.push(tag(t(fit.bpm.mult === 1 ? 'setbuilder.hints.bpm' : half ? 'setbuilder.hints.bpmHalf' : 'setbuilder.hints.bpmDouble', { pct }),
@@ -694,20 +695,46 @@ function sbHintList() {
   const list = set.bank.filter(p => !here.has(p) && sbFile(p)).map(p => sbTrack(p, scale));
   const all = sbRank(list, prev, next);
   if (!all.length) return { why: 'setbuilder.hints.none' };
-  const en = all.map(sbHintEnergy), counts = { all: all.length };
-  for (const [k, v] of Object.entries(SB_HINT_EN)) counts[k] = en.filter(e => e === v).length;
-  const want = SB_HINT_EN[SB.hintEn];
-  const ranked = (want === undefined ? all : all.filter((_, j) => en[j] === want)).slice(0, SB_ROWS);
-  return ranked.length ? { set, slot, prev, next, ranked, counts } : { why: 'setbuilder.hints.noneFilter', counts };
+  // each filter's counts are of what the other one lets through
+  const en = all.map(sbHintEnergy), key = all.map(sbHintKey), want = SB_HINT_EN[SB.hintEn];
+  const enOk = j => want === undefined || en[j] === want, keyOk = (j, v) => v === 'all' || SB_HINT_KEY[v].includes(key[j]);
+  const counts = { all: 0 }, kcounts = {};
+  all.forEach((_, j) => { if (keyOk(j, sbKeyF())) counts.all++; });
+  for (const [k, v] of Object.entries(SB_HINT_EN)) counts[k] = all.filter((_, j) => keyOk(j, sbKeyF()) && en[j] === v).length;
+  for (const k of ['fit', 'joker', 'all']) kcounts[k] = all.filter((_, j) => enOk(j) && keyOk(j, k)).length;
+  const ranked = all.filter((_, j) => enOk(j) && keyOk(j, sbKeyF())).slice(0, SB_ROWS);
+  return ranked.length ? { set, slot, prev, next, ranked, counts, kcounts } : { why: 'setbuilder.hints.noneFilter', counts, kcounts };
 }
-/** the hints' energy filter above their list: All, Higher, Same, Lower, each with how many it lets through; none while
- *  there is nothing to filter */
+/** the key filters: which traffic lights each lets through */
+const SB_HINT_KEY = { fit: ['fit'], joker: ['fit', 'joker'] };
+/** the key filter in use: the one chosen, else the one kept from before, else Any */
+const sbKeyF = () => SB.hintKey || (['fit', 'joker', 'all'].includes(PREFS.setBuilderHintKey) ? PREFS.setBuilderHintKey : 'all');
+/** a hint's traffic light against its neighbours: the worse of the two key changes (into it, out of it); 'none'
+ *  when no key is known, which only All lets through */
+function sbHintKey(x) {
+  const lights = [x.prev && x.prev.key, x.next && x.next.key].filter(Boolean).map(k => SB_KEY_LIGHT[k.kind]);
+  return !lights.length ? 'none' : lights.includes('far') ? 'far' : lights.includes('joker') ? 'joker' : 'fit';
+}
+/** the hints' filters above their list, each choice with how many it lets through: the energy (All, Higher, Same,
+ *  Lower) and the key (Matching, With jokers, Any); none while there is nothing to filter */
 function sbHintFilterHtml() {
   const h = sbHintList();
   if (!h.counts) return '';
-  const b = (v, label) => `<button type="button" data-sbk="hen:${v}" class="${SB.hintEn === v ? 'on' : ''}" aria-pressed="${SB.hintEn === v}" onclick="sbHintEn('${v}')">${esc(label)}<span class="tnum faint">${I18N.num(h.counts[v])}</span></button>`;
-  return `<div class="sbl-filter" title="${esc(t('setbuilder.hints.fTip'))}"><span class="sbl-filter-l">${esc(t('setbuilder.hints.fEnergy'))}</span>
-    <div class="seg" role="group" aria-label="${esc(t('setbuilder.hints.fEnergy'))}">${b('all', t('setbuilder.hints.fAll'))}${b('up', t('setbuilder.hints.fUp'))}${b('same', t('setbuilder.hints.fSame'))}${b('down', t('setbuilder.hints.fDown'))}</div></div>`;
+  const b = (kind, v, label, n, on) => `<button type="button" data-sbk="${kind}:${v}" class="${on ? 'on' : ''}" aria-pressed="${on}" onclick="${kind === 'hen' ? 'sbHintEn' : 'sbHintKeyF'}('${v}')">${esc(label)}<span class="tnum faint">${I18N.num(n)}</span></button>`;
+  const row = (tip, label, btns) => `<div class="sbl-filter" title="${esc(tip)}"><span class="sbl-filter-l">${esc(label)}</span><div class="seg" role="group" aria-label="${esc(label)}">${btns}</div></div>`;
+  const en = [['all', t('setbuilder.hints.fAll')], ['up', t('setbuilder.hints.fUp')], ['same', t('setbuilder.hints.fSame')], ['down', t('setbuilder.hints.fDown')]]
+    .map(([v, label]) => b('hen', v, label, h.counts[v], SB.hintEn === v)).join('');
+  const key = [['fit', t('setbuilder.hints.kFit')], ['joker', t('setbuilder.hints.kJoker')], ['all', t('setbuilder.hints.kAll')]]
+    .map(([v, label]) => b('hkey', v, label, h.kcounts[v], sbKeyF() === v)).join('');
+  return `<div class="sbl-filters">${row(t('setbuilder.hints.fTip'), t('setbuilder.hints.fEnergy'), en)}${row(t('setbuilder.hints.kTip'), t('setbuilder.hints.kKey'), key)}</div>`;
+}
+/** another key filter: the hints are drawn again from the top */
+function sbHintKeyF(v) {
+  if (!(v === 'all' || v in SB_HINT_KEY) || sbKeyF() === v) return;
+  SB.hintKey = v;
+  setPref('setBuilderHintKey', v);
+  SB.scroll.hints = 0;
+  sbPaint(['hints']);
 }
 /** another energy filter: the hints are drawn again from the top */
 function sbHintEn(v) {

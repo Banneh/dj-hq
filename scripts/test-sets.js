@@ -443,7 +443,8 @@ test("every key relation, from one Camelot key to another", () => {
   const table = [
     ["8A", "8A", "same", 0, 1], ["8A", "9A", "near", 1, .9], ["8A", "7A", "near", 11, .9], ["12A", "1A", "near", 1, .9],
     ["1A", "12A", "near", 11, .9], ["8A", "10A", "boost", 2, .7], ["8A", "3A", "boost", 7, .7], ["8B", "8A", "mode", 0, .9],
-    ["8A", "8B", "mode", 0, .9], ["8A", "9B", "far", 1, .25], ["8A", "11A", "far", 3, .25], ["8A", "6A", "far", 10, .25],
+    ["8A", "8B", "mode", 0, .9], ["8A", "9B", "diag", 1, .6], ["8B", "7A", "diag", 11, .6], ["8A", "7B", "far", 11, .25], ["8B", "9A", "far", 1, .25],
+    ["8A", "11A", "far", 3, .25], ["8A", "6A", "far", 10, .25],
     ["08a", "8A", "same", 0, 1],
   ];
   for (const [a, b, kind, step, score] of table) {
@@ -873,6 +874,34 @@ audioTest("loudness: a copy 12 dB quieter is 12 dB below, overall and in the bas
   assert.deepStrictEqual(loudness(Buffer.alloc(16000), 8000), { rms: -120, bass: -120 });
 });
 
+audioTest("energy as heard: a trim changes nothing, a dense bright groove is above a lone kick and a steady tone, and each part has its own", async () => {
+  const { energyOf, ENERGY_SR } = require("../dist/energy");
+  const pcm = (expr, secs, gain = 0) => core.runRaw(["-v", "error", "-nostdin", "-f", "lavfi", "-i", `aevalsrc='${expr}':s=${ENERGY_SR}:d=${secs}`,
+    ...(gain ? ["-af", `volume=${gain}dB`] : []), "-ac", "1", "-ar", String(ENERGY_SR), "-f", "s16le", "-"], 60000);
+  const kick = "0.6*sin(2*PI*55*t)*exp(-12*mod(t\\,0.4688))";
+  const groove = "0.8*sin(2*PI*55*t)*exp(-12*mod(t\\,0.4688))+0.25*(random(0)*2-1)*exp(-40*mod(t+0.234\\,0.2344))+0.15*sin(2*PI*1760*t)*lt(mod(t\\,0.117)\\,0.03)";
+  const [tone, k, g, gQuiet] = await Promise.all([pcm("0.5*sin(2*PI*220*t)", 40), pcm(kick, 40), pcm(groove, 40), pcm(groove, 40, -12)]);
+  const e = (raw) => energyOf(raw);
+  const [et, ek, eg, eq] = [tone, k, g, gQuiet].map(e);
+  assert.ok(eg.e > ek.e && ek.e > et.e, JSON.stringify([et.e, ek.e, eg.e]));
+  assert.ok(Math.abs(eq.e - eg.e) <= .2, `12 dB quieter: the same energy (${eq.e}, ${eg.e})`);
+  assert.ok(eq.parts.e.every((x, i) => Math.abs(x - eg.parts.e[i]) <= 1), "and the same parts");
+  // an intro of a lone kick, then the groove: the parts say so, and the track's number is the groove's
+  const both = energyOf(Buffer.concat([k.subarray(0, 20 * ENERGY_SR * 2), g]));
+  assert.strictEqual(both.parts.step, 4000);
+  assert.ok(both.parts.e[0] < both.parts.e[both.parts.e.length - 2], both.parts.e.join(","));
+  assert.ok(both.e > ek.e + 1, `${both.e} against the kick's ${ek.e}`);
+  assert.deepStrictEqual(energyOf(Buffer.alloc(ENERGY_SR * 2 * 10)), { e: null, parts: { step: 4000, e: [] } }, "silence");
+});
+
+test("the energy of the part at a time, from the server's parts", () => {
+  const parts = { step: 4000, e: [3, 5, 8] };
+  assert.deepStrictEqual([0, 3999, 4000, 9000, 60000, -5].map((ms) => M.sbEnergyAt(parts, ms)), [3, 3, 5, 8, 8, 3]);
+  assert.strictEqual(M.sbEnergyAt(null, 0), null);
+  assert.strictEqual(M.sbEnergyAt({ step: 4000, e: [] }, 0), null);
+  assert.deepStrictEqual(copy(M.sbEnergyScale([{ path: "a", e: 6.6, parts }, { path: "b", e: 0.2 }, { path: "c", e: 12 }])), { a: 7, b: 1, c: 10 }, "one fixed scale");
+});
+
 // ---------------- what the page reads: src/setbuilder.ts ----------------
 
 audioTest("energy: one file measured per call, kept in set-energy.json, an unreadable one not tried again", async () => {
@@ -882,7 +911,7 @@ audioTest("energy: one file measured per call, kept in set-energy.json, an unrea
   const ask = () => setbuilder.energy({ paths });
   let r = await ask();
   assert.deepStrictEqual([r.left, r.energy[outside], r.energy[w.file("missing.wav")], Object.keys(r.energy).length], [2, null, null, 3]);
-  assert.ok(r.energy[a].rms < 0 && r.energy[a].bass < 0);
+  assert.ok(r.energy[a].e >= 1 && r.energy[a].e <= 10 && r.energy[a].parts.step === 4000 && r.energy[a].parts.e.length > 0, JSON.stringify(r.energy[a]));
   r = await ask();
   assert.strictEqual(r.left, 1);
   r = await ask();
@@ -4007,6 +4036,31 @@ test("page A13: the set's time runs from saved transitions; an alternative used 
   const rows = txt.slice(4).filter(Boolean).map((l) => l.split("\t"));
   assert.deepStrictEqual(rows.map((r) => [r[0], r[1], r[11]]), [["1", "setbuilder.txt.main", a], ["2", "setbuilder.txt.main", b], ["2", "setbuilder.txt.alt", c]]);
   assert.ok(rows[0][8] && rows[0][9], "the saved transition's out and in on the main track it leaves");
+});
+
+test("page A14: the key filter lets through Matching (green), + Jokers (yellow too) or Any, each count under the energy filter", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c", "d", "e", "f", "g"] });
+  // slot 1 holds a (8A); the hints for slot 2: b 8A, c 9A (green), d 10A (boost), e 9B (diagonal), f 2A and g 3B (red)
+  const keys = { b: "8A", c: "9A", d: "10A", e: "9B", f: "2A", g: "3B" };
+  p.run(`for (const [p, f] of SB.files) { const n = p.split("/").pop()[0]; if (${JSON.stringify(keys)}[n]) f.key = ${JSON.stringify(keys)}[n]; } sbPaint();`);
+  const h = () => p.run("sbHintList()");
+  const name = (x) => x.track.path.split("/").pop()[0];
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(h().kcounts)), { fit: 2, joker: 4, all: 6 });
+  await act(p, "sbHintKeyF('fit')");
+  assert.deepStrictEqual(h().ranked.map(name).sort(), ["b", "c"]);
+  assert.strictEqual(p.by("hkey:fit").attrs["aria-pressed"], "true");
+  assert.strictEqual(p.ctx.PREFS.setBuilderHintKey, "fit", "kept for next time");
+  await act(p, "sbHintKeyF('joker')");
+  assert.deepStrictEqual(h().ranked.map(name).sort(), ["b", "c", "d", "e"]);
+  assert.deepStrictEqual(h().ranked.map((x) => p.ctx.sbHintKey(x)).sort(), ["fit", "fit", "joker", "joker"]);
+  await act(p, "sbHintKeyF('all')");
+  assert.strictEqual(h().ranked.length, 6);
+  // with an energy filter on, the key counts are of what it lets through, and the energy counts of what the key filter does
+  p.run(`SB.energy = Object.fromEntries([...SB.files.keys()].map((path) => [path, { e: ["/a.wav", "/b.wav", "/c.wav"].some((n) => path.endsWith(n)) ? 5 : 8, parts: { step: 4000, e: [5] } }])); SB.checked = new Set(SB.files.keys()); sbPaint();`);
+  await act(p, "sbHintEn('same')");
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(h().kcounts)), { fit: 2, joker: 2, all: 2 });
+  await act(p, "sbHintKeyF('joker')");
+  assert.deepStrictEqual([h().counts.up, h().counts.same], [2, 2]);
 });
 
 /** the key pressed in the tempo field, through the handler its markup names; whether the field's own action was stopped */

@@ -1285,8 +1285,16 @@ const sbPct = v => { const x = Math.round(v * 10) / 10; return (x > 0 ? '+' : ''
 const sbBarText = (grid, ms) => sbHasGrid(grid) ? ', ' + t('setbuilder.mix.bar', { n: Math.round((sbBeatPos(grid.beats, ms) - grid.first) / 4) + 1 }) : '';
 /** what a deck's line says of its track: the tempo it plays at and its change (the whole sentence in the tooltip), a mark when
  *  the change is large, and the key */
+/** the energy of the part a deck leaves (A, at the exit) or comes in at (B, at the entry), with the track's own in the tooltip */
+function sbDeckEnergyHtml(d, dk) {
+  const m = SB.energy[dk.path], side = dk === d.a ? 'a' : 'b', at = m ? sbEnergyAt(m.parts, side === 'a' ? d.out : d.inn) : null;
+  if (at == null) return '';
+  const whole = Number.isFinite(m.e) ? Math.round(m.e) : null;
+  const tip = t(side === 'a' ? 'setbuilder.deck.energyOut' : 'setbuilder.deck.energyIn', { n: at }) + (whole != null ? ' · ' + t('setbuilder.deck.energyWhole', { n: whole }) : '');
+  return `<span class="sbl-dkf sbl-dk-en tnum" title="${esc(tip)}" aria-label="${esc(tip)}">${esc(t('setbuilder.track.energy', { n: at }))}</span>`;
+}
 function sbDeckFactsHtml(d, dk, tr) {
-  const key = tr.shown ? `<span class="sbl-key">${kShow(tr.shown)}</span>` : '';
+  const key = (tr.shown ? `<span class="sbl-key">${kShow(tr.shown)}</span>` : '') + sbDeckEnergyHtml(d, dk);
   const tempo = sbTempoOf(d, dk), g = dk.mix.grid;
   if (!tempo) {
     const bpm = sbFile(dk.path)?.bpm;

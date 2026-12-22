@@ -82,7 +82,8 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   of the main tracks (`applySetOp`; a set without `bpm` reads as `null`); no Undo.
 - **`/api/sets/library`**, **`/api/sets/energy`**, **`/api/sets/mix`** (`src/setbuilder.ts`) are `direct` reads. `/api/sets/mix` builds a guessed grid from `core.peaks`'s `guess` (as found), not its `auto` (at the whole BPM under "round the tempo", which the Keys page draws and saves); the whole BPM rides along as `grid.round` for the text only. `/api/peaks` leaves `guess` out.
   `library` is `keysList` with `bpm` (the grid set by hand, else rekordbox's), or `{lib}` for one playlist's `{files, away}` (`away`: its tracks with no file);
-  `energy` measures at most one file per call and answers `left` (a file a run holds is measured once the run has let go, `core.readWhenFree`); `mix` is one track of a transition (`{path, round?}`: with
+  `energy` measures at most one file per call (`energy.energyOf` at 22 050 Hz mono: `{e, parts: {step, e}}`, kept in
+  `set-energy.json` with `v: 2`; a record of before, without `v`, is measured again) and answers `left` (a file a run holds is measured once the run has let go, `core.readWhenFree`); `mix` is one track of a transition (`{path, round?}`: with
   `round` true or false a guessed grid is rounded or exact whatever the setting says), with `groove`
   (ms, the first 16-bar phrase heard in full, `mixpoints.grooveBar`, or null). Each path is
   checked like `trackOf` (inside a collection folder, an existing file).

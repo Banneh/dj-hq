@@ -8,7 +8,8 @@ import * as core from "./core";
 import * as rekordbox from "./rekordbox";
 import * as rblibrary from "./rblibrary";
 import { beatLevels } from "./cuesuggest";
-import { beatsOf, BeatGrid, firstKick, grooveBar, loudness, MixPoint, phrasePoints } from "./mixpoints";
+import { beatsOf, BeatGrid, firstKick, grooveBar, MixPoint, phrasePoints } from "./mixpoints";
+import { energyOf, ENERGY_SR, EnergyResult } from "./energy";
 import type { SetRec } from "./sets";
 
 const gridsByHand = (): Record<string, { bpm: number; ms: number }> => (core.STATE as any).grids || {};
@@ -34,8 +35,11 @@ export async function playlistFiles(data: any): Promise<{ files: string[]; away:
 
 // ---------------- energy ----------------
 
-export interface Loudness { rms: number; bass: number; }
-type EnergyMap = Record<string, { size: number; mtime: number; rms: number; bass: number }>;
+/** a track's energy as the page gets it (energy.ts): the track's, 1 to 10, and each part's */
+export type Loudness = EnergyResult;
+/** the cache's records; one without `v` (the loudness of DJ HQ 4.0) is measured again */
+type EnergyMap = Record<string, { size: number; mtime: number; v?: number } & Partial<EnergyResult>>;
+const ENERGY_V = 2;
 /** how many files the energy cache keeps (the newest) */
 const ENERGY_KEPT = 5000;
 const energyFile = () => path.join(core.dataDir(), "set-energy.json");
@@ -72,7 +76,7 @@ export async function energy(data: any): Promise<{ energy: Record<string, Loudne
     try { p = core.trackFile({ path: raw }); st = fs.statSync(p); } catch { out[raw] = null; continue; }
     if (core.fileAvail(p, st) === "online_only") { out[raw] = null; continue; }   // reading it would download it
     const mtime = Math.floor(st.mtimeMs), hit = Object.prototype.hasOwnProperty.call(cache, p) ? cache[p] : null;
-    if (hit && hit.size === st.size && hit.mtime === mtime) out[raw] = { rms: hit.rms, bass: hit.bass };
+    if (hit && hit.v === ENERGY_V && hit.size === st.size && hit.mtime === mtime && hit.parts) out[raw] = { e: hit.e ?? null, parts: hit.parts };
     else if (unreadable.get(p) === st.size + ":" + mtime) out[raw] = null;
     else todo.push({ p: raw, size: st.size, mtime });
   }
@@ -81,13 +85,13 @@ export async function energy(data: any): Promise<{ energy: Record<string, Loudne
     const p = path.resolve(next.p);
     // waits while a run holds the file, and measures it as it is then (the read's own size and time)
     let read: Awaited<ReturnType<typeof core.readWhenFree>>;
-    try { read = await core.readWhenFree(p, ["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-t", "1200", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], 180000); }
+    try { read = await core.readWhenFree(p, ["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-t", "1200", "-ac", "1", "-ar", String(ENERGY_SR), "-f", "s16le", "-"], 180000); }
     catch { out[next.p] = null; return { energy: out, left: todo.length }; }   // the file is gone
     const { raw: pcm, size, mtime } = read;
     if (pcm.length < 2) { unreadable.set(p, size + ":" + mtime); out[next.p] = null; }
     else {
-      const l = loudness(pcm, 8000);
-      keepEnergy(p, { size, mtime, ...l });
+      const l = energyOf(pcm, ENERGY_SR);
+      keepEnergy(p, { size, mtime, v: ENERGY_V, ...l });
       out[next.p] = l;
     }
   }

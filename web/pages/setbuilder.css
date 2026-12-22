@@ -322,8 +322,10 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 /* under a list cut short: how many it shows, Show more and Show all */
 .sbl-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 /* the hints' energy filter, between the column's head and its list */
+.sbl-filters { display: grid; gap: var(--sp-1); padding: 0 0 var(--sp-2); }
+.sbl-filters .sbl-filter { padding: 0; }
+.sbl-filters .sbl-filter-l { flex: none; width: 4.75em; }
 .sbl-filter { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-2); padding: 0 0 var(--sp-2); font-size: var(--fs-control); }
 .sbl-filter-l { color: var(--text-2); }
-.sbl-filter .seg { min-width: 0; max-width: 100%; }
-.sbl-filter .seg button { white-space: nowrap; min-width: 0; }
-.sbl-filter .seg .faint { margin-left: var(--sp-1); }
+.sbl-filter .seg { display: flex; flex: 1 1 auto; min-width: 0; max-width: 100%; }
+.sbl-filter .seg button { flex: 1 1 auto; gap: var(--sp-1); padding: 0 var(--sp-1); white-space: nowrap; min-width: 0; }
