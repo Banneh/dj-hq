@@ -4096,6 +4096,19 @@ test("page A15: the energy scale is the set's at first; More switches it to the 
   assert.strictEqual(p.run(`sbEnergyShown(sbSet(), ${es.a})`), 6);
 });
 
+test("page A16: while the set is measured the hints say how far (X of Y) and the energies on the set scale are faint; done, both go", async () => {
+  const p = await pageWorld({ hold: true, names: ["a", "b", "c", "d"] });
+  await settle();
+  const line = () => p.$("#sbl-enprog");
+  assert.ok(p.run("SB.enProg"), "measuring");
+  assert.match(line().textContent, /setbuilder\.track\.enProg/);
+  const g = JSON.parse(p.run("JSON.stringify(SB.enProg)"));
+  assert.strictEqual(g.total, 4);
+  for (let i = 0; i < 8 && p.run("SB.enProg"); i++) { p.step(); await settle(); await settle(); }
+  assert.strictEqual(p.run("SB.enProg"), null, "done");
+  assert.strictEqual(line().textContent, "", "the line is gone");
+});
+
 /** the key pressed in the tempo field, through the handler its markup names; whether the field's own action was stopped */
 async function tempoKey(p, key, extra = {}) {
   const el = p.$("#sbl-tempo");

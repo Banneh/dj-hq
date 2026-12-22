@@ -24,6 +24,7 @@ const SB = {
   slot: '',            // the chosen slot
   lim: null,           // how many rows the Bank and Add tracks lists draw, past SB_ROWS (sbLim): { bank, add }
   hintEn: 'all',       // the hints' energy filter: 'all' | 'up' | 'same' | 'down' (sbHintEnergy), kept from slot to slot
+  enProg: null,        // how far the energy of the chosen set is measured: {done, total} (sbEnergyProg); null when it is done
   hintKey: null,       // the hints' key filter: 'fit' | 'joker' | 'all' (sbHintKey); null: the preference setBuilderHintKey
   hintSel: '',         // the hint for it heard last (Listen together, the keys sb.hintPrev / sb.hintNext); marked in the list
   tab: 'bank',         // the Bank column: 'bank' | 'add'
@@ -159,11 +160,13 @@ const SB_HINTS_MS = 5000;
 async function sbEnergyRun() {
   const seq = ++SB.eSeq;
   let paths = sbSetPaths(sbSet()).filter(p => { const f = sbFile(p); return f && !f.cloud_only && !SB.checked.has(p); });
+  sbEnergyProg(paths);
   while (SB.shown && paths.length) {
     const checked = SB.checked;   // a reload while the server answers starts a new one, which this answer is not for
     let r;
     try { r = await api('/api/sets/energy', { paths }); }
     catch {
+      if (seq === SB.eSeq) SB.enProg = null;   // nothing more comes this time: no line that waits for it
       if (seq === SB.eSeq && checked === SB.checked && SB.shown) sbHintsRefresh();
       return;
     }
@@ -174,9 +177,24 @@ async function sbEnergyRun() {
     if (seq !== SB.eSeq || !SB.shown) return;
     const last = !left.length || left.length === paths.length;
     paths = last ? [] : left;
+    sbEnergyProg(paths);
     sbEnergyRefresh();
     if (last || Date.now() - SB.hintsAt >= SB_HINTS_MS) sbHintsRefresh();
   }
+}
+/** how far the measurement of the chosen set is: `left` still to be measured of the set's tracks that can be
+ *  (SB.enProg {done, total}, null when none is left); the numbers on the set scale may still move meanwhile */
+function sbEnergyProg(left) {
+  const total = sbSetPaths(sbSet()).filter(p => { const f = sbFile(p); return f && !f.cloud_only; }).length;
+  SB.enProg = left.length ? { done: Math.max(0, total - left.length), total } : null;
+}
+/** the line that says the energy is still being measured, with a bar; empty once it is done */
+function sbEnergyProgHtml() {
+  return `<div class="sbl-enprog" id="sbl-enprog" role="status" aria-live="polite">${sbEnergyProgInner()}</div>`;
+}
+function sbEnergyProgInner() {
+  const g = SB.enProg;
+  return `${g ? `<span>${esc(t('setbuilder.track.enProg', { n: g.done, of: g.total }))}</span><span class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${g.total}" aria-valuenow="${g.done}"><i style="width:${Math.round(100 * g.done / Math.max(1, g.total))}%"></i></span>` : ''}`;
 }
 /** the two paints of the measurement. Neither happens while a press is on or something is dragged: a node that
  *  is replaced or moves then would lose the click or the drop. Held back, they are done when that is over
@@ -776,14 +794,14 @@ function sbHintsBody() {
 function sbHintsHtml() {
   const i = sbSet().slots.findIndex(s => s.id === SB.slot);
   return `<div class="sbl-head"><h3>${esc(t('setbuilder.hints.title'))}</h3>${i >= 0 ? `<span class="sbl-meta">${esc(t('setbuilder.hints.forSlot', { n: i + 1 }))}</span>` : ''}<span class="spacer"></span>${sbFoldBtn('hints', false)}</div>
-    ${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div>`;
+    ${sbEnergyProgHtml()}${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div>`;
 }
 /** the left column of tabbed columns: Hints for the chosen slot, the Bank and Add tracks as tabs, and the one shown */
 function sbLeftHtml() {
   const left = sbLeft(), i = sbSet().slots.findIndex(s => s.id === SB.slot);
   const tab = (v, label) => `<button role="tab" data-sbk="left:tab:${v}" class="${left === v ? 'on' : ''}" aria-selected="${left === v}" onclick="sbLeftTab('${v}')">${esc(label)}</button>`;
   const tabs = tab('hints', i >= 0 ? t('setbuilder.hints.tab', { n: i + 1 }) : t('setbuilder.hints.title')) + tab('bank', t('setbuilder.bank.title')) + tab('add', t('setbuilder.bank.add'));
-  const body = left === 'hints' ? `<div class="sbl-pane" id="sbl-hints">${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div></div>`
+  const body = left === 'hints' ? `<div class="sbl-pane" id="sbl-hints">${sbEnergyProgHtml()}${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div></div>`
     : `<div class="sbl-pane" id="sbl-bank">${left === 'bank' ? sbBankTabHtml() : sbAddTabHtml()}</div>`;
   return `<div class="sbl-head"><div class="seg" role="tablist">${tabs}</div><span class="spacer"></span>${sbFoldBtn('left', false)}</div>${body}`;
 }

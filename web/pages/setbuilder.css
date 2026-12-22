@@ -329,3 +329,6 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-filter-l { color: var(--text-2); }
 .sbl-filter .seg { display: flex; flex: 1 1 auto; min-width: 0; max-width: 100%; }
 .sbl-filter .seg button { flex: 1 1 auto; gap: var(--sp-1); padding: 0 var(--sp-1); white-space: nowrap; min-width: 0; }
+.sbl-enprog:empty { display: none; }
+.sbl-enprog { display: flex; align-items: center; gap: var(--sp-2); padding: 0 0 var(--sp-2); font-size: var(--fs-meta); color: var(--text-2); }
+.sbl-enprog .bar { min-width: 0; }

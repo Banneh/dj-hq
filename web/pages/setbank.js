@@ -53,7 +53,9 @@ function sbTrack(path, scale) {
 
 /** the energy fact of a row: the number, the waiting mark (`waits`: the row expects one) or nothing */
 function sbEnergyFact(path, energy, waits) {
-  if (energy) return { text: t('setbuilder.track.energy', { n: energy }), tip: t('setbuilder.track.energyTip'), wait: false };
+  // while the set is still measured, a number on the set scale may still move: shown faint, and said so
+  if (energy) return SB.enProg && sbEnergyInSet() ? { text: t('setbuilder.track.energy', { n: energy }), tip: t('setbuilder.track.enProv'), wait: true }
+    : { text: t('setbuilder.track.energy', { n: energy }), tip: t('setbuilder.track.energyTip'), wait: false };
   if (waits && !(path in SB.energy)) return { text: '…', tip: t('setbuilder.track.energyWait'), wait: true };
   return { text: '', tip: '', wait: false };
 }
@@ -72,6 +74,8 @@ function sbPaintEnergy() {
     el.title = x.tip;
     el.classList.toggle('faint', x.wait);
   });
+  const prog = document.getElementById('sbl-enprog');
+  if (prog) prog.innerHTML = sbEnergyProgInner();
 }
 /** how far a track's tempo is from the set's: the change in percent, marked when it is more than 8 % */
 function sbPctHtml(bpm) {
