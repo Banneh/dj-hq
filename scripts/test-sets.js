@@ -874,7 +874,7 @@ audioTest("loudness: a copy 12 dB quieter is 12 dB below, overall and in the bas
   assert.deepStrictEqual(loudness(Buffer.alloc(16000), 8000), { rms: -120, bass: -120 });
 });
 
-audioTest("energy as heard: a trim changes nothing, a dense bright groove is above a lone kick and a steady tone, and each part has its own", async () => {
+audioTest("energy as heard: a trim changes nothing, a groove is above a lone kick and a steady tone, a drop after a breakdown is above them all, and each part has its own", async () => {
   const { energyOf, ENERGY_SR } = require("../dist/energy");
   const pcm = (expr, secs, gain = 0) => core.runRaw(["-v", "error", "-nostdin", "-f", "lavfi", "-i", `aevalsrc='${expr}':s=${ENERGY_SR}:d=${secs}`,
     ...(gain ? ["-af", `volume=${gain}dB`] : []), "-ac", "1", "-ar", String(ENERGY_SR), "-f", "s16le", "-"], 60000);
@@ -886,11 +886,16 @@ audioTest("energy as heard: a trim changes nothing, a dense bright groove is abo
   assert.ok(eg.e > ek.e && ek.e > et.e, JSON.stringify([et.e, ek.e, eg.e]));
   assert.ok(Math.abs(eq.e - eg.e) <= .2, `12 dB quieter: the same energy (${eq.e}, ${eg.e})`);
   assert.ok(eq.parts.e.every((x, i) => Math.abs(x - eg.parts.e[i]) <= 1), "and the same parts");
-  // an intro of a lone kick, then the groove: the parts say so, and the track's number is the groove's
+  // the same groove with a breakdown and a drop: the drop is what makes it hit
+  const pad = await pcm("0.05*sin(2*PI*440*t)", 12), half = g.subarray(0, 16 * ENERGY_SR * 2);
+  const drop = energyOf(Buffer.concat([half, pad, half]));
+  assert.ok(drop.e > eg.e + 2, `the drop ${drop.e} against the flat groove ${eg.e}`);
+  assert.ok(Math.min(...drop.parts.e) < 3 && Math.max(...drop.parts.e) > 8, "the breakdown low, the drop high: " + drop.parts.e.join(","));
+  // an intro of a lone kick, then the groove: the parts say so
   const both = energyOf(Buffer.concat([k.subarray(0, 20 * ENERGY_SR * 2), g]));
   assert.strictEqual(both.parts.step, 4000);
   assert.ok(both.parts.e[0] < both.parts.e[both.parts.e.length - 2], both.parts.e.join(","));
-  assert.ok(both.e > ek.e + 1, `${both.e} against the kick's ${ek.e}`);
+  assert.ok(both.e > ek.e, `${both.e} against the kick's ${ek.e}`);
   assert.deepStrictEqual(energyOf(Buffer.alloc(ENERGY_SR * 2 * 10)), { e: null, parts: { step: 4000, e: [] } }, "silence");
 });
 

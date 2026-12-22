@@ -22,7 +22,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/directdl.ts` | `dispositionName`, `download`, `fileUrl`, `safeName`, `save` |
 | `src/dlstop.ts` | `fetchSignal`, `isStop`, `onStop`, `signal`, `stopAll`, `stopped`, `timedOut`, `until` |
 | `src/doccheck.ts` | `artOk`, `checkEdit`, `checkFound`, `checkPlaylist`, `checkTrack`, `invalid`, `isNum`, `isObj`, `isPrivateLink`, `isStr`, `linkOk`, `relKeyOk`, `scLinkOk`, `scLinkOut`, `scrubSecrets`, `strOrNull`, `TID`, `TrackRec`, `withoutSecret` |
-| `src/energy.ts` | `ENERGY_SR`, `energyOf`, `EnergyResult`, `frames` |
+| `src/energy.ts` | `ENERGY_SR`, `energyOf`, `EnergyResult` |
 | `src/id3.ts` | `apicFrame`, `appendChunks`, `buildId3v23`, `carriedChunks`, `carriedFrames`, `Chunk`, `copyAfterTag`, `Frame`, `id3Names`, `id3Version`, `infoAsFrames`, `infoFields`, `KeyInfo`, `otherChunks`, `pictureTag`, `plainPcmCopy`, `prependTag`, `rawTagFrames`, `readKeyInfo`, `replaceTagChunk`, `rewriteLosses` |
 | `src/keys.ts` | `camelotNum`, `formatKey`, `Key`, `KEY_FORMATS`, `KeyFormat`, `parseKey`, `sameKey` |
 | `src/lang.ts` | `Lang`, `MainKey`, `mainLang`, `mt` |
