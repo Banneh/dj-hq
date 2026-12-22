@@ -79,7 +79,7 @@ function ntItemHtml(n, item, k, marks) {
   const inner = `${marks ? `<span class="q-ic">${mark ? icon(NT_MARK[mark]) : ''}</span>` : ''}<span class="q-iname" title="${esc(item.text)}">${esc(item.text)}</span>${
     item.note ? `<span class="q-imsg" title="${esc(item.note)}">${esc(item.note)}</span>` : ''}`;
   const line = item.lib && item.find
-    ? `<button type="button" class="q-iline" data-f="item-${n.id}-${k}" onclick="ntGo(${n.id}, ${k})" aria-label="${esc(t('notices.openItem') + ': ' + item.text)}">${inner}</button>`
+    ? `<button type="button" class="q-iline" data-f="item-${n.id}-${k}" onclick="ntGo(${Number(n.id)}, ${k})" aria-label="${esc(t('notices.openItem') + ': ' + item.text)}">${inner}</button>`
     : `<div class="q-iline">${inner}</div>`;
   return `<div class="q-item${mark ? ' nt-' + mark : ''}">${line}</div>`;
 }
@@ -94,13 +94,13 @@ function ntRowHtml(n) {
     <div class="q-main">
       <div class="q-label">${esc(title)}${NT_NEW.has(n.id) ? ` <span class="tag tag-accent nt-new">${esc(t('notices.isNew'))}</span>` : ''}</div>
       <div class="q-st"><span>${esc(text)}</span><span class="q-when">${esc(ntWhen(n.at))}</span></div>
-      ${act ? `<div class="q-acts"><button type="button" class="btn btn-ghost btn-sm" data-f="act-${n.id}" onclick="ntAct(${n.id})">${esc(t(act.label))}</button></div>` : ''}
-      ${items.length ? `<button type="button" class="q-more" data-f="open-${n.id}" onclick="ntOpen(${n.id})" aria-expanded="${open}" title="${esc(t(open ? 'notices.hideItems' : 'notices.showItems'))}">${
+      ${act ? `<div class="q-acts"><button type="button" class="btn btn-ghost btn-sm" data-f="act-${n.id}" onclick="ntAct(${Number(n.id)})">${esc(t(act.label))}</button></div>` : ''}
+      ${items.length ? `<button type="button" class="q-more" data-f="open-${n.id}" onclick="ntOpen(${Number(n.id)})" aria-expanded="${open}" title="${esc(t(open ? 'notices.hideItems' : 'notices.showItems'))}">${
         icon(open ? 'chevronDown' : 'chevronRight')}<span>${esc(tn('notices.nItems', items.length + (n.more || 0)))}</span></button>` : ''}
       ${open ? `<div class="q-items" data-nt="${n.id}">${items.map((item, k) => ntItemHtml(n, item, k, marks)).join('')}${
         n.more ? `<div class="q-item nt-rest">${esc(t('notices.more', { n: I18N.num(n.more) }))}</div>` : ''}</div>` : ''}
     </div>
-    <button type="button" class="q-drop" data-f="drop-${n.id}" onclick="ntDrop(${n.id})" title="${esc(remove)}" aria-label="${esc(remove + ': ' + title)}">${icon('x')}</button>
+    <button type="button" class="q-drop" data-f="drop-${n.id}" onclick="ntDrop(${Number(n.id)})" title="${esc(remove)}" aria-label="${esc(remove + ': ' + title)}">${icon('x')}</button>
   </div>`;
 }
 /** the list, or what stands in its place: nothing here yet (only after a read that worked), a failed

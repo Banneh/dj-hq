@@ -97,7 +97,7 @@ async function coCheckName(i) {
     try { DATA = await api('/api/rescan', {}); render(); }
     catch (e) { return void toast(t('common.error', { msg: errText(e) }), true); }
   }
-  openCheckNames('check', u ? u.id : f.name);
+  openCheckNames('check', u ? { id: u.id } : { name: f.name });
 }
 /** the "Needs tags" menu of a collection file */
 function tagMenuColl(anchor, i) {

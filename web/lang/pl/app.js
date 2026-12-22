@@ -40,7 +40,7 @@ I18N.add('pl', 'app', {
     removed: 'Usunięto playlistę',
     rescanned: 'Ponownie przeskanowano foldery',
     add: 'Dodaj playlistę',
-    addHint: 'Połącz kolejną playlistę SoundCloud z kolekcją',
+    addHint: 'Połącz kolejną playlistę z SoundCloud albo YouTube z kolekcją',
     options: 'Więcej',
   },
 

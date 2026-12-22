@@ -78,7 +78,7 @@ function linkBadge(l) {
 /** a row whose Free DL was marked as not working: said so, a click takes the mark off */
 function deadNote(r) {
   const d = (r.dead_links || [])[0];
-  return d ? `<span class="nolink link" data-dead="${esc(d.url)}" onclick="markDlDead(${r.id}, this.dataset.dead, false)" title="${esc(t('common.dlDead.noteTip', { host: d.host }))}">${icon('xCircle')}${esc(t('common.dlDead.note'))}</span>` : '';
+  return d ? `<span class="nolink link" data-dead="${esc(d.url)}" onclick="markDlDead(${idArg(r.id)}, this.dataset.dead, false)" title="${esc(t('common.dlDead.noteTip', { host: d.host }))}">${icon('xCircle')}${esc(t('common.dlDead.note'))}</span>` : '';
 }
 /** where a missing track without a link stands: 'queued' | 'notFound' | 'dead' | 'none'; null when it is
  *  not one: you have it, it is not available, its file waits in Downloads or has just been downloaded,
@@ -154,14 +154,14 @@ function issueTag({ kind, label, fact = '', tip = '', size = 'full', click = '',
 function fileIssues(r, opts = {}) {
   const out = [];
   // an uncertain auto-match first: everything else on the line is about a file that may be the wrong one
-  if (r.check_match && r.id != null) out.push({ kind: 'match', label: t('tags.issue.match'), tip: cfWhy(r) ? t('tags.checkMatchWhyTip', { why: cfWhy(r) }) : t('tags.checkMatchTip'), click: `openCheckMatch(${r.id})` });
+  if (r.check_match && r.id != null) out.push({ kind: 'match', label: t('tags.issue.match'), tip: cfWhy(r) ? t('tags.checkMatchWhyTip', { why: cfWhy(r) }) : t('tags.checkMatchTip'), click: `openCheckMatch(${idArg(r.id)})` });
   // a file its cloud drive keeps only online: not read (unprobed: its tags and format unknown), left out of every run
   if (r.cloud_only) out.push({ kind: 'cloud', label: t('common.cloud.label'), tip: t(r.unprobed ? 'common.cloud.tipUnread' : 'common.cloud.tip') });
   if (opts.convert && r.incompat) out.push({ kind: 'convert', label: t('tags.issue.convert'), fact: incompatFact(r.incompat),
     tip: r.incompat === 'WAV header' ? t('tags.wavHeaderTip') : `${opts.convertTip || t('tags.convertTip')} (${incompatText(r.incompat)})` });
   // "Needs tags" opens its menu (write them now, or Prepare) where the row knows its file
   if (r.tagged === false) out.push({ kind: 'tags', label: t('tags.issue.tags'), tip: t('tags.needsTagsTip'),
-    click: opts.tagClick || (r.id != null && r.file ? `tagMenuRow(this, ${r.id})` : '') });
+    click: opts.tagClick || (r.id != null && r.file ? `tagMenuRow(this, ${idArg(r.id)})` : '') });
   if (opts.name && r.check_name) out.push({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), click: opts.name });
   if (r.upgrade) out.push({ kind: 'lossless', label: t('tags.issue.lossless'), tip: t('tags.losslessTip') });
   if (r.key) out.push({ html: keyTag(r), tip: t('tags.keyTip'), label: r.key });
@@ -202,7 +202,7 @@ function fileIssueTags(r, convertTip) {
   const items = fileIssues({ incompat: r.incompat, tagged: r.tagged, lossy: r.lossy, upgrade: r.upgrade, cloud_only: r.cloud_only, unprobed: r.unprobed }, { convert: true, convertTip });
   const steps = [];
   if (r.check_name) steps.push({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), aria: `${t('tags.issue.name')}: ${r.disp || r.name}`,
-    click: `openCheckNames('check', ${JSON.stringify(r.id != null ? r.id : r.name)}, { files: true })` });
+    click: `openCheckNames('check', ${esc(JSON.stringify(r.id != null ? { id: r.id } : { name: r.name }))}, { files: true })` });
   steps.push(...items.filter(it => it.kind === 'tags'));
   if (r.rename) steps.push({ kind: 'file', label: t('tags.issue.file'), tip: t('tags.issueFileTip') });
   steps.push(...items.filter(it => it.kind === 'convert'));
@@ -215,7 +215,7 @@ const keyTag = r => r.key ? tag(r.key, 'outline', '', t('tags.keyTip')) : '';
  *  shows the full ones from 1100 px up, the compact ones below. */
 function fileLine(r) {
   if (!r.file) {
-    if (r.manual_match) return `<span class="t-file link" onclick="openAssign(${r.id})" title="${esc(t('tags.noFileByHandTip'))}">${icon('pin')}<span class="fn">${esc(t('tags.noFileByHand'))}</span></span>`;
+    if (r.manual_match) return `<span class="t-file link" onclick="openAssign(${idArg(r.id)})" title="${esc(t('tags.noFileByHandTip'))}">${icon('pin')}<span class="fn">${esc(t('tags.noFileByHand'))}</span></span>`;
     // a fresh download waiting in the inbox already matches this track: its name, the sentence in the tooltip
     if (r.in_inbox) return `<span class="t-file ib-pending link" onclick="go('inbox')" title="${esc(t('tags.inInbox', { name: r.in_inbox.name }) + ' · ' + t('tags.inInboxTip'))}">${icon('inbox')}${fileNameHtml(r.in_inbox.name)}</span>`;
     return '';
@@ -224,7 +224,7 @@ function fileLine(r) {
   const full = issueLine(items, 'full'), compact = issueLine(items, 'compact');
   // the name in parts (fileNameHtml in app.js), the labels right behind it
   return `<span class="t-file">${playBtn(filePath(r, r.file), r.title, r.artist) || `<span class="ic">${icon('music')}</span>`}${
-    fileNameHtml(r.file_disp || r.file, { click: `openAssign(${r.id})`, title: t('tags.fileTip', { file: r.file }),
+    fileNameHtml(r.file_disp || r.file, { click: `openAssign(${idArg(r.id)})`, title: t('tags.fileTip', { file: r.file }),
       tail: full ? `<span class="tags tags-full">${full}</span><span class="tags tags-compact">${compact}</span>` : '' })}</span>`;
 }
 /** line 2 of a row: the artist (whole, up to half the line), then the file, which gives way */
@@ -237,7 +237,7 @@ function statusPill(r) {
   const cls = r.na ? 'pill-na' : r.have ? 'pill-have' : 'pill-miss';
   const label = t(r.na ? 'tags.status.na' : r.have ? 'common.have' : 'common.missing');
   const manual = !!r.override || r.na;
-  return `<button class="pill ${cls}${manual ? ' pill-manual' : ''}" onclick="statusMenu(this, ${r.id})" aria-haspopup="menu" aria-expanded="false" title="${
+  return `<button class="pill ${cls}${manual ? ' pill-manual' : ''}" onclick="statusMenu(this, ${idArg(r.id)})" aria-haspopup="menu" aria-expanded="false" title="${
     esc(t(r.na ? 'tags.status.tipNa' : manual ? 'tags.status.tipManual' : 'tags.status.tip'))}">${
     manual ? icon('pin', 'pin') : ''}${esc(label)}${icon('chevronDown')}</button>`;
 }
@@ -265,7 +265,7 @@ function trackRow(r, opts = {}) {
     <div class="tr tr-edit" style="grid-template-columns:${opts.num ? '30px ' : ''}40px minmax(0,1fr)">
       ${opts.num ? `<span class="num">${r.n}</span>` : ''}
       ${artHtml(r)}
-      ${editFormHtml(r, `saveEdit(${r.id})`, `resetEdit(${r.id})`, t('playlist.resetTip'))}
+      ${editFormHtml(r, `saveEdit(${idArg(r.id)})`, `resetEdit(${idArg(r.id)})`, t('playlist.resetTip'))}
     </div>`;
   return `
     <div class="tr${r.na ? ' dim' : ''}">
@@ -273,23 +273,25 @@ function trackRow(r, opts = {}) {
       ${artHtml(r)}
       <div class="t-meta">
         <div class="t-title"><span title="${esc(r.title)}">${esc(r.title)}</span>${r.gone ? tag(t('tags.gone'), 'warn', 'cloudOff', t('tags.goneTip', { date: fmtDate(r.gone) }))
-          : typeof titleLink === 'function' ? titleLink(r.url) : ''}${
+          : typeof titleLink === 'function' && !isYtTrack(r) ? titleLink(r.url) : ''}${
           r.is_new ? tag(t('tags.isNew'), 'new', '', t('tags.isNewTip', { date: fmtDate(r.added) })) : ''}${
           r.is_new_file ? tag(t('tags.newFile'), 'newfile', '', t('tags.newFileTip', { date: fmtDate(r.acquired) })) : ''}${
           r.edited ? tag(t('tags.edited'), 'outline', 'pencil', t('tags.editedTip')) : ''}${
-          r.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), click: `openCheckNames('check', ${r.id})` }) : ''}${
+          r.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), click: `openCheckNames('check', { id: ${idArg(r.id)} })` }) : ''}${
           !status && (r.override || r.na) ? statusPill(r) : ''}${undoChip(r.last_undo)}</div>
         ${subLine(r)}
       </div>
       <span class="dur">${esc(r.dur)}</span>
       ${status ? `<div class="cell">${statusPill(r)}</div>` : ''}
       ${opts.get === false ? '' : `<div class="get">${r.have && r.upgrade ? waitingBtn(r) || upgradeBtn(r) : !r.have ? waitingBtn(r) || gotBtn(r) || (linkBtn(r, 'buy') + linkBtn(r, 'free')) || noLinkNote(r) : ''}</div>`}
-      <button class="btn btn-ghost btn-sm btn-icon more" onclick="rowMenu(this, ${r.id}${status ? '' : ', true'})" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button>
+      <button class="btn btn-ghost btn-sm btn-icon more" onclick="rowMenu(this, ${idArg(r.id)}${status ? '' : ', true'})" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button>
     </div>`;
 }
 function artHtml(r) {
   const pic = () => r.art ? `<img src="${esc(r.art)}" loading="lazy" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music');
   if (r.gone) return `<span class="art${r.art ? '' : ' none'}">${pic()}</span>`;   // nothing on SoundCloud to open
+  if (isYtTrack(r)) return `<button class="art${r.art ? '' : ' none'}" onclick="window.open(${idArg(r.url)}, '_blank', 'noopener')" title="${esc(t('common.openOnYouTube'))}">${
+    pic()}<span class="ov">${icon('external')}</span></button>`;
   const inApp = typeof scInApp === 'function' && scInApp();   // plays on SoundCloud inside DJ HQ, here on the list; otherwise the browser
   return `<button class="art${r.art ? '' : ' none'}" data-url="${esc(r.url)}" data-title="${esc(r.title)}" data-artist="${esc(r.artist)}" data-art="${esc(r.art || '')}" onclick="scOpenArt(this)" title="${esc(t(inApp ? 'common.play' : 'common.openOnSoundCloud'))}">${
     pic()}<span class="ov">${icon(inApp ? 'play' : 'external')}</span></button>`;
@@ -358,6 +360,8 @@ function rowMenu(anchor, id, withStatus) {
     // a track gone from SoundCloud: its link to keep, and the way off the list
     ...(r.gone ? [{ label: t('common.copyScLink'), icon: 'copy', onclick: () => copyText(r.url, t('common.linkCopied')) },
                   { label: t('playlist.menu.forget'), icon: 'x', hint: t('playlist.menu.forgetHint'), onclick: () => forgetGone(id) }]
+      : isYtTrack(r) ? [{ label: t('common.openOnYouTube'), icon: 'external', onclick: () => window.open(r.url, '_blank', 'noopener') },
+                        { label: t('common.copyYtLink'), icon: 'copy', onclick: () => copyText(r.url, t('common.linkCopied')) }]
       : scMenuItems(r.url, { title: r.title, artist: r.artist, art: r.art }, true)),
   ];
   for (const l of r.links || []) items.push({ label: t(l.kind === 'free' ? 'tags.menu.copyFree' : 'tags.menu.copyBuy', { host: l.host }), icon: 'copy', onclick: () => copyText(l.url, t('common.linkCopied')) });
@@ -376,7 +380,7 @@ function rowMenu(anchor, id, withStatus) {
   const rv = r.file && revealItem(r.path);
   if (rv) items.push('-', rv);
   items.push('-', { label: t('common.history.menu'), icon: 'history', onclick: () => openHistory(id, r.file, [r.artist, r.title].filter(Boolean).join(' - ')) });
-  if (scCan() && r.url && r.gone === undefined) {   // (SoundCloud knows nothing of a gone one: Forget this track takes it off)
+  if (scCan() && r.url && r.gone === undefined && !isYtTrack(r)) {   // (SoundCloud knows nothing of a gone one: Forget this track takes it off)
     const meant = dcTarget();   // the playlist this menu was opened on
     items.push('-', { label: t(dcLikes() ? 'discover.bar.removeHintLikes' : 'discover.bar.removeHintPlaylist'), icon: 'xCircle', danger: true, onclick: () => scRemoveUrl(r.url, meant) });
   }
