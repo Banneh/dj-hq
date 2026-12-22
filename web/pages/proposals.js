@@ -12,29 +12,78 @@ const prpSecs = dur => String(dur || '').split(':').reduce((n, x) => n * 60 + Nu
 /** Bandcamp's player needs the track's number there; without one the page is opened instead */
 const prpEmbed = p => Number.isInteger(p.embed) && p.embed > 0;
 
+/** how many suggestions a track shows before the rest is folded behind "Show N more" */
+const PRP_SHOW = 3;
+/** the tracks whose rest is shown (a plain variable: a page change or a restart folds it again) */
+const PRP_ALL = new Set();
+/** a track's suggestions, the best score first */
+const prpSorted = r => r.proposals.map((p, i) => [p, i]).sort((a, b) => (b[0].score || 0) - (a[0].score || 0) || a[1] - b[1]).map(x => x[0]);
+/** the tracks whose group is folded (kept in the preferences, on this computer only) */
+const prpFolded = () => new Set(Array.isArray(PREFS.prpFolded) ? PREFS.prpFolded.map(String) : []);
+
 function prpItem(r, p) {
   const bc = p.src === 'bandcamp';
-  const len = p.dur > 0 ? `${fmtSecs(p.dur)} (${durDiff(p.dur - prpSecs(r.dur))})` : '';
-  const facts = [p.by, len, bc ? 'Bandcamp' : 'SoundCloud'].filter(Boolean).join(' · ');
+  const diff = p.dur > 0 ? durDiff(p.dur - prpSecs(r.dur)) : '';
+  const len = p.dur > 0 ? `${fmtSecs(p.dur)} (${diff})` : '';
+  const by = [p.by, bc ? 'Bandcamp' : 'SoundCloud'].filter(Boolean).join(' · ');
   const openLabel = t(bc ? 'proposals.openBc' : 'common.openOnSoundCloud');
   const plays = bc ? prpEmbed(p) : typeof scInApp === 'function' && scInApp();
   const playLabel = esc(plays ? t('common.play') : openLabel);
   const url = ` data-url="${esc(p.url)}"`;
+  const no = esc(t('proposals.no'));
   return `<div class="prp-item">
-    <button class="btn btn-sm btn-icon prp-play"${url} onclick="prpPlay(this, ${r.id})" title="${playLabel}" aria-label="${playLabel}">${icon(plays ? 'play' : 'external')}</button>
-    <div class="prp-meta"><div class="prp-title" title="${esc(p.title)}">${esc(p.title)}</div><div class="prp-sub" title="${esc(facts)}">${esc(facts)}</div></div>
+    <button class="btn btn-sm btn-icon prp-play"${url} onclick="prpPlay(this, ${idArg(r.id)})" title="${playLabel}" aria-label="${playLabel}">${icon(plays ? 'play' : 'external')}</button>
+    <div class="prp-meta"><div class="prp-title" title="${esc(p.title)}">${esc(p.title)}</div><div class="prp-sub" title="${esc(by)}">${esc(by)}</div></div>
+    ${len ? `<span class="prp-len tnum" title="${esc(len)}">${esc(len)}</span>` : ''}
     ${PRP_WHY.includes(p.why) ? tag(t('proposals.why.' + p.why), 'outline') : ''}
     <div class="prp-acts">
-      <button class="btn btn-sm btn-ghost"${url} onclick="prpOpen(this)">${icon('external')}${esc(openLabel)}</button>
-      ${p.link ? `<button class="btn btn-sm"${url} onclick="prpSay(${r.id}, this.dataset.url, 'yes')" title="${esc(t('proposals.useTip'))}">${icon('check')}${esc(t('proposals.use'))}</button>` : ''}
-      <button class="btn btn-sm btn-ghost"${url} onclick="prpSay(${r.id}, this.dataset.url, 'no')">${icon('x')}${esc(t('proposals.no'))}</button>
+      ${p.link ? `<button class="btn btn-sm"${url} onclick="prpSay(${idArg(r.id)}, this.dataset.url, 'yes')" title="${esc(t('proposals.useTip'))}">${icon('check')}${esc(t('proposals.use'))}</button>` : ''}
+      <span class="prp-full">
+        <button class="btn btn-sm btn-ghost"${url} onclick="prpOpen(this)">${icon('external')}${esc(openLabel)}</button>
+        <button class="btn btn-sm btn-ghost"${url} onclick="prpSay(${idArg(r.id)}, this.dataset.url, 'no')">${icon('x')}${no}</button>
+      </span>
+      <button class="btn btn-sm btn-ghost btn-icon prp-compact"${url} onclick="prpMenu(this, ${idArg(r.id)})" aria-haspopup="menu" aria-label="${esc(t('prepare.more'))}" title="${esc(t('prepare.more'))}">${icon('more')}</button>
     </div>
   </div>`;
 }
-const prpTrack = r => `<div class="prp-track">
-  <div class="prp-head">${artHtml(r)}<div class="t-meta"><div class="t-title"><span title="${esc(r.title)}">${esc(r.title)}</span></div><div class="t-sub">${esc(r.artist)}</div></div><span class="dur">${esc(r.dur)}</span></div>
-  ${r.proposals.map(p => prpItem(r, p)).join('')}
+function prpTrack(r) {
+  const key = String(r.id), folded = prpFolded().has(key);
+  const all = prpSorted(r), open = PRP_ALL.has(key), shown = open ? all : all.slice(0, PRP_SHOW), rest = all.length - PRP_SHOW;
+  const label = esc(t(folded ? 'proposals.unfold' : 'proposals.fold'));
+  return `<div class="prp-track${folded ? ' folded' : ''}">
+  <div class="prp-head">${artHtml(r)}<button class="prp-fold" onclick="prpFold(${idArg(r.id)})" aria-expanded="${!folded}" title="${label}" aria-label="${esc(r.title)}. ${label}">
+    <span class="t-meta"><span class="t-title"><span>${esc(r.title)}</span></span><span class="t-sub">${esc(r.artist)}</span></span>
+    ${folded ? `<span class="prp-count tnum">${esc(tn('proposals.count', all.length))}</span>` : ''}<span class="dur">${esc(r.dur)}</span>${icon(folded ? 'chevronRight' : 'chevronDown')}</button></div>
+  ${folded ? '' : shown.map(p => prpItem(r, p)).join('')}
+  ${folded || rest <= 0 ? '' : `<div class="prp-rest"><button class="btn btn-sm btn-ghost" onclick="prpRest(${idArg(r.id)})" aria-expanded="${open}">${esc(open ? t('proposals.less') : tn('proposals.more', rest))}</button></div>`}
 </div>`;
+}
+
+/** fold or unfold a track's group; the choice is kept in the preferences */
+function prpFold(id) {
+  const key = String(id), set = prpFolded();
+  if (!set.delete(key)) set.add(key);
+  setPref('prpFolded', [...set]);
+  render();
+}
+/** show the rest of a track's suggestions, or fold them back to three */
+function prpRest(id) {
+  const key = String(id);
+  if (!PRP_ALL.delete(key)) PRP_ALL.add(key);
+  render();
+}
+/** "Open on …" and "Not this track" in a menu, where the row has no room for them */
+function prpMenu(btn, id) {
+  const url = btn.dataset.url;
+  const r = ((DATA && DATA.tracks) || []).find(x => x.id === id);
+  const p = r && (r.proposals || []).find(x => x.url === url);
+  if (!p) return;
+  const bc = p.src === 'bandcamp';
+  showMenu(btn, [
+    { label: t(bc ? 'proposals.openBc' : 'common.openOnSoundCloud'), icon: 'external', onclick: () => { if (prpWeb(url)) window.open(url, '_blank', 'noopener'); } },
+    { label: t('proposals.no'), icon: 'x', onclick: () => prpSay(id, url, 'no') },
+  ]);
+}
 
 PAGES.proposals = {
   title: () => t('proposals.title'),

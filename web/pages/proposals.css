@@ -4,7 +4,16 @@
 .prp-lead { margin: 0 2px var(--sp-3); }
 .prp-track { padding: var(--sp-3); border-bottom: 1px solid var(--line); }
 .prp-track:last-child { border-bottom: 0; }
-.prp-head { display: grid; grid-template-columns: 40px minmax(0, 1fr) 48px; gap: var(--sp-3); align-items: center; }
+.prp-head { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--sp-3); align-items: center; }
+/* the header folds the group: the title, the length and the chevron are one button beside the cover */
+.prp-fold { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: var(--sp-3); min-width: 0; padding: var(--sp-1) var(--sp-2);
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); text-align: left; }
+.prp-fold:hover { background: var(--surface-2); }
+.prp-fold .t-sub { display: block; }
+.prp-fold .dur { width: 48px; text-align: right; }
+.prp-fold svg { color: var(--text-3); }
+.prp-count { font-size: var(--fs-meta); color: var(--text-3); white-space: nowrap; }
+.prp-rest { margin: var(--sp-2) 0 0 calc(40px + var(--sp-3)); }
 /* the buttons go under the name when the window has no room for both */
 .prp-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: var(--sp-2) 0 0 calc(40px + var(--sp-3)); }
 .prp-play { flex-shrink: 0; }
@@ -13,7 +22,15 @@
 .prp-title { font-size: var(--fs-control); }
 .prp-sub { font-size: var(--fs-meta); color: var(--text-3); }
 .prp-item > .tag { flex-shrink: 0; }
-.prp-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); margin-left: auto; }
+.prp-len { flex-shrink: 0; font-family: var(--mono); font-size: var(--fs-meta); color: var(--text-3); white-space: nowrap; }
+.prp-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); margin-left: auto; }
+.prp-full { display: flex; gap: var(--sp-2); }
+.prp-compact { display: none; }
+/* narrow windows: "Open on …" and "Not this track" go into the ⋯ menu */
+@media (max-width: 1099px) {
+  .prp-full { display: none; }
+  .prp-compact { display: inline-flex; }
+}
 
 #bcp-card { position: fixed; right: 20px; bottom: 20px; z-index: 61; width: 370px; padding: var(--sp-2); border-radius: var(--r-md);
   background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow-3); }
