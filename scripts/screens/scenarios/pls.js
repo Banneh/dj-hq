@@ -44,7 +44,7 @@ const st = (id, kind, layers, covers, enter, assert, extra = {}) => ({
 // ---- Playlists ----
 /** three playlists in the view and what GET /api/libraries says about them: the active one, a private share link
  *  and a second library of that same playlist; under stress with long names and links. `one` leaves the active one */
-async function plmEnter(win, { one = false, open = false } = {}) {
+async function plmEnter(win, { one = false, open = false, yt = false } = {}) {
   const long = /^stress/.test(win.layer);
   const { active, dest } = await win.js(`return { active: DATA.active, dest: (DATA.libraries.find((l) => l.id === DATA.active) || {}).dest || '' }`);
   const tail = long ? " and a very long name that goes on past the width of the card, with every edit and dub" : "";
@@ -52,13 +52,15 @@ async function plmEnter(win, { one = false, open = false } = {}) {
   const libs = [
     { id: active, name: "Peak time" + tail, url: "https://soundcloud.com/sample-user/sets/peak-time", target: "", dest },
     { id: "plm-private", name: "Warm up" + tail, url: share, target: "", dest },
-    { id: "plm-copy", name: "Warm up copy" + tail, url: share, target: "", dest },
+    yt ? { id: "plm-yt", name: "Warm up from YouTube" + tail, url: "https://www.youtube.com/playlist?list=PLsample", source: "youtube", target: "", dest }
+       : { id: "plm-copy", name: "Warm up copy" + tail, url: share, target: "", dest },
   ].slice(0, one ? 1 : 3);
   const same = (id) => [{ id, how: "link" }];
   const info = [
     { id: active, tracks: 128, have: 96, missing: 32, snap_at: "2026-01-05T18:20:00.000Z", same: [] },
     { id: "plm-private", tracks: 42, have: 30, missing: 12, snap_at: "2026-01-02T09:00:00.000Z", same: same("plm-copy") },
-    { id: "plm-copy", tracks: null, have: null, missing: null, snap_at: null, same: same("plm-private") },
+    yt ? { id: "plm-yt", tracks: 64, have: 40, missing: 24, snap_at: "2026-01-04T12:00:00.000Z", same: [] }
+       : { id: "plm-copy", tracks: null, have: null, missing: null, snap_at: null, same: same("plm-private") },
   ].slice(0, libs.length);
   win.route("GET /api/libraries", () => ({ json: { libraries: info } }));
   await win.js(`window.__plm = DATA.libraries; DATA.libraries = ${JSON.stringify(libs)};
@@ -143,6 +145,27 @@ const SUGGESTIONS = `go('proposals');
     [P('bandcamp', 4, 'name', { title: r.title + ' pt. 2', by: r.artist || 'Sample Artist', dur: 0, link: link('buy') })],
     [P('soundcloud', 5, 'uploader', { title: r.title, by: 'Sample Uploader', dur: secs(r), link: link('free') })]][i] })),
     { settings: { ...DATA.settings, bandcamp: true } });   // the profiles switch the search off; with it on the header has Search now
+  return true;`;
+
+/** three missing tracks, the first with six near misses (three are shown, the rest folded), the second with two, the third with one */
+const SUGGESTIONS_MANY = `go('proposals');
+  const P = (i, o) => ({ src: i % 2 ? 'soundcloud' : 'bandcamp', why: ['version', 'uploader', 'length', 'name'][i % 4], score: 1 - i / 10,
+    url: 'https://' + (i % 2 ? 'soundcloud.com/sample-artist/near-' : 'label.bandcamp.com/track/near-') + i, title: 'Near miss ' + i, by: 'Sample Uploader ' + i, dur: 300 + i * 7,
+    link: { kind: 'buy', url: 'https://label.bandcamp.com/track/near-' + i, title: 'Buy the WAV' }, ...o });
+  const count = [6, 2, 1];
+  __pls.put(__pls.flag(DATA.tracks, (r) => !r.have && !r.na && !r.file, 3, (r, i) => ({ links: [], dead_links: [],
+    proposals: Array.from({ length: count[i] }, (_, n) => P(n + 1)) })), { settings: { ...DATA.settings, bandcamp: true } });`;
+/** leave of the Suggestions states that fold or unfold: the page's own memory of it goes too */
+async function resetFold(win) {
+  await win.js(`PRP_ALL.clear(); PREFS.prpFolded = []; return true;`);
+  await reset(win);
+}
+/** a YouTube playlist: the active library says so and its tracks carry text ids and watch links */
+const YOUTUBE_LIST = `go('missing');
+  window.__ytlibs = DATA.libraries;
+  DATA.libraries = DATA.libraries.map((l) => l.id === DATA.active ? { ...l, source: 'youtube', url: 'https://www.youtube.com/playlist?list=PLsample', name: 'Warm up from YouTube' } : l);
+  __pls.put(DATA.tracks.map((r, i) => ({ ...r, id: 'youtube:' + String(i).padStart(11, 'a'), url: 'https://www.youtube.com/watch?v=' + String(i).padStart(11, 'a'),
+    art: '' })), { source: 'youtube' });
   return true;`;
 
 // ---- dialogs ----
@@ -244,6 +267,8 @@ module.exports = {
     plm("PLM-01a", [...DLG, "palettes"], {}, both(onPage("playlists"), shows("#page-body .plm-card .plm-same"),
       async (win) => (await win.js(`const x = document.getElementById('page-body').textContent; return x.includes('/s-…') && !x.includes('SyNtH3t1c')`)) || "the share link's secret is shown")),
     plm("PLM-01b", DLG_EMPTY, { open: true }, both(onPage("playlists"), shows("#page-body .plm-more dl dd"), shows("#page-body .plm-btns .btn"))),
+    // a YouTube playlist: its tag, the line that says it stays on this computer, one Open on YouTube button
+    plm("PLM-01d", [...DLG_EMPTY, "stress"], { yt: true, open: false }, both(onPage("playlists"), key("#page-body .plm-card .plm-link", "playlists.localOnly"), shows("#page-body .plm-card .tag", "YouTube"))),
     plm("PLM-01c", DLG_EMPTY, { one: true }, both(onPage("playlists"), shows("#page-body .plm-acts .plm-rm:disabled"))),
     // ---- New ----
     page("NEW-01a", "new", { layers: [...LIST, "plain-titlebar"], leave: reset }),
@@ -324,6 +349,10 @@ module.exports = {
           b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, view: window })); return true;`);
       },
       assert: shows(".pop-notes .pop-note"), leave: reset },
+    // a YouTube playlist's page: rows with a text id, the cover and the ⋯ menu open YouTube
+    st("MIS-09a", "page", LIST_EMPTY, ["page:missing"], YOUTUBE_LIST,
+      both(onPage("missing"), async (win) => (await win.js(`const b = document.querySelector('#page-body .tr .art'); return !!b && b.getAttribute('title') === t('common.openOnYouTube')`)) || "the cover does not open YouTube"),
+      { async leave(win) { await win.js(`DATA.libraries = window.__ytlibs; return true;`); await reset(win); } }),
     st("MIS-08a", "page", LIST, ["page:missing"], BUTTONS_A,
       both(onPage("missing"), shows("#page-body .tr .btn-get.wait"), shows("#page-body .nolink"))),
     st("MIS-08b", "page", LIST, ["page:missing"], BUTTONS_B,
@@ -332,6 +361,17 @@ module.exports = {
     // ---- Have ----
     page("PRP-01a", "proposals", { layers: ["core", "min", "stress"], async enter(win) { await win.js(SUGGESTIONS); },
       assert: both(onPage("proposals"), key("#page-body .table", "proposals.why.version")), leave: reset }),
+    // six near misses on one track: three shown and "Show 3 more"; the same unfolded; a track's group folded
+    page("PRP-01c", "proposals", { layers: DLG, async enter(win) { await win.js(SUGGESTIONS_MANY + ` return true;`); },
+      assert: both(onPage("proposals"), async (win) => (await win.js(`const g = document.querySelector('#page-body .prp-track'); return !!g && g.querySelectorAll('.prp-item').length === 3 && !!g.querySelector('.prp-rest .btn')`)) || "the first track does not show 3 of its 6 suggestions and a Show more button"), leave: resetFold }),
+    page("PRP-01d", "proposals", { layers: DLG_EMPTY, async enter(win) { await win.js(SUGGESTIONS_MANY + ` PRP_ALL.add(String(DATA.tracks[0].id)); render(); return true;`); },
+      assert: both(onPage("proposals"), async (win) => (await win.js(`const g = document.querySelector('#page-body .prp-track'); return !!g && g.querySelectorAll('.prp-item').length === 6`)) || "the unfolded track does not show all 6 suggestions"), leave: resetFold }),
+    page("PRP-01e", "proposals", { layers: DLG_EMPTY, async enter(win) { await win.js(SUGGESTIONS_MANY + ` PREFS.prpFolded = [String(DATA.tracks[0].id)]; render(); return true;`); },
+      assert: both(onPage("proposals"), async (win) => (await win.js(`const g = document.querySelector('#page-body .prp-track'); return !!g && g.classList.contains('folded') && g.querySelectorAll('.prp-item').length === 0 && !!g.querySelector('.prp-count')`)) || "the folded group shows suggestions or no count"), leave: resetFold }),
+    // a narrow window: Open on … and Not this track are in the row's ⋯ menu
+    { id: "PRP-01f", kind: "menu", profile: "typical", layers: ["min"], covers: ["prpMenu"],
+      async enter(win) { await win.js(SUGGESTIONS.replace(/return true;$/, "") + clickJs("#page-body .prp-compact") + " return true;"); },
+      assert: both(onPage("proposals"), shows(".menu"), key(".menu", "proposals.no"), inWindow(".menu")), leave: reset },
     st("PRP-01b", "page", DLG_EMPTY, ["page:proposals"],
       `go('proposals'); __pls.put(DATA.tracks.map((r) => ({ ...r, proposals: undefined }))); return true;`,
       key("#page-body .empty h4 span", "proposals.emptyTitle")),
