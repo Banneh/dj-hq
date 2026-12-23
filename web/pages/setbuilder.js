@@ -888,8 +888,10 @@ function sbAlgoLineHtml() {
     const target = sbArcAim(b ? sbTrack(b, scale) : null, a ? sbTrack(a, scale) : null, sbAlgoCtx(set, i, scale));
     if (target) aim = ` · ${esc(t(target.from === 'filter' ? 'setbuilder.explain.lineFilter' : 'setbuilder.explain.lineGuess', { aim: I18N.num(Math.round(target.aim * 10) / 10) }))}`;
   }
-  return `<div class="sbl-algo"><span class="trunc">${esc(t('setbuilder.explain.line', { name: t('setbuilder.algo.' + sbAlgo()) }))}${aim}</span>
-    <button class="btn btn-icon btn-sm" data-sbk="hints:legend" title="${esc(t('setbuilder.explain.legend'))}" aria-label="${esc(t('setbuilder.explain.legend'))}" aria-haspopup="dialog" onclick="sbLegend(this)">${icon('info')}</button></div>`;
+  const label = t('setbuilder.algo.row'), btn = v => `<button type="button" data-sbk="halgo:${v}" class="${sbAlgo() === v ? 'on' : ''}" aria-pressed="${sbAlgo() === v}" title="${esc(t('setbuilder.algo.' + v + 'Tip'))}" onclick="sbAlgoSet('${v}')">${esc(t('setbuilder.algo.' + v + 'Short'))}</button>`;
+  return `<div class="sbl-filters"><div class="sbl-filter"><span class="sbl-filter-l">${esc(label)}</span><div class="seg" role="group" aria-label="${esc(label)}">${SB_ALGOS.map(btn).join('')}</div>
+    <button class="btn btn-icon btn-sm" data-sbk="hints:legend" title="${esc(t('setbuilder.explain.legend'))}" aria-label="${esc(t('setbuilder.explain.legend'))}" aria-haspopup="dialog" onclick="sbLegend(this)">${icon('info')}</button></div></div>
+    ${aim ? `<div class="sbl-algo"><span class="trunc">${aim.replace(/^ · /, '')}</span></div>` : ''}`;
 }
 /** the legend: the ranking in use, then what every mark of a hint means */
 function sbLegend(anchor) {
