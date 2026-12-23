@@ -49,6 +49,7 @@ import * as C from "./cloudroots";
 import { canonical, sigOf, pathOf } from "./syncmerge";
 import type { Conflict, Flat, FlatKey, Resolution } from "./syncmerge";
 import { isUid, isMachineId } from "./uid";
+import { syncsLibrary } from "./trackid";
 import * as addonStore from "./syncaddon";
 import * as L from "./synclock";
 
@@ -702,7 +703,7 @@ const withdrawnDocs = (): string[] => [...(OWN_GONE.get(CFG?.profile_id || "")?.
 function basesMap(): Map<string, unknown> {
   const m = new Map<string, unknown>();
   for (const d of [D.DOC.collection, D.DOC.tracks, D.DOC.files]) { const b = memOf(d).hist[0]?.base; if (b) m.set(d, b); }
-  for (const l of core.STATE.libraries || []) if (isUid(l.uid)) { const d = D.playlistDoc(l.uid!); const b = memOf(d).hist[0]?.base; if (b) m.set(d, b); }
+  for (const l of core.STATE.libraries || []) if (isUid(l.uid) && syncsLibrary(l)) { const d = D.playlistDoc(l.uid!); const b = memOf(d).hist[0]?.base; if (b) m.set(d, b); }
   return m;
 }
 function inScope(doc: string): boolean {
@@ -1035,7 +1036,7 @@ async function roundIn(reason: string, R: RoundNote): Promise<void> {
   const cd = coll();
   if (cd?.kind === "ok") REMOTE_COLL = cd.data;
   if (cfg.scope.playlists) {
-    const uids = new Set<string>((core.STATE.libraries || []).map((l) => l.uid!).filter(isUid));
+    const uids = new Set<string>((core.STATE.libraries || []).filter(syncsLibrary).map((l) => l.uid!).filter(isUid));
     if (isObj(cd?.data?.playlists)) for (const u of Object.keys(cd!.data!.playlists)) if (isUid(u)) uids.add(u);
     for (const u of [...uids].sort()) remotes.set(D.playlistDoc(u), await read(D.playlistDoc(u)));
     // sharing off: also the documents with a secret of this computer that no playlist here or in the
@@ -1471,7 +1472,7 @@ function phaseB(remotes: Map<string, Remote>, copies: Map<string, Copy[]>, me: s
   if (cfg.scope.settings) stateDoc(D.DOC.settings);
   if (cfg.scope.playlists) {
     stateDoc(D.DOC.collection);
-    for (const l of [...st.libraries]) if (isUid(l.uid)) stateDoc(D.playlistDoc(l.uid!));
+    for (const l of [...st.libraries]) if (isUid(l.uid) && syncsLibrary(l)) stateDoc(D.playlistDoc(l.uid!));
     // sharing off: this computer's secrets leave the documents it has no playlist for any more too
     // (a playlist joined into another or removed: no merge writes those again)
     if (cfg.private_links !== "accepted") {
@@ -2389,7 +2390,7 @@ function labelOf(doc: string, p: string[], i: QItem): string {
   const k = D.docKind(doc);
   const libs = core.STATE.libraries || [];
   if (k === "tracks" && p[1]) {
-    const id = Number(p[1]);
+    const id = p[1];
     for (const l of libs) {
       const t = l.playlist?.tracks?.find((x: any) => x.id === id);
       if (t) return [t.pub_artist || t.user, t.title].filter(Boolean).join(" – ");

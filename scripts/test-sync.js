@@ -20,6 +20,7 @@ const D = require("../dist/syncdir");
 const S = require("../dist/syncdocs");
 const C = require("../dist/cloudroots");
 const U = require("../dist/uid");
+const { syncsLibrary } = require("../dist/trackid");
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -583,8 +584,10 @@ test("hostile documents are refused; a newer DJ HQ's unknown keys are not", () =
 
 // ======================= syncdocs: two computers =======================
 
+/** a playlist as the state holds it (track ids are text); plDoc: as a document of the shared folder has it (SoundCloud ids are numbers) */
 const pl = (title, ids) => ({ title, url: "https://soundcloud.com/dj/sets/" + title, tracks: ids.map((id) => (
-  { id, title: "T" + id, user: "U", pub_artist: null, dur: 200, url: "https://soundcloud.com/u/t" + id, art: "" })) });
+  { id: String(id), title: "T" + id, user: "U", pub_artist: null, dur: 200, url: "https://soundcloud.com/u/t" + id, art: "" })) });
+const plDoc = (title, ids) => ({ ...pl(title, ids), tracks: pl(title, ids).tracks.map((t) => ({ ...t, id: Number(t.id) })) });
 /** a computer: its state, preferences, file listings, file facts, folders, and its sync memory */
 function machine(name, platform, o) {
   const st = core.withDefaults(clone(o.state || {}));
@@ -627,7 +630,7 @@ function syncRound(m, folder, o = {}) {
     out.applied.push(...r.apply.applied.map((k) => doc + " " + k));
   };
   step(DOC.settings); step(DOC.collection);
-  for (const l of m.st.libraries) if (U.isUid(l.uid)) step(D.playlistDoc(l.uid));
+  for (const l of m.st.libraries) if (U.isUid(l.uid) && syncsLibrary(l)) step(D.playlistDoc(l.uid));   // (as the orchestrator: a YouTube playlist has no document)
   step(DOC.tracks); step(DOC.files);
   return out;
 }
@@ -743,8 +746,8 @@ test("codec: a second computer with another layout gets every mark on its own fi
   assert.strictEqual(st.assigned["1"], "C:\\Users\\b\\Muzyka\\Artist - Track.wav");
   assert.deepStrictEqual([st.by_hand["1"], st.assigned["2"], st.overrides["2"]], [true, "", "have"]);
   assert.deepStrictEqual(st.rejected["3"], ["C:\\Users\\b\\Muzyka\\other song.mp3"]);
-  assert.strictEqual(st.found["x:D:\\Other\\y\\Same.mp3"].id, 11, "the hint told the two Same.mp3 apart");
-  assert.strictEqual(st.found["x:D:\\Other\\x\\Same.mp3"].id, 12);
+  assert.strictEqual(st.found["x:D:\\Other\\y\\Same.mp3"].id, "11", "the hint told the two Same.mp3 apart");
+  assert.strictEqual(st.found["x:D:\\Other\\x\\Same.mp3"].id, "12");
   assert.strictEqual(st.cues["C:\\Users\\b\\Muzyka\\other song.mp3"][0].kind, "hot");
   assert.deepStrictEqual(st.grids["C:\\Users\\b\\Muzyka\\Artist - Track.wav"], { bpm: 128, ms: 12.5 });
   assert.ok(!Object.keys(st.cues).some((p) => p.includes("Set1")), "a folder not here: nothing applied");
@@ -777,12 +780,12 @@ test("codec: of two playlist snapshots the newer read wins, without asking", () 
   syncRound(A, folder);
   const rb = syncRound(B, folder);
   assert.deepStrictEqual(rb.conflicts, []);
-  assert.deepStrictEqual(B.st.libraries[0].playlist.tracks.map((t) => t.id), [1, 2, 4]);
+  assert.deepStrictEqual(B.st.libraries[0].playlist.tracks.map((t) => t.id), ["1", "2", "4"]);
   B.st.libraries[0].playlist = pl("one", [1, 2, 4, 6]); B.st.libraries[0].snap_at = 4000;
   A.st.libraries[0].playlist = pl("one", [1]); A.st.libraries[0].snap_at = 3500;
   syncRound(B, folder);
   syncRound(A, folder);
-  assert.deepStrictEqual(A.st.libraries[0].playlist.tracks.map((t) => t.id), [1, 2, 4, 6]);
+  assert.deepStrictEqual(A.st.libraries[0].playlist.tracks.map((t) => t.id), ["1", "2", "4", "6"]);
 });
 test("codec: a folder mapped later brings its marks; a computer never deletes what it can't see", () => {
   const { A, B, folder } = joined();
@@ -847,7 +850,7 @@ test("codec: playlists added and removed on one computer, an index that arrives 
   const r = syncRound(B, folder);
   assert.deepStrictEqual([B.st.libraries.length, r.published], [1, []], "not here yet: waits, deletes nothing");
   assert.ok(folder.get(DOC.collection).playlists[L3]);
-  folder.set(D.playlistDoc(L3), { url: "https://soundcloud.com/dj/sets/three", snapshot: { at: 9, playlist: pl("three", [7]) } });
+  folder.set(D.playlistDoc(L3), { url: "https://soundcloud.com/dj/sets/three", snapshot: { at: 9, playlist: plDoc("three", [7]) } });
   syncRound(B, folder);
   assert.deepStrictEqual(B.st.libraries.map((l) => [l.uid, l.id, l.playlist.title]), [[L1, "lib1", "one"], [L3, "lib2", "three"]]);
   syncRound(A, folder);
@@ -933,12 +936,12 @@ test("same playlist: two that were synced already are joined at the next sync, o
     assert.deepStrictEqual(A.st.libraries.map((l) => [l.id, l.uid]), [["lib1", keep], ["lib2", L2]]);
     const l = libOf(A, keep);
     assert.deepStrictEqual([A.st.active, A.st.acquired, l.snap_at, l.playlist.tracks.map((t) => t.id), l.seen_mark, l.target, l.former_ids],
-      ["lib1", { "lib1:1": 123, "lib1:9": 456 }, 2000, [1, 2, 9], 700, "/Users/a/Music/Techno", ["lib3"]]);
+      ["lib1", { "lib1:1": 123, "lib1:9": 456 }, 2000, ["1", "2", "9"], 700, "/Users/a/Music/Techno", ["lib3"]]);
     assert.deepStrictEqual(acquired, { "lib1:1": 123, "lib3:1": 999, "lib3:9": 456 }, "the object before is left as it was");
     assert.deepStrictEqual([indexOfFolder(folder), askedAboutPlaylists(ra)], [[keep, L2].sort(), []]);
     const rb = syncRound(B, folder);
     assert.deepStrictEqual([rb.same.joined.size, uidsOf(B), askedAboutPlaylists(rb)], [1, [keep, L2].sort(), []]);
-    assert.deepStrictEqual([libOf(B, keep).playlist.tracks.map((t) => t.id), libOf(B, keep).seen_mark], [[1, 2, 9], 700]);
+    assert.deepStrictEqual([libOf(B, keep).playlist.tracks.map((t) => t.id), libOf(B, keep).seen_mark], [["1", "2", "9"], 700]);
     for (const m of [A, B]) {
       const was = JSON.stringify(m.st), r = syncRound(m, folder);
       assert.deepStrictEqual(r.published, [], m.name + " has nothing more to say");
@@ -1111,7 +1114,7 @@ test("same playlist: a short link stays when the playlist gained a track before 
   Object.assign(libOf(B, L1), { playlist: pl("one", [1, 2, 3]), snap_at: 3000 });
   syncRound(B, folder);
   syncRound(A, folder);
-  assert.deepStrictEqual([libOf(A, L1).url, libOf(A, L1).playlist.tracks.map((t) => t.id)], [short, [1, 2, 3]]);
+  assert.deepStrictEqual([libOf(A, L1).url, libOf(A, L1).playlist.tracks.map((t) => t.id)], [short, ["1", "2", "3"]]);
   Object.assign(libOf(B, L1), { playlist: pl("one", [3, 4]), snap_at: 4000 });
   syncRound(B, folder);
   syncRound(A, folder);
@@ -1141,7 +1144,7 @@ test("same playlist: a link changed on another computer arrives where only a sho
   Object.assign(libOf(B, L1), { url: link, playlist: { ...pl("Mix", [1, 3]), url: link }, snap_at: 2000 });
   syncRound(B, folder);
   syncRound(A, folder);
-  assert.deepStrictEqual([libOf(A, L1).url, libOf(A, L1).playlist.tracks.map((t) => t.id)], [link, [1, 3]]);
+  assert.deepStrictEqual([libOf(A, L1).url, libOf(A, L1).playlist.tracks.map((t) => t.id)], [link, ["1", "3"]]);
   for (const m of [A, B]) assert.deepStrictEqual(syncRound(m, folder).published, [], m.name);
 });
 
@@ -2702,7 +2705,7 @@ test("same playlist (the engine): what was asked about a joined playlist's docum
     // another computer wrote the second playlist's document afresh: the link spelled otherwise (asked), a seen mark (applied: a backup)
     const O = U.newMachineUuid();
     assert.strictEqual((await D.writeDoc(E.dir, D.makeEnvelope(D.playlistDoc(HIGH),
-      { url: "https://soundcloud.com/DJ/sets/Two", snapshot: { at: 900, playlist: pl("two", [3]) }, seen_mark: 5 }, { rev: 5, writer: O }))).state, "ok");
+      { url: "https://soundcloud.com/DJ/sets/Two", snapshot: { at: 900, playlist: plDoc("two", [3]) }, seen_mark: 5 }, { rev: 5, writer: O }))).state, "ok");
     await E.sync.now();
     assert.deepStrictEqual([(await E.sync.status()).conflicts, E.sync.conflicts().items[0].key, backups()], [1, JSON.stringify(["url"]), 1]);
     // the first playlist's link changed to the second one's: joined once the folder says so too
@@ -2788,7 +2791,7 @@ test("same playlist (the engine): not joined while a document of the two isn't h
   try {
     assert.deepStrictEqual([await E.index(), core.STATE.libraries.length], [[LOW, HIGH], 2], "both wait");
     const url = "https://soundcloud.com/dj/sets/replacement";
-    const changed = { ...E.prior.data, url, snapshot: { at: 9999, playlist: pl("replacement", [7, 8]) } };
+    const changed = { ...E.prior.data, url, snapshot: { at: 9999, playlist: plDoc("replacement", [7, 8]) } };
     assert.strictEqual((await D.writeDoc(E.dir, D.makeEnvelope(D.playlistDoc(LOW), changed,
       { rev: E.prior.rev + 1, writer: U.newMachineUuid(), parents: [D.versionId(E.prior)] }))).state, "ok");
     await E.sync.now();
@@ -2841,7 +2844,7 @@ test("same playlist (the engine): a document this computer wrote itself, as the 
       }
       // the real one comes: another link
       const url = "https://soundcloud.com/dj/sets/replacement";
-      assert.strictEqual((await D.writeDoc(E.dir, D.makeEnvelope(doc, { ...E.prior.data, url, snapshot: { at: 9999, playlist: pl("replacement", [7, 8]) } },
+      assert.strictEqual((await D.writeDoc(E.dir, D.makeEnvelope(doc, { ...E.prior.data, url, snapshot: { at: 9999, playlist: plDoc("replacement", [7, 8]) } },
         { rev: E.prior.rev + 5, writer: U.newMachineUuid(), parents: [D.versionId(how === "changed" ? E.prior : await here())] }))).state, "ok");
       await E.sync.now();
       await E.sync.now();
@@ -2903,7 +2906,7 @@ test("same playlist: while a document of the group isn't here, only a uid anothe
   const lib = (id, uid) => ownLib(id, uid, ONE, pl("one", [1]));
   const st = core.withDefaults({ libraries: [lib("lib1", LOW), lib("lib2", L1), lib("lib3", HIGH)], active: "lib1" });
   const index = (...uids) => ({ playlists: Object.fromEntries(uids.map((u, i) => [u, { pos: i }])) });
-  const data = { url: ONE, snapshot: { at: 900, playlist: pl("one", [1]) } };
+  const data = { url: ONE, snapshot: { at: 900, playlist: plDoc("one", [1]) } };
   const same = S.joinSame(st, { base: index(LOW, L1, HIGH), remote: index(LOW, L1), env: { roots: [], playlistData: (u) => u === LOW ? null : data } });
   assert.deepStrictEqual([[...same.uids], [...same.joined], st.libraries.map((l) => [l.id, l.uid])],
     [[[HIGH, LOW]], [["lib3", "lib1"]], [["lib1", LOW], ["lib2", L1]]]);
@@ -2940,7 +2943,7 @@ async function joinedTwice(name, ids) {
   await E.sync.now();
   assert.deepStrictEqual([await E.index(), core.STATE.libraries.map((l) => l.uid)], [[LOW], [LOW]], "joined");
   const url = "https://soundcloud.com/dj/sets/replacement";
-  const late = () => D.makeEnvelope(D.playlistDoc(LOW), { ...before.data, url, snapshot: { at: 9999, playlist: pl("replacement", [7, 8]) } },
+  const late = () => D.makeEnvelope(D.playlistDoc(LOW), { ...before.data, url, snapshot: { at: 9999, playlist: plDoc("replacement", [7, 8]) } },
     { rev: before.rev + 1, writer: U.newMachineUuid(), parents: [D.versionId(before)] });
   return { ...E, file, url, late };
 }
@@ -3008,7 +3011,7 @@ test("same playlist (the engine): the playlist that comes back gets its own orig
 
 test("same playlist: a join that takes over a uid of the folder gives the library back to the playlist that comes back", () => {
   const st = core.withDefaults({ libraries: [ownLib("lib1", HIGH, ONE, pl("one", [1]))], active: "lib1" });
-  const data = { url: ONE, snapshot: { at: 900, playlist: pl("one", [1]) } };
+  const data = { url: ONE, snapshot: { at: 900, playlist: plDoc("one", [1]) } };
   const same = S.joinSame(st, { base: null, remote: { playlists: { [LOW]: { pos: 0 } } }, env: { roots: [], playlistData: () => data } });
   assert.deepStrictEqual(st.libraries.map((l) => [l.id, l.uid]), [["lib1", LOW]]);
   const records = [...same.took].map(([gone, t]) => ({ gone, ...t, key: core.libraryKey(st.libraries[0]), at: 0 }));
@@ -3028,7 +3031,7 @@ test("same playlist (the engine): while a conflict copy with another playlist's 
     assert.deepStrictEqual([core.STATE.libraries.map((l) => [l.uid, l.url]), (await D.readDoc(E.dir, D.playlistDoc(LOW))).env.data.url], [[[LOW, secret]], secret], "joined, shared");
     const url = "https://soundcloud.com/dj/sets/replacement";
     fs.writeFileSync(path.join(E.dir, "shared", "playlists", LOW + " (1).json"), D.envelopeText(D.makeEnvelope(D.playlistDoc(LOW),
-      { ...before.data, url, snapshot: { at: 9999, playlist: pl("replacement", [7, 8]) } }, { rev: before.rev + 1, writer: U.newMachineUuid(), parents: [D.versionId(before)] })));
+      { ...before.data, url, snapshot: { at: 9999, playlist: plDoc("replacement", [7, 8]) } }, { rev: before.rev + 1, writer: U.newMachineUuid(), parents: [D.versionId(before)] })));
     const backups = () => fs.readdirSync(path.join(E.data, "backups")).filter((f) => f.endsWith("-before-sync.djhq.db")).length;
     let first = 0;
     for (let i = 1; i <= 6; i++) {
@@ -3060,7 +3063,7 @@ test("private links another computer shares (the engine): a computer that joins 
   try {
     const short = "https://on.soundcloud.com/TestShort", full = TWO + "/s-Secret1";
     const data = (url, p) => ({ url, snapshot: { at: 900, playlist: { ...p, url } } });
-    const first = { [D.playlistDoc(L1)]: data(short, pl("one", [1, 2])), [D.playlistDoc(L2)]: data(full, pl("two", [3])) };
+    const first = { [D.playlistDoc(L1)]: data(short, plDoc("one", [1, 2])), [D.playlistDoc(L2)]: data(full, plDoc("two", [3])) };
     await folderOf(E.dir, U.newMachineUuid(), { [DOC.collection]: { roots: {}, playlists: { [L1]: { pos: 0 }, [L2]: { pos: 1 } } }, ...first }, true);
     await E.sync.joinApply({ folder: E.cloud, scope: { settings: false, playlists: true, files: false }, private_links: "declined", bulk: "keep_local" });
     await E.sync.now();
@@ -3077,7 +3080,7 @@ test("private links another computer shares (the engine): a computer that joins 
   try {
     const short = "https://on.soundcloud.com/TestShort", full = TWO + "/s-Secret1";
     const data = (url, p) => ({ url, snapshot: { at: 900, playlist: { ...p, url } } });
-    const first = { [D.playlistDoc(L1)]: data(short, pl("one", [1, 2])), [D.playlistDoc(L2)]: data(full, pl("two", [3])),
+    const first = { [D.playlistDoc(L1)]: data(short, plDoc("one", [1, 2])), [D.playlistDoc(L2)]: data(full, plDoc("two", [3])),
                     [DOC.tracks]: { t: { 1: { dl_dead: { urls: ["https://soundcloud.com/u/t1/s-Secret2"], at: 5 } } } } };
     await folderOf(E.dir, U.newMachineUuid(), { [DOC.collection]: { roots: {}, playlists: { [L1]: { pos: 0 }, [L2]: { pos: 1 } } }, ...first }, true);
     const join = async (bulk) => {
@@ -4212,6 +4215,117 @@ test("Fix cues takes the XML Mixed In Key names, also when rekordbox's settings 
     cp.execFile = execFile;
     for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
+});
+
+// ---------------- a playlist of another source (YouTube) stays on this computer ----------------
+
+const YT = "youtube:aaaaaaaaaa1";
+const withYoutube = (m) => {
+  m.st.libraries.push({ id: "lib3", uid: L3, dir: "", url: "https://www.youtube.com/playlist?list=PLmadeup", source: "youtube", snap_at: 1000,
+    playlist: { title: "Made-up YouTube list", url: "https://www.youtube.com/playlist?list=PLmadeup", tracks: [
+      { id: YT, title: "Made-up", user: "Chan", pub_artist: null, dur: 200, url: "https://www.youtube.com/watch?v=aaaaaaaaaa1", art: "https://i.ytimg.com/vi/aaaaaaaaaa1/mqdefault.jpg", added: 5 }] } });
+  m.st.assigned[YT] = "/Users/a/Music/Techno/Artist - Track.wav";
+  m.st.found["x:/Users/a/Music/Dup/Same.mp3"] = { id: YT, url: "https://www.youtube.com/watch?v=aaaaaaaaaa1", title: "Made-up", user: "Chan", dur: 200 };
+  return m;
+};
+const noYoutube = (folder) => { for (const [doc, data] of folder) assert.ok(!/youtube/i.test(JSON.stringify(data)), doc + " names YouTube: " + JSON.stringify(data).slice(0, 200)); };
+
+test("sources: no document of the sync folder names a YouTube playlist, its tracks or the records of them", () => {
+  const A = withYoutube(A0()), folder = new Map();
+  const r = syncRound(A, folder);
+  assert.deepStrictEqual(r.conflicts, []);
+  assert.ok(!r.published.includes(D.playlistDoc(L3)));
+  assert.deepStrictEqual(Object.keys(folder.get(DOC.collection).playlists).sort(), [L1, L2]);
+  noYoutube(folder);
+  const ctx = { platform: "darwin", roots: S.localRoots(A.st), aliases: A.aliases, includePrivateLinks: true, info: () => null };
+  noYoutube(S.encodeAll(A.st, A.prefs, ctx).docs);
+});
+
+test("sources: a 4.0 computer's documents are applied and this computer's YouTube playlist stays with its records", () => {
+  const first = A0(), folder = new Map();
+  syncRound(first, folder);   // a 4.0 computer, which knows no YouTube
+  const A = withYoutube(A0());
+  const before = JSON.stringify(A.st.libraries.find((l) => l.source === "youtube"));
+  const r = syncRound(A, folder);
+  assert.deepStrictEqual(r.conflicts, []);
+  assert.strictEqual(JSON.stringify(A.st.libraries.find((l) => l.source === "youtube")), before, "the YouTube playlist is as it was");
+  assert.strictEqual(A.st.assigned[YT], "/Users/a/Music/Techno/Artist - Track.wav");
+  assert.deepStrictEqual(A.st.libraries.map((l) => l.id), ["lib1", "lib2", "lib3"]);
+  noYoutube(folder);
+  syncRound(A, folder);   // and again: nothing changes
+  assert.deepStrictEqual(A.st.libraries.map((l) => l.id), ["lib1", "lib2", "lib3"]);
+  noYoutube(folder);
+});
+
+test("sources: the cue template chosen for a YouTube playlist is not shared and survives a peer's change of the others", () => {
+  const A = withYoutube(A0()), folder = new Map();
+  A.st.settings.cue_template_libs = { [L1]: "tpla", [L3]: "tplyt" };
+  const r = syncRound(A, folder);
+  assert.deepStrictEqual(r.conflicts, []);
+  assert.deepStrictEqual(folder.get(DOC.settings).settings.cue_template_libs, { [L1]: "tpla" });
+  noYoutube(folder);
+  assert.ok(!JSON.stringify(folder.get(DOC.settings)).includes(L3), "the playlist's uid is not in the settings document");
+  // a peer changes the shared ones: this computer takes that and keeps its own choice
+  const remote = clone(folder.get(DOC.settings));
+  remote.settings.cue_template_libs = { [L1]: "tplb" };
+  folder.set(DOC.settings, remote);
+  const again = syncRound(A, folder);
+  assert.deepStrictEqual(again.conflicts, []);
+  assert.deepStrictEqual(A.st.settings.cue_template_libs, { [L1]: "tplb", [L3]: "tplyt" });
+  // and a peer that drops all of them leaves it as well
+  const none = clone(folder.get(DOC.settings));
+  delete none.settings.cue_template_libs;
+  folder.set(DOC.settings, none);
+  syncRound(A, folder);
+  assert.deepStrictEqual(A.st.settings.cue_template_libs, { [L3]: "tplyt" });
+});
+
+test("sources: an import into another folder carries the pin of a YouTube track to the new place", async () => {
+  const config = require("../dist/config");
+  const { execFileSync } = require("child_process");
+  const ffmpeg = require("ffmpeg-static");
+  const wav = (dir, name) => execFileSync(ffmpeg, ["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=440:d=2", "-y", path.join(dir, name)]);
+  core.shutdown();
+  core.init(tmpDir("yt-move"), false);
+  const from = tmpDir("yt-move-from"), to = tmpDir("yt-move-to");
+  fs.mkdirSync(path.join(to, "Sorted"));   // the new folder is laid out differently: the files are one level down
+  for (const d of [from, path.join(to, "Sorted")]) { wav(d, "Mira Vale - Glasshouse.wav"); wav(d, "Kora Lind - Paper Moon.wav"); }
+  core.STATE.collection = { roots: [{ id: "r1", uid: "aaaaaaaaaaaa0001", path: from, subfolders: true }] };
+  core.STATE.libraries = [PL_LIB("lib1"), { id: "lib2", dir: "", url: "https://www.youtube.com/playlist?list=PLmadeup", source: "youtube",
+    playlist: { title: "yt", url: "https://www.youtube.com/playlist?list=PLmadeup", tracks: [{ id: YT, title: "Glasshouse", user: "Mira Vale", pub_artist: null, dur: 2, url: "https://www.youtube.com/watch?v=aaaaaaaaaa1", art: "" }] } }];
+  core.STATE.active = "lib1";
+  core.STATE.assigned = { "42": path.join(from, "Kora Lind - Paper Moon.wav"), [YT]: path.join(from, "Mira Vale - Glasshouse.wav") };
+  core.STATE.by_hand = { [YT]: true };
+  core.ensureUids(core.STATE);
+  core.saveState();
+  const plan = config.plan(JSON.stringify(config.buildExport({})));
+  core.STATE.collection.roots[0].uid = "bbbbbbbbbbbb0002";   // this computer's folder is another one than the file's (as when the file comes from another computer)
+  await config.apply({ plan: plan.plan, roots: [to], confirm_replace: true });
+  assert.strictEqual(core.STATE.assigned["42"], path.join(to, "Sorted", "Kora Lind - Paper Moon.wav"), "the SoundCloud pin follows the folder");
+  assert.strictEqual(core.STATE.assigned[YT], path.join(to, "Sorted", "Mira Vale - Glasshouse.wav"), "so does the YouTube pin");
+  assert.strictEqual(core.STATE.by_hand[YT], true);
+});
+
+test("sources: a configuration export holds no YouTube playlist, and an import keeps this computer's", async () => {
+  const config = require("../dist/config");
+  core.shutdown();
+  core.init(tmpDir("yt-export"), false);
+  const music = tmpDir("yt-export-music");
+  core.STATE.libraries = [PL_LIB("lib1"), { id: "lib2", dir: "", url: "https://www.youtube.com/playlist?list=PLmadeup", source: "youtube",
+    playlist: { title: "yt", url: "https://www.youtube.com/playlist?list=PLmadeup", tracks: [{ id: YT, title: "Made-up", user: "Chan", pub_artist: null, dur: 200, url: "https://www.youtube.com/watch?v=aaaaaaaaaa1", art: "" }] } }];
+  core.STATE.active = "lib1";
+  core.STATE.assigned[YT] = path.join(music, "a.wav");
+  core.ensureUids(core.STATE);
+  core.saveState();
+  const doc = config.buildExport({});
+  assert.ok(!/youtube/i.test(JSON.stringify(doc)), JSON.stringify(doc).slice(0, 300));
+  assert.deepStrictEqual(config.exportInfo().libraries.map((l) => l.id), ["lib1"]);
+  const plan = config.plan(JSON.stringify(doc));
+  assert.ok(!/youtube/i.test(JSON.stringify(plan.replaces || [])), "the YouTube playlist is not among those the import replaces");
+  await config.apply({ plan: plan.plan, roots: [music], confirm_replace: true });
+  const kept = core.STATE.libraries.find((l) => l.source === "youtube");
+  assert.ok(kept && kept.playlist.tracks[0].id === YT, "the YouTube playlist is still here after the import");
+  assert.strictEqual(core.STATE.assigned[YT], path.join(music, "a.wav"));
 });
 
 (async () => {

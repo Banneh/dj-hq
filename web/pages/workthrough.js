@@ -136,13 +136,13 @@ function wtRender() {
   dlg.innerHTML = head + `
     <div class="dlg-body">
       <div class="wt-card">
-        <button class="wt-art${tr.art ? '' : ' none'}" onclick="window.open('${esc(tr.url)}','_blank','noopener')" title="${esc(t('common.openOnSoundCloud'))}">${
+        <button class="wt-art${tr.art ? '' : ' none'}" onclick="window.open('${esc(tr.url)}','_blank','noopener')" title="${esc(t(isYtTrack(tr) ? 'common.openOnYouTube' : 'common.openOnSoundCloud'))}">${
           tr.art ? `<img src="${esc(tr.art)}" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music')}</button>
         <div class="wt-info">
           <div class="wt-title" title="${esc(tr.title)}">${esc(tr.title)}</div>
           <div class="wt-sub">${esc(tr.artist)}${tr.user && tr.user !== tr.artist ? ` <span class="faint">${esc(t('tags.via', { user: tr.user }))}</span>` : ''} <span class="faint">· ${esc(tr.dur)}</span></div>
           <div class="wt-links">${linkBtn(tr, 'buy')}${linkBtn(tr, 'free')}
-            <a class="btn btn-sm btn-ghost" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('external')}SoundCloud</a></div>
+            <a class="btn btn-sm btn-ghost" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('external')}${isYtTrack(tr) ? 'YouTube' : 'SoundCloud'}</a></div>
           <div class="wt-status" id="wt-status"></div>
         </div>
       </div>

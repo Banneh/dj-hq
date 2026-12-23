@@ -73,23 +73,33 @@ I18N.add('pl', 'welcome', {
     dirHint: 'Folder, w którym są twoje utwory.',
     dirExample: '/Users/ty/Music/Trance',
     urlExample: 'https://soundcloud.com/ty/sets/twoja-playlista',
-    url: 'Link do playlisty SoundCloud',
+    url: 'Link do playlisty',
+    urlSc: 'Link do playlisty SoundCloud',
+    urlHintAll: 'Playlista albo strona polubień na SoundCloud albo publiczna playlista z YouTube. Prywatna playlista SoundCloud działa z linkiem z przycisku Share (udostępnianie).',
+    urlHintYt: 'Publiczna playlista z YouTube: https://www.youtube.com/playlist?list=…',
     urlHint: 'Publiczna playlista, link prywatnej playlisty z przycisku Share (udostępnianie) na SoundCloud albo twoja strona polubień: https://soundcloud.com/ty/likes',
     errDir: 'Wybierz lub wpisz folder, w którym jest twoja muzyka.',
     errUrl: 'Wklej link do swojej playlisty SoundCloud.',
+    errUrlAny: 'Wklej link do swojej playlisty.',
+    errNotLink: 'To nie wygląda na link do playlisty. Powinien zaczynać się od https://soundcloud.com/ albo https://www.youtube.com/',
+    errNotYt: 'To nie wygląda na link do playlisty z YouTube. Powinien zaczynać się od https://www.youtube.com/ i wskazywać playlistę (list=…).',
     errNotSc: 'To nie wygląda na link SoundCloud. Powinien zaczynać się od https://soundcloud.com/',
   },
 
   // the Add a library dialog
   add: {
     title: 'Dodaj playlistę',
-    sub: 'Połącz kolejną playlistę SoundCloud z kolekcją. Jeśli wybranego folderu nie ma jeszcze w kolekcji, zostanie dodany. Między playlistami przełączasz się na pasku bocznym.',
+    sub: 'Połącz kolejną playlistę z SoundCloud albo YouTube z kolekcją. Jeśli wybranego folderu nie ma jeszcze w kolekcji, zostanie dodany. Między playlistami przełączasz się na pasku bocznym.',
   },
 
   // a library whose playlist was never fetched
   noData: {
     textLib: 'Playlista <b>{name}</b> nie została jeszcze wczytana z SoundCloud. Wczytaj ją teraz, aby zobaczyć, które utwory są już w twoim folderze, a których wciąż brakuje.',
     text: 'Playlista nie została jeszcze wczytana z SoundCloud. Wczytaj ją teraz, aby zobaczyć, które utwory są już w twoim folderze, a których wciąż brakuje.',
+    textLibYt: 'Playlista <b>{name}</b> nie została jeszcze wczytana z YouTube. Wczytaj ją teraz, aby zobaczyć, które utwory są już w twoim folderze, a których wciąż brakuje.',
+    textYt: 'Playlista nie została jeszcze wczytana z YouTube. Wczytaj ją teraz, aby zobaczyć, które utwory są już w twoim folderze, a których wciąż brakuje.',
+    hintPublicYt: 'Playlista musi być <b>publiczna</b> na YouTube. <b>Zmień link…</b> pozwala go podmienić.',
+    changeLinkHintYt: 'Ustaw dla tej playlisty inny link do playlisty z YouTube',
     fetch: 'Wczytaj playlistę',
     changeLinkHint: 'Ustaw dla tej playlisty inny link SoundCloud, np. link udostępniania, jeśli jest prywatna',
     hintPublic: 'Playlista musi być <b>publiczna</b> albo, jeśli jest prywatna, połączona linkiem z przycisku <b>Share</b> (udostępnianie) na SoundCloud. <b>Zmień link…</b> pozwala go podmienić.',

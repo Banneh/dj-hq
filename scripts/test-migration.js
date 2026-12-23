@@ -308,6 +308,32 @@ async function main() {
     await opensTheSame(data, before);
   });
 
+  await step("a 4.0-shaped folder with a YouTube playlist: SoundCloud ids stay numbers on disk, the previous release's rule", async () => {
+    const yt = { id: "lib3", uid: "c3c3c3c3c3c3c3c3", dir: "", url: "https://www.youtube.com/playlist?list=PLmadeup", source: "youtube", seen_mark: 1000,
+                 playlist: { title: "yt", url: "https://www.youtube.com/playlist?list=PLmadeup",
+                             tracks: [{ id: "youtube:aaaaaaaaaa1", title: "Made-up", user: "Chan", pub_artist: null, dur: 200, url: "https://www.youtube.com/watch?v=aaaaaaaaaa1", art: "", added: 0 }] } };
+    const st0 = state310(dir);
+    const data = dataDir({ ...st0, libraries: [...st0.libraries, yt] });
+    const before = kept(st0);
+    for (let turn = 0; turn < 2; turn++) {
+      const s = await start(ROOT, data);
+      await ok(s, "/api/state");
+      await ok(s, "/api/settings", { cue_view: turn ? "color" : "mono" });   // one save
+      const st = await raw(s);
+      assert.deepStrictEqual(kept({ ...st, libraries: st.libraries.filter((l) => l.source !== "youtube") }), before);
+      assert.ok(st.libraries.some((l) => l.source === "youtube" && l.playlist.tracks[0].id === "youtube:aaaaaaaaaa1"), "the YouTube playlist is kept");
+      await stop(s);
+    }
+    const db = new DatabaseSync(path.join(data, "djhq.db"), { readOnly: true });
+    try {
+      const bad = db.prepare("SELECT count(*) AS n FROM tracks WHERE lib_id IN ('lib1','lib2') AND json_type(data,'$.id') <> 'integer'").get().n;
+      assert.strictEqual(bad, 0, "a SoundCloud track id is saved as a JSON number");
+      assert.strictEqual(db.prepare("SELECT count(*) AS n FROM tracks WHERE lib_id IN ('lib1','lib2') AND typeof(track_id) <> 'integer'").get().n, 0);
+      assert.strictEqual(db.prepare("SELECT json_extract(data,'$.id') AS id FROM tracks WHERE lib_id = 'lib3'").get().id, "youtube:aaaaaaaaaa1");
+    } finally { db.close(); }
+    quickCheck(data);
+  });
+
   await step("a collection without a playlist keeps its records", async () => {
     const data = dataDir(stateEmpty(dir));
     for (let turn = 0; turn < 2; turn++) {

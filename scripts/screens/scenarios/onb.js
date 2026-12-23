@@ -73,9 +73,9 @@ const SC_URL = "https://soundcloud.com/you/sets/trance-selection";
 const soundcloud = (id, state, checks, extra = {}) => step(id, 3, wizard(3, { det: detect(), ...state }, { settings: { sc_choice: false } }), checks, extra);
 
 /** put `dir` and `url` into the fields of the form with the id prefix `p` and run the page's own check */
-const validate = (root, p, dir, url) => `const form = document.querySelector('${root}');
+const validate = (root, p, dir, url, opts) => `const form = document.querySelector('${root}');
   form.querySelector('#${p}-dir').value = ${JSON.stringify(dir)}; form.querySelector('#${p}-url').value = ${JSON.stringify(url)};
-  return wlValidate(form, '${p}') === null;`;
+  return wlValidate(form, '${p}'${opts ? ", " + JSON.stringify(opts) : ""}) === null;`;
 
 /** a field error is on screen: its text is shown and the field is marked */
 const fieldError = (id, key) => async (win) => {
@@ -288,6 +288,15 @@ module.exports = {
       assert: both(noDataShown, shows("#ph-title .sub", "Could not reach soundcloud.com"), freshIs("app.fresh.failed")),
       async leave(win) { await win.js(`freshOf(DATA.active).err = ''; DATA = window.__data; window.__data = null; render(); return true;`); } },
 
+    { id: "ONB-06d", kind: "page", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["page:welcome"],
+      async enter(win) {
+        // a YouTube playlist that was never read: the text, the hint and the button name YouTube
+        await win.js(`${NOT_READY} DATA = { ...DATA, source: 'youtube', libraries: DATA.libraries.map(l => l.id === DATA.active ? { ...l, source: 'youtube', url: 'https://www.youtube.com/playlist?list=PLsample' } : l) }; render(); return true;`);
+      },
+      assert: both(noDataShown, async (win) => (await win.js(`const d = document.createElement('div'); d.innerHTML = th('welcome.noData.hintPublicYt'); const want = d.textContent.trim();
+          return [...document.querySelectorAll('#page-body .wl-hint')].some((e) => e.textContent.includes(want))`)) || "the hint does not name YouTube", async (win) => (await win.js(`return !!document.querySelector('#page-body .wl-nodata .acts .btn[onclick^="window.open"]')`)) || "there is no Open on YouTube button"),
+      async leave(win) { await win.js(`DATA = window.__data; window.__data = null; render(); return true;`); } },
+
     // ---- the basics, the wizard's last step (ONB-07): its top and its bottom
     step("ONB-07a", 4, basics(false), [async (win) => (await win.js(`const w = document.getElementById('welcome'); return !!w.querySelector('.su-card #su-device') && w.scrollTop === 0`)) || "the basics are not shown from their top"],
       { layers: ["core", "min", "large", "plain-titlebar", "palettes", "stress", "stress-min"] }),
@@ -361,15 +370,24 @@ module.exports = {
     // ---- the "Add playlist" dialog (ONB-10)
     { id: "ONB-10a", kind: "dialog", profile: "typical", layers: ["core", "min", "focus"], covers: ["uiAddLibrary"],
       async enter(win) { await win.js(`uiAddLibrary(); return true;`); await win.waitFor("#al-form"); },
-      assert: both(shows(".overlay #al-form"), async (win) => (await win.js(`return document.getElementById('al-dir').value === '' && document.getElementById('al-url').value === ''`)) || "the fields are not empty"),
+      assert: both(shows(".overlay #al-form"), async (win) => (await win.js(`return document.getElementById('al-dir').value === '' && document.getElementById('al-url').value === ''`)) || "the fields are not empty",
+        async (win) => (await win.js(`const h = document.querySelector('#al-form #al-url').closest('.field').querySelector('.hint'); return h.textContent.trim() === t('welcome.field.urlHintAll')`)) || "the hint does not name SoundCloud and YouTube"),
       leave: closeAll },
     { id: "ONB-10b", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["uiAddLibrary"],
       async enter(win) {
         await win.js(`uiAddLibrary(); return true;`); await win.waitFor("#al-form");
-        await win.js(validate("#al-form", "al", "~/Music/House", "https://example.com/house"));
+        await win.js(validate("#al-form", "al", "~/Music/House", "https://example.com/house", { youtube: true }));
       },
-      assert: both(shows(".overlay #al-form"), fieldError("al-url", "welcome.field.errNotSc")),
+      assert: both(shows(".overlay #al-form"), fieldError("al-url", "welcome.field.errNotLink")),
       leave: closeAll },
+    // with SoundCloud off only a YouTube playlist link passes
+    { id: "ONB-10c", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["uiAddLibrary"],
+      async enter(win) {
+        await win.js(`window.__data = DATA; DATA = { ...DATA, settings: { ...DATA.settings, sc_enabled: false, sc_choice: true } }; uiAddLibrary(); return true;`); await win.waitFor("#al-form");
+        await win.js(validate("#al-form", "al", "~/Music/House", "https://soundcloud.com/you/sets/house", { youtube: true }));
+      },
+      assert: both(shows(".overlay #al-form"), fieldError("al-url", "welcome.field.errNotYt")),
+      async leave(win) { await closeAll(win); await win.js(`DATA = window.__data; window.__data = null; render(); return true;`); } },
 
     // ---- the first frame before the data arrives (ONB-11): one line says the library is loading
     { id: "ONB-11a", kind: "page", profile: "typical", layers: ["core", "min", "large"], fresh: true, hold: ["GET /api/state"], covers: [],

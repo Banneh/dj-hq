@@ -284,7 +284,7 @@ function soundcloud(url) {
   }
   if (h === "graph.soundcloud.com") return { data: { resolvePermalink: { buyModule: null } } };
   if (h === "soundcloud.com") {
-    const hyd = [{ hydratable: "playlist", data: { id: 9, title: "Set 1", tracks: [{ id: 101 }, { id: 102 }] } }];
+    const hyd = [{ hydratable: "playlist", data: { id: "9", title: "Set 1", tracks: [{ id: 101 }, { id: 102 }] } }];
     return `<script src="https://a-v2.sndcdn.com/assets/1.js"></script><script>window.__sc_hydration = ${JSON.stringify(hyd)};</script>`;
   }
   return null;
@@ -320,7 +320,7 @@ test("SoundCloud on: nothing stored reads as on, and the playlist is read from i
   let v = await get("/api/state");
   assert.deepStrictEqual([v.settings.sc_enabled, v.settings.sc_choice], [true, false]);
   v = await post("/api/refresh");
-  assert.deepStrictEqual(v.tracks.map((t) => t.id), [101, 102], JSON.stringify(v).slice(0, 300));
+  assert.deepStrictEqual(v.tracks.map((t) => t.id), ["101", "102"], JSON.stringify(v).slice(0, 300));
   const likes = await post("/api/sc/likes");
   assert.strictEqual(likes.total, 2, JSON.stringify(likes).slice(0, 300));
   assert.ok(scHosts().length, "SoundCloud was asked");
@@ -395,7 +395,7 @@ test("SoundCloud turned off while a request waits for the client id: nothing goe
 
   // a lookup through the GraphQL endpoint
   const lib = core.activeLib();
-  lib.playlist.tracks.push({ id: 104, title: "Glass Lantern - Cobalt Orchard", user: "Glass Lantern", pub_artist: null, dur: 30000, url: songUrl(104), art: "", buy_url: null, sc_dl: false });
+  lib.playlist.tracks.push({ id: "104", title: "Glass Lantern - Cobalt Orchard", user: "Glass Lantern", pub_artist: null, dur: 30000, url: songUrl(104), art: "", buy_url: null, sc_dl: false });
   core.STATE.client_id = null;
   h = hold("a-v2.sndcdn.com");
   HOSTS.length = 0;
@@ -415,7 +415,7 @@ test("SoundCloud turned off while a request waits for the client id: nothing goe
 test("a direct download that redirects is checked at every hop against the SoundCloud switch", async () => {
   const lib = core.activeLib();
   const file = "https://files.example.net/free/106.wav";
-  const row = { id: 106, title: "Glass Lantern - Paper Comet", user: "Glass Lantern", pub_artist: null, dur: 30000, url: songUrl(106), art: "",
+  const row = { id: "106", title: "Glass Lantern - Paper Comet", user: "Glass Lantern", pub_artist: null, dur: 30000, url: songUrl(106), art: "",
                 buy_url: file, buy_title: "Free Download", sc_dl: false };
   lib.playlist.tracks.push(row);
   const prev = outside;
@@ -500,7 +500,7 @@ test("no playlist: Likes show what the collection has", async () => {
   core.collDirty();   // the folder watcher may not have said so yet
   await post("/api/rescan");
   const likes = await post("/api/sc/likes", { force: true });
-  assert.deepStrictEqual(likes.tracks.map((t) => [t.id, !!t.have, t.in_playlist.length, t.in_active]), [[101, true, 0, false], [102, false, 0, false]],
+  assert.deepStrictEqual(likes.tracks.map((t) => [t.id, !!t.have, t.in_playlist.length, t.in_active]), [["101", true, 0, false], ["102", false, 0, false]],
     JSON.stringify(likes).slice(0, 300));
   assert.strictEqual(likes.tracks[0].have.path, path.join(MUSIC, "Glass Lantern - Amber Tide.wav"));
 });
@@ -508,11 +508,11 @@ test("no playlist: Likes show what the collection has", async () => {
 test("the playing track comes with its links and the collection's file", async () => {
   VIEW.playing = { url: songUrl(101), title: "Glass Lantern - Amber Tide", artist: "Glass Lantern", playing: true, at: 1, of: 30 };
   let now = (await post("/api/sc/status", { wait: true })).now;
-  assert.deepStrictEqual([now.id, now.have], [101, { file: "Glass Lantern - Amber Tide.wav", path: path.join(MUSIC, "Glass Lantern - Amber Tide.wav"), lossy: false }]);
+  assert.deepStrictEqual([now.id, now.have], ["101", { file: "Glass Lantern - Amber Tide.wav", path: path.join(MUSIC, "Glass Lantern - Amber Tide.wav"), lossy: false }]);
   assert.ok(now.links.some((l) => l.url === songUrl(101) && l.direct === "soundcloud"), JSON.stringify(now.links));
   VIEW.playing = { url: songUrl(105), title: "Glass Lantern - Quiet Meridian", artist: "Glass Lantern", playing: true, at: 1, of: 30 };
   now = (await post("/api/sc/status", { wait: true })).now;
-  assert.deepStrictEqual([now.id, now.have], [105, null]);
+  assert.deepStrictEqual([now.id, now.have], ["105", null]);
   VIEW.playing = null;
 });
 
@@ -546,7 +546,7 @@ test("a quiet likes refresh keeps the tracks it knows, so a Free DL link still p
 test("Likes show SoundCloud's current track data after each read of the list", async () => {
   const me = { id: 7, username: "Me", permalink: "me" };
   const FREE = "https://files.example.net/loop/102.wav";
-  const row102 = (l) => l.tracks.find((t) => t.id === 102);
+  const row102 = (l) => l.tracks.find((t) => t.id === "102");
   const prev = outside;
   let asked = 0;
   outside = (url, init) => { if (url.hostname === "api-v2.soundcloud.com" && url.pathname === "/tracks") asked++; return prev(url, init); };
@@ -605,11 +605,11 @@ test("no playlist: a Free DL goes through Downloads into the collection, known a
   fs.copyFileSync(audioFile(), plain);
   const dlTrack = (list) => Object.fromEntries(list.map((u) => [u.name, u.dl_track]));
   assert.deepStrictEqual(dlTrack((await post("/api/inbox")).unmatched),
-                         { [DOWNLOADS[105]]: 105, [DOWNLOADS[102]]: 102, "no record 1.wav": null });
+                         { [DOWNLOADS[105]]: "105", [DOWNLOADS[102]]: "102", "no record 1.wav": null });
   await post("/api/inbox/hide", { file: DOWNLOADS[105], hidden: true });
   await post("/api/inbox/hide", { file: "no record 1.wav", hidden: true });
   const hid = await post("/api/inbox");
-  assert.deepStrictEqual(dlTrack(hid.hidden), { [DOWNLOADS[105]]: 105, "no record 1.wav": null });
+  assert.deepStrictEqual(dlTrack(hid.hidden), { [DOWNLOADS[105]]: "105", "no record 1.wav": null });
   await post("/api/inbox/hide", { file: DOWNLOADS[105], hidden: false });
   await post("/api/inbox/hide", { file: "no record 1.wav", hidden: false });
   fs.unlinkSync(plain);
@@ -621,7 +621,7 @@ test("no playlist: a Free DL goes through Downloads into the collection, known a
     const v = await post("/api/inbox-move", { file: DOWNLOADS[id] });
     const at = v.move_report?.key;   // the collection's move target; "AIFF instead of WAV" is on since above
     assert.ok(at && fs.existsSync(at) && path.dirname(at) === MUSIC, JSON.stringify(v.move_report || v).slice(0, 300));
-    assert.deepStrictEqual([core.STATE.found["x:" + at].id, core.STATE.found["x:" + at].url], [id, songUrl(id)]);
+    assert.deepStrictEqual([core.STATE.found["x:" + at].id, core.STATE.found["x:" + at].url], [String(id), songUrl(id)]);
   }
   const likes = await post("/api/sc/likes");
   assert.strictEqual(likes.tracks[1].have?.path, path.join(MUSIC, "xq 7741.aif"), "moved in: the next check has it");
@@ -637,7 +637,7 @@ test("no playlist: a Free DL whose name a collection file has shows in Downloads
   const dl = path.join(INBOX, "Master.wav");
   fs.copyFileSync(audioFile(), dl);
   const origins = core.STATE.dl_origin || (core.STATE.dl_origin = {});
-  const record = () => { origins[dl] = { track: 102, url: songUrl(102), at: 1 }; core.collDirty(); };
+  const record = () => { origins[dl] = { track: "102", url: songUrl(102), at: 1 }; core.collDirty(); };
   const names = (list) => list.map((u) => u.name);
   const was = sha(master);
   let moved = null;
@@ -647,7 +647,7 @@ test("no playlist: a Free DL whose name a collection file has shows in Downloads
     let inbox = await post("/api/inbox");
     const row = inbox.unmatched.find((u) => u.name === "Master.wav");
     assert.ok(row, "Master.wav is listed: " + JSON.stringify(inbox.unmatched));
-    assert.strictEqual(row.dl_track, 102);
+    assert.strictEqual(row.dl_track, "102");
     assert.strictEqual(inbox.already, already, "it is not counted as already there");
     assert.ok(!inbox.items.some((i) => i.name === "Master.wav"), "no row to move in by itself");
     // the record gone: the name says it is there already
@@ -662,7 +662,7 @@ test("no playlist: a Free DL whose name a collection file has shows in Downloads
     moved = v.move_report?.key;
     assert.ok(moved && fs.existsSync(moved), JSON.stringify(v.move_report || v).slice(0, 300));
     assert.match(path.basename(moved), /^Master \(2\)\.(wav|aif)$/);
-    assert.strictEqual(core.STATE.found["x:" + moved]?.id, 102, "known as the liked track");
+    assert.strictEqual(core.STATE.found["x:" + moved]?.id, "102", "known as the liked track");
     assert.strictEqual(sha(master), was, "the collection's Master.wav is unchanged");
     assert.ok(!fs.existsSync(dl), "the download left the folder");
   } finally {
@@ -678,12 +678,12 @@ test("no playlist: a Free DL whose name a collection file has shows in Downloads
 test("a Free DL is remembered as the track it was started for, though the player moves on meanwhile", async () => {
   DOWNLOADS[105] = "held 105.wav";
   VIEW.playing = { url: songUrl(105), title: "Glass Lantern - Quiet Meridian", artist: "Glass Lantern", playing: true, at: 1, of: 30 };
-  assert.strictEqual((await post("/api/sc/status", { wait: true })).now.id, 105);
+  assert.strictEqual((await post("/api/sc/status", { wait: true })).now.id, "105");
   const h = hold("cf-media.sndcdn.com");
   const dl = post("/api/fetch-link", { id: "105", url: songUrl(105) });
   await h.until();
   VIEW.playing = { url: songUrl(101), title: "Glass Lantern - Amber Tide", artist: "Glass Lantern", playing: true, at: 1, of: 30 };
-  assert.strictEqual((await post("/api/sc/status", { wait: true })).now.id, 101, "the player moved on");
+  assert.strictEqual((await post("/api/sc/status", { wait: true })).now.id, "101", "the player moved on");
   h.release();
   const r = await dl;
   VIEW.playing = null;
@@ -691,7 +691,7 @@ test("a Free DL is remembered as the track it was started for, though the player
     assert.ok(r.file, JSON.stringify(r));
     const o = core.STATE.dl_origin[path.join(core.inboxDir(), "held 105.wav")];
     assert.ok(o, "the download has its record: " + JSON.stringify(core.STATE.dl_origin));
-    assert.deepStrictEqual([o.track, o.url, o.of && o.of.id], [105, songUrl(105), 105]);
+    assert.deepStrictEqual([o.track, o.url, o.of && o.of.id], ["105", songUrl(105), "105"]);
   } finally {
     if (r.file) fs.unlinkSync(r.file);
     delete core.STATE.dl_origin[path.join(core.inboxDir(), "held 105.wav")];
@@ -704,7 +704,7 @@ test("a download record from 3.x (no snapshot of the track) is resolved when it 
   const old = (name, track) => {
     const f = path.join(INBOX, name);
     fs.copyFileSync(audioFile(), f);
-    (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track, url: songUrl(track), at: 1 };
+    (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: String(track), url: songUrl(track), at: 1 };
     core.collDirty();
     return f;
   };
@@ -713,12 +713,12 @@ test("a download record from 3.x (no snapshot of the track) is resolved when it 
   let v = await post("/api/inbox-move", { file: "liked 102 old.wav" });
   let at = v.move_report && v.move_report.key;
   assert.ok(at && fs.existsSync(at), JSON.stringify(v.move_report || v).slice(0, 300));
-  assert.strictEqual(core.STATE.found["x:" + at] && core.STATE.found["x:" + at].id, 102, "the liked track is found from the Likes");
+  assert.strictEqual(core.STATE.found["x:" + at] && core.STATE.found["x:" + at].id, "102", "the liked track is found from the Likes");
   v = await post("/api/inbox-move", { file: "nowhere 999 old.wav" });
   at = v.move_report && v.move_report.key;
   assert.ok(at && fs.existsSync(at), JSON.stringify(v.move_report || v).slice(0, 300));
   assert.ok(!core.STATE.found["x:" + at], "nothing to make a found record from");
-  assert.deepStrictEqual(core.STATE.dl_origin[at], { track: 999, url: songUrl(999), at: 1 }, "the origin moved with the file");
+  assert.deepStrictEqual(core.STATE.dl_origin[at], { track: "999", url: songUrl(999), at: 1 }, "the origin moved with the file");
 });
 
 test("a 3.x download moved into the collection before the likes were read counts as the track's file", async () => {
@@ -726,7 +726,7 @@ test("a 3.x download moved into the collection before the likes were read counts
   await post("/api/sc/likes", { force: true });   // 103 is not liked yet
   const f = path.join(INBOX, "zzz qqq old.wav");
   fs.copyFileSync(audioFile(), f);
-  (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: 103, url: songUrl(103), at: 1 };
+  (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: "103", url: songUrl(103), at: 1 };
   core.collDirty();
   const v = await post("/api/inbox-move", { file: "zzz qqq old.wav" });
   const at = v.move_report && v.move_report.key;
@@ -736,7 +736,7 @@ test("a 3.x download moved into the collection before the likes were read counts
     ? { collection: [101, 102, 103].map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(url, init);
   try {
     const likes = await post("/api/sc/likes", { force: true });
-    const row = likes.tracks.find((t) => t.id === 103);
+    const row = likes.tracks.find((t) => t.id === "103");
     assert.ok(row && row.have, "103 shows as have: " + JSON.stringify(likes.tracks.map((t) => [t.id, !!t.have])));
     assert.strictEqual(row.have.path, at);
   } finally { outside = soundcloud; }
@@ -748,27 +748,27 @@ test("a file's found record beats its download record and its name in Likes and 
   const name = "Glass Lantern - Velvet Orbit.wav";
   const f = audio(name);
   core.collDirty();
-  (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: 107, url: songUrl(107), at: 1 };
+  (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: "107", url: songUrl(107), at: 1 };
   TITLE[104] = "Harbor Light";
   TITLE[107] = "Velvet Orbit";
   const liked = (...ids) => (outside = (url, init) => url.hostname === "api-v2.soundcloud.com" && url.pathname === "/users/7/likes"
     ? { collection: ids.map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(url, init));
-  const haveOf = (likes, id) => likes.tracks.find((t) => t.id === id)?.have?.path || null;
+  const haveOf = (likes, id) => likes.tracks.find((t) => t.id === String(id))?.have?.path || null;
   try {
     await post("/api/rescan");
     // before any found record the download record gives the file to 107
     liked(101, 102, 107);
     assert.strictEqual(haveOf(await post("/api/sc/likes", { force: true }), 107), f, "the download record says 107");
     await post("/api/found", { file: f, track: { id: 104, url: songUrl(104), title: "Harbor Light", user: "Glass Lantern", dur: 30 } });
-    assert.strictEqual(core.STATE.found["x:" + f].id, 104);
+    assert.strictEqual(core.STATE.found["x:" + f].id, "104");
     // 104 is not liked: the file is nobody's in the list, not 107's by its record and not by its name either
     let likes = await post("/api/sc/likes", { force: true });
-    assert.deepStrictEqual(likes.tracks.map((t) => t.id), [101, 102, 107]);
+    assert.deepStrictEqual(likes.tracks.map((t) => t.id), ["101", "102", "107"]);
     assert.strictEqual(haveOf(likes, 107), null, "the found record names another track: 107 has no file");
     for (const t of likes.tracks) assert.notStrictEqual(t.have?.path, f, "no row has the file");
     VIEW.playing = { url: songUrl(107), title: "Glass Lantern - Velvet Orbit", artist: "Glass Lantern", playing: true, at: 1, of: 30 };
     const now = (await post("/api/sc/status", { wait: true })).now;
-    assert.deepStrictEqual([now.id, now.have], [107, null], "the playing 107 is not given the file either");
+    assert.deepStrictEqual([now.id, now.have], ["107", null], "the playing 107 is not given the file either");
     VIEW.playing = null;
     // once 104 is liked, its row has the file
     liked(101, 102, 107, 104);
@@ -797,14 +797,14 @@ test("a file's found record beats a playlist's automatic match of the file in Li
   TITLE[107] = "Velvet Orbit";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
   const url = "https://soundcloud.com/velourstatic/sets/play-p";
-  const t107 = { id: 107, title: "Glass Lantern - Velvet Orbit", user: "Glass Lantern", pub_artist: "Glass Lantern", dur: 30, url: songUrl(107), art: "", added: 0 };
+  const t107 = { id: "107", title: "Glass Lantern - Velvet Orbit", user: "Glass Lantern", pub_artist: "Glass Lantern", dur: 30, url: songUrl(107), art: "", added: 0 };
   core.STATE.libraries = [{ id: "libP", uid: "d1d1d1d1d1d10001", dir: "", url, playlist: { title: "P", url, tracks: [t107] }, seen_mark: 1000, acq_init: true }];
   core.STATE.active = "libP";
   core.saveState();
   core.collDirty();
   const liked = (...ids) => (outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
     ? { collection: ids.map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(u, init));
-  const row = (likes, id) => likes.tracks.find((t) => t.id === id);
+  const row = (likes, id) => likes.tracks.find((t) => t.id === String(id));
   try {
     await post("/api/rescan");
     liked(101, 102, 107, 104);
@@ -812,7 +812,7 @@ test("a file's found record beats a playlist's automatic match of the file in Li
     assert.strictEqual(row(likes, 107)?.have?.path, f, "the playlist gives the file to 107: " + JSON.stringify(row(likes, 107)));
     assert.deepStrictEqual(row(likes, 107).in_playlist, ["P"]);
     await post("/api/found", { file: f, track: { id: 104, url: songUrl(104), title: "Harbor Light", user: "Glass Lantern", dur: 30 } });
-    assert.strictEqual(core.STATE.found["x:" + f].id, 104);
+    assert.strictEqual(core.STATE.found["x:" + f].id, "104");
     likes = await post("/api/sc/likes", { force: true });
     assert.strictEqual(row(likes, 104)?.have?.path, f, "104 has the file its found record names: " + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
     assert.strictEqual(row(likes, 107).have, null, "107 has none");
@@ -846,7 +846,7 @@ async function playingHave(id) {
   VIEW.playing = { url: songUrl(id), title: `Glass Lantern - ${TITLE[id]}`, artist: "Glass Lantern", playing: true, at: 1, of: 30 };
   try {
     const now = (await post("/api/sc/status", { wait: true })).now;
-    assert.strictEqual(now.id, id, "the bar plays " + id);
+    assert.strictEqual(now.id, String(id), "the bar plays " + id);
     return now.have ? now.have.path : null;
   } finally { VIEW.playing = null; }
 }
@@ -857,14 +857,14 @@ test("a file pinned to a track belongs to that track in Likes on every refresh (
   TITLE[104] = "Harbor Light";
   TITLE[107] = "Velvet Orbit";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
-  core.STATE.libraries = [playlistOf("libP", "P", [{ id: 107, title: "Glass Lantern - Velvet Orbit", dur: 30 }]),
-                          playlistOf("libQ", "Q", [{ id: 104, title: "Glass Lantern - Harbor Light" }])];
+  core.STATE.libraries = [playlistOf("libP", "P", [{ id: "107", title: "Glass Lantern - Velvet Orbit", dur: 30 }]),
+                          playlistOf("libQ", "Q", [{ id: "104", title: "Glass Lantern - Harbor Light" }])];
   core.STATE.active = "libP";
   core.saveState();
   core.collDirty();
   outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
     ? { collection: [101, 102, 107, 104].map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(u, init);
-  const row = (likes, id) => likes.tracks.find((t) => t.id === id);
+  const row = (likes, id) => likes.tracks.find((t) => t.id === String(id));
   const twice = async (what) => {
     for (const n of [1, 2]) {
       const likes = await post("/api/sc/likes", { force: true });
@@ -915,10 +915,10 @@ test("a liked reupload of a downloaded track shows the file as its playlist does
   TITLE[107] = "Velvet Orbit";
   TITLE[108] = "Velvet Orbit";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
-  core.STATE.libraries = [playlistOf("libR", "R", [{ id: 108, title: "Glass Lantern - Velvet Orbit",
-                                                     was: [{ id: 107, at: 1, names: ["Glass Lantern - Velvet Orbit"] }] }])];
+  core.STATE.libraries = [playlistOf("libR", "R", [{ id: "108", title: "Glass Lantern - Velvet Orbit",
+                                                     was: [{ id: "107", at: 1, names: ["Glass Lantern - Velvet Orbit"] }] }])];
   core.STATE.active = "libR";
-  (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: 107, url: songUrl(107), at: 1 };
+  (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: "107", url: songUrl(107), at: 1 };
   core.saveState();
   core.collDirty();
   outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
@@ -926,11 +926,11 @@ test("a liked reupload of a downloaded track shows the file as its playlist does
   try {
     await post("/api/rescan");
     const view = await post("/api/library", { op: "select", id: "libR" });
-    const mine = view.tracks.find((t) => t.id === 108);
+    const mine = view.tracks.find((t) => t.id === "108");
     assert.ok(mine?.have && mine.path === f, "the playlist gives the file to 108: " + JSON.stringify(mine));
     for (const n of [1, 2]) {
       const likes = await post("/api/sc/likes", { force: true });
-      const r = likes.tracks.find((t) => t.id === 108);
+      const r = likes.tracks.find((t) => t.id === "108");
       assert.strictEqual(r?.have?.path, f, `refresh ${n}: 108 has the file: ` + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
     }
     assert.strictEqual(await playingHave(108), f, "the bar gives 108 the file too");
@@ -955,8 +955,8 @@ test("a file the reupload's row said no to stays out of Likes and the bar (U73)"
   TITLE[107] = "Velvet Orbit";
   TITLE[108] = "Velvet Orbit";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
-  core.STATE.libraries = [playlistOf("libR", "R", [{ id: 108, title: "Glass Lantern - Velvet Orbit",
-                                                     was: [{ id: 107, at: 1, names: ["Glass Lantern - Velvet Orbit"] }] }])];
+  core.STATE.libraries = [playlistOf("libR", "R", [{ id: "108", title: "Glass Lantern - Velvet Orbit",
+                                                     was: [{ id: "107", at: 1, names: ["Glass Lantern - Velvet Orbit"] }] }])];
   core.STATE.active = "libR";
   core.STATE.assigned["107"] = f;
   core.STATE.by_hand["107"] = true;
@@ -968,16 +968,16 @@ test("a file the reupload's row said no to stays out of Likes and the bar (U73)"
   try {
     await post("/api/rescan");
     const view = await post("/api/library", { op: "select", id: "libR" });
-    assert.strictEqual(view.tracks.find((t) => t.id === 108)?.path, f, "the row has the old upload's file");
+    assert.strictEqual(view.tracks.find((t) => t.id === "108")?.path, f, "the row has the old upload's file");
     let likes = await post("/api/sc/likes", { force: true });
-    assert.strictEqual(likes.tracks.find((t) => t.id === 108)?.have?.path, f, "Likes agree: " + names(likes));
+    assert.strictEqual(likes.tracks.find((t) => t.id === "108")?.have?.path, f, "Likes agree: " + names(likes));
     const after = await post("/api/assign", { id: 108, reject: f });
-    const mine = after.tracks.find((t) => t.id === 108);
+    const mine = after.tracks.find((t) => t.id === "108");
     assert.ok(!mine.have && !mine.path, "the row has no file after Not this file: " + JSON.stringify(mine));
     assert.strictEqual(core.STATE.assigned["107"], f, "the old upload keeps its pin");
     for (const n of [1, 2]) {
       likes = await post("/api/sc/likes", { force: true });
-      assert.strictEqual(likes.tracks.find((t) => t.id === 108).have, null, `refresh ${n}: 108 has no file: ` + names(likes));
+      assert.strictEqual(likes.tracks.find((t) => t.id === "108").have, null, `refresh ${n}: 108 has no file: ` + names(likes));
       for (const t of likes.tracks) assert.notStrictEqual(t.have?.path, f, `refresh ${n}: no row has the file`);
     }
     assert.strictEqual(await playingHave(108), null, "the bar gives 108 no file");
@@ -1004,7 +1004,7 @@ test("a file a row said no to is not given to it by its name (U73)", async () =>
   const f = audio("Glass Lantern - Velvet Orbit.wav");
   TITLE[107] = "Velvet Orbit";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
-  core.STATE.libraries = [playlistOf("libP", "P", [{ id: 107, title: "Glass Lantern - Velvet Orbit" }])];
+  core.STATE.libraries = [playlistOf("libP", "P", [{ id: "107", title: "Glass Lantern - Velvet Orbit" }])];
   core.STATE.active = "libP";
   core.saveState();
   core.collDirty();
@@ -1013,10 +1013,10 @@ test("a file a row said no to is not given to it by its name (U73)", async () =>
   try {
     await post("/api/rescan");
     const view = await post("/api/library", { op: "select", id: "libP" });
-    assert.strictEqual(view.tracks.find((t) => t.id === 107)?.path, f, "the row has the file");
+    assert.strictEqual(view.tracks.find((t) => t.id === "107")?.path, f, "the row has the file");
     await post("/api/assign", { id: 107, reject: f });
     const likes = await post("/api/sc/likes", { force: true });
-    assert.strictEqual(likes.tracks.find((t) => t.id === 107).have, null, "107 has no file: " + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
+    assert.strictEqual(likes.tracks.find((t) => t.id === "107").have, null, "107 has no file: " + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
     assert.strictEqual(await playingHave(107), null, "the bar gives 107 no file");
   } finally {
     VIEW.playing = null;
@@ -1038,9 +1038,9 @@ test("a listed 3.x Free DL under another name is the track's file in Likes and o
   const f = audio("zzz qqq 109.wav");
   TITLE[109] = "Paper Lantern";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
-  core.STATE.libraries = [playlistOf("libF", "F", [{ id: 109, title: "Glass Lantern - Paper Lantern" }])];
+  core.STATE.libraries = [playlistOf("libF", "F", [{ id: "109", title: "Glass Lantern - Paper Lantern" }])];
   core.STATE.active = "libF";
-  (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: 109, url: songUrl(109), at: 1 };
+  (core.STATE.dl_origin || (core.STATE.dl_origin = {}))[f] = { track: "109", url: songUrl(109), at: 1 };
   core.saveState();
   core.collDirty();
   outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
@@ -1049,21 +1049,21 @@ test("a listed 3.x Free DL under another name is the track's file in Likes and o
   try {
     await post("/api/rescan");
     const view = await post("/api/library", { op: "select", id: "libF" });
-    assert.ok(!view.tracks.find((t) => t.id === 109)?.path, "the playlist's own match leaves 109 without a file");
+    assert.ok(!view.tracks.find((t) => t.id === "109")?.path, "the playlist's own match leaves 109 without a file");
     for (const n of [1, 2]) {
       const likes = await post("/api/sc/likes", { force: true });
-      assert.strictEqual(likes.tracks.find((t) => t.id === 109)?.have?.path, f, `refresh ${n}: 109 has the file: ` + names(likes));
+      assert.strictEqual(likes.tracks.find((t) => t.id === "109")?.have?.path, f, `refresh ${n}: 109 has the file: ` + names(likes));
     }
     assert.strictEqual(await playingHave(109), f, "the bar gives 109 the file");
     // SoundCloud renamed the track: the record still names it
     TITLE[109] = "Paper Lantern (Remastered)";
     const renamed = await post("/api/sc/likes", { force: true });
-    assert.strictEqual(renamed.tracks.find((t) => t.id === 109)?.have?.path, f, "renamed: 109 has the file: " + names(renamed));
+    assert.strictEqual(renamed.tracks.find((t) => t.id === "109")?.have?.path, f, "renamed: 109 has the file: " + names(renamed));
     assert.strictEqual(await playingHave(109), f, "renamed: the bar gives 109 the file");
     // set to missing by hand: no file, neither in Likes nor on the bar
     core.STATE.overrides["109"] = "missing";
     const gone = await post("/api/sc/likes", { force: true });
-    assert.strictEqual(gone.tracks.find((t) => t.id === 109).have, null, "missing by hand: 109 has no file: " + names(gone));
+    assert.strictEqual(gone.tracks.find((t) => t.id === "109").have, null, "missing by hand: 109 has no file: " + names(gone));
     assert.strictEqual(await playingHave(109), null, "missing by hand: the bar gives 109 none");
   } finally {
     VIEW.playing = null;
@@ -1085,7 +1085,7 @@ test("a liked track renamed on SoundCloud finds its file by the new title while 
   const f = audio("Glass Lantern - Copper Skyline.wav");
   TITLE[110] = "Copper Skyline";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
-  core.STATE.libraries = [playlistOf("libG", "G", [{ id: 110, title: "Glass Lantern - Old Harbor" }])];
+  core.STATE.libraries = [playlistOf("libG", "G", [{ id: "110", title: "Glass Lantern - Old Harbor" }])];
   core.STATE.active = "libG";
   core.saveState();
   core.collDirty();
@@ -1094,9 +1094,9 @@ test("a liked track renamed on SoundCloud finds its file by the new title while 
   try {
     await post("/api/rescan");
     const view = await post("/api/library", { op: "select", id: "libG" });
-    assert.ok(!view.tracks.find((t) => t.id === 110)?.path, "the playlist's own match leaves 110 without a file");
+    assert.ok(!view.tracks.find((t) => t.id === "110")?.path, "the playlist's own match leaves 110 without a file");
     const likes = await post("/api/sc/likes", { force: true });
-    assert.strictEqual(likes.tracks.find((t) => t.id === 110)?.have?.path, f, "110 has the file: " + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
+    assert.strictEqual(likes.tracks.find((t) => t.id === "110")?.have?.path, f, "110 has the file: " + JSON.stringify(likes.tracks.map((t) => [t.id, t.have?.path])));
     assert.strictEqual(await playingHave(110), f, "the bar gives 110 the file");
   } finally {
     VIEW.playing = null;
@@ -1117,7 +1117,7 @@ test("the bar does not claim an uncertain playlist match (U77)", async () => {
   const f = audio("Glass Lantern - Harbor Lights Extended Mix Remaster.wav");
   TITLE[111] = "Harbor Light";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
-  core.STATE.libraries = [playlistOf("libH", "H", [{ id: 111, title: "Glass Lantern - Harbor Light" }])];
+  core.STATE.libraries = [playlistOf("libH", "H", [{ id: "111", title: "Glass Lantern - Harbor Light" }])];
   core.STATE.active = "libH";
   core.saveState();
   core.collDirty();
@@ -1126,7 +1126,7 @@ test("the bar does not claim an uncertain playlist match (U77)", async () => {
   try {
     await post("/api/rescan");
     const view = await post("/api/library", { op: "select", id: "libH" });
-    const row = view.tracks.find((t) => t.id === 111);
+    const row = view.tracks.find((t) => t.id === "111");
     assert.ok(row?.path === f && row.check_match === true && row.score < 0.85, "the view has the file as a doubt: " + JSON.stringify(row));
     assert.strictEqual(await playingHave(111), null, "the bar does not claim the uncertain match");
     // a pin is sure
@@ -1151,7 +1151,7 @@ test("the bar does not claim an uncertain playlist match (U77)", async () => {
 /** the same as playingHave for Likes: the file the track has in the likes list (null: none) */
 async function likesHave(id) {
   const likes = await post("/api/sc/likes", { force: true });
-  return likes.tracks.find((t) => t.id === id)?.have?.path || null;
+  return likes.tracks.find((t) => t.id === String(id))?.have?.path || null;
 }
 /** the liked list `ids` stand in (the stand-in SoundCloud's likes) */
 const likedIds = (...ids) => (outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
@@ -1167,8 +1167,8 @@ test("the bar and Likes do not call a doubted playlist match owned: a length tha
   TITLE[114] = "Sure Thing";
   const sure = audio("Glass Lantern - Sure Thing.wav");
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
-  core.STATE.libraries = [playlistOf("libL", "L", [{ id: 112, title: "Glass Lantern - Cut Longer", dur: 30 }, { id: 113, title: "Glass Lantern - Twin Cut Alpha", dur: 30 },
-                                                   { id: 114, title: "Glass Lantern - Sure Thing", dur: 30 }])];
+  core.STATE.libraries = [playlistOf("libL", "L", [{ id: "112", title: "Glass Lantern - Cut Longer", dur: 30 }, { id: "113", title: "Glass Lantern - Twin Cut Alpha", dur: 30 },
+                                                   { id: "114", title: "Glass Lantern - Sure Thing", dur: 30 }])];
   core.STATE.active = "libL";
   core.saveState();
   core.collDirty();
@@ -1176,7 +1176,7 @@ test("the bar and Likes do not call a doubted playlist match owned: a length tha
   try {
     await post("/api/rescan");
     const view = await post("/api/library", { op: "select", id: "libL" });
-    const r112 = view.tracks.find((t) => t.id === 112), r113 = view.tracks.find((t) => t.id === 113), r114 = view.tracks.find((t) => t.id === 114);
+    const r112 = view.tracks.find((t) => t.id === "112"), r113 = view.tracks.find((t) => t.id === "113"), r114 = view.tracks.find((t) => t.id === "114");
     assert.ok(r112?.path === long && r112.check_match === true && r112.match_why?.why === "longer", "the view asks about the longer file: " + JSON.stringify(r112));
     assert.ok(r113?.path && r113.check_match === true, "the view asks about the near tie: " + JSON.stringify(r113));
     assert.ok(r114?.path === sure && r114.check_match === false, "the view is sure of the other: " + JSON.stringify(r114));
@@ -1191,7 +1191,7 @@ test("the bar and Likes do not call a doubted playlist match owned: a length tha
     assert.strictEqual(await likesHave(114), sure, "Likes: a sure match is owned");
     // confirmed: the playlist's row stops asking, and both give the file
     await post("/api/assign", { id: 112, confirm: long });
-    const ok = (await post("/api/library", { op: "select", id: "libL" })).tracks.find((t) => t.id === 112);
+    const ok = (await post("/api/library", { op: "select", id: "libL" })).tracks.find((t) => t.id === "112");
     assert.ok(ok.check_match === false && ok.match_ok === true, "the view takes the confirmation: " + JSON.stringify(ok));
     assert.strictEqual(await playingHave(112), long, "the bar: confirmed gives the file");
     assert.strictEqual(await likesHave(112), long, "Likes: confirmed gives the file");
@@ -1219,7 +1219,7 @@ test("a track set to no file on its playlist has none on the bar and in Likes, u
   const f = audio("Glass Lantern - Quiet Harbor.wav");
   TITLE[115] = "Quiet Harbor";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
-  core.STATE.libraries = [playlistOf("libN", "N", [{ id: 115, title: "Glass Lantern - Quiet Harbor", dur: 30 }])];
+  core.STATE.libraries = [playlistOf("libN", "N", [{ id: "115", title: "Glass Lantern - Quiet Harbor", dur: 30 }])];
   core.STATE.active = "libN";
   core.saveState();
   core.collDirty();
@@ -1227,18 +1227,18 @@ test("a track set to no file on its playlist has none on the bar and in Likes, u
   try {
     await post("/api/rescan");
     let view = await post("/api/library", { op: "select", id: "libN" });
-    assert.strictEqual(view.tracks.find((t) => t.id === 115)?.path, f, "the playlist has the file");
+    assert.strictEqual(view.tracks.find((t) => t.id === "115")?.path, f, "the playlist has the file");
     assert.strictEqual(await playingHave(115), f, "the bar has it");
     assert.strictEqual(await likesHave(115), f, "Likes have it");
     // "No file" on the playlist
     view = await post("/api/assign", { id: 115, file: "" });
-    assert.strictEqual(view.tracks.find((t) => t.id === 115)?.path, null, "the playlist shows no file");
+    assert.strictEqual(view.tracks.find((t) => t.id === "115")?.path, null, "the playlist shows no file");
     assert.strictEqual(core.STATE.assigned["115"], "", "the choice is stored as an empty pin");
     assert.strictEqual(await playingHave(115), null, "the bar has none");
     assert.strictEqual(await likesHave(115), null, "Likes have none");
     // back to automatic
     view = await post("/api/assign", { id: 115, file: null });
-    assert.strictEqual(view.tracks.find((t) => t.id === 115)?.path, f, "the playlist has the file again");
+    assert.strictEqual(view.tracks.find((t) => t.id === "115")?.path, f, "the playlist has the file again");
     assert.strictEqual(await playingHave(115), f, "the bar has it again");
     assert.strictEqual(await likesHave(115), f, "Likes have it again");
     // a track no playlist lists: the same choice is honoured (a stale one left by a removed row)
@@ -1268,7 +1268,7 @@ test("the bar and Likes agree on a recording a playlist's row already owns: anot
   TITLE[116] = "Night Tide";
   TITLE[117] = "Night Tide";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
-  core.STATE.libraries = [playlistOf("libS", "S", [{ id: 116, title: "Glass Lantern - Night Tide", dur: 30 }])];
+  core.STATE.libraries = [playlistOf("libS", "S", [{ id: "116", title: "Glass Lantern - Night Tide", dur: 30 }])];
   core.STATE.active = core.ALL_ID;   // the whole collection: no playlist is open
   core.saveState();
   core.collDirty();
@@ -1299,7 +1299,7 @@ test("a Free DL link Discover shows is known although a saved playlist has an ol
   const OLD = "https://drive.google.com/file/d/OLDLINK/view", NEW = "https://drive.google.com/file/d/NEWLINK/view";
   TITLE[118] = "Free Again";
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
-  const lib = playlistOf("libK", "K", [{ id: 118, title: "Glass Lantern - Free Again" }]);
+  const lib = playlistOf("libK", "K", [{ id: "118", title: "Glass Lantern - Free Again" }]);
   Object.assign(lib.playlist.tracks[0], { buy_url: OLD, buy_title: "Free Download" });
   core.STATE.libraries = [lib];
   core.saveState();
@@ -1310,7 +1310,7 @@ test("a Free DL link Discover shows is known although a saved playlist has an ol
     assert.ok(core.trackLinks(lib.playlist.tracks[0]).some((l) => l.url === OLD), "the saved link is a link");
     assert.ok(core.knownLink("118", OLD), "the saved link is known");
     const k = core.knownLink("118", NEW);
-    assert.ok(k && k.id === 118 && k.link.url === NEW, "the link Discover shows is known too: " + JSON.stringify(k && k.link));
+    assert.ok(k && k.id === "118" && k.link.url === NEW, "the link Discover shows is known too: " + JSON.stringify(k && k.link));
   } finally {
     outside = soundcloud;
     delete EDITED[118];

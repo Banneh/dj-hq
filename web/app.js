@@ -44,6 +44,10 @@ const scopeAll = () => !!DATA && (DATA.scope ? DATA.scope === 'all' : !DATA.acti
 const scOn = () => !!APP.sc && !(DATA && DATA.settings && DATA.settings.sc_enabled === false);
 /** the user turned SoundCloud off: playlists keep their last snapshot */
 const scOff = () => !!(DATA && DATA.settings && DATA.settings.sc_enabled === false);
+/** where the open playlist comes from: 'soundcloud', or another source's (a public YouTube playlist stays readable with SoundCloud off) */
+const libSource = () => (DATA && DATA.source) || 'soundcloud';
+/** nothing to fetch for the open playlist: SoundCloud is off and the playlist is SoundCloud's */
+const fetchOff = () => scOff() && libSource() === 'soundcloud';
 /** the services DJ HQ works with: `available` says this build has one, `on` that it is in use */
 const INTEGRATIONS = [{ id: 'soundcloud', available: () => !!APP.sc, on: scOn }];
 const integration = id => INTEGRATIONS.find(x => x.id === id);
@@ -56,6 +60,10 @@ const pageOffered = id => !(scopeAll() && PLAYLIST_PAGES.includes(id)) && !(scOf
 /* ---------- tiny helpers ---------- */
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/** a track id as an argument of an inline handler: its text, quoted (ids are text: "12345" or "youtube:<id>") */
+const idArg = id => esc(JSON.stringify(String(id)));
+/** a track of a YouTube playlist: it opens on YouTube in the browser, never in the SoundCloud player */
+const isYtTrack = x => String(x && x.id != null ? x.id : x).startsWith('youtube:');
 const scSearch = q => 'https://soundcloud.com/search?q=' + encodeURIComponent(String(q || '').trim());
 const fmtTime = ms => I18N.time(ms);   // in the app's language (i18n.js)
 const fmtDate = ms => I18N.date(ms);
@@ -343,15 +351,15 @@ function qRowHtml(q) {
     ? (q.total ? qRing(Math.min(1, q.done / q.total)) : qRing(null))
     : icon(q.status === 'failed' ? 'xCircle' : 'checkCircle')}</span>`;
   const drop = q.status === 'running' ? ''
-    : `<button type="button" class="q-drop" onclick="qDrop(${q.id})" title="${esc(t('app.queue.dismiss'))}" aria-label="${esc(t('app.queue.dismiss') + ': ' + q.label)}">${icon('x')}</button>`;
+    : `<button type="button" class="q-drop" onclick="qDrop(${Number(q.id)})" title="${esc(t('app.queue.dismiss'))}" aria-label="${esc(t('app.queue.dismiss') + ': ' + q.label)}">${icon('x')}</button>`;
   const items = q.items || [];
   const open = items.length && Q_OPEN.has(q.id);
   const arrow = items.length
-    ? `<button class="q-more" onclick="qOpen(${q.id})" aria-expanded="${open ? 'true' : 'false'}" title="${esc(t(open ? 'app.queue.hideItems' : 'app.queue.showItems'))}">${icon(open ? 'chevronDown' : 'chevronRight')}<span>${esc(qCounts(items))}</span></button>`
+    ? `<button class="q-more" onclick="qOpen(${Number(q.id)})" aria-expanded="${open ? 'true' : 'false'}" title="${esc(t(open ? 'app.queue.hideItems' : 'app.queue.showItems'))}">${icon(open ? 'chevronDown' : 'chevronRight')}<span>${esc(qCounts(items))}</span></button>`
     : '';
   // a bulk download with tracks that brought no file: one button tries them all again
   const again = items.some(i => i.dl && i.status === 'failed')
-    ? `<div class="q-acts"><button class="btn btn-ghost btn-sm" onclick="qRetryAll(${q.id})" title="${esc(t('app.queue.retryAllTip'))}">${icon('refresh')}${esc(t('app.queue.retryAll'))}</button></div>`
+    ? `<div class="q-acts"><button class="btn btn-ghost btn-sm" onclick="qRetryAll(${Number(q.id)})" title="${esc(t('app.queue.retryAllTip'))}">${icon('refresh')}${esc(t('app.queue.retryAll'))}</button></div>`
     : '';
   return `<div class="q-row ${q.status}" data-q="${q.id}">${ic}<div class="q-main"><div class="q-label" title="${esc(q.label)}">${esc(q.label)}</div>
     <div class="q-st"><span>${esc(st)}</span><span class="q-when">${esc(when)}</span></div>${bar}${qDlActs(q)}${arrow}${again}${
@@ -377,7 +385,7 @@ function qItemHtml(i) {
 /** a download that brought no file: open its Free DL in the browser, or try again (freeDownload) */
 function qDlActs(q) {
   if (!q.dl || q.status !== 'failed') return '';
-  return `<span class="q-acts"><button class="btn btn-ghost btn-sm" onclick="qOpenLink(${q.id})" title="${esc(t('app.queue.openBrowserTip'))}">${icon('external')}${esc(t('app.queue.openBrowser'))}</button><button class="btn btn-ghost btn-sm" onclick="qRetry(${q.id})" title="${esc(t('app.queue.retryTip'))}">${icon('refresh')}${esc(t('app.queue.retry'))}</button></span>`;
+  return `<span class="q-acts"><button class="btn btn-ghost btn-sm" onclick="qOpenLink(${Number(q.id)})" title="${esc(t('app.queue.openBrowserTip'))}">${icon('external')}${esc(t('app.queue.openBrowser'))}</button><button class="btn btn-ghost btn-sm" onclick="qRetry(${Number(q.id)})" title="${esc(t('app.queue.retryTip'))}">${icon('refresh')}${esc(t('app.queue.retry'))}</button></span>`;
 }
 /** a task or a bulk action's track, by id */
 const qFind = id => { for (const q of QUEUE) { if (q.id === id) return q; const i = (q.items || []).find(x => x.id === id); if (i) return i; } return null; };
@@ -909,7 +917,7 @@ function plStatus() {
   if (!DATA || !DATA.active || !(DATA.libraries || []).length) return { kind: 'none', tone: '', text: '' };
   const f = freshOf(DATA.active);
   if (DATA.link_missing) return { kind: 'link', tone: 'amber', text: t('app.fresh.linkMissing') };
-  if (scOff()) return { kind: 'saved', tone: '', text: t(DATA.ready ? 'app.fresh.saved' : 'app.fresh.never') };   // no fetch to offer
+  if (fetchOff()) return { kind: 'saved', tone: '', text: t(DATA.ready ? 'app.fresh.saved' : 'app.fresh.never') };   // no fetch to offer
   if (f.busy) return { kind: 'busy', tone: '', text: t('app.fresh.fetching') };
   if (f.err) return DATA.ready
     ? { kind: 'stale', tone: 'red', text: t('app.fresh.stale'), short: t('app.fresh.shortFailed'), err: f.err, at: f.ok }
@@ -1045,7 +1053,7 @@ async function refreshPlaylist({ manual = false } = {}) {
   if (!DATA) return;
   // nothing to fetch (the whole collection, SoundCloud turned off, a playlist imported without its link):
   // a manual refresh still rescans the folders
-  if (scopeAll() || scOff() || DATA.link_missing) {
+  if (scopeAll() || fetchOff() || DATA.link_missing) {
     paintStatus();
     if (manual) {
       try {
@@ -1683,7 +1691,7 @@ function askFolderGone() {
 }
 
 /** a playlist page while the user has SoundCloud turned off: it shows the last saved state, nothing more */
-const snapshotPage = id => scOff() && PLAYLIST_PAGES.includes(id);
+const snapshotPage = id => fetchOff() && PLAYLIST_PAGES.includes(id);
 /** Settings, at Integrations */
 function openIntegrations() { go('settings'); setTimeout(() => { if (typeof stJump === 'function') stJump('integrations'); }, 300); }
 /** the notes on top of a page's body */
@@ -1797,9 +1805,9 @@ function renderSidebar() {
   $('.lib-progress').hidden = all;   // nothing to be a share of
   $('#lib-bar').style.width = pct + '%';
   $('#lib-pct').textContent = DATA.ready ? pct + '%' : '';
-  $('#btn-addlib').hidden = scOff();   // no new playlist with SoundCloud turned off
+  $('#btn-addlib').hidden = false;   // a YouTube playlist can be added with SoundCloud turned off too
   // without a playlist to fetch the header's refresh button rescans the folders
-  const refresh = $('#btn-refresh'), hint = all || scOff() ? 'app.libMenu.rescan' : 'app.head.refreshHint';
+  const refresh = $('#btn-refresh'), hint = all || fetchOff() ? 'app.libMenu.rescan' : 'app.head.refreshHint';
   refresh.setAttribute('data-i18n-title', hint); refresh.title = t(hint);
   const roots = (DATA.collection && DATA.collection.roots) || [];
   $('#lib-dir').textContent = !roots.length ? t('app.lib.noRoots')
@@ -1930,7 +1938,9 @@ function libraryMenu(anchor) {
     { label: APP.version ? 'DJ HQ ' + APP.version : 'DJ HQ', header: true },
     // the icon rail hides the switcher (#lib): this is the only way there to the whole collection from a playlist
     ...(scopeAll() ? [] : [{ label: t('app.lib.all'), icon: 'folder', onclick: () => selectLibrary('_all') }, '-']),
-    ...(scopeAll() ? [] : [{ label: t('common.openPlaylistSc'), icon: typeof scInApp === 'function' && scInApp() ? 'cloud' : 'external', disabled: !DATA.playlist_url, onclick: () => scOpen(DATA.playlist_url) }]),
+    ...(scopeAll() ? [] : libSource() === 'youtube'
+      ? [{ label: t('common.openOnYouTube'), icon: 'external', disabled: !DATA.playlist_url, onclick: () => window.open(DATA.playlist_url, '_blank', 'noopener') }]
+      : [{ label: t('common.openPlaylistSc'), icon: typeof scInApp === 'function' && scInApp() ? 'cloud' : 'external', disabled: !DATA.playlist_url, onclick: () => scOpen(DATA.playlist_url) }]),
     ...(scOn() ? [{ label: t('app.libMenu.discover'), icon: 'cloud', onclick: () => go('discover') }] : []),
     { label: t('app.libMenu.rescan'), icon: 'folder', onclick: rescanFolder },
     ...(scopeAll() ? [] : [{ label: t('app.libMenu.exportXml'), icon: 'upload', onclick: () => typeof exportXml === 'function' ? exportXml() : go('prepare') }]),
@@ -1941,7 +1951,7 @@ function libraryMenu(anchor) {
     { label: t('app.libMenu.settings'), icon: 'settings', onclick: () => go('settings') },
     '-',
     { label: t('playlists.manage'), icon: 'listMusic', onclick: () => go('playlists') },
-    ...(scOff() ? [] : [{ label: t('common.addAnotherLibrary'), icon: 'plus', onclick: () => typeof uiAddLibrary === 'function' && uiAddLibrary() }]),
+    { label: t('common.addAnotherLibrary'), icon: 'plus', onclick: () => typeof uiAddLibrary === 'function' && uiAddLibrary() },
     ...(scopeAll() ? [] : [{ label: t('common.removeThisLibrary'), icon: 'trash', danger: true, onclick: () => removeLibrary() }]),
   ]);
 }

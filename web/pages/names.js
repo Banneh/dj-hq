@@ -5,7 +5,7 @@
    Two lists: the names worth a look (the "Check name" tag) or every name in the library, each
    with the files in no playlist (DATA.loose).
    Entry point: openCheckNames(scope, start, opts) — Prepare and the "Check name" tag on a row
-   (start: a track id, or a file name for a file in no playlist; opts.files: only the playlist's
+   (start: `{ id }` of a track, or `{ name }` of a file in no playlist; opts.files: only the playlist's
    tracks that have a file). Also ncWhy(row), the sentence behind that tag, and ncTip(row), its tooltip. */
 
 let NC = null;   // { scope, files, keys, i, dlg, done, editing, busy, full (names shown whole), focusTo (an id, or 'head'), onKey }
@@ -36,7 +36,7 @@ function openCheckNames(scope, start, opts = {}) {
   const files = !!opts.files;
   let keys = ncList(scope, files), i = 0;
   if (start != null) {
-    const at = () => keys.findIndex(it => typeof start === 'string' ? it.k === 'x' && it.name === start : it.k === 't' && it.id === start);
+    const at = () => keys.findIndex(it => start.name !== undefined ? it.k === 'x' && it.name === start.name : it.k === 't' && it.id === start.id);
     i = at();
     // not among the names to check: among all of them. Not there either: another playlist's file (never another name instead)
     if (i < 0) { scope = 'all'; keys = ncList(scope, files); i = at(); }
@@ -249,7 +249,7 @@ function ncRender() {
          <div class="nc-row"><span class="nc-lbl">${lArtist}</span><span class="nc-big nc-clip">${r.artist ? `<bdi>${esc(r.artist)}</bdi>` : `<span class="faint">${esc(t('names.noArtist'))}</span>`}</span></div>
          <div class="nc-row"><span class="nc-lbl">${lTitle}</span><span class="nc-big nc-clip"><bdi>${esc(r.title)}</bdi></span></div>
        </div>`;
-  const art = isTrack ? `<button class="wt-art nc-art${r.art ? '' : ' none'}" onclick="window.open('${esc(r.url)}','_blank','noopener')" title="${esc(t('common.openOnSoundCloud'))}">${
+  const art = isTrack ? `<button class="wt-art nc-art${r.art ? '' : ' none'}" onclick="window.open('${esc(r.url)}','_blank','noopener')" title="${esc(t(isYtTrack(r) ? 'common.openOnYouTube' : 'common.openOnSoundCloud'))}">${
       r.art ? `<img src="${esc(r.art)}" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music')}</button>` : '';
   const why = r.edited ? t('names.byHand') : ncWhy(r);
   const sep = '<span class="faint"> · </span>';

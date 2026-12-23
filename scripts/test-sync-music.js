@@ -483,7 +483,7 @@ const TRACKS = [
   [101, "Title One", "Artist One"], [102, "Cloud Song", "Artist Two"], [103, "Stub Song", "Artist Three"],
   [104, "Virtual Song", "Artist Four"], [105, "Evicted Song", "Artist Five"],
   [201, "Run Title 1", "Runner"], [202, "Run Title 2", "Runner"], [203, "Run Title 3", "Runner"],
-].map(([id, title, user]) => ({ id, title, user, pub_artist: null, dur: 21, url: "https://soundcloud.com/test/t" + id, art: "" }));
+].map(([id, title, user]) => ({ id: String(id), title, user, pub_artist: null, dur: 21, url: "https://soundcloud.com/test/t" + id, art: "" }));
 let SERVER = null, PORT = 0, RU1 = "", RU2 = "", SYNC_ON = true;
 const published = [];
 const ONLINE = new Set();
@@ -613,7 +613,7 @@ test("files only in the cloud: listed under their names, counted per folder, and
   assert.deepStrictEqual([B, Cc, Dd, E].map((p) => !!f.get(p).unprobed), [true, true, true, false]);
   if (HAS_FFPROBE) assert.ok(f.get(E).dur > 20, "probed while it was here: what was known of it stays");
   assert.ok(!f.get(A).avail || f.get(A).avail === "unknown");
-  const row = (id) => view.tracks.find((t) => t.id === id);
+  const row = (id) => view.tracks.find((t) => t.id === String(id));
   assert.deepStrictEqual([102, 103, 104, 105].map((id) => [!!row(id).cloud_only, !!row(id).unprobed]), [[true, true], [true, true], [true, true], [true, false]]);
   assert.strictEqual(view.cloud_only, 4);
   const crow = new Map(coll.files.map((x) => [x.path, x]));
@@ -788,8 +788,8 @@ test("moves: another computer's moves make the records here follow once the clou
   const oldX = path.join(R1, "Old X.wav"), newX = wav(path.join(R1, "New X.wav"), 1, 410);
   const oldY = path.join(R1, "Old Y.wav"), newY = path.join(R1, "New Y.wav");
   const st = core.STATE;
-  st.found["x:" + oldX] = { id: 1, url: "https://soundcloud.com/a/x", title: "X", user: "a", dur: 1 };
-  st.found["x:" + oldY] = { id: 2, url: "https://soundcloud.com/a/y", title: "Y", user: "a", dur: 1 };
+  st.found["x:" + oldX] = { id: "1", url: "https://soundcloud.com/a/x", title: "X", user: "a", dur: 1 };
+  st.found["x:" + oldY] = { id: "2", url: "https://soundcloud.com/a/y", title: "Y", user: "a", dur: 1 };
   (st.history || (st.history = {}))["f:" + oldX] = [{ at: 5, kind: "tags" }];
   const t = Date.now(), size = 44 + 44100 * 2;   // a 1 s WAV of wav()
   const entries = [
@@ -820,7 +820,7 @@ test("moves: a rename by letter case only waits until the folder shows the new s
   await app();
   const low = wav(path.join(R1, "case only.wav"), 1, 430), up = path.join(R1, "Case Only.wav");
   const st = core.STATE;
-  st.found["x:" + low] = { id: 3, url: "https://soundcloud.com/a/c", title: "C", user: "a", dur: 1 };
+  st.found["x:" + low] = { id: "3", url: "https://soundcloud.com/a/c", title: "C", user: "a", dur: 1 };
   const e = { from: `@${RU1}/case only.wav`, to: `@${RU1}/Case Only.wav`, kind: "rename", at: Date.now(), machine: MC, size: fs.statSync(low).size };
   assert.deepStrictEqual(syncmusic.applyRemoteMoves([e]), { applied: 0, deferred: 1, skipped: 0 }, "the cloud client hasn't renamed it yet");
   assert.ok(st.found["x:" + low] && !st.found["x:" + up], "the records stay with the name the folder shows");
@@ -842,7 +842,7 @@ test("moves: the records follow in this computer's spelling: a decomposed name (
   // the files here have decomposed names ("o" + combining diaeresis); the keys are NFC
   const oldD = path.join(R1, "Bjo\u0308rk Old.wav"), newD = path.join(R1, "Bjo\u0308rk New.wav");
   wav(oldD, 1, 440);
-  st.found["x:" + oldD] = { id: 4, url: "https://soundcloud.com/a/b", title: "B", user: "a", dur: 1 };
+  st.found["x:" + oldD] = { id: "4", url: "https://soundcloud.com/a/b", title: "B", user: "a", dur: 1 };
   st.assigned[4004] = oldD;
   fs.renameSync(oldD, newD);   // the cloud client brings the other computer's rename
   const entries = [{ from: `@${RU1}/Bj\u00f6rk Old.wav`, to: `@${RU1}/Bj\u00f6rk New.wav`, kind: "rename", at: t, machine: MC, size: fs.statSync(newD).size }];
@@ -909,7 +909,7 @@ test("moves: the ones waiting are tried again only through the engine's queue (n
   await app();
   const oldW = path.join(R1, "Old W.wav"), newW = path.join(R1, "New W.wav");
   const st = core.STATE;
-  st.found["x:" + oldW] = { id: 7, url: "https://soundcloud.com/a/w", title: "W", user: "a", dur: 1 };
+  st.found["x:" + oldW] = { id: "7", url: "https://soundcloud.com/a/w", title: "W", user: "a", dur: 1 };
   const size = 44 + 44100 * 2;
   assert.deepStrictEqual(syncmusic.applyRemoteMoves([{ from: `@${RU1}/Old W.wav`, to: `@${RU1}/New W.wav`, kind: "rename", at: Date.now(), machine: MC, size }]),
     { applied: 0, deferred: 1, skipped: 0 });
@@ -941,7 +941,7 @@ test("conflict copies of music files: listed, resolved only as the user says, no
   const beat = wav(path.join(dir, "Beat.wav"), 1, 600), beatC = wav(path.join(dir, "Beat.sync-conflict-20261201-101500-ABCDEF7.wav"), 1.2, 605);
   const pad = wav(path.join(dir, "Pad.wav"), 1, 800), padC = wav(path.join(dir, "Pad_conflict-20261201-101500.wav"), 1, 805);
   wav(path.join(dir, "Tune.wav"), 1, 700); wav(path.join(dir, "Tune (1).wav"), 1, 705);   // Dropbox doesn't name copies so: not one
-  core.STATE.found["x:" + songC] = { id: 77, url: "https://soundcloud.com/a/s", title: "S", user: "a", dur: 1 };
+  core.STATE.found["x:" + songC] = { id: "77", url: "https://soundcloud.com/a/s", title: "S", user: "a", dur: 1 };
   core.collDirty();
   const here = (items) => items.filter((i) => path.dirname(i.path) === dir);
   let r = await http("/api/sync/audio-conflicts");

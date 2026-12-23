@@ -85,13 +85,47 @@ the folder has and no new key is made for a pin that did not resolve. `replaceSt
 `next.sets` given (the remapped copy) instead of the old state's. Records of this computer only that are not moved
 (`conversions`, `backups_of`, `loose_aiff_from`, `Library.aiff_from`) stay as they were.
 
-**Track ids and sources.** `Library.source` says where a playlist comes from; absent means SoundCloud, and
-`fetchPlaylist` refuses any other. A bare numeric track id is a SoundCloud id. Another source keys its tracks
-`"<source>:<id>"`, and existing keys never change. Worked example, a Tidal track 12345 next to the
-SoundCloud track 12345: the SoundCloud one stays `"12345"` in `assigned`, `overrides`, `na` …; the Tidal
-one is `"tidal:12345"`, its arrival time `acquired["lib2:tidal:12345"]` (the playlist's id ends at the first
-colon) and its history key `"t:tidal:12345"`. A second source has to widen what accepts digits only today
-(`TID` in `src/doccheck.ts`, and what SoundCloud is asked about).
+**Track ids and sources.** `Library.source` (`"soundcloud"` | `"youtube"`) says where a playlist comes from;
+absent means SoundCloud. In memory every playlist track id is a **string** (`TrackId`, `src/trackid.ts`): a
+SoundCloud id is its digits (`"12345"`), another source's is `"<source>:<id>"` (a YouTube video is
+`"youtube:<11 characters>"`), so two services never meet in one key. On disk a SoundCloud id stays a JSON
+number, as in every earlier release (`tracks.data`, snapshots, history records, configuration files, sync
+documents), so the previous release opens a data folder this one saved: `idOut` writes, `idIn` reads
+(`stateOut` / `stateIn` for the whole state, `trackOut` / `trackIn`, `foundOut` / `foundIn` for pieces;
+`rows` of `src/store.ts` calls `stateOut`, `init` reads through `stateIn`). `tracks.track_id` stays an
+INTEGER column and `SCHEMA_VERSION` is unchanged. A YouTube track's row id is its text in `STATE` and in the
+view (`tracks[].id`); the page's handlers pass it as a quoted text (`idArg` in `web/app.js`). Other keys
+that embed an id (`acquired["lib2:youtube:<id>"]`, the history key `"t:youtube:<id>"`) are split at the first
+colon. `reqTrackId` of `src/core.ts` turns a request's id into that text or answers `bad_request`.
+
+**Sources** (`src/sources/`). A source is a `PlaylistSource` (`src/sources/types.ts`): `recognise(url)` (no network; the
+key that names the playlist whatever the link's spelling and the link DJ HQ keeps, or null; a link that is
+the source's own but can't be read, such as a YouTube mix, throws its error code), `linkOk(url)` (may a track or
+playlist link go into a click handler) and `read(url, prev)` (the snapshot, how many tracks the service would
+not hand out, the ids the link lists). `src/sources/index.ts` has `SOURCES`, `sourceOf(library)` and `recogniseOther(url)`
+(a link of a source other than SoundCloud). `src/sources/soundcloud.ts` wraps the SoundCloud reader that stays in
+`core.ts` (`readPlaylist`); `fetchPlaylist` keeps the SoundCloud logic (gone rows, private-playlist query)
+and sends any other source through `fetchOther`. `playlistKey` is the SoundCloud key, else the source's.
+`libraryOp` `add` takes a YouTube link first (`recogniseOther`) and, with SoundCloud off, refuses anything
+else with `url_not_full`; `set_url` refuses a link of the other service (`link_other_source`).
+
+**YouTube** (`src/sources/youtube.ts`): public playlists by link, read without a key or an account through the
+npm package `youtubei.js` (pinned exactly; the package is ESM only, so it is loaded when first needed). The
+network is touched in one place (`setFetch`, `setClientFactory` replace it in tests); each request has a deadline that
+runs until its body is read (`setTimeoutMs` in tests; a stall is `yt_offline`). The page's items are normalised by
+`ytItem` whatever node the parser made of them (a classic `PlaylistVideo`, a `LockupView`, a `ReelItem`, a
+`ShortsLockupView`). A read follows the continuations, proves each answer page complete against its raw JSON, captured in the read's own fetch wrapper (`pageRows`: one list container per page, every entry a known kind and parsed, rows in the container's order), keeps one row per video (its first place), fails with `yt_unreadable` when a page is not proven complete or the page limit is reached with more to read; a page 1 with no list reads as an empty playlist only when it holds a message and nothing of a video, raw or parsed (the stored playlist and the files assigned to its rows stay as they were), counts a private, deleted or blocked video as unreadable and keeps the
+row it had, and fails with `yt_offline`, `yt_not_found` or `yt_unreadable`. `recognise` takes only YouTube's
+own hosts over http(s), no credentials or port; mixes (`RD…`), Liked videos, Liked music and Watch later
+answer `yt_list_unsupported`. `ytTitle` (marks such as "(Official Video)") runs before `cleanTitle` in
+`artistTitle` and `trackMatchNames`; a "- Topic" channel is the artist (`pub_artist`). The matcher and its
+doubts are the SoundCloud ones (`MATCH_DOUBT` unchanged): a radio edit against a longer file is matched and
+marked "longer". A YouTube playlist is **local to this computer**: it is left out of every sync document and of
+`buildExport`; see [sync/core.md](sync/core.md#invariants). It is refreshed by the same poller as a SoundCloud
+one (`refresh_min`), is never offered Discover or Likes (`scCanWrite` answers `can_other_source`), and its
+tracks open on YouTube in the browser (`window.open`), never in the SoundCloud player. Tests:
+`scripts/test-sources.js` (invented fixtures `scripts/fixtures/youtube/`); `scripts/probe-youtube.js` is a
+hand-run check against the real service.
 - `STATE` (exported `let`), `DATA_DIR` (`dataDir()`), `init(dataDir, canPick, canReveal)` → `store.open`
   → `migrateToCollection()` (one-time: library folders → collection roots) → `ensureUids` → `migrateKeyPrefs`.
 - `saveState()` → `store.save(STATE)` (diffs rows; no-op while `SAVE_BLOCKED`). `replaceState` (import),

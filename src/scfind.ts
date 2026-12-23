@@ -7,6 +7,7 @@
  *  other close results are suggestions. Any failure is thrown: the run (linksearch.ts) then leaves
  *  SoundCloud alone for a while. */
 import * as core from "./core";
+import { scNumber, TrackId } from "./trackid";
 import { Wanted, queries, sameTitle, artistOk, ownPage, near, dashArtist, scoreOf, whyOf, MIN_SCORE } from "./bandcamp";
 import type { FoundAt, Proposal } from "./lookups";
 
@@ -23,20 +24,20 @@ async function pace(): Promise<void> {
 }
 
 /** what SoundCloud says about a wanted track itself, kept for the length of a run */
-let known = new Map<number, { label?: string; isrc?: string }>();
+let known = new Map<TrackId, { label?: string; isrc?: string }>();
 export const forget = () => { known = new Map(); };
 
 /** Ask about the missing tracks of `list` not asked about yet (40 at a time); a label SoundCloud
  *  names joins the track's labels. */
 export async function hints(list: Wanted[]): Promise<void> {
-  const ids = list.filter((w) => w.prio < 2 && !known.has(w.id)).map((w) => w.id).slice(0, INFO_MAX);
+  const ids = list.filter((w) => w.prio < 2 && scNumber(w.id) !== null && !known.has(w.id)).map((w) => w.id).slice(0, INFO_MAX);
   if (ids.length) {
     await pace();
     const got = await core.scTracksInfo(ids);
     for (const id of ids) known.set(id, {});
     for (const t of got) {
       const label = String(t?.label_name || "").trim(), isrc = String(t?.publisher_metadata?.isrc || "").trim();
-      known.set(Number(t?.id), { ...(label ? { label } : {}), ...(isrc ? { isrc } : {}) });
+      known.set(String(t?.id), { ...(label ? { label } : {}), ...(isrc ? { isrc } : {}) });
     }
   }
   for (const w of list) {
@@ -71,12 +72,12 @@ export interface ScResult { link?: FoundAt; page?: string; title?: string; propo
 
 export async function find(w: Wanted): Promise<ScResult> {
   const isrc = isrcOf(known.get(w.id)?.isrc);
-  const seen = new Map<number, Candidate>();
+  const seen = new Map<number, Candidate>();   // SoundCloud's own track numbers
   for (const q of queries(w).slice(0, MAX_QUERIES)) {
     await pace();
     for (const t of await core.scSearchTracks(q)) {
       const id = Number(t.id), url = String(t.permalink_url || "");
-      if (!id || id === w.id || seen.has(id) || !/^https:\/\//i.test(url) || core.bandcampNo(w.id, url)) continue;
+      if (!id || String(id) === w.id || seen.has(id) || !/^https:\/\//i.test(url) || core.bandcampNo(w.id, url)) continue;
       seen.set(id, judge(w, t, isrc));
     }
     if (sure(w, [...seen.values()])) break;

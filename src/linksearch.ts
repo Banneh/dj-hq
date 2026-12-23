@@ -7,6 +7,7 @@
  *  is left alone for the rest of the run and for an hour, the other goes on, and nothing is recorded
  *  for a track whose lookup failed. */
 import * as core from "./core";
+import { TrackId, idIn } from "./trackid";
 import * as bandcamp from "./bandcamp";
 import * as scfind from "./scfind";
 import * as lookups from "./lookups";
@@ -26,9 +27,9 @@ const LIMIT_MAX_MS = 5 * 60 * 1000;
  *  LOG_MAX), for the Tasks list */
 const LOG_MAX = 500;
 export const RUN = {
-  running: false, done: 0, total: 0, found: 0, error: "", now: "", now_id: 0, paused_until: 0,
-  pending: [] as number[], links: {} as Record<string, core.BuyLink[]>,
-  log: [] as { id: number; name: string; found: string; err: string }[],
+  running: false, done: 0, total: 0, found: 0, error: "", now: "", now_id: "", paused_until: 0,
+  pending: [] as TrackId[], links: {} as Record<string, core.BuyLink[]>,
+  log: [] as { id: TrackId; name: string; found: string; err: string }[],
   stopped: [] as string[],
   checked: {} as Record<string, { sc_at: number; bc_at: number }>,
   proposals: {} as Record<string, unknown[]>,
@@ -67,7 +68,7 @@ const sigOf = (w: Wanted) => `${w.artist}\t${w.title}`;
 const over = (at: number) => { const days = core.getSettings().bandcamp_days; return days > 0 && Date.now() - at > days * 24 * 3600 * 1000; };
 /** Does the row show what the SoundCloud search found on `page`? Not when the row has a link of that
  *  kind already, or the link is marked as not working or refused. */
-const onRow = (id: number, page: string | undefined) => !!page && core.linksOf(id).some((l) => l.pick === page);
+const onRow = (id: TrackId, page: string | undefined) => !!page && core.linksOf(id).some((l) => l.pick === page);
 /** SoundCloud, for a missing track: never looked up, or the row shows no link of this search and the
  *  name is another one or the time is over. `force` (Search now): any whose row shows none. */
 export function scDue(w: Wanted, force = false): boolean {
@@ -103,8 +104,8 @@ function keepBc(w: Wanted, h: bandcamp.Hit | null, maybe: lookups.Proposal[]): v
 }
 const proposalsOf = (w: Wanted) => core.rowProposals(w.id, w.prio === 2, !!core.STATE.na[String(w.id)], core.rowLinks(w.id));
 /** the tracks of RUN.links that you have (as a lossy file): their rows show no Beatport page */
-const had = new Set<number>();
-const shown = (id: number) => had.has(id) ? core.linksOf(id) : core.rowLinks(id);
+const had = new Set<TrackId>();
+const shown = (id: TrackId) => had.has(id) ? core.linksOf(id) : core.rowLinks(id);
 
 /** Bandcamp's lookup, sitting out the pauses it asks for (twice at most) */
 async function onBandcamp(w: Wanted): Promise<{ hit: bandcamp.Hit | null; maybe: lookups.Proposal[] }> {
@@ -121,7 +122,9 @@ async function onBandcamp(w: Wanted): Promise<{ hit: bandcamp.Hit | null; maybe:
 /** What a track has changed outside the run (a suggestion answered, a found link refused or marked
  *  dead, a lookup from the menu, a Beatport page: beatport.ts): the run's own copy follows, or the page would put the old one back */
 export function refresh(id: unknown): void {
-  const n = Number(id), k = String(n);
+  const n = idIn(id);
+  if (n === null) return;
+  const k = n;
   if (RUN.links[k]) RUN.links[k] = shown(n);
   if (RUN.proposals[k]) RUN.proposals[k] = core.rowProposals(n, false, !!core.STATE.na[k], core.rowLinks(n));
 }
@@ -140,7 +143,7 @@ export async function start(opts: { force?: boolean } = {}): Promise<typeof RUN>
   // from here on nothing waits: two calls at once can't both begin, and a run can't end in between
   const begin = !RUN.running;
   if (begin) {
-    Object.assign(RUN, { done: 0, total: 0, found: 0, error: "", now: "", now_id: 0, pending: [], links: {}, log: [], stopped: [], checked: {}, proposals: {} });
+    Object.assign(RUN, { done: 0, total: 0, found: 0, error: "", now: "", now_id: "", pending: [], links: {}, log: [], stopped: [], checked: {}, proposals: {} });
     todo = []; current = null;
   }
   const known = new Set([...todo.map((j) => j.w.id), ...(current ? [current.w.id] : [])]);
@@ -151,7 +154,7 @@ export async function start(opts: { force?: boolean } = {}): Promise<typeof RUN>
   pending();
   if (begin && todo.length) {
     RUN.running = true;
-    void run().finally(() => { bandcamp.forget(); scfind.forget(); current = null; todo = []; pending(); RUN.now = ""; RUN.now_id = 0; RUN.running = false; });
+    void run().finally(() => { bandcamp.forget(); scfind.forget(); current = null; todo = []; pending(); RUN.now = ""; RUN.now_id = ""; RUN.running = false; });
   }
   return RUN;
 }

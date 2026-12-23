@@ -41,7 +41,10 @@ function plmDetails(l, info, likes) {
     : esc(t('playlists.tracksVal', { n: I18N.num(info.tracks), have: I18N.num(info.have), missing: I18N.num(info.missing) })));
   const changed = info && info.snap_at ? row('playlists.changed', esc(I18N.date(info.snap_at))) : '';
   const dest = ibDestOf(l).dir;
-  const links = l.url
+  const yt = l.source === 'youtube';
+  const links = yt && l.url
+    ? `<button class="btn btn-sm" onclick="window.open('${esc(l.url)}', '_blank', 'noopener')">${icon('external')}${esc(t('common.openOnYouTube'))}</button>`
+    : l.url
     ? `<button class="btn btn-sm" onclick="plmSc('${esc(l.id)}')">${icon(scInApp() ? 'cloud' : 'external')}${esc(t(likes ? 'common.openLikesSc' : 'common.openPlaylistSc'))}</button>
        <button class="btn btn-sm" onclick="plmCopy('${esc(l.id)}')">${icon('copy')}${esc(t('common.copyScLink'))}</button>` : '';
   return `<div class="plm-more">
@@ -55,7 +58,9 @@ function plmCard(l) {
   const info = (PLM && PLM.libraries || []).find(x => x.id === l.id) || null;
   const active = l.id === DATA.active, open = PLM_OPEN.has(l.id), only = (DATA.libraries || []).length <= 1;
   const link = plLinkText(l.url), likes = /\/likes$/i.test(link.text);
+  const yt = l.source === 'youtube';
   const tags = (active ? tag(t('playlists.current'), 'accent') : '') + (likes ? tag(t('playlists.likes'), 'info') : '')
+    + (yt ? tag('YouTube', 'outline') : '')
     + (link.private ? tag(t('playlists.private'), 'outline', 'lock') : '');
   const same = (info ? info.same : []).map(s => {
     const other = plmLib(s.id);
@@ -71,6 +76,7 @@ function plmCard(l) {
             ${tags}
           </div>
           <div class="plm-link">${esc(link.text || t('playlists.noLink'))}</div>
+          ${yt ? `<div class="plm-link">${esc(t('playlists.localOnly'))}</div>` : ''}
           ${same}
         </div>
         <div class="plm-acts">
@@ -85,7 +91,7 @@ function plmCard(l) {
 PAGES.playlists = {
   title: () => t('playlists.title'),
   sub: () => tnh('playlists.sub', (DATA.libraries || []).length),
-  actions: () => scOff() ? '' : `<button class="btn" onclick="uiAddLibrary()">${icon('plus')}${esc(t('app.lib.add'))}</button>`,
+  actions: () => `<button class="btn" onclick="uiAddLibrary()">${icon('plus')}${esc(t('app.lib.add'))}</button>`,
   search: false,
   noData: true,
   body: () => {

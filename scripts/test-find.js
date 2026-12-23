@@ -105,11 +105,11 @@ test("Find all: a sure SoundCloud hit below a weak playlist candidate is found; 
   const r = (await core.findAll()).find_report;
   assert.deepStrictEqual([r.found, r.in_playlist, r.unsure, r.none, r.left], [1, 1, 1, 1, 1], JSON.stringify(r));
   assert.strictEqual(r.errors.length, 1);
-  assert.ok(st.found["x:" + P("sure")] && st.found["x:" + P("sure")].id === 101, JSON.stringify(st.found));
+  assert.ok(st.found["x:" + P("sure")] && st.found["x:" + P("sure")].id === "101", JSON.stringify(st.found));
   assert.strictEqual(st.found["x:" + P("pick")], undefined);
   // the weak playlist track was really in the list, above the SoundCloud one (the old order)
   const ids = st.sc_look["x:" + P("sure")].c.map((c) => c.id);
-  assert.ok(ids.includes(2) && ids.includes(101), ids.join());
+  assert.ok(ids.includes("2") && ids.includes("101"), ids.join());
 });
 
 test("what each file is left with: kind, count, best; none for an error", async () => {
@@ -148,13 +148,13 @@ test("Find opens with the saved answer, with the place in the playlist worked ou
   const r = await core.findTrack({ file: P("pick") });
   assert.strictEqual(SC.calls.length, before, "no request for a saved answer");
   assert.ok(r.saved && r.sc_searched === true);
-  assert.deepStrictEqual(r.candidates.map((c) => c.id).sort(), [102, 1102]);
+  assert.deepStrictEqual(r.candidates.map((c) => c.id).sort(), ["102", "1102"]);
   assert.ok(r.candidates.every((c) => c.in_playlist === null));
   // the track is in the playlist now: the saved answer says so
   st.libraries[0].playlist.tracks.push(pltrack(102, "Tidepool", "Orla Finch", 95));
   try {
     const again = await core.findTrack({ file: P("pick") });
-    assert.strictEqual(again.candidates.find((c) => c.id === 102).in_playlist, 3);
+    assert.strictEqual(again.candidates.find((c) => c.id === "102").in_playlist, 3);
   } finally { st.libraries[0].playlist.tracks.pop(); }
   // the dialog sends the artist and the title as typed in the row: the same query
   assert.ok((await core.findTrack({ file: P("pick"), q: "Orla Finch Tidepool" })).saved);
@@ -283,7 +283,7 @@ test("Find all works in the whole collection: no playlist is open, and the file'
     assert.strictEqual(core.activeLib(), null);
     const r = (await core.findAll()).find_report;
     assert.ok(r.found >= 1, JSON.stringify(r));
-    assert.strictEqual(st.found["x:" + path.join(dir, name)].id, 777);
+    assert.strictEqual(st.found["x:" + path.join(dir, name)].id, "777");
   } finally { st.active = was; }
 });
 

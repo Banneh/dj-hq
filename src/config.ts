@@ -21,6 +21,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as core from "./core";
 import type { AppState, Library, Playlist } from "./core";
+import { trackOut, foundOut, scNumber, sourceOfId, syncsLibrary } from "./trackid";
 import { isObj, isStr, isNum, invalid, relKeyOk, TID, checkEdit, checkFound, checkTrack, checkPlaylist, linkOk,
          isPrivateLink, withoutSecret, scrubSecrets } from "./doccheck";
 import type { TrackRec } from "./doccheck";
@@ -89,7 +90,7 @@ export function exportInfo(): any {
   return {
     file_name: exportFileName(),
     roots_away: roots.filter((r) => !!core.folderTrouble(r.path)).map((r) => r.path),
-    libraries: S.libraries.map((l) => ({
+    libraries: S.libraries.filter(syncsLibrary).map((l) => ({
       id: l.id, name: core.libName(l), private_link: isPrivateLink(l.url) || isPrivateLink(l.playlist?.url || ""),
       private_tracks: (l.playlist?.tracks || []).filter((t) => !!core.scSecret(t.url)).length,
       folders_away: [], link_missing: !l.url,
@@ -103,7 +104,7 @@ export const exportFileName = () => `DJ HQ config ${new Date().toISOString().sli
  *  playlist link (and takes the secret off private tracks' links); the file says so. */
 export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }): any {
   const S = core.STATE;
-  const libs = S.libraries;
+  const libs = S.libraries.filter(syncsLibrary);   // a playlist of another source stays on this computer
   const out = !!opts.leaveLinksOut;
   const roots = S.collection?.roots || [];
   // the files each root holds right now, by name only (no probe, no view)
@@ -133,6 +134,7 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
   const recs = new Map<Library, LibRec>();
   for (const lib of libs) {
     const playlist: Playlist | null = lib.playlist ? JSON.parse(JSON.stringify(lib.playlist)) : null;
+    if (playlist) playlist.tracks = playlist.tracks.map(trackOut);   // a SoundCloud id is a number in the file, as ever
     if (playlist && out) {
       playlist.url = "";
       playlist.tracks = playlist.tracks.map((t) => scrubSecrets({ ...t, url: withoutSecret(t.url) }));
@@ -150,6 +152,7 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
   const track = (lib: Library, tid: string) => recs.get(lib)!.tracks[tid] || (recs.get(lib)!.tracks[tid] = {});
   // a pin goes to every library that has the track (pins are absolute paths; outside the roots they are dropped)
   for (const [tid, file] of Object.entries(S.assigned)) {
+    if (sourceOfId(tid) !== "soundcloud") continue;   // the pins of another source's tracks stay on this computer
     const hs = holders.get(tid) || [];
     if (!hs.length) { dropped.pins++; continue; }   // the view drops it too: the track is in no playlist
     let key = file;
@@ -190,7 +193,9 @@ export function buildExport(opts: { leaveLinksOut?: boolean; theme?: unknown }):
     if (!rel) { dropped.edits++; continue; }
     (fileHome[rel] || (fileHome[rel] = {})).edit = v;
   }
-  for (const [k, v] of Object.entries(S.found)) {
+  for (const [k, v0] of Object.entries(S.found)) {
+    if (scNumber(v0.id) === null) continue;   // found for a file, but not a SoundCloud track: not in a file others read
+    const v = foundOut(v0);
     const rel = relOf(k.slice(2));
     if (!rel) { dropped.found++; continue; }
     (fileHome[rel] || (fileHome[rel] = {})).found = out ? scrubSecrets({ ...v, url: withoutSecret(v.url) }) : v;
@@ -442,7 +447,7 @@ export function plan(text: string): any {
       machine: { inbox_dir: isStr(doc.machine?.inbox_dir) ? doc.machine.inbox_dir : null, same_platform: same },
       notes,
       // a file without playlists replaces none of this computer's: it only adds what it carries
-      replaces: libs.length ? S.libraries.map((l) => ({ id: l.id, name: core.libName(l), tracks: l.playlist?.tracks.length || 0,
+      replaces: libs.length ? S.libraries.filter(syncsLibrary).map((l) => ({ id: l.id, name: core.libName(l), tracks: l.playlist?.tracks.length || 0,
         pins: Object.entries(S.assigned).filter(([k, f]) => f && (l.playlist?.tracks || []).some((t) => String(t.id) === k)).length })) : [],
     };
   }
@@ -477,9 +482,28 @@ export function plan(text: string): any {
     theme: isStr(doc.prefs?.theme) ? doc.prefs.theme : null,
     machine: { inbox_dir: isStr(doc.machine?.inbox_dir) ? doc.machine.inbox_dir : null, same_platform: same },
     notes,
-    replaces: S.libraries.map((l) => ({ id: l.id, name: core.libName(l), tracks: l.playlist?.tracks.length || 0,
+    replaces: S.libraries.filter(syncsLibrary).map((l) => ({ id: l.id, name: core.libName(l), tracks: l.playlist?.tracks.length || 0,
       pins: Object.entries(S.assigned).filter(([k, f]) => f && (l.playlist?.tracks || []).some((t) => String(t.id) === k)).length })),
   };
+}
+
+/** The playlists of another source than SoundCloud stay on this computer and are never in a configuration file, so an
+ *  import keeps them and the records of their tracks (pins, marks, edits, arrival times): `next` is the state the
+ *  import builds, `S` the one it replaces; `from` holds the records as they are after the import moved this
+ *  computer's paths to the chosen folders (default: `S` itself), so a pin follows its file to the new folder. */
+function keepLocalLibraries(S: AppState, next: any, from: any = S): void {
+  const local = (from.libraries as Library[]).filter((l) => !syncsLibrary(l) && !next.libraries.some((n: Library) => n.id === l.id));
+  for (const lib of local) {
+    next.libraries.push(lib);
+    const ids = new Set((lib.playlist?.tracks || []).flatMap((t) => [t.id, ...(t.was || []).map((w) => w.id)]));
+    for (const m of ["assigned", "by_hand", "rejected", "match_ok", "overrides", "na", "edits", "dl_dead", "bandcamp"]) {
+      const src = from[m] as Record<string, unknown> | undefined;
+      if (!src) continue;
+      const to = next[m] || (next[m] = {});
+      for (const id of ids) if (id in src && !(id in to)) to[id] = src[id];
+    }
+    for (const [k, v] of Object.entries(from.acquired || {})) if (k.startsWith(lib.id + ":")) next.acquired[k] = v;
+  }
 }
 
 // ---------------- import: folders on this computer ----------------
@@ -597,7 +621,7 @@ export async function apply(data: any): Promise<any> {
   const p = getPlan(data.plan);
   if (isV2(p)) return applyV2(p, data);
   const S = core.STATE;
-  if (S.libraries.length && data.confirm_replace !== true)
+  if (S.libraries.some(syncsLibrary) && data.confirm_replace !== true)
     throw fail("confirm_replace", "importing replaces the playlists on this computer; confirm that first");
   const chosen: unknown[][] = Array.isArray(data.folders) ? data.folders : [];
   const noFiles = new Set((Array.isArray(data.no_files) ? data.no_files : []).map(Number));
@@ -726,6 +750,7 @@ export async function apply(data: any): Promise<any> {
   }
   next.settings = st;
   if (core.DEVICES[p.doc.device]) next.device = p.doc.device;
+  keepLocalLibraries(S, next);
   const state: AppState = core.withDefaults(next);
 
   // a copy of the current data first, then the new state written and swapped in at once
@@ -802,7 +827,7 @@ function movedFiles(move: core.RootMove, match: FolderMatch, remembered: string[
 async function applyV2(p: Plan, data: any): Promise<any> {
   const S = core.STATE;
   // only a file with playlists replaces this computer's playlists (and asks first)
-  if (p.libs.length > 0 && S.libraries.length && data.confirm_replace !== true)
+  if (p.libs.length > 0 && S.libraries.some(syncsLibrary) && data.confirm_replace !== true)
     throw fail("confirm_replace", "importing replaces the playlists on this computer; confirm that first");
   const chosen: unknown[] = Array.isArray(data.roots) ? data.roots : [];
   const dirs: (string | null)[] = p.roots.map((r, i) => {
@@ -863,6 +888,9 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   const next: any = structuredClone(S);
   core.remapPaths(next, moves);
   const prevColl = next.collection;
+  // this computer's own playlists (another source's) are kept as moved, before the file's replace the maps below
+  const moved = { libraries: next.libraries, acquired: next.acquired, assigned: next.assigned, by_hand: next.by_hand, rejected: next.rejected,
+                  match_ok: next.match_ok, overrides: next.overrides, na: next.na, edits: { ...next.edits }, dl_dead: next.dl_dead, bandcamp: next.bandcamp };
   next.collection = { roots: [] };
   next.dur_cache = {};
   if (p.libs.length > 0) {
@@ -988,6 +1016,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   }
   next.settings = { ...S.settings, ...st };
   if (core.DEVICES[p.doc.device]) next.device = p.doc.device;
+  if (p.libs.length > 0) keepLocalLibraries(S, next, moved);
   const state: AppState = core.withDefaults(next);
 
   if (!core.canSave()) throw fail("store_blocked", "DJ HQ can't save right now, so nothing was imported");

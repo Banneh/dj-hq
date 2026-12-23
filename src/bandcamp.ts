@@ -22,6 +22,7 @@
  *
  *  The run keeps what was found in STATE.bandcamp; core.trackLinks turns it into a Buy (or Free DL) link. */
 import * as core from "./core";
+import type { TrackId } from "./trackid";
 import type { Proposal } from "./lookups";
 
 const API = "https://bandcamp.com/api/";
@@ -159,7 +160,7 @@ function titleOf(raw: string, names: string[][]): Title {
 }
 
 export interface Wanted {
-  id: number; artist: string; title: string;
+  id: TrackId; artist: string; title: string;
   /** every name that may be on the Bandcamp page: the artists, the uploader, its profile slug */
   names: string[];
   dur: number;
@@ -330,7 +331,7 @@ const labelPage = async (url: string) => {
 interface Miss { w: Wanted; bandId: number; id: number; name: string; by: string; score: number; }
 
 /** the closest misses that can be bought or downloaded, as suggestions: one look at each, at most MAX_LOOKS of them */
-async function suggestions(id: number, misses: Miss[]): Promise<Proposal[]> {
+async function suggestions(id: TrackId, misses: Miss[]): Promise<Proposal[]> {
   const out: Proposal[] = [];
   const quiet = <T>(fallback: T) => (e: unknown): T => { if (e instanceof Refused) throw e; return fallback; };
   for (const m of misses.sort((a, b) => b.score - a.score).slice(0, MAX_LOOKS)) {

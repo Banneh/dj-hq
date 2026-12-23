@@ -45,6 +45,7 @@ const NOTES = {
   "test:shell-scope": "the page shell's scope menu, the SoundCloud switch's key bindings and Prepare's WAV to AIFF in the whole collection, in a node vm",
   "test:rbl-drag": "the rekordbox page's drag and drop, buttons, tree menu and strings, on synthetic events",
   "test:shortcuts": "stored shortcut format (`Mod`), matching, recording, editor warnings, per injected OS",
+  "test:sources": "YouTube playlists by link on a stand-in client (links, continuations, titles, the radio edit); nothing leaves the computer",
   "test:sync": "sync core: merge, sync-folder I/O on an in-memory fs, codec, resolver, cloud folders per OS",
   "test:sync-e2e": "two headless servers with a music folder in a pretend cloud drive (`scripts/lib/sync-world.js`); nothing lost",
   "test:sync-int": "two headless servers syncing through a pretend cloud drive (`scripts/lib/fake-cloud.js`) via `/api/sync/*`",

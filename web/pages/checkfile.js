@@ -120,7 +120,7 @@ function cfRender() {
   const name = (r.artist ? r.artist + ' - ' : '') + r.title;
   const f = r.file ? (DATA.local_files || []).find(x => x.name === r.file) || { name: r.file, dur: '' } : null;
   const pct = r.score != null ? Math.round(r.score * 100) : null;
-  const art = `<button class="wt-art nc-art${r.art ? '' : ' none'}" onclick="window.open('${esc(r.url)}','_blank','noopener')" title="${esc(t('common.openOnSoundCloud'))}">${
+  const art = `<button class="wt-art nc-art${r.art ? '' : ' none'}" onclick="window.open('${esc(r.url)}','_blank','noopener')" title="${esc(t(isYtTrack(r) ? 'common.openOnYouTube' : 'common.openOnSoundCloud'))}">${
     r.art ? `<img src="${esc(r.art)}" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music')}</button>`;
   const why = r.match_ok ? t('playlist.check.confirmedText') : r.check_match ? cfWhy(r) : r.file ? t('playlist.check.matchedText') : t('playlist.check.noFileText');
   const busy = CF.busy ? 'disabled' : '';

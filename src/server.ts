@@ -9,6 +9,7 @@ import * as core from "./core";
 import * as config from "./config";
 import * as beatport from "./beatport";
 import * as linksearch from "./linksearch";
+import { scNumber, stateOut } from "./trackid";
 import * as lookups from "./lookups";   // what the link searches found reaches core's rows through its hook
 import * as directdl from "./directdl";
 import * as dlstop from "./dlstop";
@@ -389,7 +390,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       if (req.url === "/api/beatport/progress") return json(beatport.RUN);
       if (req.url === "/api/state/raw") {   // the saved data as state.json of DJ HQ 1.7 and older (support, going back)
         if (!localHost(req)) return send(403, "text/plain", "forbidden");   // it carries private links and paths
-        return void enqueue(async () => JSON.stringify(core.STATE)).then((text) => {
+        return void enqueue(async () => JSON.stringify(stateOut(core.STATE))).then((text) => {
           res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Content-Length": Buffer.byteLength(text),
             "Content-Disposition": 'attachment; filename="state.json"', "Cache-Control": "no-store" });
           res.end(text);
@@ -675,7 +676,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
               return r;
             }
             if (!known.link.via) return { unsupported: true };
-            const r = await addons.download(known.link.via, url, { id: known.id, name: known.name });
+            const r = await addons.download(known.link.via, url, { id: scNumber(known.id) ?? 0, name: known.name });
             core.noteDownload(known, r);
             return r;
           });
@@ -714,7 +715,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/state/raw": {   // a save dialog for the raw data; headless answers {unsupported} and the page downloads GET /api/state/raw
             if (!opts.saveFile) return json({ unsupported: true });
             const save = opts.saveFile;
-            return void enqueue(async () => JSON.stringify(core.STATE))
+            return void enqueue(async () => JSON.stringify(stateOut(core.STATE)))
               .then((text) => save("state.json", text, "raw"))
               .then((p) => json(p ? { path: p } : { canceled: true }), (e) => json(errBody(e), 500));
           }

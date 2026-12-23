@@ -10,6 +10,7 @@ I18N.add('pl', 'playlists', {
   likes: 'Polubienia',
   private: 'Link prywatny',
   noLink: 'Brak linku do SoundCloud',
+  localOnly: 'Tylko na tym komputerze, bez synchronizacji',
   sameLink: 'Prowadzi do tej samej playlisty na SoundCloud co „{name}”.',
   sameTracks: 'Ma dokładnie te same utwory co „{name}”.',
   details: 'Szczegóły playlisty {name}',

@@ -10,6 +10,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as core from "./core";
+import { TrackId, idIn } from "./trackid";
 
 export type Source = "soundcloud" | "bandcamp";
 export interface FoundAt { url: string; kind: "buy" | "free"; title: string; }
@@ -57,21 +58,21 @@ function write(): void { core.writeFileAtomic(file(), JSON.stringify(data())); }
 /** a search's own findings: a failed write must not count as a failed lookup */
 function keep(): void { try { write(); } catch (e) { console.error("[lookups]", e); } }
 
-export const looked = (id: number): Looked | undefined => {
+export const looked = (id: TrackId): Looked | undefined => {
   const r = data().looked[String(id)];
   return plain(r) ? r as Looked : undefined;
 };
-export function setLooked(id: number, rec: Looked): void {
+export function setLooked(id: TrackId, rec: Looked): void {
   data().looked[String(id)] = rec;
   keep();
 }
 
-const listOf = (id: number, src: Source): Proposal[] => {
+const listOf = (id: TrackId, src: Source): Proposal[] => {
   const l = data().seen[String(id)]?.[src];
   return Array.isArray(l) ? l.filter((p) => plain(p) && isHttps(p.url)) : [];
 };
 /** the near misses one source has for a track now: the best three by score, in the order given */
-export function setSeen(id: number, src: Source, list: Proposal[]): void {
+export function setSeen(id: TrackId, src: Source, list: Proposal[]): void {
   const ok = list.filter((p) => isHttps(p.url)).map((p) => {
     const { link, art, ...rest } = p;
     return { ...rest, ...(art && isHttps(art) ? { art } : {}), ...(link && isHttps(link.url) ? { link } : {}) };
@@ -84,14 +85,14 @@ export function setSeen(id: number, src: Source, list: Proposal[]): void {
   keep();
 }
 
-const saidOf = (id: number): Record<string, Said> => {
+const saidOf = (id: TrackId): Record<string, Said> => {
   const r = data().said[String(id)];
   return plain(r) ? r as Record<string, Said> : {};
 };
 /** what the user said about a page for a track, null when nothing */
-export const said = (id: number, url: string): Answer | null => saidOf(id)[url]?.what ?? null;
+export const said = (id: TrackId, url: string): Answer | null => saidOf(id)[url]?.what ?? null;
 /** "Use this link" ("yes"), "Not this track" ("no") or taking either back (null); answers what it replaced */
-export function say(id: number, url: string, what: Answer | null): Answer | null {
+export function say(id: TrackId, url: string, what: Answer | null): Answer | null {
   const k = String(id), was = said(id, url);
   if (was === what) return was;
   const all = data().said;
@@ -112,14 +113,14 @@ export function say(id: number, url: string, what: Answer | null): Answer | null
 /** POST /api/proposals {id, url, say: "yes" | "no" | null}: the view, with what the answer replaced
  *  (`proposal_was`, what the page's Undo sends back), `unchanged` when it replaced nothing new */
 export async function answer(body: any): Promise<any> {
-  const id = Number(body?.id), url = body?.url, what = body?.say;
+  const id = idIn(body?.id), url = body?.url, what = body?.say;
   if (!id || !isHttps(url) || ![null, "yes", "no"].includes(what)) throw core.appError("bad_request", "that is not an answer to a suggestion");
   const was = say(id, url, what);
   return { ...(await core.buildView()), proposal_was: was, ...(was === what ? { unchanged: true } : {}) };
 }
 
 /** the links the searches add to a track: what the user took first, then the SoundCloud search's own */
-export function links(id: number): core.BuyLink[] {
+export function links(id: TrackId): core.BuyLink[] {
   const out: core.BuyLink[] = [];
   for (const [page, s] of Object.entries(saidOf(id)))
     if (s?.what === "yes" && s.link && isHttps(s.link.url)) out.push(core.foundLink(s.link.url, s.link.kind, s.link.title, s.src, page));
@@ -129,6 +130,6 @@ export function links(id: number): core.BuyLink[] {
   return out;
 }
 /** the near misses of both searches that the user has not answered yet */
-export const proposals = (id: number): Proposal[] => SOURCES.flatMap((s) => listOf(id, s)).filter((p) => !said(id, p.url));
+export const proposals = (id: TrackId): Proposal[] => SOURCES.flatMap((s) => listOf(id, s)).filter((p) => !said(id, p.url));
 
 core.setFoundLinks({ links, proposals, at: (id) => looked(id)?.at || 0, no: (id, url) => said(id, url) === "no" });

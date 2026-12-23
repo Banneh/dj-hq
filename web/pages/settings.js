@@ -491,10 +491,12 @@ function stPlaylistControls(lib, isLikes) {
   const target = lib.target || '';
   // where a download moved for this playlist really lands, and which setting says so (ibDest)
   const d = ibDestOf(lib);
+  const yt = lib.source === 'youtube';   // a YouTube playlist opens on YouTube in the browser, never through SoundCloud
   return `${plLinkHtml(lib.url)}
-     ${DATA.playlist_url ? `<button class="btn btn-sm" onclick="scOpen(DATA.playlist_url)">${icon(scInApp() ? 'cloud' : 'external')}${esc(t(isLikes ? 'common.openLikesSc' : 'common.openPlaylistSc'))}</button>` : ''}
-     <button class="btn btn-sm" onclick="stChangeLink()" title="${esc(t('settings.lib.changeLinkHint'))}">${icon('link')}${esc(t('common.changeLink'))}</button>
-     ${scOff() ? '' : `<button class="btn btn-sm" onclick="uiAddLibrary()">${icon('plus')}${esc(t('common.addAnotherLibrary'))}</button>`}
+     ${yt ? (DATA.playlist_url ? `<button class="btn btn-sm" onclick="window.open(${idArg(DATA.playlist_url)}, '_blank', 'noopener')">${icon('external')}${esc(t('common.openOnYouTube'))}</button>` : '')
+     : DATA.playlist_url ? `<button class="btn btn-sm" onclick="scOpen(DATA.playlist_url)">${icon(scInApp() ? 'cloud' : 'external')}${esc(t(isLikes ? 'common.openLikesSc' : 'common.openPlaylistSc'))}</button>` : ''}
+     <button class="btn btn-sm" onclick="stChangeLink()" title="${esc(t(yt ? 'welcome.noData.changeLinkHintYt' : 'settings.lib.changeLinkHint'))}">${icon('link')}${esc(t('common.changeLink'))}</button>
+     <button class="btn btn-sm" onclick="uiAddLibrary()">${icon('plus')}${esc(t('common.addAnotherLibrary'))}</button>
      <button class="btn btn-sm" data-a="manage" onclick="go('playlists')">${icon('listMusic')}${esc(t('playlists.manage'))}</button>
      <div class="st-path-row st-wide st-dest" title="${esc(d.dir)}"><span class="st-dest-tx">${d.dir
          ? th('settings.pl.dest', { dir: shortPath(d.dir) }) + ` <span class="faint">${esc(t('settings.pl.src.' + d.src))}</span>` : esc(t('settings.pl.destNone'))}</span>
@@ -595,13 +597,14 @@ async function stClearPlTarget() {
 /* the library's SoundCloud link: the new one is fetched first, the old one stays if that fails */
 function stChangeLink(id = DATA.active) {
   const lib = (DATA.libraries || []).find(l => l.id === id) || {};
+  const yt = lib.source === 'youtube';
   return dialog({
-    title: th('settings.link.title'),
-    sub: th('settings.link.sub'),
+    title: th(yt ? 'settings.link.titleYt' : 'settings.link.title'),
+    sub: th(yt ? 'settings.link.subYt' : 'settings.link.sub'),
     body: `<div class="wl-form" id="cl-form"><div class="field">
-        <label for="cl-url">${th('settings.link.label')}</label>
+        <label for="cl-url">${th(yt ? 'settings.link.labelYt' : 'settings.link.label')}</label>
         <input id="cl-url" class="input" value="${esc(lib.url || '')}" spellcheck="false" autocomplete="off" autocapitalize="off">
-        <div class="hint">${th('settings.link.hint')}</div>
+        <div class="hint">${th(yt ? 'settings.link.hintYt' : 'settings.link.hint')}</div>
         <div class="wl-err" id="cl-url-err" hidden></div>
       </div></div>`,
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button><button class="btn btn-primary" data-a="ok">${icon('link')}${esc(t('settings.link.use'))}</button>`,
@@ -610,6 +613,11 @@ function stChangeLink(id = DATA.active) {
       input.oninput = () => wlClear(form, 'cl', 'url');
       const submit = () => {
         const v = input.value.trim();
+        if (yt) {
+          if (!v) return wlError(form, 'cl', 'url', t('welcome.field.errUrlAny'));
+          if (!wlYoutubeList(v)) return wlError(form, 'cl', 'url', t('welcome.field.errNotYt'));
+          return done(v);
+        }
         if (!v) return wlError(form, 'cl', 'url', t('settings.link.empty'));
         if (!wlLooksLikeSoundCloud(v)) return wlError(form, 'cl', 'url', t('settings.link.notSoundCloud'));
         done(v);
