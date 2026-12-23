@@ -272,6 +272,7 @@ function sbRestore() {
   if (!f) return;
   const byKey = key => [...document.querySelectorAll('[data-sbk]')].find(x => x.dataset.sbk === key);
   let el = byKey(f.key);
+  if (!el && f.key.startsWith('slot:') && f.key.endsWith(':aim')) el = byKey(f.key.slice(0, -4));   // No target took the tag away
   if (!el && f.at >= 0) {   // its row is gone: the one in its place, else where that list is worked from
     const peers = sbFocusPeers(f.key);
     el = peers[Math.min(f.at, peers.length - 1)] || byKey(f.key.startsWith('hint:') ? 'slot:' + SB.slot : 'addq');
@@ -404,20 +405,21 @@ async function sbSaveM3u() {
   } catch (e) { toast(errText(e), true); }
 }
 /** the set as text, one tab-separated row per track: slot, role (main or alternative), artist, title, BPM, key,
- *  energy, length, the saved transition out of a main track into the next one (out, in, note) and the file */
+ *  energy, the slot's planned energy, length, the saved transition out of a main track into the next one (out, in,
+ *  note) and the file */
 function sbSetText(set) {
   const scale = sbScale(set), T = k => t('setbuilder.txt.' + k), cell = x => String(x ?? '').replace(/[\t\r\n]+/g, ' ');
   const st = sbSetTime(set), mains = set.slots.map(s => s.main).filter(Boolean);
   const out = [set.name, [tn('setbuilder.sub.slots', sbSlotCount(set)), st.len ? t('setbuilder.sub.len', { len: sbLen(st.len) }) : '',
     st.saved ? t('setbuilder.sub.trans', { n: st.saved, of: st.pairs }) : ''].filter(Boolean).join(' · '), '',
-    ['slot', 'role', 'artist', 'title', 'bpm', 'key', 'energy', 'len', 'out', 'in', 'note', 'file'].map(T).join('\t')];
+    ['slot', 'role', 'artist', 'title', 'bpm', 'key', 'energy', 'aim', 'len', 'out', 'in', 'note', 'file'].map(T).join('\t')];
   const ms = v => v == null ? '' : sbLen(v / 1000);
   set.slots.forEach((s, i) => {
     if (!s.main) return;
     const nx = mains[mains.indexOf(s.main) + 1], tr = nx ? sbPair(set, s.main, nx) : null;
     for (const p of [s.main, ...s.alts]) {
       const x = sbTrack(p, scale), main = p === s.main, f = sbFile(p);
-      out.push([i + 1, T(main ? 'main' : 'alt'), x.artist, x.title, x.bpm ? sbBpm(x.bpm) : '', x.key || x.shown || '', x.energy || '',
+      out.push([i + 1, T(main ? 'main' : 'alt'), x.artist, x.title, x.bpm ? sbBpm(x.bpm) : '', x.key || x.shown || '', x.energy || '', s.aim || '',
         f && f.dur ? sbLen(f.dur) : '', main && tr ? ms(tr.out_ms) : '', main && tr ? ms(tr.in_ms) : '', main && tr ? tr.note : '', p].map(cell).join('\t'));
     }
   });
@@ -444,7 +446,8 @@ function sbAlgoSet(v) {
   sbPaint();
 }
 /** what the rankings need besides the tracks: the algorithm, the set scale's range, the saved transitions and the
- *  energies (scale in use) of up to 3 main tracks beyond the slot's neighbours, for the set's arc */
+ *  energies (scale in use) of up to 3 main tracks beyond the slot's neighbours and the slot's planned energy, for the
+ *  set's arc */
 function sbAlgoCtx(set, i, scale) {
   const mains = (_i, dir) => {
     const out = [];
@@ -457,12 +460,17 @@ function sbAlgoCtx(set, i, scale) {
   };
   const before = mains(i, -1).reverse(), after = mains(i, 1);
   return { algo: sbAlgo(), range: sbEnergyInSet() ? sbEnergyRange(sbEnergyItems(set)) : null,
-    trans: (a, b) => sbPair(set, a, b), arc: { before, after }, want: SB_HINT_EN[SB.hintEn], setBpm: sbTempoNow() };
+    trans: (a, b) => sbPair(set, a, b), arc: { before, after }, want: SB_HINT_EN[SB.hintEn], aim: set.slots[i].aim ?? null, setBpm: sbTempoNow() };
 }
 function sbSetMenu(anchor) {
+  const set = sbSet();
   showMenu(anchor, [
     ...(DATA && DATA.can_pick ? [{ label: t('setbuilder.m3u.menu'), icon: 'download', onclick: sbSaveM3u },
       { label: t('setbuilder.txt.menu'), icon: 'file', onclick: sbSaveTxt }, '-'] : []),
+    { header: true, label: t('setbuilder.plan.title') },
+    ...Object.keys(SB_SHAPES).map(name => ({ label: t('setbuilder.plan.' + name), hint: t('setbuilder.plan.' + name + 'Tip'), disabled: !set || !sbSlotCount(set), onclick: () => sbAimShapeSet(name) })),
+    { label: t('setbuilder.plan.clear'), icon: 'x', disabled: !set || !set.slots.some(s => s.aim), onclick: sbAimClear },
+    '-',
     { header: true, label: t('setbuilder.enScale.title') },
     { label: t('setbuilder.enScale.set'), checked: sbEnergyInSet(), hint: t('setbuilder.enScale.setTip'), onclick: () => sbEnergyScaleSet('set') },
     { label: t('setbuilder.enScale.fixed'), checked: !sbEnergyInSet(), hint: t('setbuilder.enScale.fixedTip'), onclick: () => sbEnergyScaleSet('fixed') },
@@ -476,6 +484,78 @@ function sbSetMenu(anchor) {
     { label: t('setbuilder.set.rename'), icon: 'pencil', onclick: sbRenameSet },
     { label: t('setbuilder.set.delete'), icon: 'trash', danger: true, onclick: sbDeleteSet },
   ]);
+}
+/* ---------- the energy plan ---------- */
+/** planned energies written ({slot id: 1..10 | null}), only those that change, in one edit; the toast's Undo gives
+ *  those slots what they had */
+async function sbAimsPut(aims, message) {
+  const set = sbSet();
+  if (!set) return;
+  const next = {}, was = {};
+  for (const s of set.slots) if (s.id in aims && (s.aim ?? null) !== aims[s.id]) { next[s.id] = aims[s.id]; was[s.id] = s.aim ?? null; }
+  if (!Object.keys(next).length) return;
+  const r = await sbOp('aim_set', { aims: next });
+  if (r && !r.unchanged) toast(message, false, 0, { label: t('common.undo'), onclick: () => sbOp('aim_set', { id: set.id, aims: was }) });
+}
+/** one slot's planned energy (null: none); the slots without one up to the next planned slot are filled in (sbAimFill) */
+function sbAimSet(slotId, v) {
+  const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === slotId) : -1;
+  if (i < 0) return;
+  const now = set.slots.map(s => s.aim ?? null), next = sbAimFill(now, i, v);
+  const filled = next.some((a, k) => k !== i && a !== now[k]);
+  const key = v == null ? 'setbuilder.plan.unset' : filled ? 'setbuilder.plan.filled' : 'setbuilder.plan.set';
+  return sbAimsPut(Object.fromEntries(set.slots.map((s, k) => [s.id, next[k]])), t(key, { n: i + 1, e: v }));
+}
+/** a shape of the set's More: every slot but the empty one at the end gets its planned energy */
+function sbAimShapeSet(name) {
+  const set = sbSet();
+  if (!set) return;
+  const slots = set.slots.slice(0, sbSlotCount(set)), aims = sbAimShape(name, slots.length);
+  return sbAimsPut(Object.fromEntries(slots.map((s, k) => [s.id, aims[k]])), t('setbuilder.plan.shaped', { name: t('setbuilder.plan.' + name) }));
+}
+function sbAimClear() {
+  const set = sbSet();
+  if (set) return sbAimsPut(Object.fromEntries(set.slots.map(s => [s.id, null])), t('setbuilder.plan.cleared'));
+}
+/** the choice of a slot's planned energy, opened from its More and from its target tag */
+function sbAimMenu(anchor, slotId) {
+  const set = sbSet(), slot = set && set.slots.find(s => s.id === slotId);
+  if (!slot) return;
+  const item = (v, label) => ({ label, checked: (slot.aim ?? null) === v, onclick: () => sbAimSet(slotId, v) });
+  showMenu(anchor, [
+    { header: true, label: t('setbuilder.plan.aim') },
+    ...Array.from({ length: 10 }, (_, k) => item(k + 1, t('setbuilder.track.energy', { n: k + 1 }))),
+    '-',
+    item(null, t('setbuilder.plan.none')),
+  ]);
+}
+/** the target tag of a slot with a planned energy: a button that opens the choice */
+function sbAimTag(s) {
+  if (!s.aim) return '';
+  const label = t('setbuilder.plan.tag', { n: s.aim }), tip = t('setbuilder.plan.tagTip');
+  return `<button type="button" class="sbl-aim" data-sbk="${esc('slot:' + s.id + ':aim')}" title="${esc(tip)}" aria-label="${esc(label + '. ' + tip)}" aria-haspopup="menu" onclick="sbAimMenu(this, ${sbArg(s.id)})">${tag(label, 'outline')}</button>`;
+}
+/** the curve over the set, there once a slot has a planned energy: the plan's line through the slots that have one (a
+ *  gap where none) and a dot for each main track at its energy on the scale in use, marked when it is far from its
+ *  slot's plan (sbAimFar). In percent of the picture, so it needs no measuring */
+function sbPlanInner(set, scale) {
+  const slots = set.slots.slice(0, sbSlotCount(set));
+  if (!slots.some(s => s.aim)) return '';
+  const pct = v => Math.round(v * 100) / 100 + '%';
+  const x = k => pct((k + .5) / slots.length * 100), y = e => pct(88 - (e - 1) / 9 * 76);
+  const line = (x1, a, x2, b) => `<line class="sbl-curve-plan" x1="${x1}" y1="${y(a)}" x2="${x2}" y2="${y(b)}"/>`;
+  let plan = '', dots = '';
+  slots.forEach((s, k) => {
+    const next = slots[k + 1], prev = slots[k - 1];
+    if (s.aim && next && next.aim) plan += line(x(k), s.aim, x(k + 1), next.aim);
+    else if (s.aim && !(prev && prev.aim)) plan += line(x(k - .3), s.aim, x(k + .3), s.aim);   // alone: a short level stroke
+    const tr = s.main ? sbTrack(s.main, scale) : null;
+    if (!tr || !tr.energy) return;
+    const far = sbAimFar(tr.energy, s.aim ?? null);
+    const tip = t(!s.aim ? 'setbuilder.plan.dot' : far ? 'setbuilder.plan.dotFar' : 'setbuilder.plan.dotAim', { n: k + 1, title: tr.title, e: tr.energy, a: s.aim });
+    dots += `<g><title>${esc(tip)}</title><circle class="sbl-curve-hit" cx="${x(k)}" cy="${y(tr.energy)}" r="8"/><circle class="sbl-curve-dot${far ? ' far' : ''}" cx="${x(k)}" cy="${y(tr.energy)}" r="${far ? 4 : 3}"/></g>`;
+  });
+  return `<span class="sbl-lab">${esc(t('setbuilder.plan.title'))}</span><svg class="sbl-curve" role="img" aria-label="${esc(t('setbuilder.plan.curve'))}"><line class="sbl-curve-mid" x1="0" y1="50%" x2="100%" y2="50%"/>${plan}${dots}</svg>`;
 }
 function sbPick(id) {
   if (id === SB.setId) return;
@@ -520,9 +600,10 @@ function sbSlotHtml(set, s, i, scale) {
   const trail = sbIsTrail(set, s);   // the empty slot at the end: nothing to move or remove, the server keeps it there
   const more = trail ? '' : sbIconBtn('more', t('setbuilder.slots.more', { n }), `sbSlotMenu(this, ${sbArg(s.id)})`, key + ':more', ' aria-haspopup="menu"');
   const fits = SB.slot === s.id ? sbSlotFits(set, i, scale) : null;
+  const aim = sbAimTag(s);
   const main = s.main
-    ? sbRowHtml(sbTrack(s.main, scale), { col: key, energy: true, layout: 'set', badge: true, acts: more }) + (fits ? sbFitHtml(fits, s.main) : '')
-    : `<div class="sbl-row sbl-row-empty"><p class="sbl-drop">${esc(t('setbuilder.slots.drop'))}</p><div class="sbl-acts">${more}</div></div>`;
+    ? sbRowHtml(sbTrack(s.main, scale), { col: key, energy: true, layout: 'set', badge: true, lead: aim, acts: more }) + (fits ? sbFitHtml(fits, s.main) : '')
+    : `<div class="sbl-row sbl-row-empty">${aim}<p class="sbl-drop">${esc(t('setbuilder.slots.drop'))}</p><div class="sbl-acts">${more}</div></div>`;
   const pick = sbPickOf(set, s);
   const alts = s.alts.map(p => sbRowHtml(sbTrack(p, scale), {
     col: key + ':alt', energy: true, layout: 'set', badge: true, alt: true, drag: { from: 'alt', slot: s.id },
@@ -623,6 +704,7 @@ function sbSlotsHtml() {
     return sbSlotHtml(set, s, i, scale) + between;
   }).join('');
   return `<div class="sbl-head"><h3>${esc(t('setbuilder.slots.title'))}</h3><span class="sbl-meta">${factsHtml([esc(tn('setbuilder.sub.slots', sbSlotCount(set))), ...sbLenFacts(set, x => x)])}</span></div>
+    <div class="sbl-plan" id="sbl-plan">${sbPlanInner(set, scale)}</div>
     <div class="sbl-scroll" data-sbscroll="set" id="sbl-slots" ondragover="sbListOver(event)" ondrop="sbListDrop(event)" ondragleave="sbDragLeave(event)">
       ${list || `<p class="sbl-line faint">${esc(t('setbuilder.slots.empty'))}</p>`}
     </div>`;
@@ -664,6 +746,8 @@ function sbSlotMenu(anchor, id) {
   showMenu(anchor, [
     { label: t('setbuilder.slots.up'), icon: 'arrowUp', disabled: i === 0, onclick: () => sbOp('slot_move', { slot: id, at: i - 1 }) },
     { label: t('setbuilder.slots.down'), icon: 'arrowDown', disabled: i === set.slots.length - 1, onclick: () => sbOp('slot_move', { slot: id, at: i + 1 }) },
+    '-',
+    { label: t('setbuilder.plan.aim'), icon: 'sliders', onclick: () => sbAimMenu(anchor, id) },
     '-',
     { label: t('setbuilder.slots.remove'), icon: 'trash', danger: true, onclick: () => sbRemove('slot_remove', { slot: id }, t('setbuilder.slots.removed')) },
   ]);
@@ -781,7 +865,7 @@ function sbWhyHtml(fit, after) {
       t(Math.abs(d) < .5 ? 'setbuilder.explain.mixSame' : d > 0 ? 'setbuilder.explain.mixUp' : 'setbuilder.explain.mixDown', { n: n(d) })));
   }
   if (fit.aim) out.push(tag(t('setbuilder.algo.aimTag', { aim: I18N.num(fit.aim.aim) }), fit.aim.light, '',
-    t(fit.aim.from === 'filter' ? 'setbuilder.explain.aimFilter' : 'setbuilder.explain.aimGuess', { aim: I18N.num(fit.aim.aim) })));
+    t({ plan: 'setbuilder.explain.aimPlan', filter: 'setbuilder.explain.aimFilter', guess: 'setbuilder.explain.aimGuess' }[fit.aim.from], { aim: I18N.num(fit.aim.aim) })));
   return out.join('');
 }
 /** a hint's energy against the track before the slot (without one: the track after it): 1 higher, 0 the same, -1
@@ -886,7 +970,8 @@ function sbAlgoLineHtml() {
   if (i >= 0 && sbAlgo() === 'arc') {
     const scale = sbScale(set), b = sbNeighbour(set, i, -1), a = sbNeighbour(set, i, 1);
     const target = sbArcAim(b ? sbTrack(b, scale) : null, a ? sbTrack(a, scale) : null, sbAlgoCtx(set, i, scale));
-    if (target) aim = ` · ${esc(t(target.from === 'filter' ? 'setbuilder.explain.lineFilter' : 'setbuilder.explain.lineGuess', { aim: I18N.num(Math.round(target.aim * 10) / 10) }))}`;
+    const words = { plan: 'setbuilder.explain.linePlan', filter: 'setbuilder.explain.lineFilter', guess: 'setbuilder.explain.lineGuess' };
+    if (target) aim = ` · ${esc(t(words[target.from], { aim: I18N.num(Math.round(target.aim * 10) / 10) }))}`;
   }
   const label = t('setbuilder.algo.row'), btn = v => `<button type="button" data-sbk="halgo:${v}" class="${sbAlgo() === v ? 'on' : ''}" aria-pressed="${sbAlgo() === v}" title="${esc(t('setbuilder.algo.' + v + 'Tip'))}" onclick="sbAlgoSet('${v}')">${esc(t('setbuilder.algo.' + v + 'Short'))}</button>`;
   return `<div class="sbl-filters"><div class="sbl-filter"><span class="sbl-filter-l">${esc(label)}</span><div class="seg" role="group" aria-label="${esc(label)}">${SB_ALGOS.map(btn).join('')}</div>

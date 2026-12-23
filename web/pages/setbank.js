@@ -77,6 +77,8 @@ function sbPaintEnergy() {
   });
   const prog = document.getElementById('sbl-enprog');
   if (prog) prog.innerHTML = sbEnergyProgInner();
+  const plan = document.getElementById('sbl-plan');
+  if (plan) plan.innerHTML = sbPlanInner(sbSet(), scale);   // its dots are the tracks' energies
 }
 /** how far a track's tempo is from the set's: the change in percent, marked when it is more than 8 % */
 function sbPctHtml(bpm) {
@@ -105,7 +107,8 @@ function sbBadgesPaint() {
   document.querySelectorAll('#sbl-root [data-badge]').forEach(el => { const l = sbDeckLetter(el.dataset.badge); if (el.textContent !== l) el.textContent = l; });
 }
 /** o: { col (the column, for the focus), acts (buttons at the end), drag ({from, slot}), mark, energy, extra,
- *  layout ('set': the facts in columns on the right; else on the second line), badge (the deck's letter), alt } */
+ *  layout ('set': the facts in columns on the right; else on the second line), lead (in a set's row, what stands before
+ *  the artist), badge (the deck's letter), alt } */
 function sbRowHtml(tr, o) {
   const drag = o.drag && !tr.gone ? ` draggable="true" data-path="${esc(tr.path)}" data-from="${o.drag.from}" data-slot="${esc(o.drag.slot || '')}" ondragstart="sbDragStart(event)" ondragend="sbDragEnd()"` : '';
   const wave = PLAYER.path && PLAYER.path === tr.path
@@ -120,7 +123,8 @@ function sbRowHtml(tr, o) {
       : coArt({ path: tr.path, pic: !!(tr.file && tr.file.pic), title: tr.title, artist: tr.artist, base: sbBase(tr.path) })}</div>
     <div class="sbl-tx">
       <div class="sbl-title"><span class="trunc" title="${esc(tr.file ? tr.file.disp : tr.path)}">${esc(tr.title)}</span>${tags}</div>
-      ${cols ? `<div class="sbl-artist trunc" title="${esc(tr.artist)}">${esc(tr.artist)}</div>`
+      ${cols ? (o.lead ? `<div class="sbl-subline">${o.lead}<div class="sbl-artist trunc" title="${esc(tr.artist)}">${esc(tr.artist)}</div></div>`
+        : `<div class="sbl-artist trunc" title="${esc(tr.artist)}">${esc(tr.artist)}</div>`)
         : `<div class="sbl-sub"><span class="sbl-artist trunc" title="${esc(tr.artist)}">${esc(tr.artist)}</span>${facts}</div>`}${o.extra || ''}
     </div>
     ${cols ? facts : ''}<div class="sbl-acts">${o.acts || ''}</div>${wave}

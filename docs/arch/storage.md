@@ -30,7 +30,7 @@ maps keyed by track id (`assigned`, `by_hand`, `rejected`, `match_ok`, `override
 `sc_card`, `bandcamp` …), per-file maps keyed `"x:" + absolute path` (`found`, `no_sc`, `edits`, and `sc_look`, what Find all
 saw: local to this computer, never synced, kept whole in `kv`),
 `dl_origin` (which track a download was fetched for; `of` keeps the track itself), `history`, `settings`, `cues`, `grids`, `phrase_bar` (a file's phrase start bar, local to this computer), `phrase_len` (a file's phrase length),
-`sets` (the Set builder page's sets by id: Bank, slots and saved transitions, tracks by absolute path, `src/sets.ts`;
+`sets` (the Set builder page's sets by id: Bank, slots with their planned energy, and saved transitions, tracks by absolute path, `src/sets.ts`;
 this computer only, kept whole in `kv`, never synced or exported; an import or a sync keeps them, `core.replaceState`;
 renames, conversions and the sync's moves reach them, `remapSets`),
 `conversions` (which run made each kept original,

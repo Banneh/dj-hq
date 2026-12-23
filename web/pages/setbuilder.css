@@ -131,6 +131,23 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 /* a place for an alternative shows only while a track is dragged (an empty slot's own place is always there) */
 .sbl-drop-alt { display: none; padding: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .sbl-dragging .sbl-drop-alt { display: block; }
+/* the energy plan: the curve over the set (the plan's line, a dot per track), and a slot's target tag before its artist */
+.sbl-plan { flex: none; display: flex; align-items: center; gap: var(--sp-2); }
+.sbl-plan:empty { display: none; }
+.sbl-plan .sbl-lab { flex: none; width: 4.5em; }
+.sbl-curve { flex: 1 1 0; min-width: 0; width: 0; height: 48px; background: var(--surface-2); border-radius: var(--r-sm); }
+.sbl-curve-mid { stroke: var(--line); }
+.sbl-curve-plan { stroke: var(--text-3); stroke-width: 2; stroke-linecap: round; }
+.sbl-curve-hit { fill: transparent; }
+.sbl-curve-dot { fill: var(--text); }
+.sbl-curve-dot.far { fill: var(--amber); }
+.sbl-subline { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); min-width: 0; }   /* a narrow column: the artist goes under the tag */
+.sbl-subline .sbl-artist { flex: 1 1 6em; min-width: 0; }
+.sbl-aim { flex: none; display: inline-flex; padding: 0; border: 0; background: none; border-radius: var(--r-sm); cursor: pointer; }
+.sbl-aim .tag { height: var(--lh-control); font-family: var(--mono); }
+.sbl-aim:hover .tag { color: var(--text); }
+.sbl-aim:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sbl-row-empty .sbl-aim { align-self: center; }
 /* between two slots, one line that starts where the track's title does: Listen together, Preview transition, the Saved tag */
 .sbl-between { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--sp-5); padding-left: calc(var(--sp-5) + var(--sp-1) + var(--sp-6) + var(--sp-2)); }
 .sbl-between .btn { height: var(--sp-5); padding: 0 var(--sp-2); font-size: var(--fs-meta); }

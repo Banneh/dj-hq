@@ -80,6 +80,8 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   (not a view); a removal's Undo is `POST /api/undo`, refused once the set was changed since (`undo_set_changed`).
   `{op: "tempo_set", id, bpm}` stores the set tempo (60 to 200, rounded to 0.5) or, with `null`, goes back to the median
   of the main tracks (`applySetOp`; a set without `bpm` reads as `null`); no Undo.
+  `{op: "aim_set", id, aims: {slot id: 1..10 | null}}` stores each named slot's planned energy (rounded to a whole number,
+  `null` takes it away, an unknown slot is skipped); no `undo_ref`, the page's Undo sends the earlier values.
 - **`/api/sets/library`**, **`/api/sets/energy`**, **`/api/sets/mix`** (`src/setbuilder.ts`) are `direct` reads. `/api/sets/mix` builds a guessed grid from `core.peaks`'s `guess` (as found), not its `auto` (at the whole BPM under "round the tempo", which the Keys page draws and saves); the whole BPM rides along as `grid.round` for the text only. `/api/peaks` leaves `guess` out.
   `library` is `keysList` with `bpm` (the grid set by hand, else rekordbox's), or `{lib}` for one playlist's `{files, away}` (`away`: its tracks with no file);
   `energy` measures at most one file per call (`energy.energyOf` at 22 050 Hz mono: `{e, parts: {step, e}}`, kept in

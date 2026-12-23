@@ -66,7 +66,7 @@ Every file and its exports: [generated/modules.md](generated/modules.md). What e
 | `main.ts` | Electron entry (§1) | none (Electron runs it) |
 | `server.ts` | HTTP server, routes, queue, headless entry | `startServer` |
 | `core.ts` | state and every action: SoundCloud, scan, matching, links, tags, convert, AIFF, history/Undo, search, inbox, keys/cues, XML | [arch/core.md](arch/core.md) |
-| `sets.ts` | the Set builder's sets (Bank, slots, saved transitions, set tempo): every edit and renames, pure | `applySetOp`, `remapSets` |
+| `sets.ts` | the Set builder's sets (Bank, slots, their planned energy, saved transitions, set tempo): every edit and renames, pure | `applySetOp`, `remapSets` |
 | `energy.ts` | a track's energy as heard, 1 to 10 on one scale for every track, from its drops (how far a drop rises over the 16 s before it, the swing between full and quiet parts, the drops' spectral change and brightness), and each 4-second part's (fullness against the track's fullest parts, change, brightness); nothing a trim changes (pure) | `energyOf`, `ENERGY_SR` |
 | `setbuilder.ts` | what the Set builder reads of the collection: the tracks it offers (key, BPM), the energy of a set's tracks (`set-energy.json`), one track of a transition (grid, cues, places to mix) | `library`, `energy`, `mix` |
 | `mixpoints.ts` | a track's beat grid, loudness, the break, drop and outro places and the first full phrase (pure) | `beatsOf`, `loudness`, `phrasePoints`, `grooveBar` |

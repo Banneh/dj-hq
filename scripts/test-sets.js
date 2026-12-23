@@ -24,6 +24,7 @@ const { remapRecords } = require("../dist/syncfiles");
 const { beatsOf, firstKick, grooveBar, loudness, phrasePoints } = require("../dist/mixpoints");
 const setbuilder = require("../dist/setbuilder");
 const rekordbox = require("../dist/rekordbox");
+const { remapSets } = require("../dist/sets");
 
 let failed = 0, passed = 0;
 const tests = [];
@@ -130,6 +131,26 @@ test("aim_set: a slot's planned energy is a whole 1 to 10 or none; an unknown sl
   op({ op: "aim_set", id, aims: { [slot]: null } });
   assert.strictEqual("aim" in at(), false, "none leaves no field");
   for (const v of [0, 11, "x", true]) fails({ op: "aim_set", id, aims: { [slot]: v } }, "bad_request");
+});
+
+test("a planned energy stays with its slot through a move, a put and a rename of its files", async () => {
+  const w = await world();
+  const [a, b, c] = ["a.wav", "b.wav", "c.wav"].map((n) => stub(w.file(n)));
+  const id = op({ op: "create", name: "N" }).id;
+  const s1 = op({ op: "slot_add", id, path: a }).id, s2 = op({ op: "slot_add", id, path: b }).id;
+  op({ op: "aim_set", id, aims: { [s1]: 3, [s2]: 8 } });
+  const aims = (set) => filled(set).map((s) => [s.id, s.aim]);
+  op({ op: "slot_move", id, slot: s2, at: 0 });
+  assert.deepStrictEqual(aims(only(op({ op: "list" }))), [[s2, 8], [s1, 3]], "moved with the slot");
+  op({ op: "put", id, slot: s1, path: c, as: "main" });
+  assert.deepStrictEqual(aims(only(op({ op: "list" }))), [[s2, 8], [s1, 3]], "another main track, the same plan");
+  const sets = copy(core.STATE.sets);
+  assert.strictEqual(remapSets(sets, new Map([[c, w.file("c.aiff")]])), true);
+  assert.deepStrictEqual([aims(sets[id]), sets[id].slots[1].main], [[[s2, 8], [s1, 3]], w.file("c.aiff")]);
+  // Undo of a removal brings the plan back with the slot
+  const r = op({ op: "slot_remove", id, slot: s2 });
+  assert.deepStrictEqual(await undo(r.undo_ref), []);
+  assert.deepStrictEqual(aims(only(op({ op: "list" }))), [[s2, 8], [s1, 3]]);
 });
 
 test("put: the old main becomes the first alternative, an alternative swaps, a repeat changes nothing", async () => {
@@ -524,6 +545,55 @@ test("the hint algorithms: strict multiplies, mix hears the seam, arc follows th
   // without a saved transition the mix is the earlier track's outro into the later one's intro: a quiet outro lands low
   const outro = { ...p2, parts: parts([...flat(44, 7), ...flat(16, 2)]) };
   assert.ok(copy(M.sbRank([groove], outro, null, { algo: "mix" }))[0].prev.mix.a < copy(M.sbRank([groove], p2, null, { algo: "mix" }))[0].prev.mix.a, "the outro is where a leaves");
+});
+
+test("the set arc asks for the slot's planned energy first, before the energy filter and the guess", () => {
+  const prev = { key: "8A", bpm: 128, energy: 6, title: "prev" }, next = { key: "8A", bpm: 128, energy: 6, title: "next" };
+  const ask = (ctx, p = prev, n = next) => copy(M.sbArcAim(p, n, ctx));
+  assert.deepStrictEqual(ask({ aim: 9, want: -1 }), { aim: 9, from: "plan" }, "the plan beats the filter");
+  assert.deepStrictEqual(ask({ aim: null, want: -1 }), { aim: 5, from: "filter" }, "no plan: the filter");
+  assert.deepStrictEqual(ask({ aim: null }), { aim: 6, from: "guess" }, "no plan, no filter: the guess");
+  assert.deepStrictEqual(ask({ aim: 2 }, null, null), { aim: 2, from: "plan" }, "a plan needs no neighbour");
+  const c = [6, 9].map((energy) => ({ key: "8A", bpm: 128, energy, title: "E" + energy }));
+  const planned = copy(M.sbRank(c, prev, null, { algo: "arc", aim: 9, want: 0 }));
+  assert.deepStrictEqual(planned.map((x) => x.track.title), ["E9", "E6"]);
+  assert.deepStrictEqual(planned[0].prev.aim, { aim: 9, from: "plan", light: "ok" });
+  for (const algo of ["weighted", "strict", "mix"])
+    assert.deepStrictEqual(copy(M.sbRank(c, prev, null, { algo, aim: 9 })), copy(M.sbRank(c, prev, null, { algo })), algo + " ignores the plan");
+});
+
+test("a new planned energy fills the free slots up to the nearest planned one on each side, evenly and whole", () => {
+  const fill = (aims, i, v) => copy(M.sbAimFill(aims, i, v));
+  const _ = null;
+  assert.deepStrictEqual(fill([_, _, _], 1, 6), [_, 6, _], "nothing planned around: the slot alone");
+  assert.deepStrictEqual(fill([3, _, _, _, _], 4, 7), [3, 4, 5, 6, 7], "from the one before");
+  assert.deepStrictEqual(fill([_, _, _, 8], 0, 2), [2, 4, 6, 8], "up to the one after");
+  assert.deepStrictEqual(fill([9, _, _, _, 3], 2, 5), [9, 7, 5, 4, 3], "both sides");
+  assert.deepStrictEqual(fill([5, _, _, _], 2, 8), [5, 7, 8, _], "rounded, and nothing past the slot without a plan beyond it");
+  assert.deepStrictEqual(fill([2, _, 9, _, _], 4, 3), [2, _, 9, 6, 3], "only up to the nearest planned one");
+  assert.deepStrictEqual(fill([4, 5, 6], 1, 9), [4, 9, 6], "planned neighbours stay");
+  assert.deepStrictEqual(fill([4, _, 6, _, 8], 2, null), [4, _, _, _, 8], "No target takes only that one away");
+  const before = [3, _, _];
+  M.sbAimFill(before, 2, 5);
+  assert.deepStrictEqual(before, [3, _, _], "the given list is left alone");
+});
+
+test("the shapes of the energy plan: whole 1 to 10 for every slot, each with its own course", () => {
+  const shape = (name, n) => copy(M.sbAimShape(name, n));
+  for (const name of ["warm", "build", "peak", "wave", "cool"])
+    for (const n of [0, 1, 2, 3, 5, 9, 40, 500]) {
+      const a = shape(name, n);
+      assert.strictEqual(a.length, n, name + " " + n);
+      assert.ok(a.every((v) => Number.isInteger(v) && v >= 1 && v <= 10), name + " " + n + ": " + a.join());
+    }
+  assert.deepStrictEqual(shape("warm", 5), [3, 4, 5, 6, 7]);
+  assert.deepStrictEqual(shape("build", 6), [4, 5, 6, 7, 8, 9]);
+  assert.deepStrictEqual(shape("peak", 5), [5, 7, 9, 7, 5]);
+  assert.deepStrictEqual(shape("wave", 5), [4, 8, 5, 9, 6]);
+  assert.deepStrictEqual(shape("cool", 6), [8, 7, 6, 5, 4, 3]);
+  const wave = shape("wave", 17), peaks = wave.filter((v, i) => i && i < wave.length - 1 && v > wave[i - 1] && v > wave[i + 1]);
+  assert.deepStrictEqual(peaks, [8, 9], "two peaks: " + wave.join());
+  assert.deepStrictEqual(shape("nope", 4), []);
 });
 
 test("a score is its parts with their weights, over the neighbours that exist", () => {
@@ -4100,11 +4170,13 @@ test("page A13: the set's time runs from saved transitions; an alternative used 
   assert.deepStrictEqual(time(), { len: 90 + 81, saved: 1, pairs: 1 }, "the set's time stays the main tracks'");
   await act(p, `sbAltTrans(${S(p.s2)}, ${S(c)})`);
   assert.strictEqual(p.run(`sbSlotTrack(sbSet(), sbSet().slots[1])`), b, "pressed again: the main again");
+  await act(p, `sbOp('aim_set', { aims: { [${S(p.s2)}]: 8 } })`);
   const txt = p.run("sbSetText(sbSet())").split("\n");
   assert.strictEqual(txt[0], "Night");
   const rows = txt.slice(4).filter(Boolean).map((l) => l.split("\t"));
-  assert.deepStrictEqual(rows.map((r) => [r[0], r[1], r[11]]), [["1", "setbuilder.txt.main", a], ["2", "setbuilder.txt.main", b], ["2", "setbuilder.txt.alt", c]]);
-  assert.ok(rows[0][8] && rows[0][9], "the saved transition's out and in on the main track it leaves");
+  assert.deepStrictEqual(rows.map((r) => [r[0], r[1], r[12]]), [["1", "setbuilder.txt.main", a], ["2", "setbuilder.txt.main", b], ["2", "setbuilder.txt.alt", c]]);
+  assert.ok(rows[0][9] && rows[0][10], "the saved transition's out and in on the main track it leaves");
+  assert.deepStrictEqual([txt[3].split("\t")[7], rows.map((r) => r[7])], ["setbuilder.txt.aim", ["", "8", "8"]], "the slot's planned energy, on each of its tracks");
 });
 
 test("page A14: the key filter lets through Matching (green), + Jokers (yellow too) or Any, each count under the energy filter", async () => {
@@ -4162,6 +4234,58 @@ test("page A16: while the set is measured the hints say how far (X of Y) and the
   for (let i = 0; i < 8 && p.run("SB.enProg"); i++) { p.step(); await settle(); await settle(); }
   assert.strictEqual(p.run("SB.enProg"), null, "done");
   assert.strictEqual(line().textContent, "", "the line is gone");
+});
+
+test("page A17: a planned energy from the slot's choice fills the slots between, shows as tag and curve, and each change has Undo", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c", "d"] });
+  const S = (x) => JSON.stringify(x);
+  await act(p, `sbOp('put', { slot: ${S(p.s2)}, path: ${S(p.b)}, as: 'main' })`);
+  await act(p, `sbOp('slot_add', { path: ${S(p.c)} })`);
+  const slots = () => p.run("sbSet().slots.map(s => s.id)");
+  const aims = () => JSON.parse(p.run("JSON.stringify(sbSet().slots.map(s => s.aim ?? null))"));
+  const ids = [...slots()];
+  p.run(`SB.energy = Object.fromEntries([...SB.files.keys()].map((path) => [path, { e: { a: 2, b: 5, c: 9, d: 5 }[path.split("/").pop()[0]], parts: { step: 4000, e: [5] } }])); SB.checked = new Set(SB.files.keys()); PREFS.setBuilderEnergyScale = 'fixed'; sbPaint();`);
+  assert.strictEqual(p.$("#sbl-plan").textContent, "", "no plan: no curve");
+  let menu = null;
+  p.ctx.showMenu = (_a, list) => { menu = list; };
+  const pick = async (slot, label) => { p.run(`sbAimMenu(null, ${S(slot)})`); await act(p, "void 0"); await menu.find((x) => x.label === label).onclick(); await settle(); };
+  await pick(ids[0], "setbuilder.track.energy 3");
+  assert.deepStrictEqual(aims(), [3, null, null, null]);
+  p.toasts.length = 0;
+  await pick(ids[2], "setbuilder.track.energy 7");
+  assert.deepStrictEqual(aims(), [3, 5, 7, null], "the slot between is filled in the same edit");
+  assert.strictEqual(p.toasts.length, 1);
+  assert.match(p.toasts[0].msg, /setbuilder\.plan\.filled/);
+  assert.ok(p.by(`slot:${ids[1]}:aim`), "the tag");
+  assert.strictEqual(p.ctx.document.querySelectorAll(".sbl-curve-dot").length, 3, "a dot for each main track");
+  assert.strictEqual(p.ctx.document.querySelectorAll(".sbl-curve-plan").length, 2, "the line through the three planned slots");
+  assert.strictEqual(p.ctx.document.querySelectorAll(".sbl-curve-dot.far").length, 1, "E9 against a plan of E7 is far, E2 against E3 is not");
+  p.run(`sbAimMenu(null, ${S(ids[2])})`);
+  assert.deepStrictEqual(copy(menu.filter((x) => x.checked).map((x) => x.label)), ["setbuilder.track.energy 7"]);
+  await p.toasts[0].action.onclick();
+  await settle();
+  assert.deepStrictEqual(aims(), [3, null, null, null], "Undo gives every slot the edit touched what it had");
+  await pick(ids[0], "setbuilder.plan.none");
+  assert.deepStrictEqual(aims(), [null, null, null, null]);
+  assert.strictEqual(p.$("#sbl-plan").textContent, "");
+  // a shape from the set's More: every slot but the empty one at the end; Clear plan takes all away; both undo
+  p.toasts.length = 0;
+  p.run("sbSetMenu(null)");
+  assert.strictEqual(menu.find((x) => x.label === "setbuilder.plan.clear").disabled, true, "nothing to clear");
+  await menu.find((x) => x.label === "setbuilder.plan.warm").onclick();
+  await settle();
+  assert.deepStrictEqual(aims(), [3, 5, 7, null]);
+  p.run("sbSetMenu(null)");
+  await menu.find((x) => x.label === "setbuilder.plan.clear").onclick();
+  await settle();
+  assert.deepStrictEqual(aims(), [null, null, null, null]);
+  await p.toasts.pop().action.onclick();
+  await settle();
+  assert.deepStrictEqual(aims(), [3, 5, 7, null]);
+  // the set arc says where its aim comes from
+  p.run("sbAlgoSet('arc')");
+  p.run(`sbChoose(${S(ids[1])})`);
+  assert.match(p.$("#sbl-hints").textContent, /setbuilder\.explain\.linePlan/);
 });
 
 /** the key pressed in the tempo field, through the handler its markup names; whether the field's own action was stopped */

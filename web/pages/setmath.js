@@ -174,11 +174,13 @@ function sbScoreMix(c, prev, next, ctx) {
   if (!sides.length) return { score: null, prev: p, next: n };
   return { score: Math.round(100 * sides.reduce((s, x) => s + x.S, 0) / sides.length), prev: p, next: n, tie: [Math.min(...sides.map(x => x.lo))] };
 }
-/** the energy the set asks for at the slot, {aim, from}: the energy filter's direction when one is chosen (`ctx.want`
- *  1, 0 or -1, against the track before, else the one after: from 'filter'); else guessed ('guess'): between both
- *  neighbours their middle, else the neighbour's moved by the set's mean step over up to 3 more main tracks (held to
- *  one step either way); null without a known neighbour */
+/** the energy the set asks for at the slot, {aim, from}: the slot's planned energy when it has one (`ctx.aim`: from
+ *  'plan'); else the energy filter's direction when one is chosen (`ctx.want` 1, 0 or -1, against the track before,
+ *  else the one after: from 'filter'); else guessed ('guess'): between both neighbours their middle, else the
+ *  neighbour's moved by the set's mean step over up to 3 more main tracks (held to one step either way); null without
+ *  a plan and a known neighbour */
 function sbArcAim(prev, next, ctx) {
+  if (ctx && ctx.aim != null) return { aim: sbClamp(ctx.aim, 1, 10), from: 'plan' };
   const pe = prev && prev.energy, ne = next && next.energy, want = ctx && ctx.want;
   if (want != null && (pe || ne)) return { aim: sbClamp((pe || ne) + want, 1, 10), from: 'filter' };
   const v = sbArcGuess(pe, ne, ctx && ctx.arc || {});
@@ -225,6 +227,36 @@ function sbRank(list, prev, next, ctx) {
     .filter(x => x.score != null)
     .sort((a, b) => b.score - a.score || tie(a, b) || String(a.track.title || '').localeCompare(String(b.track.title || '')));
 }
+
+// ---------------- the energy plan ----------------
+
+/** the shapes of the set's More: the planned energy at points evenly along the set, straight between them */
+const SB_SHAPES = { warm: [3, 7], build: [4, 9], peak: [5, 9, 5], wave: [4, 8, 5, 9, 6], cool: [8, 3] };
+/** the planned energy of each of `n` slots by the shape `name`, whole; none for an unknown name */
+function sbAimShape(name, n) {
+  const at = SB_SHAPES[name];
+  if (!at) return [];
+  return Array.from({ length: n }, (_, k) => {
+    const x = n > 1 ? k * (at.length - 1) / (n - 1) : 0, i = Math.min(at.length - 2, Math.floor(x));
+    return Math.round(at[i] + (at[i + 1] - at[i]) * (x - i));
+  });
+}
+/** `aims` (one per slot, null: none) with slot `i` planned at `v`. The slots without a plan between it and the
+ *  nearest slot with one, before it and after it, get evenly spread ones. `v` null only takes slot i's away */
+function sbAimFill(aims, i, v) {
+  const out = aims.slice();
+  out[i] = v;
+  if (v == null) return out;
+  for (const dir of [-1, 1]) {
+    let j = i + dir;
+    while (j >= 0 && j < aims.length && aims[j] == null) j += dir;
+    if (j < 0 || j >= aims.length) continue;
+    for (let k = i + dir; k !== j; k += dir) out[k] = Math.round(v + (aims[j] - v) * (k - i) / (j - i));
+  }
+  return out;
+}
+/** whether a track of energy `e` is far from the planned `aim`: 2 steps or more; false when either is unknown */
+const sbAimFar = (e, aim) => e != null && aim != null && Math.abs(e - aim) >= 2;
 
 /** the percentile rank (0 to 1) of each value; equal values share their mean rank */
 function sbRanks(values) {
