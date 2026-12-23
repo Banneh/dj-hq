@@ -5,10 +5,15 @@ import { randomUUID } from "crypto";
 
 /** `aim`: the energy the DJ plans for the slot, 1 to 10 on the scale the page shows; absent or null: none */
 export interface SetSlot { id: string; main: string | null; alts: string[]; aim?: number | null; }
+/** a loop at a transition's marker: `bars` set bars from the marker, played `n` times in all */
+export interface TransLoop { bars: number; n: number; }
 /** where to leave `a` and where to enter `b`; it belongs to the pair, not to slot numbers, so it
  *  survives reordering and swaps. `nudge_a` and `nudge_b`: how much later (ms, negative: earlier) each deck sounds
- *  against the shared clock, found by ear on the decks; absent in a record saved before they existed, which reads as 0 */
-export interface SetTrans { a: string; b: string; out_ms: number; in_ms: number; note: string; nudge_a?: number; nudge_b?: number; }
+ *  against the shared clock, found by ear on the decks; absent in a record saved before they existed, which reads as 0.
+ *  `lap`: the overlap, whole bars of A before its exit at which B comes in (absent: 0, B comes in at the exit);
+ *  `loop_a`: a loop from A's exit, `loop_b` one from B's entry (absent: none). Each is stored only when set */
+export interface SetTrans { a: string; b: string; out_ms: number; in_ms: number; note: string; nudge_a?: number; nudge_b?: number;
+  lap?: number; loop_a?: TransLoop; loop_b?: TransLoop; }
 /** `at`: when it was made; `rev`: raised by every change (Undo of a removal is refused past it); `bpm`: the set
  *  tempo typed by the user, null (or absent, in an older set) for the median of the main tracks */
 export interface SetRec { id: string; name: string; at: number; rev: number; bank: string[]; slots: SetSlot[]; trans: SetTrans[]; bpm?: number | null; }
@@ -24,6 +29,10 @@ export const TRANS_MAX = 2000;
 /** a deck's nudge: its limit (ms either way) and its step (web/pages/setdeck.js SB_NUDGE) */
 export const NUDGE_MAX = 250;
 const NUDGE_STEP = 0.1;
+/** a transition's overlap, whole bars (web/pages/setmath.js SB_LAP); a loop's lengths, bars, and the most times it plays (SB_LOOP) */
+export const LAP_MAX = 64;
+export const LOOP_BARS = [1, 2, 4, 8, 16];
+export const LOOP_N_MAX = 8;
 /** the set tempo, BPM: its limits and step (web/pages/setmath.js SB_TEMPO) */
 const TEMPO_MIN = 60, TEMPO_MAX = 200, TEMPO_STEP = 0.5;
 
@@ -65,6 +74,21 @@ const nudgeOf = (v: unknown): number => {
   const r = Math.round(Math.max(-NUDGE_MAX, Math.min(NUDGE_MAX, n)) / NUDGE_STEP) * NUDGE_STEP;
   return Math.round(r * 10) / 10 + 0;   // + 0: no -0
 };
+/** an overlap as stored: a whole 0 to LAP_MAX; 0 when absent or null */
+const lapOf = (v: unknown): number => {
+  if (v === undefined || v === null) return 0;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > LAP_MAX) throw fail("bad_request", `an overlap is a whole 0 to ${LAP_MAX} bars`);
+  return v;
+};
+/** a loop as stored: {bars, n} of the allowed lengths and counts, or null for none */
+const loopOf = (v: unknown): TransLoop | null => {
+  if (v === undefined || v === null) return null;
+  const o = v as any;
+  if (typeof o !== "object" || !LOOP_BARS.includes(o.bars) || !Number.isInteger(o.n) || o.n < 1 || o.n > LOOP_N_MAX)
+    throw fail("bad_request", `a loop is {bars: ${LOOP_BARS.join(" | ")}, n: 1 to ${LOOP_N_MAX}}, or null`);
+  return { bars: o.bars, n: o.n };
+};
+const sameLoop = (x: TransLoop | null | undefined, y: TransLoop | null | undefined): boolean => (x ? x.bars + "x" + x.n : "") === (y ? y.bars + "x" + y.n : "");
 /** a slot's planned energy as stored: a whole 1 to 10, or null for none */
 const aimOf = (v: unknown): number | null => {
   if (v === null || v === undefined) return null;
@@ -196,6 +220,10 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
       if (!isFinite(outMs) || !isFinite(inMs) || outMs < 0 || inMs < 0) throw fail("bad_request", "a transition needs the two times");
       const rec: SetTrans = { a, b, out_ms: outMs, in_ms: inMs, note: String(data.note ?? "").slice(0, NOTE_MAX),
         nudge_a: nudgeOf(data.nudge_a), nudge_b: nudgeOf(data.nudge_b) };
+      const lap = lapOf(data.lap), la = loopOf(data.loop_a), lb = loopOf(data.loop_b);
+      if (lap) rec.lap = lap;
+      if (la) rec.loop_a = la;
+      if (lb) rec.loop_b = lb;
       const i = next.trans.findIndex((t) => t.a === a && t.b === b);
       if (i < 0) {
         if (next.trans.length >= TRANS_MAX) throw full();
@@ -204,7 +232,8 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
       } else {
         const was = next.trans[i];
         if (was.out_ms !== rec.out_ms || was.in_ms !== rec.in_ms || was.note !== rec.note
-          || (was.nudge_a ?? 0) !== rec.nudge_a || (was.nudge_b ?? 0) !== rec.nudge_b) { next.trans[i] = rec; out.changed = true; }
+          || (was.nudge_a ?? 0) !== rec.nudge_a || (was.nudge_b ?? 0) !== rec.nudge_b || (was.lap ?? 0) !== (rec.lap ?? 0)
+          || !sameLoop(was.loop_a, rec.loop_a) || !sameLoop(was.loop_b, rec.loop_b)) { next.trans[i] = rec; out.changed = true; }
       }
     }
   } else if (op === "trans_remove") {

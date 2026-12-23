@@ -4814,6 +4814,329 @@ test("page SB7: the nudges are a draft of the pair, shown by Save, saved with th
   assert.deepStrictEqual(nudges(p), [0, 0]);
 });
 
+// ---------------- a transition as a stretch: the overlap and the loops at its markers ----------------
+
+test("a transition's overlap and loops: stored only when set, an older record reads as none, bad values refused, a repeat unchanged", async () => {
+  const w = await world();
+  const { id, a, c } = (stub(w.file("a.wav")), stub(w.file("b.wav")), stub(w.file("c.wav")), mentions(w));
+  const t = () => only(op({ op: "list" })).trans[0];
+  const save = (more) => op({ op: "trans_set", id, a, b: c, out_ms: 1000, in_ms: 2000, note: "go", ...more });
+  save({ nudge_a: 1 });
+  assert.deepStrictEqual(["lap", "loop_a", "loop_b"].map((k) => k in t()), [false, false, false], "none set: none stored");
+  assert.strictEqual(save({ nudge_a: 1, lap: 0, loop_a: null, loop_b: null }).unchanged, true, "0 and null are none");
+  save({ nudge_a: 1, lap: 16, loop_a: { bars: 4, n: 2 } });
+  assert.deepStrictEqual([t().lap, copy(t().loop_a), "loop_b" in t()], [16, { bars: 4, n: 2 }, false]);
+  assert.strictEqual(save({ nudge_a: 1, lap: 16, loop_a: { bars: 4, n: 2, more: 1 } }).unchanged, true, "the same again is no change, and has no Undo");
+  assert.strictEqual(save({ nudge_a: 1, lap: 16, loop_a: { bars: 4, n: 3 } }).unchanged, undefined, "a loop's count alone is a change");
+  assert.strictEqual(save({ nudge_a: 1, lap: 64, loop_a: { bars: 4, n: 3 } }).unchanged, undefined, "the overlap alone is a change");
+  save({ nudge_a: 1, lap: 0, loop_a: null, loop_b: { bars: 1, n: 8 } });
+  assert.deepStrictEqual(["lap" in t(), "loop_a" in t(), copy(t().loop_b)], [false, false, { bars: 1, n: 8 }], "taken off: no longer stored");
+  for (const bad of [-1, 65, 1.5, "4", true, NaN, {}]) fails({ op: "trans_set", id, a, b: c, out_ms: 1000, in_ms: 2000, note: "go", lap: bad }, "bad_request");
+  for (const bad of [{ bars: 3, n: 1 }, { bars: 4, n: 0 }, { bars: 4, n: 9 }, { bars: 4, n: 1.5 }, { bars: "4", n: 1 }, { bars: 4 }, "x", [4, 2], 4, true]) {
+    fails({ op: "trans_set", id, a, b: c, out_ms: 1000, in_ms: 2000, note: "go", loop_a: bad }, "bad_request");
+    fails({ op: "trans_set", id, a, b: c, out_ms: 1000, in_ms: 2000, note: "go", loop_b: bad }, "bad_request");
+  }
+  assert.deepStrictEqual(copy(t().loop_b), { bars: 1, n: 8 }, "a refused one changes nothing");
+  // a record saved before there were overlaps and loops: saving none changes nothing
+  const old = core.STATE.sets[id].trans[0];
+  delete old.loop_b;
+  assert.strictEqual(save({ nudge_a: 1 }).unchanged, true);
+});
+
+test("memory cues of a transition with an overlap and loops: on A where B comes in and a loop cue at its exit, on B a loop cue at its entry", async () => {
+  const w = await world();
+  const [a, b] = ["a.wav", "b.wav"].map((n) => stub(w.file(n)));
+  const body = { a, b, out_ms: 90000, in_ms: 20000, out_comment: "out", in_comment: "in", enter_ms: 60000.2, enter_comment: "B in", out_loop_ms: 97000.4, in_loop_ms: 27000 };
+  const r = await core.setMemoryCues(body);
+  assert.deepStrictEqual([r.written, r.drafts, r.had], [0, 2, 0], "no rekordbox here: both drafts");
+  assert.deepStrictEqual(copy(core.STATE.cues[a]), [{ kind: "memory", ms: 60000, out: null, comment: "B in" }, { kind: "memory", ms: 90000, out: 97000, comment: "out" }]);
+  assert.deepStrictEqual(copy(core.STATE.cues[b]), [{ kind: "memory", ms: 20000, out: 27000, comment: "in" }]);
+  assert.strictEqual((await core.setMemoryCues(body)).had, 2, "both files have them: nothing twice");
+  // one of A's places already holds a cue: only the other is added
+  core.STATE.cues[a] = [{ kind: "memory", ms: 90010, out: null, comment: "mine" }];
+  const r2 = await core.setMemoryCues(body);
+  assert.deepStrictEqual([r2.drafts, r2.had, copy(core.STATE.cues[a]).map((x) => x.ms)], [1, 1, [60000, 90010]]);
+  await assert.rejects(core.setMemoryCues({ ...body, out_loop_ms: 89000 }), (e) => e.code === "bad_request", "a loop ends after its start");
+  await assert.rejects(core.setMemoryCues({ ...body, enter_ms: -5 }), (e) => e.code === "bad_request");
+});
+
+test("a transition as a stretch: B comes in `lap` bars of A before its exit, the loops go round their passes, A stops after its loop", () => {
+  const bpm = 135, bar = 240000 / bpm, gA = grid(138, 600), gB = grid(132, 600);
+  const A = { grid: gA, tempo: M.sbDeckTempo(138, bpm) }, B = { grid: gB, tempo: M.sbDeckTempo(132, bpm) };
+  const out = gA.beats[256], inn = gB.beats[64], e = 1e-6;
+  const old = M.sbTransSpan({ out_ms: out, in_ms: inn }, A, B, bpm);
+  assert.deepStrictEqual([old.bars, old.lap, old.a, old.b, old.end, old.hold, old.closes], [0, 0, null, null, 0, 0, false], "a record saved before: one moment, as before");
+  near(old.enter, out, "", e);
+  const s = M.sbTransSpan({ out_ms: out, in_ms: inn, lap: 16, loop_a: { bars: 4, n: 2 }, loop_b: { bars: 2, n: 3 } }, A, B, bpm);
+  near(s.bar, bar); near(s.lap, 16 * bar);
+  near(s.enter, gA.beats[256 - 64], "16 bars of A's own beats before its exit", e);
+  near(s.a.to, gA.beats[256 + 16], "A's loop: 4 bars of its beats", e); near(s.a.len, 4 * bar); near(s.a.at, 16 * bar);
+  near(s.b.to, gB.beats[64 + 8], "B's loop: 2 bars", e); near(s.b.len, 2 * bar);
+  near(s.end, 16 * bar + 2 * 4 * bar, "A stops after the overlap and both passes");
+  near(s.hold, 2 * 2 * bar, "B's two passes after the first hold the rest of B back");
+  assert.strictEqual(s.closes, true);
+  near(M.sbTransPos(s, 0, A, -8 * bar), gA.beats[256 - 32], "A before its exit", e);
+  near(M.sbTransPos(s, 0, A, 5 * bar), gA.beats[256 + 4], "A one bar into its second pass", e);
+  near(M.sbTransPos(s, 1, B, 3 * bar), gB.beats[64 + 4], "B one bar into its second pass", e);
+  near(M.sbTransPos(s, 1, B, 7 * bar), gB.beats[64 + 8 + 4], "B a bar past its loop's end after three passes", e);
+  assert.deepStrictEqual(copy(M.sbLoopLeft(s.b, -bar).left), { at: bar, n: 3 }, "before the loop: all of it is ahead");
+  const mid = M.sbLoopLeft(s.b, 2.5 * bar);
+  near(mid.u, .5 * bar); near(mid.left.at, -.5 * bar); assert.strictEqual(mid.left.n, 2);
+  assert.strictEqual(M.sbLoopLeft(s.b, 6 * bar).left, null, "after the last pass nothing is left");
+  near(M.sbTransHeard(s, B), gB.beats[64 + 80], "B by the end of A: its three passes and 18 bars more", e);
+  const short = M.sbTransSpan({ out_ms: out, in_ms: inn, lap: 1, loop_b: { bars: 4, n: 2 } }, A, B, bpm);
+  near(M.sbTransHeard(short, B), gB.beats[64 + 4], "inside B's first pass: as far as it got", e);
+  const once = M.sbTransSpan({ out_ms: out, in_ms: inn, lap: 6, loop_b: { bars: 4, n: 2 } }, A, B, bpm);
+  near(M.sbTransHeard(once, B), gB.beats[64 + 16], "a pass gone round: the whole loop was heard", e);
+  // without a grid the track plays as it is; without a set tempo a bar is SB_BAR_MS
+  const plain = { grid: null, tempo: null }, n = M.sbTransSpan({ out_ms: 100000, in_ms: 5000, lap: 8 }, plain, plain, null);
+  assert.deepStrictEqual([n.bar, n.enter, n.closes], [1875, 100000 - 8 * 1875, true]);
+  near(M.sbClockBetween(gA, A.tempo, out, M.sbSrcAt(gA, A.tempo, out, 12345)), 12345, "the inverse of sbSrcAt", e);
+  near(M.sbClockBetween(null, { rate: 1.25 }, 1000, 2250), 1000, "", e);
+  assert.deepStrictEqual(copy(M.sbTransOwn({ out_ms: 90000, in_ms: 0, lap: 8, loop_b: { bars: 4, n: 3 } }, 120, 128)), { enter: 90000 - 8 * 2000, hold: 2 * 4 * 1875 }, "at the tracks' own speed");
+  assert.deepStrictEqual(copy(M.sbTransOf({ lap: 99, loop_a: { bars: 3, n: 2 }, loop_b: { bars: 16, n: 8 } })), { lap: 64, loopA: null, loopB: { bars: 16, n: 8 } });
+  assert.deepStrictEqual(copy(M.sbTransOf(null)), { lap: 0, loopA: null, loopB: null });
+});
+
+test("mix points: with an overlap or A's loop the seam windows are the stretch heard together; a plain cut keeps the fixed window", () => {
+  const a = { path: "a", bpm: 120 }, b = { path: "b", bpm: 120 }, ctx = (more) => ({ trans: () => ({ out_ms: 90000, in_ms: 10000, ...more }), setBpm: 120 });
+  const at = (more) => copy(M.sbSeamPoints(a, b, ctx(more)));
+  assert.deepStrictEqual(at({}), { out: 90000, inn: 10000, wa: 64000, wb: 64000 });
+  assert.deepStrictEqual(at({ lap: 16 }), { out: 90000, inn: 10000, wa: 32000, wb: 32000 }, "16 bars of 2 s");
+  assert.deepStrictEqual(at({ lap: 16, loop_a: { bars: 4, n: 2 } }), { out: 98000, inn: 10000, wa: 40000, wb: 48000 }, "A to its loop's end, B as long as A sounds");
+  assert.deepStrictEqual(at({ lap: 16, loop_b: { bars: 2, n: 3 } }), { out: 90000, inn: 10000, wa: 32000, wb: 24000 }, "B's passes hold it back");
+  assert.deepStrictEqual(at({ loop_a: { bars: 4, n: 2 } }), { out: 98000, inn: 10000, wa: 8000, wb: 16000 }, "no overlap, A's loop: still a stretch");
+});
+
+test("the engine: a deck's own loop plays its passes sample for sample, each turn crossing in on its second reader; A closes at its end", () => {
+  const E = engine(), sr = 44100, x = noise(sr * 6), F = E.decks.F, deck = (src0) => ({ path: "x", src0, beats: null, rate: 1 });
+  const at = sr / 2, len = sr / 4, close = sr;
+  E.send({ type: "lock", on: true });
+  E.send({ type: "track", path: "x", ch: [x, x] });
+  E.send({ type: "plan", id: 1, decks: [deck(1000), deck(50000)], gate: null, loop: null, play: true,
+    loops: [{ deck: 1, at, len, n: 3 }], close: { deck: 0, at: close } });
+  E.run(2);
+  // frame i of the output is frame i - F of the plan's clock; B goes back a loop at each of its two turns, and plays on
+  const a = E.channel(0), b = E.channel(1), turns = [at + len, at + 2 * len];
+  const pass = (c) => c < turns[0] ? 0 : c < turns[1] ? 1 : 2;
+  let checked = 0;
+  for (let i = F; i < b.length; i++) {
+    const c = i - F;
+    if (turns.some((tt) => c >= tt - F && c < tt)) continue;   // the crossfade of a turn
+    if (b[i] !== x[50000 + c - pass(c) * len]) assert.fail(`deck B differs at frame ${c} of the clock`);
+    checked++;
+  }
+  assert.ok(checked > 1.9 * sr, checked + " frames of B compared");
+  // across a turn both passes are heard with equal power, the new one in full on the turn's frame
+  const c = turns[0] - F / 2, i = c + F, both = x[50000 + c] * Math.cos(Math.PI / 4) + x[50000 + c - len] * Math.sin(Math.PI / 4);
+  near(b[i], both, "half way through the turn", 1e-5);
+  // A is the track until the fade before its close, silent from the close on
+  for (let i = F; i < F + close - F; i++) if (a[i] !== x[1000 + i - F]) assert.fail("deck A differs at frame " + (i - F));
+  assert.ok(a.subarray(F + close).every((v) => v === 0), "A is silent after it closed");
+  // where B is told to be stays inside its loop while it goes round, and its rate is its own speed
+  const told = E.pos().filter((m) => m.playing && m.clock >= at + 2000 && m.clock < at + 3 * len - 2000);
+  assert.ok(told.length > 5 && told.every((m) => m.src[1] >= (50000 + at) / sr * 1000 - 1 && m.src[1] <= (50000 + at + len) / sr * 1000 + 1), "B stays in its loop");
+  assert.ok(told.every((m) => Math.abs(m.rate[1] - 1) < 1e-9), "the rate told is the deck's, never a turn");
+});
+
+for (const lock of [false, true]) {
+  test(`the engine, key lock ${lock ? "on" : "off"}: no click where a deck's own loop turns or deck A closes`, () => {
+    const sr = 44100, x = held(sr, 30), E = engine(sr), rate = 1.016;
+    const deck = (s) => ({ path: "t", src0: s * sr, beats: null, rate });
+    E.send({ type: "lock", on: lock });
+    E.send({ type: "track", path: "t", ch: [x, x] });
+    E.send({ type: "plan", id: 1, decks: [deck(2), deck(9)], gate: null, loop: null, play: true,
+      loops: [{ deck: 0, at: .7 * sr, len: 1.3337 * sr, n: 3 }, { deck: 1, at: .4 * sr, len: .9311 * sr, n: 4 }], close: { deck: 0, at: 4.9 * sr } });
+    E.run(6);
+    for (const k of [0, 1, "master"]) {
+      const y = E.channel(k), steady = bend(y, .3 * sr, .6 * sr), worst = bend(y, .1 * sr, y.length);
+      assert.ok(dB(worst / steady) <= 6, `${k}: the sharpest bend is ${dB(worst / steady).toFixed(1)} dB over steady play`);
+    }
+    const a = E.channel(0);
+    assert.ok(a.subarray(Math.ceil(4.95 * sr)).every((v) => v === 0), "A is silent once it closed");
+  });
+}
+
+test("the engine: a plan that starts inside a loop's pass goes on from there; a loop more than a pass back is left out", () => {
+  const E = engine(), sr = 44100, x = noise(sr * 4), F = E.decks.F, deck = (src0) => ({ path: "x", src0, beats: null, rate: 1 });
+  const len = sr / 4, at = -sr / 10;
+  E.send({ type: "lock", on: true });
+  E.send({ type: "track", path: "x", ch: [x, x] });
+  E.send({ type: "plan", id: 1, decks: [deck(1000), deck(50000)], gate: null, loop: null, play: true, loops: [{ deck: 1, at, len, n: 2 }, { deck: 0, at: -len - 1, len, n: 4 }] });
+  E.run(1);
+  const a = E.channel(0), b = E.channel(1), turn = at + len;
+  for (let i = F; i < b.length; i++) {
+    const c = i - F;
+    if (c >= turn - F && c < turn) continue;
+    if (b[i] !== x[50000 + c - (c >= turn ? len : 0)]) assert.fail(`deck B differs at frame ${c}`);
+    if (a[i] !== x[1000 + c]) assert.fail(`deck A differs at frame ${c}: its loop was more than a pass back`);
+  }
+});
+
+test("decks: a transition is a stretch: the run-up before B comes in, B from its entry, each marker's loop with its passes, A closed at the end", async () => {
+  const p = await decksWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: beatA(160), in_ms: beatB(96), note: "", lap: 16, loop_a: { bars: 4, n: 2 }, loop_b: { bars: 2, n: 3 } });
+  await p.run("sbReload()");
+  await act(p, `sbDeckOpen(${[p.a, p.b, p.s1].map((x) => JSON.stringify(x)).join(", ")})`);
+  assert.deepStrictEqual([p.deck().lap, copy(p.deck().loops)], [16, [{ bars: 4, n: 2 }, { bars: 2, n: 3 }]], "the saved stretch on the decks");
+  await act(p, "sbDeckToggle()");
+  let plan = lastPlan(p);
+  const bar = 240000 / 135, f = (ms) => ms * SR / 1000;
+  // (the points are stored to the whole ms)
+  near(plan.gate.from / SR * 1000, beatA(160 - 64), "B is heard from where it comes in: 16 bars before A's exit", .5);
+  near(startsAt(plan.decks[0]), beatA(160 - 128), "the run-up: 16 bars before that", .5);
+  near(startsAt(plan.decks[1]), beatB(96 - 64), "B as long before its entry", .5);
+  const [la, lb] = plan.loops;
+  assert.deepStrictEqual([la.deck, la.n, lb.deck, lb.n], [0, 2, 1, 3]);
+  near(la.at, f(32 * bar), "A reaches its exit 32 bars on", 1e-6); near(la.len, f(4 * bar), "", 1e-6);
+  near(lb.at, f(16 * bar), "B its entry 16 bars on", 1e-6); near(lb.len, f(2 * bar), "", 1e-6);
+  near(plan.close.at, f(40 * bar), "A stops after its two passes", 1e-6);
+  // the set tempo changes in B's last pass: both go on where they are, B with the one pass left, at the new tempo's bars
+  hear(p, [beatA(160 - 64 + 82), beatB(98)], 0, { clock: f(20.5 * bar) });
+  p.run("SB.deck.pos.time = 0; SB.snd.ac.currentTime = 0");
+  await act(p, "sbTempoSet(140)");
+  plan = lastPlan(p);
+  const bar2 = 240000 / 140, lb2 = plan.loops.find((l) => l.deck === 1), la2 = plan.loops.find((l) => l.deck === 0);
+  assert.deepStrictEqual([lb2.n, la2.n], [1, 2]);
+  near(lb2.at, -f(bar2 / 2), "B half a bar into its last pass", 1e-6); near(lb2.len, f(2 * bar2), "", 1e-6);
+  near(la2.at, f(11.5 * bar2), "A 11.5 bars before its exit, in bars of the new tempo", 1e-6);
+  near(plan.close.at, f(19.5 * bar2), "", 1e-6);
+  // from the play heads: a deck counts from its place; inside a loop's stretch it is in its first pass
+  p.run("sbDeckToggle()");
+  p.run("sbDeckStartFrom('heads')");
+  await click(p, "a", beatA(168));
+  await click(p, "b", beatB(100));
+  await act(p, "sbDeckStart()");
+  plan = lastPlan(p);
+  const ha = plan.loops.find((l) => l.deck === 0), hb = plan.loops.find((l) => l.deck === 1);
+  // (the points are stored to the whole ms: within a ms)
+  near(ha.at, -f(2 * bar2), "A two bars into its loop", f(1)); near(hb.at, -f(bar2), "B one bar into its loop", f(1));
+  assert.deepStrictEqual([ha.n, hb.n], [2, 3]);
+  near(plan.close.at, f(6 * bar2), "A stops after the rest of its passes", f(1));
+  await click(p, "a", beatA(160 + 40));
+  await act(p, "sbDeckStart()");
+  plan = lastPlan(p);
+  assert.ok(!plan.loops.some((l) => l.deck === 0) && plan.close.at < 0, "A past its loop's stretch: no loop, and it has stopped");
+  // Together from the play heads, and the Together tab: no gate, no loops, no close
+  await act(p, "sbDeckStart('free')");
+  assert.deepStrictEqual(copy([lastPlan(p).gate, lastPlan(p).loops, lastPlan(p).close]), [null, [], null]);
+});
+
+test("decks: a saved cut stays a cut (B at the exit, A plays on), a new pair starts with 16 bars of overlap, both drawn as a band", async () => {
+  const p = await decksWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: beatA(160), in_ms: beatB(96), note: "" });
+  await p.run("sbReload()");
+  await act(p, `sbDeckOpen(${[p.a, p.b, p.s1].map((x) => JSON.stringify(x)).join(", ")})`);
+  assert.deepStrictEqual([p.deck().lap, copy(p.deck().loops), p.deck().a.center, p.deck().b.center], [0, [null, null], Math.round(beatA(160)), Math.round(beatB(96))], "the close-ups on the exit and the entry, as before");
+  await act(p, "sbDeckToggle()");
+  near(lastPlan(p).gate.from / SR * 1000, Math.round(beatA(160)), "", 1e-6);
+  assert.deepStrictEqual(copy([lastPlan(p).loops, lastPlan(p).close]), [[], null], "no loop, and A is not stopped");
+  p.run("sbDeckToggle()");
+  await p.open(p.b, p.c);
+  const d = p.deck();
+  assert.deepStrictEqual([d.lap, copy(d.loops), p.run("sbDeckState(SB.deck).key")], [16, [null, null], "stNew"], "a new pair: 16 bars, not a change");
+  // the close-ups: B's entry under the place on A where it comes in, both at the middle of the overlap
+  const s = p.run("sbDeckStretch(SB.deck)"), A = p.run("sbDeckClk(SB.deck, SB.deck.a)"), B = p.run("sbDeckClk(SB.deck, SB.deck.b)");
+  // 64 set beats on the close-up: the 16 bars do not fit with room to spare, B's entry is a fifth from the left
+  near(d.a.center, M.sbSrcAt(A.grid, A.tempo, s.enter, 4.8 * s.bar), "A 4.8 bars after B comes in", 1e-6);
+  near(d.b.center, M.sbSrcAt(B.grid, B.tempo, d.inn, 4.8 * s.bar), "B as far after its entry", 1e-6);
+  assert.strictEqual(p.run("sbDeckFollows(SB.deck, 'a') && sbDeckFollows(SB.deck, 'b')"), true, "that is where the tab puts them: no Follow button");
+  // zoomed out to 128: the whole overlap, both at its middle
+  p.run("sbDeckZoom(2)");
+  near(p.deck().a.center, M.sbSrcAt(A.grid, A.tempo, s.enter, 8 * s.bar), "A at the middle of the overlap", 1e-6);
+  near(p.deck().b.center, M.sbSrcAt(B.grid, B.tempo, d.inn, 8 * s.bar), "", 1e-6);
+});
+
+test("decks: the overlap's buttons and the B comes in marker set the overlap, a marker's loop its length and count; all a draft, saved, discarded", async () => {
+  const p = await pageWorld({ mixes: { a: deckMix(138, { cues: [{ kind: "memory", ms: beatA(160), out: beatA(172), comment: "loop" }] }), b: deckMix(132) } });
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "tempo_set", id: p.id, bpm: 135 });
+  await p.run("sbReload()");
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  p.ctx.kcColor = () => "#30d26e";
+  p.ctx.undoAction = () => null;
+  await p.open(p.a, p.b);
+  const state = () => p.run("sbDeckState(SB.deck).key"), d = () => p.deck();
+  assert.deepStrictEqual([d().lap, state()], [16, "stNew"]);
+  assert.strictEqual(p.by("dk:lap:16").attrs["aria-pressed"], "true", "the button of the overlap is on");
+  p.run("sbDeckLap(4)");
+  assert.deepStrictEqual([d().lap, p.by("dk:lap:4").attrs["aria-pressed"], p.by("dk:lap:16").attrs["aria-pressed"], p.run("SB.drafts.size")], [4, "true", "false", 1]);
+  // the B comes in marker: the whole bars from it to the exit, Shift a 16-bar phrase
+  near(p.run(`sbDeckLapAt(SB.deck, ${beatA(160 - 40 - 1)}, false)`), 10, "");
+  near(p.run(`sbDeckLapAt(SB.deck, ${beatA(160 - 40 - 1)}, true)`), 16, "");
+  near(p.run(`sbDeckLapAt(SB.deck, ${beatA(400)}, false)`), 0, "past the exit: none");
+  near(p.run(`sbDeckLapAt(SB.deck, ${beatA(-200)}, false)`), 64, "at most 64");
+  // a loop at each marker: its length keeps the count, the count needs a length
+  p.run("sbDeckMarkLoop('b', 2)");
+  p.run("sbDeckMarkLoopN('b', 5)");
+  p.run("sbDeckMarkLoopN('a', 5)");
+  assert.deepStrictEqual(copy(d().loops), [null, { bars: 2, n: 5 }], "a count without a loop is nothing");
+  p.run("sbDeckMarkLoop('b', 8)");
+  assert.deepStrictEqual(copy(d().loops[1]), { bars: 8, n: 5 });
+  assert.strictEqual(p.by("mloopn:a").attrs.disabled !== undefined, true, "the count of no loop is off");
+  // a rekordbox loop cue: Use as loop moves the exit to it and takes its length (12 beats: 3 bars, the nearest length 4)
+  p.run("sbDeckCueLoop('a', 0)");
+  assert.deepStrictEqual([d().out, copy(d().loops[0])], [Math.round(beatA(160)), { bars: 4, n: 2 }]);
+  assert.ok(p.by("cueloop:a:0"), "the cue's button is there");
+  await act(p, "sbDeckSave()");
+  const saved = p.sets().find((s) => s.id === p.id).trans[0];
+  assert.deepStrictEqual([saved.lap, copy(saved.loop_a), copy(saved.loop_b), state()], [4, { bars: 4, n: 2 }, { bars: 8, n: 5 }, "stSaved"]);
+  p.run("sbDeckLap(64)");
+  p.run("sbDeckMarkLoop('a', 0)");
+  assert.strictEqual(state(), "stDirty");
+  p.run("sbDeckDiscard()");
+  assert.deepStrictEqual([d().lap, copy(d().loops), state()], [4, [{ bars: 4, n: 2 }, { bars: 8, n: 5 }], "stSaved"], "Discard: the saved stretch");
+  // memory cues: one where B comes in, the exit and the entry as loop cues
+  const asked = [];
+  const api = p.ctx.api;
+  p.ctx.api = async (url, body) => { if (url === "/api/sets/cues") { asked.push(copy(body)); return { written: 3, drafts: 0, had: 0, undo: [] }; } return api(url, body); };
+  await act(p, "sbDeckCues()");
+  const s = p.run("sbDeckStretch(SB.deck)");
+  assert.deepStrictEqual([asked[0].enter_ms, asked[0].out_loop_ms, asked[0].in_loop_ms, asked[0].enter_comment], [Math.round(s.enter), Math.round(s.a.to), Math.round(s.b.to), "setbuilder.lap.cueEnter"]);
+});
+
+test("decks: the B comes in marker is taken on A's close-up, dragged in whole bars (Shift: 16), and Escape puts it back", async () => {
+  const p = await decksWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: beatA(160), in_ms: beatB(96), note: "", lap: 8 });
+  await p.run("sbReload()");
+  await p.open(p.a, p.b);
+  const W = 640, cursor = { cursor: "" };
+  const c = { dataset: { side: "a", view: "zoom" }, style: cursor, getBoundingClientRect: () => ({ left: 10, width: W }), setPointerCapture() {}, releasePointerCapture() {} };
+  const px = (ms) => 10 + (ms - p.run("sbDeckSpan(SB.deck, 'a', 'zoom')[0]")) / p.run("(() => { const s = sbDeckSpan(SB.deck, 'a', 'zoom'); return s[1] - s[0]; })()") * W;
+  const ev = (x, over = {}) => { p.ctx.ev = { currentTarget: c, clientX: x, button: 0, buttons: 1, pointerId: 7, type: "pointermove", shiftKey: false, ...over }; return "ev"; };
+  const enter = p.run("sbDeckStretch(SB.deck).enter");
+  near(enter, beatA(160 - 32), "", .5);
+  p.run(`sbDeckDown(${ev(px(enter) + 2, { type: "pointerdown" })})`);
+  assert.deepStrictEqual([p.deck().drag.mark, p.deck().drag.lap], ["a", true], "the B comes in marker, not the exit");
+  p.run(`sbDeckMove(${ev(px(beatA(160 - 48) + 200) + 2)})`);
+  assert.strictEqual(p.deck().lap, 12, "whole bars");
+  p.run(`sbDeckMove(${ev(px(beatA(160 - 48) + 200) + 2, { shiftKey: true })})`);
+  assert.strictEqual(p.deck().lap, 16, "Shift: a 16-bar phrase");
+  assert.strictEqual(p.deck().out, Math.round(beatA(160)), "the exit stays");
+  p.ctx.escKey = { key: "Escape", preventDefault() {}, stopPropagation() {} };
+  p.run("sbDeckKey(escKey)");
+  assert.strictEqual(p.deck().lap, 8, "restored");
+  p.run(`sbDeckDown(${ev(px(enter) + 2, { type: "pointerdown" })})`);
+  p.run(`sbDeckMove(${ev(px(beatA(160 - 16)) + 2)})`);
+  p.run(`sbDeckUp(${ev(px(beatA(160 - 16)), { type: "pointerup" })})`);
+  assert.deepStrictEqual([p.deck().lap, p.run("sbDeckState(SB.deck).key")], [4, "stDirty"], "released: a draft");
+});
+
+test("page: the set's time counts the overlap (the next track comes in earlier) and B's entry loop (its passes after the first)", async () => {
+  const p = await pageWorld();
+  const [a, b] = p.run("[...SB.files.keys()]");
+  const S = (x) => JSON.stringify(x);
+  await act(p, `sbOp('put', { slot: ${S(p.s2)}, path: ${S(b)}, as: 'main' })`);
+  const time = () => JSON.parse(p.run("JSON.stringify(sbSetTime(sbSet()))")).len;
+  await act(p, `sbOp('trans_set', { a: ${S(a)}, b: ${S(b)}, out_ms: 90000, in_ms: 20000, note: '' })`);
+  assert.strictEqual(time(), 90 + 81);
+  // both at 128 BPM: a bar is 1.875 s
+  await act(p, `sbOp('trans_set', { a: ${S(a)}, b: ${S(b)}, out_ms: 90000, in_ms: 20000, note: '', lap: 16, loop_b: { bars: 4, n: 3 } })`);
+  near(time(), 90 - 16 * 1.875 + 81 + 2 * 4 * 1.875, "", 1e-9);
+  await act(p, `sbOp('trans_set', { a: ${S(a)}, b: ${S(b)}, out_ms: 90000, in_ms: 20000, note: '', loop_a: { bars: 4, n: 3 } })`);
+  assert.strictEqual(time(), 90 + 81, "A's exit loop sounds with B: the set is no longer for it");
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     if (process.env.ONLY && !name.includes(process.env.ONLY)) continue;   // a run of the tests whose name has this

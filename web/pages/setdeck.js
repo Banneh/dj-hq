@@ -8,11 +8,12 @@
 // SB.pick (the alternative a deck plays instead of its slot's main, by set and slot) and SB.drafts (what was changed
 // and not saved); nothing here runs when the file loads. Each deck has a nudge (d.nudge, ms): how much later it
 // sounds than the shared clock says, found by ear with the jog strip beside its line and saved with the transition.
+// A transition is a stretch, not one moment (sbDeckStretch, sbTransSpan of setmath.js): B comes in d.lap whole bars before
+// A's exit (the overlap; a new pair starts at SB_LAP.def), each marker may carry a loop (d.loops = [A's at the exit,
+// B's at the entry], {bars, n}), and the preview plays it so: B heard from its entry, A until its loop's last pass ends.
 
 /** a track longer than this is not decoded here, s */
 const SB_LONG_S = 1200;
-/** a bar of the run-up when neither a grid nor a set tempo says how long it is, ms (16 bars are 30 s) */
-const SB_BAR_MS = 1875;
 /** the run-ups and the loops on offer, bars, with their words */
 const SB_BARS = { 4: 'setbuilder.deck.bars4', 8: 'setbuilder.deck.bars8', 16: 'setbuilder.deck.bars16', 32: 'setbuilder.deck.bars32' };
 const SB_LOOPS = [4, 8, 16];
@@ -255,14 +256,14 @@ function sbDeckPick(a, b, slot, bslot) {
 function sbDeckSelect() {
   const want = sbPairNow(), set = sbSet(), d = SB.deck;
   if (d && want && d.set === set.id && d.a.path === want.a && (d.b ? d.b.path : null) === want.b) {
-    const bpm = sbDeckSetBpm(d), points = [d.out, d.inn, d.note, ...d.nudge], round = sbGridRound();
+    const bpm = sbDeckSetBpm(d), points = [d.out, d.inn, d.note, ...d.nudge, d.lap, JSON.stringify(d.loops)], round = sbGridRound();
     // a transition saved for the pair from elsewhere takes the place of the default points nobody has touched
     if (d.b && !(SB.drafts && SB.drafts.has(sbDraftKey(d))) && sbDeckBase(d).saved) sbDeckFollow(d);
     if (bpm !== d.bpm) {   // the set tempo changed: what plays goes on at the new one
       d.bpm = bpm;
-      if (d.playing && !d.loading) { const at = sbDeckNow(d); sbSendPlan(d, at[0], sbBesideA(d, at[0], at[1]), d.gated); }
+      if (d.playing && !d.loading) { const at = sbDeckNow(d); sbSendPlan(d, at[0], sbBesideA(d, at[0], at[1]), d.gated, { keep: [true, true] }); }
       sbDeckPaint();
-    } else if (d.round !== round || points.some((v, i) => v !== [d.out, d.inn, d.note, ...d.nudge][i]) || sbDeckPickSig(d) !== d.pickSig) sbDeckPaint();
+    } else if (d.round !== round || points.some((v, i) => v !== [d.out, d.inn, d.note, ...d.nudge, d.lap, JSON.stringify(d.loops)][i]) || sbDeckPickSig(d) !== d.pickSig) sbDeckPaint();
     d.round = round;   // the setting only changes the BPM shown, never what plays: nothing is loaded again
     return d.ready;
   }
@@ -289,8 +290,10 @@ async function sbDeckRead(d, dk) {
 /** a to b (b may be missing) as the panel's pair: the saved points of the pair, or the defaults */
 function sbDeckLoad(set, a, b) {
   const saved = b && sbPair(set, a, b), draft = b && SB.drafts && SB.drafts.get(JSON.stringify([set.id, a, b]));
-  const from = draft || (saved ? { out: saved.out_ms, inn: saved.in_ms, note: saved.note, nudge: sbSavedNudge(saved) } : { out: null, inn: null, note: '', nudge: [0, 0] });
-  const d = SB.deck = { set: set.id, a: { path: a }, b: b ? { path: b } : null, out: from.out, inn: from.inn, note: from.note, nudge: [...from.nudge], jog: { a: 0, b: 0 }, def: null,
+  const from = draft || (saved ? { out: saved.out_ms, inn: saved.in_ms, note: saved.note, nudge: sbSavedNudge(saved), ...sbSavedStretch(saved) }
+    : { out: null, inn: null, note: '', nudge: [0, 0], lap: SB_LAP.def, loops: [null, null] });
+  const d = SB.deck = { set: set.id, a: { path: a }, b: b ? { path: b } : null, out: from.out, inn: from.inn, note: from.note, nudge: [...from.nudge],
+    lap: from.lap, loops: [...from.loops], legs: null, jog: { a: 0, b: 0 }, def: null,
     playing: false, loading: false, started: false, resume: '', settling: false, gated: false, pos: null, planId: 0, token: 0,
     loop: 0, span: null, free: false, drag: null, dragged: false, since: 0, drawn: '', bpm: null, round: sbGridRound(), ready: null };
   if (b) {
@@ -457,16 +460,22 @@ function sbDeckHeardAt(d, k, ms) {
  *  where it was put */
 const sbBesideA = (d, msA, msB) => SB.dtab === 'trans' ? msB
   : sbDeckHeardAt(d, 1, sbAlign(d.b.mix.grid, sbTempoOf(d, d.b), sbDeckNom(d, 1, msB), d.a.mix.grid, sbTempoOf(d, d.a), sbDeckNom(d, 0, msA)));
+/** a deck as the stretch counts it: its grid and the tempo it plays at */
+const sbDeckClk = (d, dk) => ({ grid: dk.mix.grid, tempo: sbTempoOf(d, dk) });
+/** the transition on the decks as a stretch of the clock (sbTransSpan): the overlap and the loops of the panel */
+function sbDeckStretch(d) {
+  return sbTransSpan({ out_ms: d.out, in_ms: d.inn, lap: d.lap, loop_a: d.loops[0], loop_b: d.loops[1] }, sbDeckClk(d, d.a), sbDeckClk(d, d.b), sbDeckSetBpm(d));
+}
 /** where both decks start, as they are heard at the first frame (a nudged deck starts earlier in its track): with `run` a run-up
- *  before the transition, else the play heads (sbBesideA) */
+ *  of SB.lead bars before B comes in (A no earlier than its start), also the ms of the clock each deck then is from its
+ *  marker (A's exit, B's entry), else the play heads (sbBesideA) */
 function sbStartAt(d, run) {
   if (!run) return [d.a.head, sbBesideA(d, d.a.head, d.b.head)];
-  const tA = sbTempoOf(d, d.a), ga = d.a.mix.grid, bpm = sbDeckSetBpm(d), grid = sbHasGrid(ga) && !!tA;
-  const a0 = Math.max(0, grid ? sbBeatMs(ga.beats, sbBeatPos(ga.beats, d.out) - SB.lead * 4 / tA.mult)
-    : d.out - SB.lead * (bpm ? 240000 / bpm : SB_BAR_MS));
-  // B runs as long before its entry as A does before its exit; before its beginning it is silent
-  const dt = grid ? (sbBeatPos(ga.beats, d.out) - sbBeatPos(ga.beats, a0)) * 60000 / tA.to : d.out - a0;
-  return [sbDeckHeardAt(d, 0, a0), sbDeckHeardAt(d, 1, sbSrcAt(d.b.mix.grid, sbTempoOf(d, d.b), d.inn, -dt))];
+  const s = sbDeckStretch(d), A = sbDeckClk(d, d.a), B = sbDeckClk(d, d.b);
+  // B runs as long before its entry as A does before B comes in; before its beginning a deck is silent
+  const T = Math.max(-SB.lead * s.bar, sbClockBetween(A.grid, A.tempo, s.enter, 0));
+  const v = [T - s.lap, T];
+  return [sbDeckHeardAt(d, 0, Math.max(0, sbTransPos(s, 0, A, v[0]))), sbDeckHeardAt(d, 1, sbTransPos(s, 1, B, v[1])), v];
 }
 /** a deck as the engine reads it, from `ms` (where it is heard first, its nudge in it): by its beats at the set tempo,
  *  without a grid as it is */
@@ -481,16 +490,42 @@ function sbLoopAt(d, msA) {
   if (s && s.bars === d.loop && s.bpm === bpm && msA < sbSrcAt(g, tempo, s.from, s.len)) return s;
   return d.span = { ...sbLoopSpan(g, tempo, msA, d.loop, bpm), bars: d.loop, bpm };
 }
-/** the engine plays both decks from here, at one frame */
-function sbSendPlan(d, msA, msB, gated) {
-  const sr = SB.snd.ac.sampleRate;
+/** ms of the clock the plan playing now has gone, as the engine last told it (and the time since, while it plays) */
+function sbDeckGone(d) {
+  const m = d.pos;
+  if (!m || m.id !== d.planId || !SB.snd) return 0;
+  return m.clock / SB.snd.ac.sampleRate * 1000 + (d.playing ? (SB.snd.ac.currentTime - m.time) * 1000 : 0);
+}
+/** what each deck of a transition plan does from `msA` and `msB`: its loop and A's end, from the ms of the clock it is from
+ *  its marker (`v`, A's exit or B's entry; before it negative). `how`: {v} given (a run-up), {keep: [a, b]} a deck that
+ *  goes on where it plays carries on from the plan before (its loop's passes so far; at a new tempo the same beats),
+ *  else a deck counts from its place, and one past its loop's stretch has the passes behind it. {v, bar, loops, close, s} */
+function sbDeckLegs(d, msA, msB, how) {
+  const s = sbDeckStretch(d), decks = [sbDeckClk(d, d.a), sbDeckClk(d, d.b)], ms = [msA, msB], sr = SB.snd.ac.sampleRate;
+  const was = d.legs && d.pos && d.pos.id === d.planId ? d.legs : null, gone = was ? sbDeckGone(d) : 0;
+  const v = [0, 1].map(k => {
+    if (how && how.v) return how.v[k];
+    if (how && how.keep && how.keep[k] && was) return (was.v[k] + gone) * s.bar / was.bar;
+    const l = k ? s.b : s.a, x = sbClockBetween(decks[k].grid, decks[k].tempo, k ? s.inn : s.out, sbDeckNom(d, k, ms[k]));
+    return l && x >= l.len ? x + (l.n - 1) * l.len : x;
+  });
+  const f = x => x * sr / 1000, loops = [];
+  [s.a, s.b].forEach((l, k) => { const left = sbLoopLeft(l, v[k]).left; if (left) loops.push({ deck: k, at: f(left.at), len: f(l.len), n: left.n }); });
+  return { v, bar: s.bar, loops, close: s.closes ? { deck: 0, at: f((s.a ? s.a.n * s.a.len : 0) - v[0]) } : null, s };
+}
+/** the engine plays both decks from here, at one frame; on Transition (`gated`) B is heard from where it comes in, each
+ *  marker's loop plays its passes and A stops at the end of the stretch (sbDeckLegs, `how`) */
+function sbSendPlan(d, msA, msB, gated, how) {
+  const sr = SB.snd.ac.sampleRate, legs = gated && d.out != null && d.inn != null ? sbDeckLegs(d, msA, msB, how) : null;
   d.a.head = msA; d.b.head = msB;
   d.planId = ++SB.planId;
   d.pos = null; d.started = true; d.playing = true; d.gated = gated; d.settling = false;
+  d.legs = legs ? { v: legs.v, bar: legs.bar } : null;
   const span = d.loop ? sbLoopAt(d, msA) : null;
   sbSend({ type: 'plan', id: d.planId, play: true, decks: [sbPlanDeck(d, d.a, msA), sbPlanDeck(d, d.b, msB)],
-    gate: gated ? { deck: 1, from: d.out * sr / 1000 } : null,
-    loop: span ? { from: span.from * sr / 1000, len: span.len * sr / 1000 } : null });
+    gate: gated ? { deck: 1, from: (legs ? legs.s.enter : d.out) * sr / 1000 } : null,
+    loop: span ? { from: span.from * sr / 1000, len: span.len * sr / 1000 } : null,
+    loops: legs ? legs.loops : [], close: legs ? legs.close : null });
 }
 /** plays from a new place. `kind`: 'tab' what Play means on the tab shown, 'run' the run-up before the transition,
  *  'heads' from the play heads (on Transition B is heard from the exit on), 'free' from the play heads, both heard */
@@ -516,13 +551,13 @@ async function sbDeckStart(kind = 'tab') {
   }
   if (SB.deck !== d || d.token !== token) return;
   d.loading = false; sbDeckRecentre(d);
-  const [a, b] = sbStartAt(d, run);
-  sbSendPlan(d, a, b, trans && kind !== 'free');
+  const [a, b, v] = sbStartAt(d, run);
+  sbSendPlan(d, a, b, trans && kind !== 'free', v ? { v } : null);
   sbDeckPaintPlay();
 }
 /** what has to stay the same for Play after Pause to go on where it was */
 function sbResumeKey(d) {
-  return JSON.stringify([SB.dtab, Math.round(d.a.head), Math.round(d.b.head), d.out, d.inn, d.loop, sbDeckSetBpm(d), SB.held.has(d.a.path) && SB.held.has(d.b.path), ...d.nudge]);
+  return JSON.stringify([SB.dtab, Math.round(d.a.head), Math.round(d.b.head), d.out, d.inn, d.lap, d.loops, d.loop, sbDeckSetBpm(d), SB.held.has(d.a.path) && SB.held.has(d.b.path), ...d.nudge]);
 }
 function sbDeckPause() {
   const d = SB.deck;
@@ -602,11 +637,22 @@ function sbDeckTab(tab) {
   if (d && !d.playing) sbDeckLook(d);
   sbDeckPaint();
 }
-/** what a still close-up shows: on Transition the exit and the entry, else the play heads */
+/** where a still close-up of each deck stands on Transition: the middle of the overlap on A, and B's place that many ms of
+ *  the clock after its entry, so that B's entry lies under the place on A where it comes in (without an overlap: the exit
+ *  and the entry); null on Together or before the points are there */
+function sbDeckLookAt(d) {
+  if (SB.dtab !== 'trans' || !d.b || d.out == null || d.inn == null || !d.a.mix || !d.b.mix) return null;
+  if (!d.lap) return [d.out, d.inn];
+  // the middle of the overlap when it fits the close-up with room to spare, else B's entry a fifth from the left
+  const s = sbDeckStretch(d), B = sbDeckClk(d, d.b), wide = sbDeckZoomNow(d) * s.bar / 4;
+  const x = s.lap <= .7 * wide ? s.lap / 2 : .3 * wide;
+  return [sbTransPos(s, 0, sbDeckClk(d, d.a), x - s.lap), sbSrcAt(B.grid, B.tempo, d.inn, x)];
+}
+/** what a still close-up shows: on Transition the stretch (sbDeckLookAt), else the play heads */
 function sbDeckLook(d) {
-  const points = SB.dtab === 'trans' && d.out != null && d.inn != null;
-  if (d.a.mix) d.a.center = points ? d.out : d.a.head;
-  if (d.b && d.b.mix) d.b.center = points ? d.inn : d.b.head;
+  const look = sbDeckLookAt(d);
+  if (d.a.mix) d.a.center = look ? look[0] : d.a.head;
+  if (d.b && d.b.mix) d.b.center = look ? look[1] : d.b.head;
 }
 const sbVolText = k => t('setbuilder.deck.volVal', { n: Math.round(SB.vol[k] * 100) });
 function sbDeckVol(k, value) {
@@ -640,7 +686,7 @@ function sbDeckLoop(bars) {
   d.span = null;
   if (d.playing && !d.loading) {
     const at = sbDeckNow(d);
-    sbSendPlan(d, at[0], at[1], d.gated);
+    sbSendPlan(d, at[0], at[1], d.gated, { keep: [true, true] });
   } else if (d.loop) sbLoopAt(d, d.a.head);
   sbDeckPaint();
 }
@@ -656,7 +702,7 @@ function sbDeckHead(side, ms, dir) {
     const at = sbDeckNow(d), k = side === 'a' ? 0 : 1, other = side === 'a' ? d.b : d.a, was = at[k];
     at[k] = sbDeckHeardAt(d, k, sbAlign(dk.mix.grid, sbTempoOf(d, dk), sbDeckNom(d, k, to), other.mix.grid, sbTempoOf(d, other), sbDeckNom(d, 1 - k, at[1 - k])));
     if (dir && sbHasGrid(dk.mix.grid)) at[k] = sbPastBar(dk.mix.grid, sbTempoOf(d, dk), at[k], was, dir, dk.mix.dur * 1000);
-    sbSendPlan(d, at[0], at[1], d.gated);
+    sbSendPlan(d, at[0], at[1], d.gated, { keep: k ? [true, false] : [false, true] });
   } else dk.head = dk.center = to;   // paused: the close-up goes there too, as it follows a played head
   sbDeckPaint();
 }
@@ -736,6 +782,8 @@ function sbDeckZoom(factor, side, at) {
   const d = SB.deck, was = sbDeckZoomNow(d), zoom = Math.max(SB_ZOOM.min, Math.min(sbDeckMost(d), was * factor));
   if (zoom === was) return;
   const decks = d ? ['a', 'b'].filter(s => d[s] && d[s].mix) : [];
+  // still close-ups on the stretch go on showing it, framed for the new zoom
+  const look = !side && d && !d.playing && sbDeckLookAt(d) && sbDeckFollows(d, 'a') && sbDeckFollows(d, 'b');
   // the times under the pointer, read before the zoom changes
   const under = new Map(decks.filter(s => side && (s === side || SB.together)).map(s => [s, sbViewMs(at, sbDeckSpan(d, s, 'zoom'), 1)]));
   SB.zoom = zoom;
@@ -752,6 +800,7 @@ function sbDeckZoom(factor, side, at) {
     if (following) dk.off = sbDeckBeats(d, dk, Math.max(0, Math.min(dk.mix.dur * 1000, sbDeckNow(d, true)[s === 'a' ? 0 : 1])), mid);
     else dk.center = mid;
   }
+  if (look) sbDeckLook(d);
   sbDeckFrame();
 }
 /** Scroll together on or off. Turning it on lines the close-ups up first, so they move in step from there: close-ups that
@@ -779,8 +828,8 @@ function sbDeckFollows(d, side) {
   if (!dk || !dk.mix || (side === 'b' && !d.b)) return true;
   if (d.free) return false;
   if (d.playing) return true;
-  const head = sbDeckNow(d, true)[side === 'a' ? 0 : 1];
-  const point = SB.dtab === 'trans' && d.b ? (side === 'a' ? d.out : d.inn) : null;
+  const head = sbDeckNow(d, true)[side === 'a' ? 0 : 1], look = sbDeckLookAt(d);
+  const point = look ? look[side === 'a' ? 0 : 1] : null;
   return head == null || [sbDeckFollowed(d, dk, head), point].some(v => v != null && Math.abs(dk.center - v) < 1);
 }
 /** the Follow button: the close-ups go back to their play heads and follow them (both, as one scroll moves a view
@@ -827,15 +876,22 @@ function sbDeckTap(e) {
 }
 /** how near (CSS px) a press has to be to an exit or entry marker to take it */
 const SB_GRAB = 6;
-/** the marker of a close-up (the exit of A, the entry of B) when the Transition tab shows it and `x` (CSS px in the
- *  canvas) is within SB_GRAB of it: {point, off} (the point's ms and how far to its right the press is); else null */
+/** the marker of a close-up (the exit of A, the entry of B, and on A with an overlap the place B comes in) when the
+ *  Transition tab shows it and `x` (CSS px in the canvas) is within SB_GRAB of it, the nearest: {point, off, lap} (the
+ *  point's ms, how far to its right the press is, and whether it is the place B comes in); else null */
 function sbDeckMarkAt(d, c, x) {
   const side = c.dataset.side, dk = d && d[side], point = side === 'a' ? d && d.out : d && d.inn;
-  if (!dk || !dk.mix || !d.b || c.dataset.view !== 'zoom' || SB.dtab !== 'trans' || point == null) return null;
+  if (!dk || !dk.mix || !d.b || c.dataset.view !== 'zoom' || SB.dtab !== 'trans' || point == null || !d.a.mix || !d.b.mix) return null;
   const width = c.getBoundingClientRect().width;
   if (!width) return null;
-  const at = sbViewX(point, sbDeckSpan(d, side, 'zoom'), width);
-  return Math.abs(x - at) <= SB_GRAB ? { point, off: x - at } : null;
+  const span = sbDeckSpan(d, side, 'zoom'), marks = [{ point, lap: false }];
+  if (side === 'a' && d.lap && d.inn != null) marks.push({ point: sbDeckStretch(d).enter, lap: true });
+  let best = null;
+  for (const m of marks) {
+    const at = sbViewX(m.point, span, width);
+    if (Math.abs(x - at) <= SB_GRAB && (!best || Math.abs(x - at) < Math.abs(best.off))) best = { point: m.point, off: x - at, lap: m.lap };
+  }
+  return best;
 }
 /** a press that took a marker or the play head (not the scroll) */
 const sbGrabbed = g => !!g && !!(g.mark || g.head);
@@ -861,7 +917,7 @@ function sbDeckDown(e) {
   const mark = sbDeckMarkAt(d, c, x), head = !mark && sbDeckHeadAt(d, c, x);   // a marker wins over the play head where they meet
   if (c.dataset.view === 'over' && !head) return;   // on the whole track only the play head is taken; a click there is a click
   d.drag = { x: e.clientX };
-  if (mark) Object.assign(d.drag, { mark: c.dataset.side, was: mark.point, off: mark.off, el: c, id: e.pointerId });
+  if (mark) Object.assign(d.drag, { mark: c.dataset.side, lap: mark.lap, was: mark.lap ? d.lap : mark.point, off: mark.off, el: c, id: e.pointerId });
   else if (head) Object.assign(d.drag, { head: c.dataset.side, was: head.at, at: head.at, off: head.off, el: c, id: e.pointerId });
   d.dragged = false;
   if (c.setPointerCapture) c.setPointerCapture(e.pointerId);
@@ -875,8 +931,13 @@ function sbDeckMarkMove(d, e) {
   if (!g.moved && Math.abs(e.clientX - g.x) < 4) return;
   g.moved = true;
   const span = sbDeckSpan(d, side, 'zoom'), ms = sbViewMs(e.clientX - r.left - g.off, span, r.width);
-  const at = Math.round(sbDeckSnap(dk.mix, ms, (span[1] - span[0]) / r.width * SB_GRAB, e.shiftKey));
   d.dragged = true;
+  if (g.lap) {   // the place B comes in: whole bars before the exit, with Shift a 16-bar phrase
+    const lap = sbDeckLapAt(d, ms, e.shiftKey);
+    if (lap !== d.lap) { d.lap = lap; sbDeckDraw(); }
+    return;
+  }
+  const at = Math.round(sbDeckSnap(dk.mix, ms, (span[1] - span[0]) / r.width * SB_GRAB, e.shiftKey));
   if ((side === 'a' ? d.out : d.inn) === at) return;
   if (side === 'a') d.out = at; else d.inn = at;
   sbDeckDraw();
@@ -945,7 +1006,7 @@ function sbDeckGrabCommit(d, g) {
     sbDeckHead(g.head, g.at);
     return false;
   }
-  if ((g.mark === 'a' ? d.out : d.inn) === g.was) return false;
+  if ((g.lap ? d.lap : g.mark === 'a' ? d.out : d.inn) === g.was) return false;
   d.dragged = false;
   sbDeckMoved(d);
   sbDeckKeep(d);
@@ -976,7 +1037,7 @@ function sbDeckGrabLost(e) {
 function sbDeckGrabCancel(d, clickFollows = true) {
   const g = d.drag;
   if (!sbGrabbed(g)) return false;
-  if (g.mark) { if (g.mark === 'a') d.out = g.was; else d.inn = g.was; }
+  if (g.mark) { if (g.lap) d.lap = g.was; else if (g.mark === 'a') d.out = g.was; else d.inn = g.was; }
   sbDeckGrabDrop(d);
   d.dragged = clickFollows;
   sbDeckDraw();
@@ -1031,10 +1092,62 @@ function sbDeckPoint(side, ms) {
   if (!d || !d.b || !d.a.mix || !d.b.mix) return;
   const at = Math.max(0, Math.min(d[side].mix.dur * 1000, ms));
   if (side === 'a') d.out = at; else d.inn = at;
-  if (!d.playing) d[side].center = at;
+  if (!d.playing) { d[side].center = at; if (d.lap) sbDeckLook(d); }
   sbDeckMoved(d);
   sbDeckKeep(d);
   sbDeckPaint();
+}
+/** the overlap a place `ms` on A means for the place B comes in: the whole bars of the clock from it to the exit (with
+ *  `phrase` a multiple of 16), 0 to SB_LAP.max */
+function sbDeckLapAt(d, ms, phrase) {
+  const s = sbDeckStretch(d), A = sbDeckClk(d, d.a), bars = sbClockBetween(A.grid, A.tempo, ms, d.out) / s.bar;
+  const n = phrase ? Math.round(bars / SB_PHRASE) * SB_PHRASE : Math.round(bars);
+  return Math.max(0, Math.min(SB_LAP.max, n));
+}
+/** the overlap: B comes in `bars` whole bars before A's exit (the buttons 0 to 64) */
+function sbDeckLap(bars) {
+  const d = SB.deck;
+  if (!d || !d.b) return;
+  const n = Math.max(0, Math.min(SB_LAP.max, Math.round(Number(bars) || 0)));
+  if (n === d.lap) return;
+  d.lap = n;
+  if (!d.playing) sbDeckLook(d);
+  sbDeckMoved(d);
+  sbDeckKeep(d);
+  sbDeckPaint();
+}
+/** the loop at a marker (side 'a' A's exit, 'b' B's entry): `bars` of SB_LOOP.bars, keeping how many times it plays,
+ *  or 0 for none */
+function sbDeckMarkLoop(side, bars) {
+  const d = SB.deck, k = side === 'a' ? 0 : 1;
+  if (!d || !d.b) return;
+  const was = d.loops[k], n = Number(bars), to = SB_LOOP.bars.includes(n) ? { bars: n, n: was ? was.n : SB_LOOP.n } : null;
+  if (JSON.stringify(to) === JSON.stringify(was)) return;
+  d.loops[k] = to;
+  sbDeckMoved(d);
+  sbDeckKeep(d);
+  sbDeckPaint();
+}
+/** how many times the loop at a marker plays, 1 to SB_LOOP.most */
+function sbDeckMarkLoopN(side, n) {
+  const d = SB.deck, k = side === 'a' ? 0 : 1, l = d && d.loops[k];
+  n = Math.round(Number(n));
+  if (!l || !(n >= 1 && n <= SB_LOOP.most) || n === l.n) return;
+  d.loops[k] = { bars: l.bars, n };
+  sbDeckMoved(d);
+  sbDeckKeep(d);
+  sbDeckPaint();
+}
+/** "Use as loop" next to a cue with a length (a rekordbox loop): the marker of that deck goes to the cue's start and its
+ *  loop takes the cue's length, rounded to the nearest of SB_LOOP.bars (in bars of the clock) */
+function sbDeckCueLoop(side, i) {
+  const d = SB.deck, dk = d && d[side], cue = dk && dk.mix && dk.mix.cues.filter(c => c.out > c.ms)[i];
+  if (!cue || !d.b || !d.a.mix || !d.b.mix) return;
+  const k = side === 'a' ? 0 : 1, C = sbDeckClk(d, dk), bars = sbClockBetween(C.grid, C.tempo, cue.ms, cue.out) / sbDeckStretch(d).bar;
+  const want = Math.log2(Math.max(1e-6, bars)), len = SB_LOOP.bars.reduce((a, b) => Math.abs(Math.log2(b) - want) < Math.abs(Math.log2(a) - want) ? b : a);
+  const was = d.loops[k];
+  d.loops[k] = { bars: len, n: was ? was.n : SB_LOOP.n };
+  sbDeckPoint(side, Math.round(cue.ms));   // moves the marker, keeps the draft and draws the panel
 }
 /** "Set exit here" and "Set entry here": the point is where the deck is */
 function sbDeckSetHere(side) {
@@ -1049,23 +1162,26 @@ function sbDeckSetHere(side) {
 const sbDraftKey = d => JSON.stringify([d.set, d.a.path, d.b.path]);
 /** the nudges of a saved transition, [A, B] ms: a record saved before there were any reads as 0 */
 const sbSavedNudge = tr => [sbNudgeRound(Number(tr.nudge_a) || 0), sbNudgeRound(Number(tr.nudge_b) || 0)];
+/** the overlap and the loops of a saved transition: a record saved before there were any has no overlap and no loops */
+const sbSavedStretch = tr => { const x = sbTransOf(tr); return { lap: x.lap, loops: [x.loopA, x.loopB] }; };
 /** what the panel is compared with */
 function sbDeckBase(d) {
   const set = sbDeckSet(d), pair = set && d.b && sbPair(set, d.a.path, d.b.path);
-  if (pair) return { saved: true, out: pair.out_ms, inn: pair.in_ms, note: pair.note || '', nudge: sbSavedNudge(pair) };
-  return { saved: false, out: d.def ? d.def.out : null, inn: d.def ? d.def.inn : null, note: '', nudge: [0, 0] };
+  if (pair) return { saved: true, out: pair.out_ms, inn: pair.in_ms, note: pair.note || '', nudge: sbSavedNudge(pair), ...sbSavedStretch(pair) };
+  return { saved: false, out: d.def ? d.def.out : null, inn: d.def ? d.def.inn : null, note: '', nudge: [0, 0], lap: SB_LAP.def, loops: [null, null] };
 }
 function sbDeckDirty(d) {
   const base = sbDeckBase(d);
   // a point not worked out yet is the base's own; one there is nothing to compare with yet is a change
   const moved = (v, was) => v != null && (was == null || Math.round(v) !== Math.round(was));
-  return d.note !== base.note || moved(d.out, base.out) || moved(d.inn, base.inn) || d.nudge.some((v, k) => v !== base.nudge[k]);
+  return d.note !== base.note || moved(d.out, base.out) || moved(d.inn, base.inn) || d.nudge.some((v, k) => v !== base.nudge[k])
+    || d.lap !== base.lap || JSON.stringify(d.loops) !== JSON.stringify(base.loops);
 }
 /** stores what differs as the pair's draft, or drops the draft when nothing does */
 function sbDeckKeep(d) {
   if (!d.b) return;
   const drafts = SB.drafts || (SB.drafts = new Map());
-  if (sbDeckDirty(d)) drafts.set(sbDraftKey(d), { out: d.out, inn: d.inn, note: d.note, nudge: [...d.nudge] });
+  if (sbDeckDirty(d)) drafts.set(sbDraftKey(d), { out: d.out, inn: d.inn, note: d.note, nudge: [...d.nudge], lap: d.lap, loops: [...d.loops] });
   else drafts.delete(sbDraftKey(d));
   sbDeckPaintState();
 }
@@ -1100,22 +1216,28 @@ function sbDeckRefocus() {
 async function sbDeckSave() {
   const d = SB.deck;
   if (!sbDeckReady(d)) return;
-  const r = await sbOp('trans_set', { id: d.set, a: d.a.path, b: d.b.path, out_ms: Math.round(d.out), in_ms: Math.round(d.inn), note: d.note, nudge_a: d.nudge[0], nudge_b: d.nudge[1] });
+  const r = await sbOp('trans_set', { id: d.set, a: d.a.path, b: d.b.path, out_ms: Math.round(d.out), in_ms: Math.round(d.inn), note: d.note, nudge_a: d.nudge[0], nudge_b: d.nudge[1],
+    lap: d.lap, loop_a: d.loops[0], loop_b: d.loops[1] });
   if (!r) return;
   sbDeckKeep(d);   // what was typed while Save was on its way stays a draft
   sbDeckPaint();
   sbDeckRefocus();
   toast(t('setbuilder.mix.savedNow'));
 }
-/** a memory cue at the out point of A and at the in point of B (POST /api/sets/cues): written into rekordbox
- *  (closed) with one Undo, or kept as DJ HQ's draft of a file rekordbox does not have */
+/** a memory cue at the out point of A and at the in point of B (POST /api/sets/cues), each a loop cue when the marker has
+ *  a loop, and with an overlap one on A where B comes in: written into rekordbox (closed) with one Undo, or kept as DJ
+ *  HQ's draft of a file rekordbox does not have */
 async function sbDeckCues() {
   const d = SB.deck;
   if (!sbDeckReady(d)) return;
+  const s = sbDeckStretch(d), extra = {};
+  if (s.bars) Object.assign(extra, { enter_ms: Math.max(0, Math.round(s.enter)), enter_comment: t('setbuilder.lap.cueEnter') });
+  if (s.a) extra.out_loop_ms = Math.round(s.a.to);
+  if (s.b) extra.in_loop_ms = Math.round(s.b.to);
   let r;
   try {
     r = await api('/api/sets/cues', { a: d.a.path, b: d.b.path, out_ms: Math.round(d.out), in_ms: Math.round(d.inn),
-      out_comment: t('setbuilder.mix.cueOut'), in_comment: t('setbuilder.mix.cueIn') });
+      out_comment: t('setbuilder.mix.cueOut'), in_comment: t('setbuilder.mix.cueIn'), ...extra });
   } catch (e) { return toast(errText(e), true); }
   const parts = [r.written ? tn('setbuilder.mix.cuesRb', r.written) : '', r.drafts ? tn('setbuilder.mix.cuesDraft', r.drafts) : '',
     r.had ? tn('setbuilder.mix.cuesHad', r.had) : '', r.failed ? errText({ code: r.failed, message: r.failed }) : ''].filter(Boolean);
@@ -1137,8 +1259,8 @@ async function sbDeckClear() {
 function sbDeckDiscard() {
   const d = SB.deck;
   if (!d || !d.b) return;
-  const base = sbDeckBase(d), moved = d.out !== base.out || d.inn !== base.inn;
-  d.out = base.out; d.inn = base.inn; d.note = base.note;
+  const base = sbDeckBase(d), moved = d.out !== base.out || d.inn !== base.inn || d.lap !== base.lap || JSON.stringify(d.loops) !== JSON.stringify(base.loops);
+  d.out = base.out; d.inn = base.inn; d.note = base.note; d.lap = base.lap; d.loops = [...base.loops];
   for (const k of [0, 1]) sbDeckNudgeTo(d, k, base.nudge[k]);
   if (moved) sbDeckMoved(d);
   if (SB.drafts) SB.drafts.delete(sbDraftKey(d));
@@ -1156,7 +1278,9 @@ function sbDeckFollow(d) {
   const out = d.out === def.out ? base.out : d.out, inn = d.inn === def.inn ? base.inn : d.inn;
   if (!d.note) d.note = base.note;
   for (const k of [0, 1]) if (!d.nudge[k]) sbDeckNudgeTo(d, k, base.nudge[k]);
-  if (out !== d.out || inn !== d.inn) { d.out = out; d.inn = inn; sbDeckMoved(d); }
+  // the overlap and the loops of a new pair (the default overlap, no loops) give way to the saved ones too
+  const lap = d.lap === SB_LAP.def ? base.lap : d.lap, loops = d.loops.some(Boolean) ? d.loops : [...base.loops];
+  if (out !== d.out || inn !== d.inn || lap !== d.lap || JSON.stringify(loops) !== JSON.stringify(d.loops)) { d.out = out; d.inn = inn; d.lap = lap; d.loops = loops; sbDeckMoved(d); }
   sbDeckKeep(d);
 }
 
@@ -1305,16 +1429,25 @@ function sbDeckFactsHtml(d, dk, tr) {
   return `<span class="sbl-dkf tnum" title="${esc(tip)}">${esc(sbBpm(tempo.to))} · ${esc(sbPct(tempo.pct))}%</span>${tempo.far ? tag(t('setbuilder.deck.far'), 'warn') : ''}${key}`;
 }
 /** the cues and suggestions of a track as buttons: the names are readable and the keyboard reaches them */
+/** a marker's loop: its length (none, or one of SB_LOOP.bars) and how many times it plays, two compact selects */
+function sbDeckMarkLoopHtml(d, side) {
+  const l = d.loops[side === 'a' ? 0 : 1], label = t(side === 'a' ? 'setbuilder.lap.loopOut' : 'setbuilder.lap.loopIn');
+  const lens = [0, ...SB_LOOP.bars].map(n => `<option value="${n}"${(l ? l.bars : 0) === n ? ' selected' : ''}>${esc(n ? tn('setbuilder.lap.loopBars', n) : t('setbuilder.lap.loopNone'))}</option>`).join('');
+  const times = Array.from({ length: SB_LOOP.most }, (_, i) => i + 1).map(n => `<option value="${n}"${l && l.n === n ? ' selected' : ''}>${esc(t('setbuilder.lap.times', { n }))}</option>`).join('');
+  return `<span class="kc-seg sbl-mloop" role="group" aria-label="${esc(label)}"><span class="select-wrap kc-sel"><select data-sbk="mloop:${side}" aria-label="${esc(label)}" title="${esc(label)}" onchange="sbDeckMarkLoop('${side}', this.value)">${lens}</select></span>`
+    + `<span class="select-wrap kc-sel"><select data-sbk="mloopn:${side}" aria-label="${esc(t('setbuilder.lap.timesTip'))}" title="${esc(t('setbuilder.lap.timesTip'))}" onchange="sbDeckMarkLoopN('${side}', this.value)"${l ? '' : ' disabled'}>${times}</select></span></span>`;
+}
 function sbDeckMarksHtml(d, side) {
-  const m = d[side].mix, cur = side === 'a' ? d.out : d.inn;
-  const items = [...m.cues.map(c => ({ ms: c.ms, color: kcColor(c), label: (c.kind === 'hot' ? KC_HOT[c.slot] : t('setbuilder.mix.mem')) + (c.comment ? ' ' + c.comment : '') })),
+  const m = d[side].mix, cur = side === 'a' ? d.out : d.inn, loops = m.cues.filter(c => c.out > c.ms);
+  const items = [...m.cues.map(c => ({ ms: c.ms, color: kcColor(c), loop: c.out > c.ms ? loops.indexOf(c) : -1, label: (c.kind === 'hot' ? KC_HOT[c.slot] : t('setbuilder.mix.mem')) + (c.comment ? ' ' + c.comment : '') })),
     ...m.points.map(p => ({ ms: p.ms, sug: true, label: t('setbuilder.mix.' + p.kind) }))].sort((a, b) => a.ms - b.ms);
-  const here = `<button class="btn btn-sm" data-sbk="here:${side}" onclick="sbDeckSetHere('${side}')">${icon('pin')}${esc(t(side === 'a' ? 'setbuilder.trans.setOut' : 'setbuilder.trans.setIn'))}</button>`;
+  const here = `<button class="btn btn-sm" data-sbk="here:${side}" onclick="sbDeckSetHere('${side}')">${icon('pin')}${esc(t(side === 'a' ? 'setbuilder.trans.setOut' : 'setbuilder.trans.setIn'))}</button>${sbDeckMarkLoopHtml(d, side)}`;
+  const use = x => x.loop >= 0 ? `<button class="btn btn-sm btn-ghost" data-sbk="cueloop:${side}:${x.loop}" title="${esc(t(side === 'a' ? 'setbuilder.lap.useLoopOut' : 'setbuilder.lap.useLoopIn'))}" onclick="sbDeckCueLoop('${side}', ${x.loop})">${esc(t('setbuilder.lap.useLoop'))}</button>` : '';
   const notes = (m.cues.length ? '' : `<span class="faint">${esc(t('setbuilder.mix.noCues'))}</span>`)
     + (m.too_long ? `<span class="faint">${esc(t('setbuilder.mix.tooLong'))}</span>` : '');
   // the text of the exit or entry stands first in a cell of its own width, so that the chips begin in the same place on both rows
   const at = `<span class="tnum sbl-at">${d.b && cur != null ? esc(t(side === 'a' ? 'setbuilder.mix.outAt' : 'setbuilder.mix.inAt', { time: sbAt(cur) }) + sbBarText(m.grid, cur)) : ''}</span>`;
-  return `<div class="sbl-marks">${at}${here}<div class="sbl-chips">${items.map((x, i) => `<button class="btn btn-sm sbl-mark${x.sug ? ' sug' : ''}" data-sbk="mark:${side}:${i}" aria-pressed="${Math.abs(x.ms - cur) < 1}"${x.color ? ` style="border-left-color:${esc(x.color)}"` : ''} onclick="sbDeckPoint('${side}', ${Number(x.ms)})">${esc(x.label)} <span class="faint tnum">${sbAt(x.ms)}</span></button>`).join('')}${notes}</div></div>`;
+  return `<div class="sbl-marks">${at}${here}<div class="sbl-chips">${items.map((x, i) => `<button class="btn btn-sm sbl-mark${x.sug ? ' sug' : ''}" data-sbk="mark:${side}:${i}" aria-pressed="${Math.abs(x.ms - cur) < 1}"${x.color ? ` style="border-left-color:${esc(x.color)}"` : ''} onclick="sbDeckPoint('${side}', ${Number(x.ms)})">${esc(x.label)} <span class="faint tnum">${sbAt(x.ms)}</span></button>${use(x)}`).join('')}${notes}</div></div>`;
 }
 /** a track's name for a list: artist, title */
 const sbTrackName = tr => tr.artist ? tr.artist + ', ' + tr.title : tr.title;
@@ -1387,7 +1520,7 @@ function sbDeckHideBtn() {
 /** the help: what the mouse and the keys do on the waveforms, in a popover (and on Transition how the points are set) */
 function sbDeckHelp(anchor) {
   if (typeof showPopover !== 'function') return;
-  showPopover(anchor, `<p>${esc(t('setbuilder.deck.waveHint'))}</p><p>${esc(t('setbuilder.deck.jogHint'))}</p>${SB.dtab === 'trans' ? `<p>${esc(t('setbuilder.mix.hint'))}</p>` : ''}`, { cls: 'sbl-helppop' });
+  showPopover(anchor, `<p>${esc(t('setbuilder.deck.waveHint'))}</p><p>${esc(t('setbuilder.deck.jogHint'))}</p>${SB.dtab === 'trans' ? `<p>${esc(t('setbuilder.mix.hint'))}</p><p>${esc(t('setbuilder.lap.hint'))}</p>` : ''}`, { cls: 'sbl-helppop' });
 }
 /** the set tempo's group for a bar (nothing while the page has no set: it is being drawn anew) */
 const sbTempoOnBar = () => { const set = sbSet(); return set ? sbTempoHtml(set) : ''; };
@@ -1427,9 +1560,12 @@ function sbDeckTransHtml(d) {
   const from = (v, key) => `<button class="btn btn-sm${SB.from === v ? ' on' : ''}" data-sbk="dk:from:${v}" aria-pressed="${SB.from === v}" onclick="sbDeckStartFrom('${v}')">${esc(t(key))}</button>`;
   const leads = Object.entries(SB_BARS).map(([n, key]) => `<option value="${n}"${SB.lead === Number(n) ? ' selected' : ''}>${esc(t(key))}</option>`).join('');
   const loops = SB_LOOPS.map(n => `<button class="btn btn-sm sbl-loop" data-sbk="dk:loop:${n}" aria-pressed="${d.loop === n}" onclick="sbDeckLoop(${n})"${off}>${esc(t(SB_BARS[n]))}</button>`).join('');
+  // the overlap: B comes in this many bars before A's exit (the marker on A sets any whole number of bars)
+  const laps = SB_LAP.presets.map(n => `<button class="btn btn-sm tnum" data-sbk="dk:lap:${n}" aria-pressed="${d.lap === n}" aria-label="${esc(n ? tn('setbuilder.lap.preset', n) : t('setbuilder.lap.none'))}" title="${esc(n ? tn('setbuilder.lap.preset', n) : t('setbuilder.lap.none'))}" onclick="sbDeckLap(${n})"${sbDeckReady(d) ? '' : ' disabled'}>${n}</button>`).join('');
   return `<div class="sbl-transport kp-cuebar"><div class="kc-ctl">
     <div class="kc-grp"><span class="kc-gl">${esc(t('setbuilder.trans.startFrom'))}</span><span class="kc-seg">${from('lead', 'setbuilder.trans.fromLead')}${from('heads', 'setbuilder.trans.fromHead')}</span></div>
     <div class="kc-grp"><label class="kc-gl" for="sbl-lead">${esc(t('setbuilder.trans.lead'))}</label><span class="kc-seg"><div class="select-wrap kc-sel"><select id="sbl-lead" data-sbk="dk:lead" onchange="sbDeckLead(this.value)">${leads}</select></div></span></div>
+    <div class="kc-grp"><span class="kc-gl tnum" id="sbl-lap">${esc(tn('setbuilder.lap.now', d.lap))}</span><span class="kc-seg">${laps}</span></div>
     <div class="kc-grp"><span class="kc-gl">${esc(t('setbuilder.deck.loop'))}</span><span class="kc-seg">${loops}</span></div>
     <div class="kc-grp"><button class="btn btn-sm" data-sbk="dk:free" onclick="sbDeckStart('free')"${off}>${icon('play')}${esc(t('setbuilder.trans.together'))}</button></div>
   </div></div>`;
@@ -1489,6 +1625,11 @@ function sbDeckPaint() {
 }
 
 /* ---------- the waveforms ---------- */
+/** the accent colour as #rrggbb (a loop's frame and the overlap's band add their own alpha to it) */
+function sbAccent() {
+  const c = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  return /^#[0-9a-f]{6}$/i.test(c) ? c : '#ff7314';
+}
 function sbDeckDrawWave(c, d, side, view) {
   const dk = d[side], r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   if (!r.width || !dk || !dk.wave) return;
@@ -1519,7 +1660,26 @@ function sbDeckDrawWave(c, d, side, view) {
     text(zoom && cue.comment ? pad + ' ' + cue.comment : pad, Math.round(X(cue.ms)) + 2 * dpr, 11 * dpr, color);
   }
   const point = side === 'a' ? d.out : d.inn;
-  if (SB.dtab === 'trans' && d.b && point != null) {
+  if (SB.dtab === 'trans' && d.b && point != null && d.out != null && d.inn != null && d.a.mix && d.b.mix) {
+    const accent = sbAccent(), st = sbDeckStretch(d), loop = side === 'a' ? st.a : st.b;
+    // the stretch both are heard: on A from where B comes in to the exit, on B from its entry as far as it gets while A sounds
+    const band = side === 'a' ? [st.enter, st.out] : [st.inn, sbTransHeard(st, sbDeckClk(d, d.b))];
+    if (band[1] > band[0] && band[1] > from && band[0] < to) { ctx.fillStyle = accent + '24'; ctx.fillRect(Math.round(X(band[0])), 0, Math.max(1, Math.round(X(band[1]) - X(band[0]))), H); }
+    if (loop) {   // the marker's loop, framed as a cue loop, with how many times it plays
+      kpLoopBox(ctx, X(loop.from), X(loop.to) - X(loop.from), H, accent, dpr, !zoom);
+      if (zoom) text(t('setbuilder.lap.times', { n: loop.n }), Math.round(X(loop.from)) + 4 * dpr, 41 * dpr, accent);
+    }
+    if (side === 'a' && st.bars) {   // the place B comes in: a marker of its own, dragged like the others
+      line(st.enter, accent, 2);
+      if (zoom) {
+        const gw = 8 * dpr, gh = 18 * dpr, gx = Math.round(X(st.enter) + dpr - gw / 2), gy = Math.round(H / 2 - gh / 2);
+        ctx.fillStyle = accent; ctx.fillRect(gx, gy, gw, gh);
+        ctx.fillStyle = 'rgba(13,13,16,.8)';
+        ctx.fillRect(gx + Math.round(gw / 2), gy + Math.round(4 * dpr), Math.max(1, Math.round(dpr)), Math.round(gh - 8 * dpr));
+        const word = t('setbuilder.lap.mark');
+        text(word, Math.round(X(st.enter)) - Math.round(ctx.measureText(word).width) - 10 * dpr, 27 * dpr, accent);
+      }
+    }
     ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = Math.max(1, dpr); ctx.setLineDash([4 * dpr, 3 * dpr]);
     for (const p of dk.mix.points) {
       if (p.ms < from || p.ms > to) continue;
@@ -1527,7 +1687,6 @@ function sbDeckDrawWave(c, d, side, view) {
       if (zoom) text(t('setbuilder.mix.' + p.kind), Math.round(X(p.ms)) + 2 * dpr, H - 10 * dpr, 'rgba(255,255,255,.75)');
     }
     ctx.setLineDash([]);
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff7314';
     line(point, accent, 3);
     if (zoom) {   // the handle that says the marker can be dragged: a grip in the middle of the line
       const gw = 10 * dpr, gh = 24 * dpr, gx = Math.round(X(point) + 1.5 * dpr - gw / 2), gy = Math.round(H / 2 - gh / 2);

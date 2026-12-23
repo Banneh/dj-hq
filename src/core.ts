@@ -8307,26 +8307,38 @@ export async function rbWriteCues(data: any): Promise<any> {
   saveState();
   return { written: cues.length, backup: r.backup ? path.basename(r.backup) : null, undo: [ref] };
 }
-/** One memory cue on each side of a transition (Set builder): at `out_ms` of `a`, where it is left, and at `in_ms` of
- *  `b`, where it comes in, each with its `comment`. A file already holding a memory cue within 50 ms of the time keeps
- *  its cues. The cues are added to the file's own (DJ HQ's draft, else rekordbox's) and written into rekordbox as
+/** The memory cues of a transition (Set builder): at `out_ms` of `a`, where it is left, and at `in_ms` of `b`, where it
+ *  comes in, each with its `comment`; a loop cue (rekordbox's memory loop, ending at `out_loop_ms` / `in_loop_ms`) when
+ *  the marker has a loop; with an overlap also one at `enter_ms` of `a`, where `b` comes in (`enter_comment`). A cue
+ *  whose time a memory cue of the file already holds within 50 ms is left out; a file left with none to add keeps its
+ *  cues (`had`). The cues are added to the file's own (DJ HQ's draft, else rekordbox's) and written into rekordbox as
  *  `rbWriteCues` does (rekordbox closed, backed up, one Undo per file); a file not in rekordbox's collection, or with
  *  the connection off, keeps them as DJ HQ's draft (Track analysis sends it later). */
 export async function setMemoryCues(data: any): Promise<any> {
-  const sides = [{ p: trackFile({ path: data?.a }), ms: Math.round(Number(data?.out_ms)), comment: String(data?.out_comment || "") },
-    { p: trackFile({ path: data?.b }), ms: Math.round(Number(data?.in_ms)), comment: String(data?.in_comment || "") }];
-  if (sides.some((x) => !isFinite(x.ms) || x.ms < 0)) throw appError("bad_request", "a memory cue needs a time");
+  const time = (v: any) => Math.round(Number(v));
+  const loopEnd = (v: any, ms: number): number | null => {
+    if (v == null) return null;
+    const end = time(v);
+    if (!isFinite(end) || end <= ms) throw appError("bad_request", "a loop cue ends after its start");
+    return end;
+  };
+  const cue = (ms: number, comment: unknown, end: unknown) => ({ ms, comment: String(comment || ""), out: loopEnd(end, ms) });
+  const outMs = time(data?.out_ms), inMs = time(data?.in_ms), enterMs = data?.enter_ms == null ? null : time(data.enter_ms);
+  if ([outMs, inMs, ...(enterMs == null ? [] : [enterMs])].some((ms) => !isFinite(ms) || ms < 0)) throw appError("bad_request", "a memory cue needs a time");
+  const sides = [{ p: trackFile({ path: data?.a }), want: [...(enterMs == null ? [] : [cue(enterMs, data?.enter_comment, null)]), cue(outMs, data?.out_comment, data?.out_loop_ms)] },
+    { p: trackFile({ path: data?.b }), want: [cue(inMs, data?.in_comment, data?.in_loop_ms)] }];
   const out = { written: 0, drafts: 0, had: 0, undo: [] as string[] };
   for (const s of sides) {
     const info = RB_TRACK ? RB_TRACK.info(s.p) : { error: "rb_driver_missing" };
     const own = cueMap()[s.p], base: TrackCue[] = own || (!info.error && Array.isArray(info.cues) ? info.cues : []);
-    if (base.some((c) => c.kind === "memory" && Math.abs(c.ms - s.ms) <= 50)) { out.had++; continue; }
-    const cues = cleanCues([...base, { kind: "memory", ms: s.ms, comment: s.comment }]);
+    const add = s.want.filter((w) => !base.some((c) => c.kind === "memory" && Math.abs(c.ms - w.ms) <= 50));
+    if (!add.length) { out.had++; continue; }
+    const cues = cleanCues([...base, ...add.map((w) => ({ kind: "memory", ms: w.ms, comment: w.comment, out: w.out }))]);
     if (!info.error && info.in_rb) {
       let r: any;
       try { r = await rbWriteCues({ path: s.p, cues }); }
       catch (e) { if (!out.undo.length) throw e; return { ...out, failed: (e as any)?.code || String((e as any)?.message || e) }; }   // the first one written keeps its Undo
-      out.written++;
+      out.written += add.length;   // the cues written, as the toast counts them
       if (r.undo) out.undo.push(...r.undo);
     } else {
       cueMap()[s.p] = cues;

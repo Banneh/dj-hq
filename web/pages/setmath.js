@@ -120,11 +120,20 @@ function sbSeam(t, from, to, range) {
   const v = sbClamp(t.e + SB_SEAM.pull * (sbPctl(win, .8) - sbPctl(heard, .9)), 1, 10);
   return range ? sbClamp(1 + 9 * (v - range.lo) / (range.hi - range.lo), 1, 10) : v;
 }
-/** where the mix from `a` into `b` is heard: the pair's saved transition ({out, inn, win} ms), else a's outro, the last
+/** where the mix from `a` into `b` is heard: the pair's saved transition ({out, inn, wa, wb} ms; its overlap and loops
+ *  count, sbTransSpan), else a's outro, the last
  *  SB_SEAM.bars before its last heard part, against b's intro, the first bars from its first heard part */
 function sbSeamPoints(a, b, ctx) {
   const tr = ctx && ctx.trans ? ctx.trans(a.path, b.path) : null;
-  if (tr) return { out: tr.out_ms, inn: tr.in_ms, wa: SB_SEAM.win, wb: SB_SEAM.win };
+  if (tr) {
+    // with an overlap or A's loop the stretch heard together: A from where B comes in to the end of its loop, B from its
+    // entry as far as it gets in the same time (at the set tempo); a plain cut keeps the fixed window either side
+    const bpm = ctx.setBpm > 0 ? ctx.setBpm : a.bpm, deck = t => ({ grid: null, tempo: sbDeckTempo(t.bpm, bpm) });
+    const s = sbTransSpan(tr, deck(a), deck(b), bpm);
+    if (!(s.end > 0)) return { out: tr.out_ms, inn: tr.in_ms, wa: SB_SEAM.win, wb: SB_SEAM.win };
+    const outA = s.a ? s.a.to : s.out;
+    return { out: outA, inn: tr.in_ms, wa: outA - s.enter, wb: sbTransHeard(s, deck(b)) - tr.in_ms };
+  }
   const pa = a.parts, pb = b.parts;
   if (!pa || !pb || !pa.e || !pb.e) return null;
   const bars = (t, p) => SB_SEAM.bars * 4 * 60000 / (t.bpm > 0 ? t.bpm : 128) + p.step / 2;
@@ -433,6 +442,70 @@ function sbLoopSpan(grid, tempo, ms, bars, setBpm) {
   if (sbBeatMs(grid.beats, pos) < -.5) pos += 4;
   return { from: Math.max(0, sbBeatMs(grid.beats, pos)), len };
 }
+// ---------------- a transition as a stretch ----------------
+
+/** a bar of the clock when neither a grid nor a set tempo says how long it is, ms (16 bars are 30 s) */
+const SB_BAR_MS = 1875;
+/** a transition's overlap, whole bars of A before its exit at which B comes in: the most, the buttons on offer and the
+ *  one a new transition starts with (a saved one without it reads as 0) */
+const SB_LAP = { max: 64, presets: [0, 4, 8, 16, 32, 64], def: 16 };
+/** a loop at a marker: the lengths on offer (bars of the set), the most times it plays, and how many a new one plays */
+const SB_LOOP = { bars: [1, 2, 4, 8, 16], most: 8, n: 2 };
+/** a loop as it is kept, {bars, n}, or null when `v` is none or not one */
+function sbLoopOf(v) {
+  return v && SB_LOOP.bars.includes(v.bars) && Number.isInteger(v.n) && v.n >= 1 && v.n <= SB_LOOP.most ? { bars: v.bars, n: v.n } : null;
+}
+/** the overlap and loops of a saved transition (or a deck's draft with the same fields): an older record reads as
+ *  no overlap and no loops */
+function sbTransOf(tr) {
+  const lap = Number(tr && tr.lap);
+  return { lap: Number.isInteger(lap) && lap > 0 ? Math.min(SB_LAP.max, lap) : 0, loopA: sbLoopOf(tr && tr.loop_a), loopB: sbLoopOf(tr && tr.loop_b) };
+}
+/** how long `to` comes after `from` on the clock, ms: the inverse of sbSrcAt */
+function sbClockBetween(grid, tempo, from, to) {
+  if (!tempo) return to - from;
+  if (!sbHasGrid(grid)) return (to - from) / tempo.rate;
+  return (sbBeatPos(grid.beats, to) - sbBeatPos(grid.beats, from)) * 60000 / tempo.to;
+}
+/** a transition `tr` ({out_ms, in_ms, lap, loop_a, loop_b}) as a stretch of the shared clock, its ms counted from the
+ *  moment B comes in. `A` and `B` are the decks, {grid, tempo} (sbDeckTempo; null plays a track as it is); `bpm` the
+ *  set tempo: a bar of the clock is 4 of its beats (without one SB_BAR_MS). Answers `bar` (ms of the clock), `bars`
+ *  and `lap` (the overlap in bars and ms), `enter` (the place on A where B comes in: `lap` before A's exit by A's own
+ *  beats), `out` and `inn`, each deck's loop `a` / `b` ({from, to: ms of its track; len: ms of the clock of one pass;
+ *  n; at: ms of the clock where it starts}, or null), `end` (where A stops: its exit and all its loop's passes),
+ *  `hold` (how much later B's loop makes the rest of B) and `closes` (whether A stops at `end`: with an overlap or a
+ *  loop on A; a plain cut leaves A playing on as before) */
+function sbTransSpan(tr, A, B, bpm) {
+  const bar = bpm > 0 ? 240000 / bpm : SB_BAR_MS, t = sbTransOf(tr), lap = t.lap * bar;
+  const loop = (deck, from, l, at) => l ? { from, to: sbSrcAt(deck.grid, deck.tempo, from, l.bars * bar), len: l.bars * bar, n: l.n, at } : null;
+  const a = loop(A, tr.out_ms, t.loopA, lap), b = loop(B, tr.in_ms, t.loopB, 0);
+  return { bar, bars: t.lap, lap, enter: sbSrcAt(A.grid, A.tempo, tr.out_ms, -lap), out: tr.out_ms, inn: tr.in_ms, a, b,
+    end: lap + (a ? a.n * a.len : 0), hold: b ? (b.n - 1) * b.len : 0, closes: t.lap > 0 || !!a };
+}
+/** a loop seen `v` ms of the clock after its start (before it, negative): `u`, how far past its start the deck plays
+ *  (the passes it went round taken off), and `left`, what is left of it: {at (ms of the clock until it starts; inside it
+ *  negative, more than one pass back never), n (the passes from the one it is in)}, null once it is over or with no loop */
+function sbLoopLeft(l, v) {
+  if (!l || v < 0) return { u: v, left: l ? { at: -v, n: l.n } : null };
+  const p = Math.min(l.n - 1, Math.floor(v / l.len)), u = v - p * l.len;
+  return { u, left: u < l.len ? { at: -u, n: l.n - p } : null };
+}
+/** where deck `k` (0 A, 1 B) of a stretch is `v` ms of the clock after its marker (A's exit, B's entry), through its loop */
+function sbTransPos(s, k, deck, v) {
+  return sbSrcAt(deck.grid, deck.tempo, k ? s.inn : s.out, sbLoopLeft(k ? s.b : s.a, v).u);
+}
+/** the furthest place of B's track heard while A still sounds (a loop gone round once has been heard whole) */
+function sbTransHeard(s, B) {
+  const at = sbTransPos(s, 1, B, s.end);
+  return s.b && s.end >= s.b.len ? Math.max(at, s.b.to) : at;
+}
+/** a transition at each track's own speed, for the set's length: the place on A where B comes in (`enter`, ms of A) and
+ *  how much later B's loop makes the rest of B (`hold`, ms of B); `bpmA`, `bpmB` the tracks' own BPM */
+function sbTransOwn(tr, bpmA, bpmB) {
+  const bar = bpm => bpm > 0 ? 240000 / bpm : SB_BAR_MS, t = sbTransOf(tr);
+  return { enter: tr.out_ms - t.lap * bar(bpmA), hold: t.loopB ? (t.loopB.n - 1) * t.loopB.bars * bar(bpmB) : 0 };
+}
+
 /** the levels of A and B with the crossfader at `x` (0 left to 1 right): both full in the middle */
 function sbXfade(x) {
   return [Math.max(0, Math.min(1, 2 * (1 - x))), Math.max(0, Math.min(1, 2 * x))];
