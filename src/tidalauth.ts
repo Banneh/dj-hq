@@ -301,7 +301,11 @@ export function tidalAuth(d: TidalAuthDeps): TidalAuth {
       login = next; ended = false; unreadable = false; backoff = null;
       try { kept = d.store.save(next) !== false; } catch { kept = false; }
       return shown(stateOf());
-    } finally { try { d.closeLogin(); } catch {} }
+    } finally {
+      // the window of the newest attempt only: a cancelled attempt's late answer must not close the window of a newer Connect
+      // (Cancel and Disconnect closed this attempt's own window already)
+      if (me === runs) { try { d.closeLogin(); } catch {} }
+    }
   }
   function connect(): Promise<TidalStatus> {
     load();

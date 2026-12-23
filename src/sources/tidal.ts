@@ -232,9 +232,11 @@ async function walk(first: string, ctx: Ctx, visit: (doc: any, n: number) => voi
     n++;
     if (!Array.isArray(doc.data) || !doc.data.every((x: any) => isObj(x) && typeof x.id === "string" && typeof x.type === "string")) throw unreadable(`page ${n}`);
     visit(doc, n);
-    // the pagination of a page is part of the proof: no `links`, a `next` that is no text, or a page that names a next cursor but
+    // the pagination of a page is part of the proof: no `links` or `links.self`, a `next` that is no text, or a page that names a next cursor but
     // has no `next` is a bad document, never "the end of the list"
+    // `links.self` is required by TIDAL's schema: a page without it (an empty pagination object included) is no proof of an end
     if (!isObj(doc.links)) throw unreadable(`page ${n} has no links`);
+    if (typeof doc.links.self !== "string" || !doc.links.self) throw unreadable(`page ${n} has no links.self`);
     if (doc.links.next != null && typeof doc.links.next !== "string") throw unreadable(`page ${n} has a malformed next`);
     if (doc.links.meta != null && !isObj(doc.links.meta)) throw unreadable(`page ${n} has malformed links meta`);
     if (doc.links.next == null) {

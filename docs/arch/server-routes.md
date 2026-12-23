@@ -62,7 +62,7 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   playlist is `route(() => core.refresh())` as before. A merge into a playlist that was removed, relinked or replaced meanwhile writes nothing.
 - **`/api/library` `add` and `set_url`** of a source with a split read (TIDAL: `core.libraryAhead(data)`) are the same: `list` runs through
   `direct`, outside the file queue, and only `core.libraryOp(data, listed)` is enqueued, where the check and the saving happen (a read
-  that failed adds or changes nothing; a playlist DJ HQ already has is opened without any read).
+  that failed or was rejected by the merge adds or changes nothing; a link `libraryAhead` refuses (a TIDAL album) is answered as the error it is; a playlist DJ HQ already has is opened without any read).
 - **`/api/tidal/{status,connect,cancel,disconnect,lists}`** (all `direct`, POST; `ServerOpts.tidal`, `/api/app` has `tidal` true only
   where the desktop app built the login): `status` is `{available, state, name?, kept}` (`state`: `none`, `connecting`, `connected`,
   `expired`, `unreadable`), `connect` waits for the sign-in window and answers the status, `cancel` ends the sign-in wherever it is (the window, or TIDAL's answers after it: they are dropped and nothing is saved), `disconnect`
