@@ -249,6 +249,35 @@ test("a login that is replaced while its token is being traded is dropped", asyn
   assert.strictEqual(r.auth.account(), null);
 });
 
+test("Cancel ends an attempt that is waiting for TIDAL's token or the account: nothing is saved, the status is not connecting, a new Connect works", async () => {
+  for (const [label, which] of [["the token", "/oauth2/token"], ["the account", "/users/me"]]) {
+    let release; const hold = new Promise((res) => { release = res; });
+    const r = rig({ window: goodWindow, tidal: async (url) => {
+      if (url.includes("/oauth2/token")) { if (which === "/oauth2/token") await hold; return tokenAnswer(); }
+      if (which === "/users/me") await hold;
+      return meAnswer();
+    } });
+    const c = r.auth.connect();
+    for (let i = 0; i < 50 && !r.log.some((x) => x.url.includes(which)); i++) await new Promise((res) => setTimeout(res, 5));
+    assert.ok(r.log.some((x) => x.url.includes(which)), label + ": the request is out");
+    assert.strictEqual(r.auth.status().state, "connecting");
+    r.auth.cancel();
+    assert.strictEqual(r.auth.status().state, "none", label + ": no longer connecting at once");
+    release();
+    assert.strictEqual((await c).state, "none", label);
+    assert.strictEqual(r.saved.length, 0, label + ": nothing saved");
+    assert.strictEqual(r.auth.account(), null, label);
+    // a new Connect after it is a new attempt that works
+    const again = await r.auth.connect();
+    assert.strictEqual(again.state, "connected", label + ": connect again");
+    assert.strictEqual(r.saved.length, 1);
+  }
+  // Cancel with nothing to cancel, or after the login: it leaves a login alone
+  const r = rig({ stored: goodLogin() });
+  r.auth.cancel();
+  assert.strictEqual(r.auth.status().state, "connected");
+});
+
 // ---------------- the token ----------------
 
 test("a token that is good is handed out with no request; no login is td_sign_in", async () => {
@@ -866,6 +895,13 @@ const BREAKS = [
   ["`data` of page 2 has an item with no id", (s, w, m) => { m.pages[1].doc.data[0] = { type: "tracks" }; }, "td_unreadable"],
   ["`next` repeats a cursor", (s, w, m) => { m.pages[2].doc.links.next = m.pages[1].doc.links.next; }, "td_unreadable"],
   ["`next` has no cursor", (s, w, m) => { m.pages[1].doc.links.next = `/playlists/${m.id}/relationships/items`; }, "td_unreadable"],
+  // the pagination is part of the proof (a count that TIDAL may leave out must not be what saves a short list)
+  ["`links` is missing on page 2 and TIDAL states no count", (s, w, m) => { delete m.record.data.attributes.numberOfItems; delete m.pages[1].doc.links; }, "td_unreadable"],
+  ["`links` of page 2 is a list and TIDAL states no count", (s, w, m) => { delete m.record.data.attributes.numberOfItems; m.pages[1].doc.links = []; }, "td_unreadable"],
+  ["`links` of page 1 is a text and TIDAL states no count", (s, w, m) => { delete m.record.data.attributes.numberOfItems; m.pages[0].doc.links = "next"; }, "td_unreadable"],
+  ["`next` of page 2 is no text and TIDAL states no count", (s, w, m) => { delete m.record.data.attributes.numberOfItems; m.pages[1].doc.links.next = 7; }, "td_unreadable"],
+  ["page 2 names a next cursor in `links.meta` but has no `next`", (s, w, m) => { delete m.record.data.attributes.numberOfItems; delete m.pages[1].doc.links.next; m.pages[1].doc.links.meta = { nextCursor: "c3" }; }, "td_unreadable"],
+  ["`links.meta` of page 2 is a text", (s, w, m) => { m.pages[1].doc.links.meta = "x"; }, "td_unreadable"],
   ["45 of 50 are listed", (s, w, m) => { m.pages[2].doc.data.splice(5); m.pages[2].doc.included = m.pages[2].doc.included.slice(0, 10); delete m.pages[2].doc.links.next; }, "td_incomplete"],
   ["the playlist changes during both tries", (s, w, m) => { let i = 0; m.record = () => ({ data: { ...m.rec0.data, attributes: { ...m.rec0.data.attributes, lastModifiedAt: "2026-04-0" + (i++ % 9 + 1) } } }); }, "td_changing"],
   ["an `itemId` is on two pages", (s, w, m) => { m.pages[2].doc.data[0].meta.itemId = m.pages[0].doc.data[0].meta.itemId; }, "td_changing"],
@@ -1171,8 +1207,8 @@ test("/api/tidal/* answer the login and the picker's lists; a long TIDAL read do
   });
   const get = (url) => new Promise((resolve, reject) => http.get({ host: "127.0.0.1", port, path: url }, (res) => { const c = []; res.on("data", (x) => c.push(x)); res.on("end", () => resolve(JSON.parse(Buffer.concat(c).toString("utf8")))); }).on("error", reject));
   const clock = fakeClock();
-  const m = synth(id, 40), m2 = synth(own2, 3);
-  const srv = tidalServer(clock, { [id]: m, [own2]: m2 }, { record: { data: fx("lists-basic").collection.data }, pages: [] });
+  const m = synth(id, 40), m2 = synth(own2, 3), m3 = synth("sv3", 40), m4 = synth("sv4", 40), m5 = synth("sv5", 40);
+  const srv = tidalServer(clock, { [id]: m, [own2]: m2, sv3: m3, sv4: m4, sv5: m5 }, { record: { data: fx("lists-basic").collection.data }, pages: [] });
   td.setClock(clock); td.setFetch(srv.fetch);
   try {
     assert.strictEqual((await get("/api/app")).tidal, true);
@@ -1214,6 +1250,40 @@ test("/api/tidal/* answer the login and the picker's lists; a long TIDAL read do
     srv.hooks.length = 0; srv.hooks.push((rec) => rec.cursor === "c2" ? json(404, {}) : undefined);
     const bad = await post("/api/refresh");
     assert.deepStrictEqual([bad.status, bad.body.code], [500, "td_not_found"]);
+
+    // Add and Change link read TIDAL outside the queue too: a long read leaves the file actions free, the saving comes last
+    const holdAt = (pl) => {
+      let held, release; const came = new Promise((res) => { held = res; }), gate = new Promise((res) => { release = res; });
+      srv.hooks.length = 0;
+      srv.hooks.push(async (rec) => { if (rec.cursor === "c2" && rec.rel.includes(pl)) { held(); await gate; } });
+      return { came, release };
+    };
+    const h1 = holdAt("sv3");
+    const add = post("/api/library", { op: "add", url: link("sv3") });
+    await withTimeoutMs(h1.came, 5000, "Add reached page 2");
+    const rescan2 = await withTimeoutMs(post("/api/rescan"), 5000, "a file action while Add waits");
+    assert.strictEqual(rescan2.status, 200, "the queue is not held by Add");
+    h1.release();
+    const added = await add;
+    assert.strictEqual(added.status, 200);
+    assert.ok(added.at >= rescan2.at, "the file action finished before Add did");
+    assert.strictEqual(added.body.tracks.length, 40);
+    const h2 = holdAt("sv4");
+    const relink = post("/api/library", { op: "set_url", url: link("sv4"), confirm: true });
+    await withTimeoutMs(h2.came, 5000, "Change link reached page 2");
+    const rescan3 = await withTimeoutMs(post("/api/rescan"), 5000, "a file action while Change link waits");
+    assert.strictEqual(rescan3.status, 200, "the queue is not held by Change link");
+    h2.release();
+    const relinked = await relink;
+    assert.strictEqual(relinked.status, 200);
+    assert.ok(relinked.at >= rescan3.at, "the file action finished before Change link did");
+    assert.strictEqual(relinked.body.tracks[0].id, "tidal:ssv4-001");
+    // an error of the slow half is the answer, and nothing was changed or added
+    srv.hooks.length = 0; srv.hooks.push((rec) => rec.cursor === "c2" ? json(404, {}) : undefined);
+    const libsBefore = core.STATE.libraries.length;
+    const badAdd = await post("/api/library", { op: "add", url: link("sv5") });
+    assert.deepStrictEqual([badAdd.status, badAdd.body.code], [500, "td_not_found"]);
+    assert.strictEqual(core.STATE.libraries.length, libsBefore);
   } finally {
     await new Promise((res) => server.close(res)); unwire();
     core.shutdown();

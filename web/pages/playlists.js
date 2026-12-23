@@ -31,7 +31,7 @@ function plmToggle(id) {
 }
 async function plmOpen(id) { if (await selectLibrary(id)) go('all'); }
 function plmSc(id) { const l = plmLib(id); if (l) scOpen(l.url); }
-function plmCopy(id) { const l = plmLib(id); if (l) copyText(extSource(l) ? extLink(l.url) : l.url, t('common.linkCopied')); }
+function plmCopy(id) { const l = plmLib(id); if (l) copyText(l.url, t('common.linkCopied')); }
 
 /** what an open card says about its playlist; info: its record of the read, null while there is none */
 function plmDetails(l, info, likes) {

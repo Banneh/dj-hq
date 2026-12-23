@@ -74,7 +74,8 @@ function extSource(x) {
   const id = String(v == null ? '' : v).split(':')[0];
   return Object.prototype.hasOwnProperty.call(EXT_SOURCES, id) ? EXT_SOURCES[id] : null;
 }
-/** a library's address as the service shows it: without the part after `#` (DJ HQ's own mark for a TIDAL collection) */
+/** a library's address for the browser: without the part after `#` (DJ HQ's own mark of a TIDAL collection's account). What is
+ *  copied is the whole link: DJ HQ reads that part when the link is pasted back */
 const extLink = url => String(url || '').split('#')[0];
 /** the text key of a source's own wording: `base` for SoundCloud, `base` + the source's suffix otherwise */
 const extKey = (src, base) => base + (src ? src.sfx : '');
@@ -1955,7 +1956,7 @@ function libraryMenu(anchor) {
     ...(scopeAll() ? [] : [{ label: t('app.lib.all'), icon: 'folder', onclick: () => selectLibrary('_all') }, '-']),
     ...(scopeAll() ? [] : extSource(libSource())
       ? [{ label: t(extSource(libSource()).open), icon: 'external', disabled: !DATA.playlist_url, onclick: () => window.open(extLink(DATA.playlist_url), '_blank', 'noopener') },
-         { label: t(extSource(libSource()).copy), icon: 'copy', disabled: !DATA.playlist_url, onclick: () => copyText(extLink(DATA.playlist_url), t('common.linkCopied')) }]
+         { label: t(extSource(libSource()).copy), icon: 'copy', disabled: !DATA.playlist_url, onclick: () => copyText(DATA.playlist_url, t('common.linkCopied')) }]
       : [{ label: t('common.openPlaylistSc'), icon: typeof scInApp === 'function' && scInApp() ? 'cloud' : 'external', disabled: !DATA.playlist_url, onclick: () => scOpen(DATA.playlist_url) }]),
     ...(scOn() ? [{ label: t('app.libMenu.discover'), icon: 'cloud', onclick: () => go('discover') }] : []),
     { label: t('app.libMenu.rescan'), icon: 'folder', onclick: rescanFolder },

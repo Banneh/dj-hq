@@ -19,7 +19,7 @@ import * as store from "./store";
 import * as notices from "./notices";
 import { newUid, isUid } from "./uid";
 import { sourceOf, recogniseOther, otherLinkSource } from "./sources";
-import type { SourceId, Listed } from "./sources";
+import type { SourceId, Listed, PlaylistSource, PlaylistRead as SourceRead } from "./sources";
 import { ytTitle } from "./sources/youtube";
 import { TrackId, isTrackId, idIn, idOut, sourceOfId, scNumber, stateIn, syncsLibrary } from "./trackid";
 import type { ScToken } from "./sctoken";
@@ -1233,9 +1233,9 @@ async function fetchLikeIds(userId: number): Promise<{ ids: TrackId[]; complete:
 /** Fetch the library's playlist (or likes) into its snapshot. A track that vanished from SoundCloud keeps
  *  its row, marked `gone` (lostRows). `unreadable`: how many other tracks SoundCloud would not hand out
  *  (blocked, or private and not shared with the link); `gone`: how many vanished since the last read. */
-export async function fetchPlaylist(lib: Library): Promise<{ unreadable: number; gone: number }> {
+export async function fetchPlaylist(lib: Library, listed?: Listed): Promise<{ unreadable: number; gone: number }> {
   if (!lib.url) throw linkMissing();
-  if (lib.source && lib.source !== "soundcloud") return fetchOther(lib);
+  if (lib.source && lib.source !== "soundcloud") return fetchOther(lib, listed);
   await healLibUrl(lib).catch(() => {});   // the read below follows a short link on its own
   const r = await readPlaylist(lib.url, lib.playlist);
   const prev = lib.playlist;
@@ -1256,10 +1256,10 @@ export async function fetchPlaylist(lib: Library): Promise<{ unreadable: number;
 
 /** A refresh of a playlist of another source than SoundCloud: read, and the snapshot replaced. Such a playlist has no
  *  rows that vanish (the source keeps what it can't read itself) and no secret links. */
-async function fetchOther(lib: Library): Promise<{ unreadable: number; gone: number }> {
+async function fetchOther(lib: Library, listed?: Listed): Promise<{ unreadable: number; gone: number }> {
   const src = sourceOf(lib);
   if (!src) throw appError("bad_request", "this playlist can't be read by this version of DJ HQ");   // a source a newer DJ HQ knows
-  const r = await src.read(lib.url, lib.playlist);
+  const r = await readOf(src, lib.url, lib.playlist, listed);
   if (JSON.stringify(r.playlist) !== JSON.stringify(lib.playlist)) lib.snap_at = Date.now();
   lib.playlist = r.playlist;
   saveState();
@@ -6664,7 +6664,33 @@ const SC_LINK = /^(https?:\/\/)?([a-z0-9-]+\.)?soundcloud\.com\//i;
  *  remove refuses the last playlist (`last_library`); only the first-run wizard's `setup: true` takes out the
  *  only one, and only when it was never read (`playlist` null): `libraries` is then `[]` and the whole
  *  collection (`ALL_ID`) opens. Sync never spreads that removal (`reconcileDoc` in `src/syncdocs.ts`). */
-export async function libraryOp(data: any): Promise<any> {
+/** The read of `src` for `url`: its quick half over `listed` when the slow half was done ahead (`libraryAhead`, for this very
+ *  link and source), else the whole read. */
+async function readOf(src: PlaylistSource, url: string, prev: Playlist | null, listed?: Listed): Promise<SourceRead> {
+  if (listed && src.merge && listed.source === src.id && listed.url === url) return src.merge(listed, prev);
+  return src.read(url, prev);
+}
+
+/** What POST /api/library {op: "add" | "set_url"} asks a source before it takes its turn in the file queue (`libraryOp`'s second
+ *  argument): for a link of a source whose read is in two halves, the slow half (it asks the service, minutes for a long
+ *  playlist); null when nothing is to be read ahead (SoundCloud, YouTube, a playlist DJ HQ has already, a link of another
+ *  service than the library's: `libraryOp` itself says why those are refused). */
+export function libraryAhead(data: any): (() => Promise<Listed>) | null {
+  const op = data?.op;
+  if (op !== "add" && op !== "set_url") return null;
+  const other = recogniseOther(String(data.url || ""));
+  const src = other?.source;
+  if (!other || !src?.list || !src.merge) return null;
+  if (op === "add") {
+    if (STATE.libraries.some((l) => l.playlist && libraryKey(l) === other.key)) return null;   // here already: opened as it is
+  } else {
+    const lib = data.id ? STATE.libraries.find((l) => l.id === data.id) : activeLib();
+    if (!lib || (lib.source || "soundcloud") !== src.id) return null;
+  }
+  return () => src.list!(other.url);
+}
+
+export async function libraryOp(data: any, listed?: Listed): Promise<any> {
   const op = data.op;
   const libs = STATE.libraries;
   const target = (): Library => {
@@ -6700,7 +6726,7 @@ export async function libraryOp(data: any): Promise<any> {
       // the first-run wizard: the new playlist is read before it joins the state, so a failed read adds nothing
       // (nothing to remove, nothing for sync to publish); the error carries no `library`
       lib = { ...newLibIds(STATE, key), uid: newUid(), dir: "", url, playlist: null, ...source };
-      const { unreadable } = await fetchPlaylist(lib);
+      const { unreadable } = await fetchPlaylist(lib, listed);
       libs.push(lib);
       STATE.active = lib.id;
       saveState();
@@ -6714,7 +6740,7 @@ export async function libraryOp(data: any): Promise<any> {
     } else if (scSecret(url) || !scSecret(lib.url)) lib.url = url;   // its first read failed: read it now
     STATE.active = lib.id;
     // throws on a bad URL / no internet; the library stays for a retry and the answer names it
-    const { unreadable } = await fetchPlaylist(lib).catch((e: any) => { e.body = { ...e.body, library: lib!.id }; throw e; });
+    const { unreadable } = await fetchPlaylist(lib, listed).catch((e: any) => { e.body = { ...e.body, library: lib!.id }; throw e; });
     const view = await buildView();
     view.fetch_report = { unreadable };
     return view;
@@ -6749,7 +6775,7 @@ export async function libraryOp(data: any): Promise<any> {
     const key = playlistKey(url);
     if (key && key !== libraryKey(lib) && libs.some((l) => l !== lib && libraryKey(l) === key))
       throw appError("playlist_known", "this playlist is already in DJ HQ");
-    const r = await src.read(url, lib.playlist);
+    const r = await readOf(src, url, lib.playlist, listed);
     const was = lib.playlist?.tracks || [];
     const before = new Set(was.filter((t) => t.gone === undefined).map((t) => t.id));
     const same = r.playlist.tracks.filter((t) => before.has(t.id)).length;

@@ -60,9 +60,12 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **`/api/refresh`**: a source with a split read (TIDAL: `core.refreshAhead()`) runs `list` through `direct`, outside the
   file queue, and only `core.refresh({id, url, listed})` is enqueued, so a slow read of TIDAL holds no file action; any other
   playlist is `route(() => core.refresh())` as before. A merge into a playlist that was removed, relinked or replaced meanwhile writes nothing.
+- **`/api/library` `add` and `set_url`** of a source with a split read (TIDAL: `core.libraryAhead(data)`) are the same: `list` runs through
+  `direct`, outside the file queue, and only `core.libraryOp(data, listed)` is enqueued, where the check and the saving happen (a read
+  that failed adds or changes nothing; a playlist DJ HQ already has is opened without any read).
 - **`/api/tidal/{status,connect,cancel,disconnect,lists}`** (all `direct`, POST; `ServerOpts.tidal`, `/api/app` has `tidal` true only
   where the desktop app built the login): `status` is `{available, state, name?, kept}` (`state`: `none`, `connecting`, `connected`,
-  `expired`, `unreadable`), `connect` waits for the sign-in window and answers the status, `cancel` closes that window, `disconnect`
+  `expired`, `unreadable`), `connect` waits for the sign-in window and answers the status, `cancel` ends the sign-in wherever it is (the window, or TIDAL's answers after it: they are dropped and nothing is saved), `disconnect`
   removes the login, `lists` is the picker's `{collection: {url, count, known}, playlists: [{url, name, count, own, known}]}` (`known`: already
   in DJ HQ). Headless answers `{available: false}` to every one. No token, code or login answer is ever in a body.
 - **`/api/sc/<action>`** goes to `scRoute` (the Discover view); add, remove, like and likes queue themselves.

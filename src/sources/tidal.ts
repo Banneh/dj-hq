@@ -232,7 +232,16 @@ async function walk(first: string, ctx: Ctx, visit: (doc: any, n: number) => voi
     n++;
     if (!Array.isArray(doc.data) || !doc.data.every((x: any) => isObj(x) && typeof x.id === "string" && typeof x.type === "string")) throw unreadable(`page ${n}`);
     visit(doc, n);
-    if (!isObj(doc.links) || doc.links.next == null) return { pages: n, capped: n >= MAX_PAGES };
+    // the pagination of a page is part of the proof: no `links`, a `next` that is no text, or a page that names a next cursor but
+    // has no `next` is a bad document, never "the end of the list"
+    if (!isObj(doc.links)) throw unreadable(`page ${n} has no links`);
+    if (doc.links.next != null && typeof doc.links.next !== "string") throw unreadable(`page ${n} has a malformed next`);
+    if (doc.links.meta != null && !isObj(doc.links.meta)) throw unreadable(`page ${n} has malformed links meta`);
+    if (doc.links.next == null) {
+      const nc = doc.links.meta?.nextCursor;
+      if (nc != null && (typeof nc !== "string" || nc !== "")) throw unreadable(`page ${n} names a next cursor but has no next`);
+      return { pages: n, capped: n >= MAX_PAGES };
+    }
     const c = cursorOf(doc.links);
     if (cursors.has(c)) throw unreadable("a cursor twice");
     cursors.add(c);
