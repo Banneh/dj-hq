@@ -4146,7 +4146,7 @@ test("page A12: the hints' energy filter lets through Higher, Same or Lower agai
     assert.strictEqual(p.by("hen:" + v).attrs["aria-pressed"], "true");
   }
   await act(p, "sbChoose(" + JSON.stringify(p.s1) + ")");
-  assert.strictEqual(p.run("SB.hintEn"), "down", "the filter stays from slot to slot");
+  assert.strictEqual(p.run("SB.hintEn"), "all", "another slot starts from Every");
   await act(p, "sbChoose(" + JSON.stringify(p.s2) + ")");
   await act(p, "sbHintEn('all')");
   assert.strictEqual(h().ranked.length, h().counts.all);

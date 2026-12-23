@@ -23,7 +23,7 @@ const SB = {
   tempoSent: new Map(),   // set id -> { bpm }: the last tempo_set sent for it, until its answer is back (sbTempoNow)
   slot: '',            // the chosen slot
   lim: null,           // how many rows the Bank and Add tracks lists draw, past SB_ROWS (sbLim): { bank, add }
-  hintEn: 'all',       // the hints' energy filter: 'all' | 'up' | 'same' | 'down' (sbHintEnergy), kept from slot to slot
+  hintEn: 'all',       // the hints' energy filter: 'all' | 'up' | 'same' | 'down' (sbHintEnergy), back to 'all' when another slot is chosen (sbChoose)
   enProg: null,        // how far the energy of the chosen set is measured: {done, total} (sbEnergyProg); null when it is done
   hintKey: null,       // the hints' key filter: 'fit' | 'joker' | 'all' (sbHintKey); null: the preference setBuilderHintKey
   hintSel: '',         // the hint for it heard last (Listen together, the keys sb.hintPrev / sb.hintNext); marked in the list
@@ -633,7 +633,8 @@ function sbSlotFits(set, i, scale) {
   const s = set.slots[i], b = sbNeighbour(set, i, -1), a = sbNeighbour(set, i, 1);
   const prev = b ? sbTrack(b, scale) : null, next = a ? sbTrack(a, scale) : null;
   if (!prev && !next) return null;
-  const ctx = sbAlgoCtx(set, i, scale), by = {};
+  // the hints' energy filter only narrows the hint list: the tracks in the slot are judged by the plan or the guess
+  const ctx = { ...sbAlgoCtx(set, i, scale), want: null }, by = {};
   for (const p of [s.main, ...s.alts].filter(Boolean)) {
     const tr = sbTrack(p, scale);
     if (!tr.noAn && tr.key) { const r = sbScoreBy(tr, prev, next, ctx); if (r.score != null) by[p] = r; }
@@ -718,7 +719,8 @@ function sbSlotClick(e, id) {
 /** another slot: the pair picked by hand goes, and playback stops; only Listen together starts sound. The slot is
  *  brought into view in the list (whichever way it was chosen: a click, a hint, the deck's picker) */
 function sbChoose(id) {
-  if (id !== SB.slot) { SB.cand = null; SB.hintSel = ''; sbDeckPause(); }
+  // the energy filter belongs to one slot's hints: another slot starts from Every
+  if (id !== SB.slot) { SB.cand = null; SB.hintSel = ''; SB.hintEn = 'all'; sbDeckPause(); }
   SB.slot = id;
   sbPaint(['set', 'hints']);
   sbDeckSelect();
@@ -866,7 +868,7 @@ function sbWhyHtml(fit, after) {
     out.push(tag(t('setbuilder.algo.mixTag', { diff: sbSigned(d) }), Math.abs(d) <= 1.5 ? 'ok' : Math.abs(d) >= 3 ? 'warn' : '', '',
       t(Math.abs(d) < .5 ? 'setbuilder.explain.mixSame' : d > 0 ? 'setbuilder.explain.mixUp' : 'setbuilder.explain.mixDown', { n: n(d) })));
   }
-  if (fit.aim) out.push(tag(t('setbuilder.algo.aimTag', { aim: I18N.num(fit.aim.aim) }), fit.aim.light, '',
+  if (fit.aim) out.push(tag(t({ plan: 'setbuilder.algo.aimTag_plan', filter: 'setbuilder.algo.aimTag_filter', guess: 'setbuilder.algo.aimTag_guess' }[fit.aim.from], { aim: I18N.num(fit.aim.aim) }), fit.aim.light, '',
     t({ plan: 'setbuilder.explain.aimPlan', filter: 'setbuilder.explain.aimFilter', guess: 'setbuilder.explain.aimGuess' }[fit.aim.from], { aim: I18N.num(fit.aim.aim) })));
   return out.join('');
 }
