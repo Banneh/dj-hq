@@ -328,6 +328,149 @@ test("removing a playlist of this computer takes its cue-template choice along, 
   assert.deepStrictEqual(core.STATE.settings.cue_template_libs, { [first.uid]: "tplone" });
 });
 
+// ---------------- a page proven complete, or no read ----------------
+
+const json = (b) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+/** answers the real client's requests by what they ask for: `pages` maps a page 1 ("VL<list>") or a continuation token
+ *  to its answer, or to a function giving one (a promise: a request held until the test lets it go); /config gets {} */
+const serveBy = (pages) => yt.setFetch(async (input, init) => {
+  const url = typeof input === "string" ? input : input.url;
+  if (!/\/youtubei\/v1\/browse$/.test(new URL(url).pathname)) return json({});
+  const req = JSON.parse(String(init?.body || "{}"));
+  const got = pages[req.continuation || req.browseId];
+  if (got === undefined) throw new Error("no answer for " + (req.continuation || req.browseId));
+  return json(typeof got === "function" ? await got() : got);
+});
+const more = (token) => ({ continuationItemRenderer: { trigger: "CONTINUATION_TRIGGER_ON_ITEM_SHOWN",
+  continuationEndpoint: { continuationCommand: { token, request: "CONTINUATION_REQUEST_TYPE_BROWSE" } } } });
+const appendPage = (items) => ({ responseContext: {}, onResponseReceivedActions: [{ appendContinuationItemsAction: { targetId: "PLreal", continuationItems: items } }] });
+const reloadPage = (items) => ({ responseContext: {}, onResponseReceivedActions: [{ reloadContinuationItemsCommand: { targetId: "PLreal", slot: "RELOAD_CONTINUATION_SLOT_BODY", continuationItems: items } }] });
+/** a promise the test lets go of when it wants, and one that tells when the request came */
+const held = () => { let open, asked; const came = new Promise((ok) => { asked = ok; }); const gate = new Promise((ok) => { open = ok; }); return { came, open: () => open(), answer: (body) => () => { asked(); return gate.then(() => body); } }; };
+
+const SAFE = "PLsafe00001";
+const g = (i) => "ggggggggg0" + i;
+const safePages = (page1, page2) => ({ ["VL" + SAFE]: page1, tokgood: page2 });
+const goodSafe = () => safePages(playlistPage([classic(g(1), "One - Row", "Chan", 180), classic(g(2), "Two - Row", "Chan", 200), more("tokgood")]),
+  appendPage([classic(g(3), "Three - Row", "Chan", 210)]));
+const reopen = () => { core.saveState(); core.shutdown(); core.init(tmp, false); };
+const safeLib = () => core.STATE.libraries.find((l) => l.url === "https://www.youtube.com/playlist?list=" + SAFE);
+const stored = () => JSON.stringify([safeLib().playlist, core.STATE.assigned]);
+
+test("a refresh of a complete two-page playlist reads every row, and one assigned file is set up", async () => {
+  yt.setClientFactory(null);
+  serveBy(goodSafe());
+  try {
+    await core.libraryOp({ op: "add", url: "https://www.youtube.com/playlist?list=" + SAFE });
+    assert.deepStrictEqual(safeLib().playlist.tracks.map((t) => t.id), [1, 2, 3].map((i) => "youtube:" + g(i)));
+    core.STATE.assigned["youtube:" + g(2)] = path.join(tmp, "music", "Invented - Two.wav");
+    reopen();
+    assert.strictEqual(core.STATE.assigned["youtube:" + g(2)], path.join(tmp, "music", "Invented - Two.wav"), "the assignment is stored");
+  } finally { yt.setFetch(null); }
+});
+
+const unproven = {
+  "(a) page 1's list holds an object, not a list": safePages(
+    playlistPage({ playlistVideoRenderer: classic(g(1), "One - Row", "Chan", 180).playlistVideoRenderer }), appendPage([])),
+  "(b) a continuation's append action has no items": safePages(
+    playlistPage([classic(g(1), "One - Row", "Chan", 180), classic(g(2), "Two - Row", "Chan", 200), more("tokgood")]),
+    { responseContext: {}, onResponseReceivedActions: [{ appendContinuationItemsAction: { targetId: "PLreal" } }] }),
+  "(c) an unknown renderer on page 1": safePages(
+    playlistPage([classic(g(1), "One - Row", "Chan", 180), { somethingNewRenderer: { videoId: g(2) } }, more("tokgood")]),
+    appendPage([classic(g(3), "Three - Row", "Chan", 210)])),
+  "(d) an unknown renderer in an append action": safePages(
+    playlistPage([classic(g(1), "One - Row", "Chan", 180), classic(g(2), "Two - Row", "Chan", 200), more("tokgood")]),
+    appendPage([{ somethingNewRenderer: { videoId: g(3) } }])),
+  "(e) an unknown renderer in a reload command": safePages(
+    playlistPage([classic(g(1), "One - Row", "Chan", 180), classic(g(2), "Two - Row", "Chan", 200), more("tokgood")]),
+    reloadPage([classic(g(3), "Three - Row", "Chan", 210), { somethingNewRenderer: { videoId: g(4) } }])),
+  "(f) a continuation answer with no list": safePages(
+    playlistPage([classic(g(1), "One - Row", "Chan", 180), classic(g(2), "Two - Row", "Chan", 200), more("tokgood")]),
+    { responseContext: {}, onResponseReceivedActions: [] }),
+};
+for (const [name, pages] of Object.entries(unproven))
+  test(`${name}: the read fails and the stored playlist and its assigned file stay as they were, on disk too`, async () => {
+    yt.setClientFactory(null);
+    const before = stored();
+    assert.ok(core.STATE.assigned["youtube:" + g(2)], "set up by the test before");
+    serveBy(pages);
+    try {
+      assert.strictEqual(await code(core.fetchPlaylist(safeLib())), "yt_unreadable");
+      assert.strictEqual(stored(), before, "in memory");
+      reopen();
+      assert.strictEqual(stored(), before, "after the state is opened again");
+    } finally { yt.setFetch(null); }
+  });
+
+test("a complete read: an unplayable row keeps its stored row, a video that left goes, a page with only a message is an empty playlist", async () => {
+  yt.setClientFactory(null);
+  const unplayable = classic(g(2), "Two - Row", "Chan", 200);
+  unplayable.playlistVideoRenderer.isPlayable = false;
+  serveBy(safePages(playlistPage([classic(g(1), "One - Row", "Chan", 180), unplayable, more("tokgood")]), appendPage([])));
+  try {
+    const lib = safeLib();
+    const two = JSON.stringify(lib.playlist.tracks.find((t) => t.id === "youtube:" + g(2)));
+    const r = await core.fetchPlaylist(lib);
+    assert.strictEqual(r.unreadable, 1);
+    assert.deepStrictEqual(lib.playlist.tracks.map((t) => t.id), [1, 2].map((i) => "youtube:" + g(i)));   // the third left
+    assert.strictEqual(JSON.stringify(lib.playlist.tracks[1]), two);
+    serveBy({ ["VL" + SAFE]: { responseContext: {}, metadata: { playlistMetadataRenderer: { title: "Made-up empty list" } },
+      contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [
+        { messageRenderer: { text: { simpleText: "There are no videos in this playlist yet" } } }] } }] } } } }] } } } });
+    const empty = await yt.youtube.read("https://www.youtube.com/playlist?list=" + SAFE, null);
+    assert.deepStrictEqual([empty.playlist.title, empty.playlist.tracks, empty.unreadable], ["Made-up empty list", [], 0]);
+  } finally { yt.setFetch(null); }
+});
+
+for (const [kind, cont] of [["append", appendPage], ["reload", reloadPage]])
+  test(`rows of a continuation (${kind}) keep the playlist's order across node kinds`, async () => {
+    yt.setClientFactory(null);
+    const o = (i) => "ooooooooo0" + i;
+    const page1 = playlistPage([classic(o(1), "One - Classic", "Chan", 180), lockup(o(5), "Five - Lockup", "Chan", "3:00"), more("tokorder")]);
+    try {
+      serveBy({ VLPLorder0001: page1, tokorder: cont([classic(o(6), "Six - Classic", "Chan", 200), classic(o(5), "Five - Again", "Chan", 999)]) });
+      const r = await yt.youtube.read("https://www.youtube.com/playlist?list=PLorder0001", null);
+      assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.id, t.title]), [["youtube:" + o(1), "One - Classic"], ["youtube:" + o(5), "Five - Lockup"], ["youtube:" + o(6), "Six - Classic"]]);
+      // a lockup between classic rows on the continuation: the parser lists lockups first
+      serveBy({ VLPLorder0001: page1, tokorder: cont([classic(o(6), "Six - Classic", "Chan", 200), lockup(o(7), "Seven - Lockup", "Chan", "4:00"), classic(o(5), "Five - Again", "Chan", 999)]) });
+      const mixed = await yt.youtube.read("https://www.youtube.com/playlist?list=PLorder0001", null);
+      assert.deepStrictEqual(mixed.playlist.tracks.map((t) => [t.id, t.title]), [["youtube:" + o(1), "One - Classic"], ["youtube:" + o(5), "Five - Lockup"], ["youtube:" + o(6), "Six - Classic"], ["youtube:" + o(7), "Seven - Lockup"]]);
+    } finally { yt.setFetch(null); }
+  });
+
+test("a parser error belongs to the read that caused it, whichever read runs at the same time", async () => {
+  yt.setClientFactory(null);
+  const A = "PLaaaaaaaaa1", B = "PLbbbbbbbbb1", B2 = "PLccccccccc1", C = "PLddddddddd1";
+  const lost = (id) => ({ playlistVideoRenderer: { videoId: id, title: 5 } });
+  const a = held(), b2 = held();
+  serveBy({
+    ["VL" + A]: playlistPage([classic("aaaaaaaaa01", "A - One", "Chan", 180), lost("aaaaaaaaa02"), more("toka")]),
+    toka: a.answer(appendPage([classic("aaaaaaaaa03", "A - Three", "Chan", 180)])),
+    ["VL" + B]: playlistPage([classic("bbbbbbbbb01", "B - One", "Chan", 180), classic("bbbbbbbbb02", "B - Two", "Chan", 180)]),
+    ["VL" + B2]: playlistPage([classic("ccccccccc01", "B2 - One", "Chan", 180), more("tokb2")]),
+    tokb2: b2.answer(appendPage([classic("ccccccccc02", "B2 - Two", "Chan", 180)])),
+    ["VL" + C]: playlistPage([classic("ddddddddd01", "C - One", "Chan", 180), lost("ddddddddd02")]),
+  });
+  try {
+    // A has lost a row and its continuation waits; B is added meanwhile
+    const readA = yt.youtube.read("https://www.youtube.com/playlist?list=" + A, null);
+    const doneA = code(readA);
+    await Promise.race([doneA, a.came]);
+    await core.libraryOp({ op: "add", url: "https://www.youtube.com/playlist?list=" + B });
+    const libB = core.STATE.libraries.find((l) => l.url.endsWith(B));
+    assert.deepStrictEqual(libB.playlist.tracks.map((t) => t.id), ["youtube:bbbbbbbbb01", "youtube:bbbbbbbbb02"]);
+    a.open();
+    assert.strictEqual(await doneA, "yt_unreadable", "A");
+    // the other way round: B' complete, waiting on its continuation, while a read with a lost row fails
+    const readB2 = yt.youtube.read("https://www.youtube.com/playlist?list=" + B2, null);
+    await b2.came;
+    assert.strictEqual(await code(yt.youtube.read("https://www.youtube.com/playlist?list=" + C, null)), "yt_unreadable", "C");
+    b2.open();
+    const rB2 = await readB2;
+    assert.deepStrictEqual(rB2.playlist.tracks.map((t) => t.id), ["youtube:ccccccccc01", "youtube:ccccccccc02"]);
+  } finally { yt.setFetch(null); }
+});
+
 (async () => {
   for (const run of pending) await run();
   assert.strictEqual(netCalls, 0, "the global fetch was never called");
