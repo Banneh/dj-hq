@@ -1,0 +1,115 @@
+{
+  "user": "u-777",
+  "own": [
+    {
+      "cursor": null,
+      "doc": {
+        "data": [
+          {
+            "id": "own-1",
+            "type": "playlists",
+            "attributes": {
+              "name": "My house",
+              "numberOfItems": 12,
+              "accessType": "PUBLIC"
+            }
+          },
+          {
+            "id": "own-2",
+            "type": "playlists",
+            "attributes": {
+              "name": "Warm-up house",
+              "numberOfItems": 6,
+              "accessType": "PUBLIC"
+            }
+          }
+        ],
+        "links": {
+          "self": "/playlists",
+          "next": "/playlists?page%5Bcursor%5D=o2"
+        }
+      }
+    },
+    {
+      "cursor": "o2",
+      "doc": {
+        "data": [
+          {
+            "id": "own-3",
+            "type": "playlists",
+            "attributes": {
+              "name": "Peak time",
+              "numberOfItems": 30,
+              "accessType": "PUBLIC"
+            }
+          }
+        ],
+        "links": {
+          "self": "/playlists"
+        }
+      }
+    }
+  ],
+  "saved": [
+    {
+      "cursor": null,
+      "doc": {
+        "data": [
+          {
+            "id": "own-2",
+            "type": "playlists"
+          },
+          {
+            "id": "sv-1",
+            "type": "playlists"
+          },
+          {
+            "id": "sv-2",
+            "type": "playlists"
+          }
+        ],
+        "included": [
+          {
+            "id": "own-2",
+            "type": "playlists",
+            "attributes": {
+              "name": "Warm-up house",
+              "numberOfItems": 6,
+              "accessType": "PUBLIC"
+            }
+          },
+          {
+            "id": "sv-1",
+            "type": "playlists",
+            "attributes": {
+              "name": "Saved by someone",
+              "numberOfItems": 44,
+              "accessType": "PUBLIC"
+            }
+          },
+          {
+            "id": "sv-2",
+            "type": "playlists",
+            "attributes": {
+              "name": "",
+              "numberOfItems": 3,
+              "accessType": "PUBLIC"
+            }
+          }
+        ],
+        "links": {
+          "self": "/userCollectionPlaylists/me/relationships/items"
+        }
+      }
+    }
+  ],
+  "collection": {
+    "data": {
+      "id": "u-777",
+      "type": "userCollectionTracks",
+      "attributes": {
+        "numberOfItems": 321
+      }
+    }
+  }
+}

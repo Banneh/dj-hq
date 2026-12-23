@@ -1,11 +1,12 @@
 /** The registry of playlist sources. SoundCloud is the one a library without `source` has. */
 import { soundcloud } from "./soundcloud";
 import { youtube } from "./youtube";
+import { tidal } from "./tidal";
 import type { PlaylistSource, SourceId } from "./types";
 
-export type { PlaylistSource, SourceId, PlaylistRead, Recognised } from "./types";
+export type { PlaylistSource, SourceId, PlaylistRead, Recognised, Listed } from "./types";
 
-export const SOURCES: Record<SourceId, PlaylistSource> = { soundcloud, youtube };
+export const SOURCES: Record<SourceId, PlaylistSource> = { soundcloud, youtube, tidal };
 
 /** the source of a library (absent: SoundCloud); undefined for a source this version does not know (a newer DJ HQ's) */
 export const sourceOf = (lib: { source?: string } | null | undefined): PlaylistSource | undefined => {

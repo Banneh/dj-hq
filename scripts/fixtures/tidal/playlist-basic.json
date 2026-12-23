@@ -1,0 +1,303 @@
+{
+  "id": "9d1f0c6e-0a52-4b61-8c4e-2f2a1b0c0001",
+  "record": {
+    "data": {
+      "id": "9d1f0c6e-0a52-4b61-8c4e-2f2a1b0c0001",
+      "type": "playlists",
+      "attributes": {
+        "name": "Warm-up house",
+        "numberOfItems": 6,
+        "lastModifiedAt": "2026-01-02T03:04:05.000Z",
+        "accessType": "PUBLIC"
+      }
+    }
+  },
+  "pages": [
+    {
+      "cursor": null,
+      "doc": {
+        "data": [
+          {
+            "id": "123456789012345678901",
+            "type": "tracks",
+            "meta": {
+              "itemId": "i1"
+            }
+          },
+          {
+            "id": "kick-it_02",
+            "type": "tracks",
+            "meta": {
+              "itemId": "i2"
+            }
+          },
+          {
+            "id": "v-9",
+            "type": "videos",
+            "meta": {
+              "itemId": "i3"
+            }
+          }
+        ],
+        "included": [
+          {
+            "id": "123456789012345678901",
+            "type": "tracks",
+            "attributes": {
+              "title": "Blue Hour",
+              "version": "Extended Mix",
+              "duration": "PT6M12S",
+              "isrc": "XX0000000001"
+            },
+            "relationships": {
+              "artists": {
+                "data": [
+                  {
+                    "id": "a-kora",
+                    "type": "artists"
+                  },
+                  {
+                    "id": "a-ned",
+                    "type": "artists"
+                  }
+                ]
+              },
+              "albums": {
+                "data": [
+                  {
+                    "id": "al-1",
+                    "type": "albums"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "kick-it_02",
+            "type": "tracks",
+            "attributes": {
+              "title": "Kick It - Reprise",
+              "duration": "PT4M5S"
+            },
+            "relationships": {
+              "artists": {
+                "data": [
+                  {
+                    "id": "a-milo",
+                    "type": "artists"
+                  }
+                ]
+              },
+              "albums": {
+                "data": [
+                  {
+                    "id": "al-2",
+                    "type": "albums"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "5551234",
+            "type": "tracks",
+            "attributes": {
+              "title": "Plain Title (Extended Mix)",
+              "version": "extended mix",
+              "duration": "PT1H2M3S"
+            },
+            "relationships": {
+              "artists": {
+                "data": [
+                  {
+                    "id": "a-ida",
+                    "type": "artists"
+                  }
+                ]
+              },
+              "albums": {
+                "data": [
+                  {
+                    "id": "al-3",
+                    "type": "albums"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "a-kora",
+            "type": "artists",
+            "attributes": {
+              "name": "Kora Lind"
+            }
+          },
+          {
+            "id": "a-ned",
+            "type": "artists",
+            "attributes": {
+              "name": "Ned Vale"
+            }
+          },
+          {
+            "id": "a-milo",
+            "type": "artists",
+            "attributes": {
+              "name": "Milo Park"
+            }
+          },
+          {
+            "id": "a-ida",
+            "type": "artists",
+            "attributes": {
+              "name": "Ida Roe"
+            }
+          },
+          {
+            "id": "al-1",
+            "type": "albums",
+            "attributes": {
+              "title": "Blue"
+            },
+            "relationships": {
+              "coverArt": {
+                "data": [
+                  {
+                    "id": "ar-1",
+                    "type": "artworks"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "al-2",
+            "type": "albums",
+            "attributes": {
+              "title": "Kicks"
+            }
+          },
+          {
+            "id": "al-3",
+            "type": "albums",
+            "attributes": {
+              "title": "Plain"
+            },
+            "relationships": {
+              "coverArt": {
+                "data": [
+                  {
+                    "id": "ar-3",
+                    "type": "artworks"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "ar-1",
+            "type": "artworks",
+            "attributes": {
+              "mediaType": "IMAGE",
+              "files": [
+                {
+                  "href": "https://resources.example.test/ar-1/640x640.jpg",
+                  "meta": {
+                    "width": 640,
+                    "height": 640
+                  }
+                },
+                {
+                  "href": "https://resources.example.test/ar-1/80x80.jpg",
+                  "meta": {
+                    "width": 80,
+                    "height": 80
+                  }
+                },
+                {
+                  "href": "https://resources.example.test/ar-1/320x320.jpg",
+                  "meta": {
+                    "width": 320,
+                    "height": 320
+                  }
+                },
+                {
+                  "href": "https://resources.example.test/ar-1/160x160.jpg",
+                  "meta": {
+                    "width": 160,
+                    "height": 160
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "ar-3",
+            "type": "artworks",
+            "attributes": {
+              "mediaType": "IMAGE",
+              "files": [
+                {
+                  "href": "https://resources.example.test/ar-3/80x80.jpg",
+                  "meta": {
+                    "width": 80,
+                    "height": 80
+                  }
+                },
+                {
+                  "href": "https://resources.example.test/ar-3/160x160.jpg",
+                  "meta": {
+                    "width": 160,
+                    "height": 160
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "links": {
+          "self": "/playlists/9d1f0c6e-0a52-4b61-8c4e-2f2a1b0c0001/relationships/items",
+          "next": "/playlists/9d1f0c6e-0a52-4b61-8c4e-2f2a1b0c0001/relationships/items?page%5Bcursor%5D=cur-2&countryCode=DE"
+        },
+        "meta": {
+          "revision": "r7"
+        }
+      }
+    },
+    {
+      "cursor": "cur-2",
+      "doc": {
+        "data": [
+          {
+            "id": "5551234",
+            "type": "tracks",
+            "meta": {
+              "itemId": "i4"
+            }
+          },
+          {
+            "id": "123456789012345678901",
+            "type": "tracks",
+            "meta": {
+              "itemId": "i5"
+            }
+          },
+          {
+            "id": "ghost-1",
+            "type": "tracks",
+            "meta": {
+              "itemId": "i6"
+            }
+          }
+        ],
+        "included": [],
+        "links": {
+          "self": "/playlists/9d1f0c6e-0a52-4b61-8c4e-2f2a1b0c0001/relationships/items?page%5Bcursor%5D=cur-2&countryCode=DE"
+        },
+        "meta": {
+          "revision": "r7"
+        }
+      }
+    }
+  ]
+}

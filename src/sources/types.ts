@@ -3,7 +3,7 @@
 import type { Playlist } from "../core";
 import type { TrackId } from "../trackid";
 
-export type SourceId = "soundcloud" | "youtube";
+export type SourceId = "soundcloud" | "youtube" | "tidal";
 
 /** what one read of a playlist link gives: the snapshot, how many tracks the service would not hand out, and
  *  the ids the link lists (handed out or not) */
@@ -22,6 +22,14 @@ export interface Recognised {
   url: string;
 }
 
+/** what the slow half of a read gives (`PlaylistSource.list`): everything the service said, as it is, with the login's
+ *  epoch the read began under. Immutable: merge() turns it into rows and asks nothing. */
+export interface Listed {
+  readonly source: SourceId;
+  /** the link as DJ HQ keeps it */
+  readonly url: string;
+}
+
 export interface PlaylistSource {
   id: SourceId;
   /** Is this link a playlist of this source? No network. null: not its link. A link that is its own but can't be
@@ -37,4 +45,9 @@ export interface PlaylistSource {
   /** Read the playlist behind a link. `prev` is the snapshot it replaces: its first-seen times are kept (none at all
    *  is a first read). */
   read(url: string, prev: Playlist | null): Promise<PlaylistRead>;
+  /** A source with a slow read splits it: `list` asks the service (it may take minutes; nothing in DJ HQ waits for it)
+   *  and gives an immutable result; `merge` is synchronous, asks nothing and turns it into the playlist, as `read`
+   *  does (`read` is both). Without them the source's read runs as one piece. */
+  list?(url: string): Promise<Listed>;
+  merge?(listed: Listed, prev: Playlist | null): PlaylistRead;
 }

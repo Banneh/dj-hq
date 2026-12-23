@@ -457,6 +457,569 @@ test("no token, code or verifier is in any error or status", async () => {
   assert.ok(!JSON.stringify(r.auth.account()).match(/secret/));
 });
 
+// ======================================================================================================
+// the source
+// ======================================================================================================
+
+const td = require("../dist/sources/tidal");
+const fx = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "tidal", n + ".json"), "utf8"));
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+/** a login of the stand-in kind: what the source asks of tidalauth (account, status, epoch, token) */
+function stubAuth() {
+  const a = { _epoch: 1, _acc: { id: "u-777", name: "Kora", country: "DE" }, _state: "connected", tokens: [] };
+  Object.assign(a, {
+    epoch: () => a._epoch, account: () => a._acc, status: () => ({ state: a._state, kept: true }),
+    token: async (o) => { a.tokens.push(o?.force ? "force" : "plain"); return "stub-token"; },
+    logout(state = "expired") { a._acc = null; a._state = state; a._epoch++; },
+    login(acc) { a._acc = acc; a._state = "connected"; a._epoch++; },
+  });
+  return a;
+}
+/** a clock whose sleeps cost nothing: they only move the time. The 20 s limit of a request fires only when `fire()` says. */
+function fakeClock() {
+  const c = { t: 5_000_000, slept: [], limits: [] };
+  c.now = () => c.t;
+  c.sleep = (ms) => { if (ms === 20000) return new Promise((res) => c.limits.push(res)); c.slept.push(ms); c.t += ms; return Promise.resolve(); };
+  c.fire = () => { for (const r of c.limits.splice(0)) r(); };
+  return c;
+}
+
+/** a playlist of n tracks as TIDAL's pages of `size`: a model with `record` (a document or a function) and `pages` ({cursor, doc}) */
+function synth(id, n, { size = 20, name = "Synthetic" } = {}) {
+  const ids = Array.from({ length: n }, (_, i) => `s${id}-${String(i + 1).padStart(3, "0")}`);
+  const res = (t, i) => [
+    { id: t, type: "tracks", attributes: { title: "Synthetic Track " + String(i + 1).padStart(3, "0"), duration: "PT3M" }, relationships: { artists: { data: [{ id: "ar" + t, type: "artists" }] } } },
+    { id: "ar" + t, type: "artists", attributes: { name: "Synth Artist " + String(i + 1).padStart(3, "0") } },
+  ];
+  const pages = [];
+  for (let p = 0; p * size < n; p++) {
+    const from = p * size, part = ids.slice(from, from + size);
+    pages.push({
+      cursor: p ? "c" + (p + 1) : null,
+      doc: {
+        data: part.map((t) => ({ id: t, type: "tracks", meta: { itemId: "it-" + t } })), included: part.flatMap((t, k) => res(t, from + k)),
+        links: { self: `/playlists/${id}/relationships/items`, ...(from + size < n ? { next: `/playlists/${id}/relationships/items?page%5Bcursor%5D=c${p + 2}&countryCode=DE` } : {}) }, meta: { revision: "r1" },
+      },
+    });
+  }
+  if (!pages.length) pages.push({ cursor: null, doc: { data: [], links: { self: `/playlists/${id}/relationships/items` }, meta: { revision: "r1" } } });
+  return { id, ids, record: { data: { id, type: "playlists", attributes: { name, numberOfItems: n, lastModifiedAt: "2026-03-03T00:00:00.000Z" } } }, pages };
+}
+
+/** TIDAL, as a stand-in: serves the models (by playlist id) and the collection; `hooks` see every request first and may answer it */
+function tidalServer(clock, models = {}, collection = null) {
+  const s = { log: [], starts: [], hooks: [], models, collection };
+  s.fetch = async (url, init) => {
+    const u = new URL(url);
+    const rel = decodeURIComponent(u.pathname.replace(/^\/v2/, ""));
+    const rec = { url, rel, u, cursor: u.searchParams.get("page[cursor]"), headers: init.headers, n: s.log.length, items: rel.endsWith("/relationships/items") };
+    s.log.push(rec); s.starts.push(clock.now());
+    for (const h of s.hooks) { const r = await h(rec, s); if (r) return r; }
+    const m = rel.match(/^\/playlists\/([^/]+)(\/relationships\/items)?$/);
+    if (m && s.models[m[1]]) {
+      const model = s.models[m[1]];
+      if (!m[2]) return json(200, typeof model.record === "function" ? model.record(rec) : model.record);
+      const page = model.pages.find((p) => p.cursor === rec.cursor);
+      return page ? json(200, page.doc) : json(404, {});
+    }
+    if (s.collection && rel === "/userCollectionTracks/me") return json(200, { data: s.collection.record.data });
+    if (s.collection && rel === "/userCollectionTracks/me/relationships/items") {
+      const page = s.collection.pages.find((p) => p.cursor === rec.cursor);
+      return page ? json(200, page.doc) : json(404, {});
+    }
+    return json(404, {});
+  };
+  return s;
+}
+/** a rig: stub login, clock and TIDAL, wired into the source */
+function wire(models = {}, collection = null) {
+  const auth = stubAuth(), clock = fakeClock(), server = tidalServer(clock, models, collection);
+  td.setTidalAuth(auth); td.setClock(clock); td.setFetch(server.fetch);
+  return { auth, clock, server };
+}
+const unwire = () => { td.setTidalAuth(null); td.setClock(null); td.setFetch(null); };
+const link = (id) => "https://tidal.com/browse/playlist/" + id;
+
+// ---------------- the links ----------------
+
+test("a playlist link is recognised in every spelling of the host and path", () => {
+  const id = "9d1f0c6e-0a52-4b61-8c4e-2f2a1b0c0001";
+  for (const l of [`https://tidal.com/browse/playlist/${id}`, `https://tidal.com/playlist/${id}`, `https://www.tidal.com/playlist/${id}`, `https://listen.tidal.com/playlist/${id}`,
+    `http://tidal.com/playlist/${id}/`, `https://tidal.com/playlist/${id}/u`, `https://tidal.com/browse/playlist/${id}/u/`, `https://tidal.com/playlist/${id}?u=1&si=x#frag`, `  https://TIDAL.com/playlist/${id}  `])
+    assert.deepStrictEqual([l, td.tidal.recognise(l)?.key, td.tidal.recognise(l)?.url], [l, "tidal:" + id, link(id)]);
+  assert.strictEqual(td.tidal.recognise("https://tidal.com/playlist/12345")?.key, "tidal:12345", "ids are opaque text");
+  const user = td.tidal.recognise("https://listen.tidal.com/my-collection/tracks#u-777");
+  assert.deepStrictEqual([user.key, user.url], ["tidal:collection:u-777", "https://tidal.com/my-collection/tracks#u-777"]);
+});
+
+test("links that are not a TIDAL playlist are not recognised, and TIDAL's own others say why", () => {
+  for (const l of ["https://tidal.com/", "https://tidal.com/browse", "https://tidal.com/playlist/", "https://tidal.com/playlist/a%20b", "https://tidal.com/playlist/" + "x".repeat(65),
+    "https://tidal.com.evil.test/playlist/abc", "https://evil.test/?u=https://tidal.com/playlist/abc", "https://user@tidal.com/playlist/abc", "https://tidal.com:8443/playlist/abc",
+    "https://tidal.com/playlist/abc/def", "https://tidal.com/us/playlist/abc", "https://soundcloud.com/a/sets/b", "javascript:alert(1)", "not a link", "", "ftp://tidal.com/playlist/abc"])
+    assert.strictEqual(td.tidal.recognise(l), null, l);
+  for (const l of ["https://tidal.com/album/123", "https://tidal.com/browse/album/123", "https://tidal.com/artist/77", "https://tidal.com/browse/track/55", "https://tidal.com/track/55",
+    "https://tidal.com/mix/00abc", "https://tidal.com/video/9", "https://tidal.com/my-collection/tracks", "https://tidal.com/my-collection/tracks#", "https://tidal.com/my-collection/tracks#a%20b",
+    "https://tidal.com/my-collection/albums#u-1", "https://tidal.com/my-collection"])
+    assert.throws(() => td.tidal.recognise(l), (e) => e.code === "td_list_unsupported", l);
+  assert.strictEqual(td.tidal.isLink("https://tidal.com/album/123"), true);
+  assert.strictEqual(td.tidal.isLink("https://tidal.com.evil.test/x"), false);
+  assert.strictEqual(td.tidal.isLink("https://tidal.com:1/x"), false);
+  assert.strictEqual(sources.recogniseOther("https://tidal.com/playlist/abc").source.id, "tidal");
+  assert.strictEqual(core.playlistKey("https://listen.tidal.com/playlist/abc"), "tidal:abc");
+  assert.strictEqual(sources.recogniseOther("https://www.youtube.com/playlist?list=PLabc").source.id, "youtube");
+});
+
+test("only a canonical track or playlist link of TIDAL may go into a handler", () => {
+  for (const l of ["https://tidal.com/browse/track/55", "https://tidal.com/browse/playlist/abc-1_x", "https://tidal.com/my-collection/tracks#u-777"]) assert.strictEqual(td.tidal.linkOk(l), true, l);
+  for (const l of ["javascript:alert(1)", "http://tidal.com/browse/track/55", "https://listen.tidal.com/track/55", "https://tidal.com/browse/track/5'+alert(1)+'", "https://tidal.com/browse/album/5", "https://evil.test/browse/track/55"])
+    assert.strictEqual(td.tidal.linkOk(l), false, l);
+});
+
+test("track ids are text of the agreed form; nothing reads them as numbers", () => {
+  const { isTrackId, idIn, idOut } = require("../dist/trackid");
+  for (const v of ["tidal:123456789012345678901", "tidal:abc-DEF_1", "tidal:" + "x".repeat(64)]) assert.strictEqual(isTrackId(v), true, v);
+  for (const v of ["tidal:", "tidal:a b", "tidal:" + "x".repeat(65), "tidal:a/b", "tidalx:abc"]) assert.strictEqual(isTrackId(v), false, v);
+  assert.strictEqual(idIn("tidal:123456789012345678901"), "tidal:123456789012345678901");
+  assert.strictEqual(idOut("tidal:123456789012345678901"), "tidal:123456789012345678901");
+});
+
+// ---------------- nothing without a login ----------------
+
+test("with no login machinery, no login or an ended one nothing is asked of TIDAL; asking says why", async () => {
+  const clock = fakeClock(), server = tidalServer(clock);
+  td.setClock(clock); td.setFetch(server.fetch);
+  try {
+    td.setTidalAuth(null);
+    assert.throws(() => td.tidal.ready(), (e) => e.code === "td_unavailable");
+    assert.strictEqual(await code(td.tidal.read(link("abc"), null)), "td_unavailable");
+    const a = stubAuth(); td.setTidalAuth(a);
+    td.tidal.ready();
+    a.logout("none");
+    assert.throws(() => td.tidal.ready(), (e) => e.code === "td_sign_in");
+    assert.strictEqual(await code(td.tidal.read(link("abc"), null)), "td_sign_in");
+    assert.strictEqual(await code(td.lists()), "td_sign_in");
+    a.logout("expired");
+    assert.strictEqual(await code(td.tidal.read(link("abc"), null)), "td_expired");
+    // a link that is no playlist fails as that, with no login needed
+    assert.strictEqual(await code(td.tidal.read("https://tidal.com/nope", null)), "url_not_full");
+    assert.strictEqual(server.log.length, 0);
+    assert.deepStrictEqual(a.tokens, []);
+    // adding without a login adds no folder and no library
+    const before = JSON.stringify([core.STATE.libraries.map((l) => l.id), core.STATE.collection]);
+    assert.strictEqual(await code(core.libraryOp({ op: "add", url: link("abc"), dir: fs.mkdtempSync(path.join(tmp, "nofolder-")) })), "td_expired");
+    a.logout("none");
+    assert.strictEqual(await code(core.libraryOp({ op: "add", url: link("abc") })), "td_sign_in");
+    assert.strictEqual(await code(core.libraryOp({ op: "add", url: "https://tidal.com/album/1" })), "td_list_unsupported");
+    assert.strictEqual(JSON.stringify([core.STATE.libraries.map((l) => l.id), core.STATE.collection]), before);
+    assert.strictEqual(server.log.length, 0);
+  } finally { unwire(); }
+});
+
+// ---------------- reading ----------------
+
+test("a playlist is read into rows in TIDAL's order, and what is asked of TIDAL is exactly what the guide says", async () => {
+  const f = fx("playlist-basic");
+  const { auth, clock, server } = wire({ [f.id]: f });
+  try {
+    const listed = await td.tidal.list(link(f.id));
+    assert.ok(Object.isFrozen(listed) && Object.isFrozen(listed.entries), "immutable");
+    assert.strictEqual(listed.epoch, auth.epoch());
+    assert.deepStrictEqual(server.log.map((r) => [r.rel, r.cursor]), [[`/playlists/${f.id}`, null], [`/playlists/${f.id}/relationships/items`, null], [`/playlists/${f.id}/relationships/items`, "cur-2"], [`/playlists/${f.id}`, null]]);
+    const [rec, p1, p2] = server.log;
+    for (const r of server.log) {
+      assert.ok(r.url.startsWith("https://openapi.tidal.com/v2/"), r.url);
+      assert.deepStrictEqual(r.headers, { accept: "application/vnd.api+json", authorization: "Bearer stub-token" });
+      assert.strictEqual(r.u.searchParams.get("countryCode"), "DE");
+    }
+    assert.deepStrictEqual([...rec.u.searchParams.keys()], ["countryCode"]);
+    assert.strictEqual(p1.u.searchParams.get("include"), "items.tracks:artists,items.tracks:albums.coverArt");
+    assert.strictEqual(p2.u.searchParams.get("include"), "items.tracks:artists,items.tracks:albums.coverArt", "the cursor goes onto our own first URL");
+    assert.ok(p2.url.startsWith("https://openapi.tidal.com/v2/playlists/"), "the relative link's missing /v2 is no problem");
+    // at least 500 ms between the starts of any two requests
+    for (let i = 1; i < server.starts.length; i++) assert.ok(server.starts[i] - server.starts[i - 1] >= 500, "gap " + i);
+    const r = td.tidal.merge(listed, null);
+    assert.strictEqual(r.playlist.title, "Warm-up house");
+    assert.strictEqual(r.playlist.url, link(f.id));
+    const blue = "tidal:123456789012345678901";
+    assert.deepStrictEqual(r.playlist.tracks.map((t) => t.id), [blue, "tidal:kick-it_02", "tidal:5551234"], "a track listed twice is one row, at its first place");
+    assert.deepStrictEqual(r.ids, [blue, "tidal:kick-it_02", "tidal:v-9", "tidal:5551234", "tidal:ghost-1"], "every identifier is listed, videos and unreadable ones too");
+    assert.strictEqual(r.unreadable, 2, "a video and a track with no resource");
+    const [a, b, c] = r.playlist.tracks;
+    assert.deepStrictEqual(a, { id: blue, title: "Blue Hour (Extended Mix)", user: "Kora Lind", pub_artist: "Kora Lind, Ned Vale", dur: 372, url: "https://tidal.com/browse/track/123456789012345678901",
+      art: "https://resources.example.test/ar-1/320x320.jpg", added: 0 });
+    assert.deepStrictEqual([b.title, b.user, b.pub_artist, b.dur, b.art], ["Kick It - Reprise", "Milo Park", "Milo Park", 245, ""]);
+    assert.deepStrictEqual([c.title, c.dur, c.art], ["Plain Title (Extended Mix)", 3723, "https://resources.example.test/ar-3/160x160.jpg"]);
+    // the first read of a playlist notes no time; later reads give a new track the time they saw it, and an old one its own
+    const t0 = clock.now();
+    const prev = { title: "x", url: link(f.id), tracks: [{ ...a, added: 111 }] };
+    const r2 = td.tidal.merge(listed, prev);
+    assert.deepStrictEqual(r2.playlist.tracks.map((t) => t.added), [111, t0, t0]);
+    assert.strictEqual(server.log.length, 4);
+  } finally { unwire(); }
+});
+
+test("two reads of one link at once share one run, and a read can be merged more than once", async () => {
+  const f = fx("playlist-basic");
+  const { server } = wire({ [f.id]: f });
+  try {
+    const [a, b] = await Promise.all([td.tidal.list(link(f.id)), td.tidal.list("https://tidal.com/playlist/" + f.id)]);
+    assert.strictEqual(a, b);
+    assert.strictEqual(server.log.length, 4);
+    assert.deepStrictEqual(td.tidal.merge(a, null), td.tidal.merge(a, null));
+    await td.tidal.list(link(f.id));
+    assert.strictEqual(server.log.length, 8, "a later read is a new run");
+  } finally { unwire(); }
+});
+
+test("the collection's tracks are read under their own key; another account's collection is refused with no request", async () => {
+  const c = fx("collection-basic");
+  const { server } = wire({}, c);
+  try {
+    const r = await td.tidal.read("https://tidal.com/my-collection/tracks#u-777", null);
+    assert.strictEqual(r.playlist.title, "My TIDAL collection");
+    assert.strictEqual(r.playlist.url, "https://tidal.com/my-collection/tracks#u-777");
+    assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.id, t.title, t.user, t.dur, t.art]), [
+      ["tidal:col-1", "Collected One", "Collector", 180, "https://resources.example.test/ar-c/320x320.jpg"], ["tidal:col-2", "Collected Two", "Collector", 150, "https://resources.example.test/ar-c/320x320.jpg"]]);
+    assert.deepStrictEqual(server.log.map((x) => x.rel), ["/userCollectionTracks/me", "/userCollectionTracks/me/relationships/items", "/userCollectionTracks/me"]);
+    assert.strictEqual(server.log[1].u.searchParams.get("include"), "items.artists,items.albums.coverArt");
+    const n = server.log.length;
+    assert.strictEqual(await code(td.tidal.read("https://tidal.com/my-collection/tracks#someone-else", null)), "td_other_account");
+    assert.strictEqual(server.log.length, n);
+  } finally { unwire(); }
+});
+
+test("the account's country is left out of the requests when it is unknown", async () => {
+  const f = fx("playlist-basic");
+  const { auth, server } = wire({ [f.id]: f });
+  try {
+    auth._acc = { id: "u-777", name: "Kora", country: "" };
+    await td.tidal.list(link(f.id));
+    assert.ok(server.log.every((r) => !r.u.searchParams.has("countryCode")));
+  } finally { unwire(); }
+});
+
+// ---------------- the requests: waits, refusals, limits ----------------
+
+test("a 401 gets one new token and one repeat, then td_refused; a 403 and other refusals say so; a 404 is td_not_found", async () => {
+  const f = fx("playlist-basic");
+  const { auth, server } = wire({ [f.id]: f });
+  try {
+    let n = 0;
+    server.hooks.push((rec) => { if (rec.n === 0 && n++ === 0) return json(401, {}); });
+    assert.ok(await td.tidal.list(link(f.id)));
+    assert.deepStrictEqual(auth.tokens.slice(0, 3), ["plain", "force", "plain"], "one forced token, then the repeat");
+    server.hooks.length = 0; server.log.length = 0; auth.tokens.length = 0;
+    server.hooks.push(() => json(401, {}));
+    assert.deepStrictEqual(await code(td.tidal.list(link(f.id))), "td_refused");
+    assert.strictEqual(server.log.length, 2, "one repeat");
+    assert.strictEqual(auth.tokens.filter((t) => t === "force").length, 1);
+    for (const [status, want] of [[403, "td_refused"], [404, "td_not_found"], [400, "td_refused"], [418, "td_refused"]]) {
+      server.hooks.length = 0; server.hooks.push(() => json(status, { errors: [{ detail: "stub-token" }] }));
+      const e = await failure(td.tidal.list(link(f.id)));
+      assert.strictEqual(e.code, want, String(status));
+      assert.ok(!/stub-token/.test(e.message + JSON.stringify(e.vars || {})), "no body in the error");
+    }
+    server.hooks.length = 0; server.hooks.push(() => json(200, "<html>nope</html>"));
+    assert.strictEqual(await code(td.tidal.list(link(f.id))), "td_unreadable");
+    server.hooks.length = 0; server.hooks.push(() => json(200, "[1]"));
+    assert.strictEqual(await code(td.tidal.list(link(f.id))), "td_unreadable");
+  } finally { unwire(); }
+});
+
+test("a network error or a 5xx is repeated once after a second, then it is td_offline", async () => {
+  const f = fx("playlist-basic");
+  const { clock, server } = wire({ [f.id]: f });
+  try {
+    server.hooks.push((rec) => { if (rec.n === 0) throw new Error("ECONNRESET"); });
+    assert.ok(await td.tidal.list(link(f.id)));
+    assert.ok(clock.slept.includes(1000));
+    server.hooks.length = 0; server.log.length = 0;
+    server.hooks.push(() => json(502, {}));
+    const e = await failure(td.tidal.list(link(f.id)));
+    assert.deepStrictEqual([e.code, e.vars], ["td_offline", { error: "server" }]);
+    assert.strictEqual(server.log.length, 2);
+    server.hooks.length = 0; server.log.length = 0;
+    server.hooks.push(() => { throw new Error("ECONNRESET https://openapi.tidal.com/v2/x"); });
+    const e2 = await failure(td.tidal.list(link(f.id)));
+    assert.deepStrictEqual([e2.code, e2.vars], ["td_offline", { error: "network" }]);
+    assert.ok(!/https?:/.test(e2.message));
+  } finally { unwire(); }
+});
+
+test("an answer whose body never ends is cut at the limit", async () => {
+  const f = fx("playlist-basic");
+  const { clock, server } = wire({ [f.id]: f });
+  try {
+    // the headers come, the body never does
+    server.hooks.push(() => { setTimeout(() => clock.fire(), 5); return { status: 200, headers: { get: () => null }, text: () => new Promise(() => {}) }; });
+    const e = await failure(td.tidal.list(link(f.id)));
+    assert.deepStrictEqual([e.code, e.vars], ["td_offline", { error: "timeout" }]);
+  } finally { unwire(); }
+});
+
+test("a 429 that asks for 10 s or less is waited out, at most three times a read; none stops every request for 60 s", async () => {
+  const f = fx("playlist-basic");
+  const { clock, server } = wire({ [f.id]: f });
+  try {
+    let left = 3;
+    server.hooks.push((rec) => { if (left-- > 0) return json(429, {}, { "retry-after": "2" }); });
+    assert.ok(await td.tidal.list(link(f.id)));
+    assert.strictEqual(clock.slept.filter((x) => x === 2000).length, 3);
+    // a fourth in one read: td_busy
+    server.hooks.length = 0; server.log.length = 0; clock.slept.length = 0;
+    server.hooks.push(() => json(429, {}, { "retry-after": "1" }));
+    assert.strictEqual(await code(td.tidal.list(link(f.id))), "td_busy");
+    assert.strictEqual(clock.slept.filter((x) => x === 1000).length, 3);
+    assert.strictEqual(server.log.length, 4);
+    // now the request time is shut: none goes out, whatever asks
+    const n = server.log.length;
+    assert.strictEqual(await code(td.tidal.list(link(f.id))), "td_busy");
+    assert.strictEqual(await code(td.lists()), "td_busy");
+    assert.strictEqual(server.log.length, n, "no request while not before lies ahead");
+    clock.t += 55_000;
+    assert.strictEqual(await code(td.tidal.list(link(f.id))), "td_busy");
+    assert.strictEqual(server.log.length, n);
+    clock.t += 10_000;
+    server.hooks.length = 0;
+    assert.ok(await td.tidal.list(link(f.id)), "after the wait it goes on");
+  } finally { unwire(); }
+});
+
+test("a 429 with no Retry-After waits 60 s and doubles up to 15 minutes, a good answer resets it; a long one waits as asked", async () => {
+  const f = fx("playlist-basic");
+  const { clock, server } = wire({ [f.id]: f });
+  try {
+    let busy = true;
+    server.hooks.push(() => busy ? json(429, {}) : undefined);
+    assert.strictEqual(await code(td.tidal.list(link(f.id))), "td_busy");
+    // how many seconds until the next request goes out (it is answered 429 again, and waits longer)
+    const waits = [];
+    for (let i = 0; i < 7; i++) {
+      let step = 0;
+      for (;;) {
+        clock.t += 1000; step++;
+        const k = server.log.length;
+        await code(td.tidal.list(link(f.id)));
+        if (server.log.length > k) break;
+      }
+      waits.push(step);
+    }
+    [60, 120, 240, 480, 900, 900, 900].forEach((w, i) => assert.ok(Math.abs(waits[i] - w) <= 2, `wait ${i}: ${waits}`));
+    // a good answer resets it
+    busy = false; clock.t += 16 * 60_000;
+    assert.ok(await td.tidal.list(link(f.id)));
+    busy = true; clock.t += 1000;
+    assert.strictEqual(await code(td.tidal.list(link(f.id))), "td_busy");
+    const k = server.log.length;
+    clock.t += 65_000; busy = false;
+    assert.ok(await td.tidal.list(link(f.id)));
+    assert.ok(server.log.length > k, "60 s again, not the doubled wait");
+    // a long Retry-After is obeyed as it is
+    server.hooks.length = 0; server.hooks.push(() => json(429, {}, { "retry-after": "300" }));
+    assert.strictEqual(await code(td.tidal.list(link(f.id))), "td_busy");
+    const j = server.log.length;
+    clock.t += 295_000;
+    assert.strictEqual(await code(td.tidal.list(link(f.id))), "td_busy");
+    assert.strictEqual(server.log.length, j);
+    clock.t += 10_000;
+    await code(td.tidal.list(link(f.id)));
+    assert.ok(server.log.length > j);
+  } finally { unwire(); }
+});
+
+// ---------------- the library: a read that is not provably complete changes nothing ----------------
+
+const MUSIC = path.join(tmp, "music");
+fs.mkdirSync(MUSIC, { recursive: true });
+const ffmpeg = require("ffmpeg-static");
+for (const n of ["Manual Pick", "Rejected One", "Kept Confirm", "Kora Lind - Blue Hour (Extended Mix)", "Milo Park - Kick It - Reprise"])
+  require("child_process").execFileSync(ffmpeg, ["-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=2", path.join(MUSIC, n + ".wav")]);
+let rootAdded = false;
+/** a file of the music folder, as the collection names it (its absolute path) */
+const F = (n) => path.join(MUSIC, n + ".wav");
+const addTo = async (id) => {
+  const v = await core.libraryOp({ op: "add", url: link(id), ...(rootAdded ? {} : { dir: MUSIC }) });
+  rootAdded = true;
+  return v;
+};
+const libOf = (id) => core.STATE.libraries.find((l) => l.url === link(id));
+/** the playlist and the four maps of manual choices, after a view has pruned them */
+const keep = async (id) => { await core.buildView(); return JSON.stringify([libOf(id).playlist, core.STATE.assigned, core.STATE.by_hand, core.STATE.rejected, core.STATE.match_ok]); };
+/** manual choices on the first three rows of a library */
+function pin(id) {
+  const [a, b, c] = libOf(id).playlist.tracks;
+  core.STATE.assigned[a.id] = F("Manual Pick"); core.STATE.by_hand[a.id] = true;
+  core.STATE.rejected[b.id] = [F("Rejected One")];
+  core.STATE.match_ok[c.id] = F("Kept Confirm");
+  core.saveState();
+}
+
+/** each: [what goes wrong, how it is made to (server, rig, model), the code the read must end in] */
+const BREAKS = [
+  ["page 2 of 3 answers 500", (s) => s.hooks.push((r) => r.cursor === "c2" ? json(500, {}) : undefined), "td_offline"],
+  ["page 2 of 3 answers 429", (s) => s.hooks.push((r) => r.cursor === "c2" ? json(429, {}) : undefined), "td_busy"],
+  ["page 2 of 3 answers 404", (s) => s.hooks.push((r) => r.cursor === "c2" ? json(404, {}) : undefined), "td_not_found"],
+  ["page 2 of 3 never ends", (s, w) => s.hooks.push((r) => { if (r.cursor !== "c2") return; setTimeout(() => w.clock.fire(), 5); return { status: 200, headers: { get: () => null }, text: () => new Promise(() => {}) }; }), "td_offline"],
+  ["page 2 of 3 is no JSON", (s) => s.hooks.push((r) => r.cursor === "c2" ? json(200, "<html>oops</html>") : undefined), "td_unreadable"],
+  ["`data` is missing on page 2", (s, w, m) => { delete m.pages[1].doc.data; }, "td_unreadable"],
+  ["`data` of page 2 has an item with no id", (s, w, m) => { m.pages[1].doc.data[0] = { type: "tracks" }; }, "td_unreadable"],
+  ["`next` repeats a cursor", (s, w, m) => { m.pages[2].doc.links.next = m.pages[1].doc.links.next; }, "td_unreadable"],
+  ["`next` has no cursor", (s, w, m) => { m.pages[1].doc.links.next = `/playlists/${m.id}/relationships/items`; }, "td_unreadable"],
+  ["45 of 50 are listed", (s, w, m) => { m.pages[2].doc.data.splice(5); m.pages[2].doc.included = m.pages[2].doc.included.slice(0, 10); delete m.pages[2].doc.links.next; }, "td_incomplete"],
+  ["the playlist changes during both tries", (s, w, m) => { let i = 0; m.record = () => ({ data: { ...m.rec0.data, attributes: { ...m.rec0.data.attributes, lastModifiedAt: "2026-04-0" + (i++ % 9 + 1) } } }); }, "td_changing"],
+  ["an `itemId` is on two pages", (s, w, m) => { m.pages[2].doc.data[0].meta.itemId = m.pages[0].doc.data[0].meta.itemId; }, "td_changing"],
+  ["a `revision` changes between pages", (s, w, m) => { m.pages[1].doc.meta.revision = "r2"; }, "td_changing"],
+  ["`numberOfItems` differs before and after the pages", (s, w, m) => { let i = 0; m.record = () => ({ data: { ...m.rec0.data, attributes: { ...m.rec0.data.attributes, numberOfItems: i++ % 2 ? 51 : 50 } } }); }, "td_changing"],
+  ["TIDAL answers `data: []` for a playlist with 40 rows and numberOfItems 40", (s, w, m) => { m.pages = [{ cursor: null, doc: { data: [], links: {}, meta: {} } }]; }, "td_incomplete"],
+  ["the login ends between pages", (s, w) => s.hooks.push((r) => { if (r.cursor === "c2") w.auth.logout("expired"); }), "td_expired"],
+  ["another account logs in between pages", (s, w) => s.hooks.push((r) => { if (r.cursor === "c2") w.auth.login({ id: "u-other", name: "Other", country: "DE" }); }), "td_changing"],
+  ["a thousand pages", (s, w, m) => s.hooks.push((r) => {
+    if (!r.items) return;
+    const k = r.cursor ? Number(r.cursor.slice(1)) : 1;
+    return json(200, { data: [{ id: "x" + k, type: "tracks", meta: { itemId: "ix" + k } }], included: [], links: { next: `/playlists/${m.id}/relationships/items?page%5Bcursor%5D=c${k + 1}` }, meta: {} });
+  }), "td_incomplete"],
+];
+let breakN = 0;
+for (const [label, mess, want] of BREAKS) {
+  test(`${label}: nothing is read, the playlist and the manual choices stay as they were`, async () => {
+    const id = "brk" + ++breakN;
+    const m = synth(id, label.includes("40 rows") ? 40 : 50);
+    m.rec0 = clone(m.record);
+    const w = wire({ [id]: m });
+    try {
+      await addTo(id);
+      pin(id);
+      const before = await keep(id);
+      assert.ok(core.STATE.assigned[libOf(id).playlist.tracks[0].id], "the choice survives a view");
+      const had = libOf(id).playlist.tracks.length;
+      assert.strictEqual(had, m.ids.length);
+      mess(w.server, w, m);
+      assert.strictEqual(await code(core.refresh()), want, label);
+      assert.strictEqual(await keep(id), before, label + ": unchanged");
+      assert.strictEqual(libOf(id).playlist.tracks.length, had);
+    } finally { unwire(); }
+  });
+}
+
+test("td_incomplete says how many of how many", async () => {
+  const id = "cnt1", m = synth(id, 50);
+  m.pages[2].doc.data.splice(5); m.pages[2].doc.included = m.pages[2].doc.included.slice(0, 10); delete m.pages[2].doc.links.next;
+  wire({ [id]: m });
+  try {
+    const e = await failure(td.tidal.list(link(id)));
+    assert.deepStrictEqual([e.code, e.vars], ["td_incomplete", { n: 45, total: 50 }]);
+  } finally { unwire(); }
+});
+
+test("an empty answer over a stored playlist is no proof when TIDAL states no count, and a true empty playlist is stored empty", async () => {
+  const id = "emp1", m = synth(id, 4);
+  const w = wire({ [id]: m });
+  try {
+    await addTo(id);
+    pin(id);
+    const before = await keep(id);
+    delete m.record.data.attributes.numberOfItems;
+    m.pages = [{ cursor: null, doc: { data: [], links: {}, meta: {} } }];
+    const e = await failure(core.refresh());
+    assert.deepStrictEqual([e.code, e.vars], ["td_incomplete", { n: 0, total: 4 }]);
+    assert.strictEqual(await keep(id), before);
+    // numberOfItems 0: the playlist is empty
+    m.record.data.attributes.numberOfItems = 0;
+    await core.refresh();
+    assert.deepStrictEqual(libOf(id).playlist.tracks, []);
+    // and a first read of an empty playlist is an empty playlist
+    w.server.models.emp2 = synth("emp2", 0);
+    await addTo("emp2");
+    assert.deepStrictEqual(libOf("emp2").playlist.tracks, []);
+    assert.strictEqual(libOf("emp2").playlist.title, "Synthetic");
+  } finally { unwire(); }
+});
+
+test("a change during the first try only is read on the second; a track listed twice is one row", async () => {
+  const id = "gd1", m = synth(id, 5);
+  m.rec0 = clone(m.record);
+  wire({ [id]: m });
+  try {
+    let calls = 0;
+    m.record = () => { calls++; return { data: { ...m.rec0.data, attributes: { ...m.rec0.data.attributes, lastModifiedAt: calls === 2 ? "2026-05-05T00:00:00.000Z" : "2026-03-03T00:00:00.000Z" } } }; };
+    await addTo(id);
+    assert.strictEqual(libOf(id).playlist.tracks.length, 5);
+    assert.ok(calls >= 4, "the record was asked for in both tries");
+    // listed twice, with two itemIds
+    m.record = m.rec0;
+    m.record.data.attributes.numberOfItems = 6;
+    m.pages[0].doc.data.push({ id: m.ids[1], type: "tracks", meta: { itemId: "dup-2" } });
+    await core.refresh();
+    assert.deepStrictEqual(libOf(id).playlist.tracks.map((t) => t.id), m.ids.map((t) => "tidal:" + t));
+  } finally { unwire(); }
+});
+
+test("an unavailable track keeps its row, its place and its file; a track that was taken out goes", async () => {
+  const id = "un1", m = synth(id, 5);
+  wire({ [id]: m });
+  try {
+    await addTo(id);
+    const pre = libOf(id).playlist.tracks.map((t) => ({ ...t }));
+    core.STATE.assigned[pre[2].id] = F("Manual Pick"); core.STATE.by_hand[pre[2].id] = true;
+    core.STATE.assigned[pre[3].id] = F("Kept Confirm"); core.STATE.by_hand[pre[3].id] = true;
+    core.saveState();
+    // track 3 stays listed but TIDAL no longer hands out its resource; track 4 is taken out of the playlist
+    const dead = m.ids[2];
+    m.pages[0].doc.included = m.pages[0].doc.included.filter((r) => r.id !== dead);
+    m.pages[0].doc.data = m.pages[0].doc.data.filter((x) => x.id !== m.ids[3]);
+    m.record.data.attributes.numberOfItems = 4;
+    const v = await core.refresh();
+    assert.strictEqual(v.fetch_report.unreadable, 1);
+    const rows = libOf(id).playlist.tracks;
+    assert.deepStrictEqual(rows.map((t) => t.id), [pre[0].id, pre[1].id, pre[2].id, pre[4].id]);
+    assert.deepStrictEqual(rows[2], pre[2], "the row it had, in its place");
+    assert.strictEqual(core.STATE.assigned[pre[2].id], F("Manual Pick"), "and its file");
+    assert.ok(!(pre[3].id in core.STATE.assigned), "the one taken out loses its pin with the view");
+  } finally { unwire(); }
+});
+
+test("a login that is gone or another's when the read is merged: nothing is merged", async () => {
+  const f = fx("playlist-basic");
+  const { auth } = wire({ [f.id]: f });
+  try {
+    const listed = await td.tidal.list(link(f.id));
+    assert.ok(td.tidal.merge(listed, null));
+    auth.login({ id: "u-other", name: "O", country: "DE" });
+    assert.throws(() => td.tidal.merge(listed, null), (e) => e.code === "td_changing");
+    auth.logout("expired");
+    assert.throws(() => td.tidal.merge(listed, null), (e) => e.code === "td_expired");
+    auth.logout("none");
+    assert.throws(() => td.tidal.merge(listed, null), (e) => e.code === "td_sign_in");
+    td.setTidalAuth(null);
+    assert.throws(() => td.tidal.merge(listed, null), (e) => e.code === "td_unavailable");
+  } finally { unwire(); }
+});
+
+test("the picker's lists: the collection first, own playlists, then saved ones, none twice", async () => {
+  const L = fx("lists-basic");
+  const { server } = wire({}, { record: { data: L.collection.data }, pages: [] });
+  try {
+    server.hooks.push((rec) => {
+      if (rec.rel === "/playlists") { const p = L.own.find((x) => x.cursor === rec.cursor); return p ? json(200, p.doc) : json(404, {}); }
+      if (rec.rel === "/userCollectionPlaylists/me/relationships/items") { const p = L.saved.find((x) => x.cursor === rec.cursor); return p ? json(200, p.doc) : json(404, {}); }
+    });
+    const r = await td.lists();
+    assert.deepStrictEqual(r, {
+      collection: { url: "https://tidal.com/my-collection/tracks#u-777", count: 321 },
+      playlists: [
+        { url: link("own-1"), name: "My house", count: 12, own: true }, { url: link("own-2"), name: "Warm-up house", count: 6, own: true },
+        { url: link("own-3"), name: "Peak time", count: 30, own: true }, { url: link("sv-1"), name: "Saved by someone", count: 44, own: false },
+      ],
+    });
+    const mine = server.log.find((x) => x.rel === "/playlists");
+    assert.strictEqual(mine.u.searchParams.get("filter[owners.id]"), "me");
+    const saved = server.log.find((x) => x.rel === "/userCollectionPlaylists/me/relationships/items");
+    assert.deepStrictEqual([saved.u.searchParams.get("collectionView"), saved.u.searchParams.get("include")], ["FLAT", "items"]);
+    assert.ok(server.log.every((x) => x.headers.authorization === "Bearer stub-token"));
+  } finally { unwire(); }
+});
+
 // ---------------- the end ----------------
 
 (async () => {
