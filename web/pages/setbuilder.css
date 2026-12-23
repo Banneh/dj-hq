@@ -131,22 +131,83 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 /* a place for an alternative shows only while a track is dragged (an empty slot's own place is always there) */
 .sbl-drop-alt { display: none; padding: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .sbl-dragging .sbl-drop-alt { display: block; }
-/* the energy plan: the curve over the set (the plan's line, a dot per track), and a slot's target tag before its artist */
-.sbl-plan { flex: none; display: flex; align-items: center; gap: var(--sp-2); }
+/* the set plan: the strip over the slot list. One row without a plan; else the length and the buttons, the chart and
+   what is left or over. The chart is one time axis: the phases are blocks back to back (their words on top, the number
+   of tracks below), and between them the plot with the planned energy and the set's tracks on 1 to 10. Its two
+   heights are variables, so that a low window gets a lower one */
+.sbl-plan { flex: none; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .sbl-plan:empty { display: none; }
-.sbl-plan .sbl-lab { flex: none; width: 4.5em; }
-.sbl-curve { flex: 1 1 0; min-width: 0; width: 0; height: 48px; background: var(--surface-2); border-radius: var(--r-sm); }
-.sbl-curve-mid { stroke: var(--line); }
-.sbl-curve-plan { stroke: var(--text-3); stroke-width: 2; stroke-linecap: round; }
-.sbl-curve-hit { fill: transparent; }
-.sbl-curve-dot { fill: var(--text); }
-.sbl-curve-dot.far { fill: var(--amber); }
+.sbl-pl-none, .sbl-pl-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.sbl-pl-head { gap: var(--sp-1); }
+.sbl-pl-head .spacer, .sbl-pl-none .spacer { flex: 1 1 0; }
+.sbl-pl-len { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); white-space: nowrap; }
+.sbl-pl-len span:first-child { font-weight: 600; margin-right: var(--sp-1); }
+.sbl-pl-len .input { width: 60px; height: var(--ctl-sm); padding: 0 var(--sp-1) 0 var(--sp-2); font: 600 var(--fs-meta) var(--mono); }
+#sbl-pl-body { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.sbl-pl-chart { --pl-words: 48px; --pl-plot: 40px; position: relative; height: calc(var(--pl-words) + var(--pl-plot) + 32px); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.sbl-ph { position: absolute; top: 0; bottom: 16px; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; margin: 0; padding: 0; overflow: hidden;
+  container-type: inline-size; border: 0; border-left: 1px solid var(--line-2); border-radius: 0; background: var(--surface-2); color: var(--text-2); text-align: left; font: inherit; cursor: pointer; }
+.sbl-ph.odd { background: var(--surface-3); }
+.sbl-ph:hover { color: var(--text); }
+.sbl-ph:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.sbl-ph-top { display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: var(--sp-2); height: var(--pl-words); padding: 0 var(--sp-1); overflow: hidden; }
+.sbl-ph-name { flex: 0 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.sbl-ph-min, .sbl-ph-en { white-space: nowrap; font-family: var(--mono); }
+.sbl-ph-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); height: 16px; padding: 0 var(--sp-1); overflow: hidden; white-space: nowrap; }
+.sbl-ph-short { display: none; font-family: var(--mono); }
+@container (max-width: 87px) { .sbl-ph-full { display: none; } .sbl-ph-short { display: inline; } }
+@container (max-width: 55px) { .sbl-ph-top, .sbl-ph-foot { padding: 0 2px; } .sbl-ph-name { text-overflow: clip; } }   /* clipped shows more of a name than an ellipsis */
+@container (max-width: 39px) { .sbl-ph-min { display: none; } .sbl-ph.late .sbl-ph-n { display: none; } }
+/* a sliver keeps the first letters of its name; the rest is in its title and its popover */
+@container (max-width: 31px) { .sbl-ph-en, .sbl-ph-foot { display: none; } }
+.sbl-pl-over { color: var(--amber); font-weight: 600; }
+.sbl-pl-past { position: absolute; top: 0; bottom: 16px; right: 0; border-left: 2px solid var(--amber); background: var(--amber-soft); pointer-events: none; }
+.sbl-pl-plot { position: absolute; left: 0; right: 0; top: var(--pl-words); height: var(--pl-plot); pointer-events: none; }
+.sbl-pl-scale { position: absolute; left: 0; right: 0; top: 5px; bottom: 5px; }
+.sbl-pl-scale svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.sbl-pl-scale line { stroke: var(--text-3); stroke-width: 2; stroke-dasharray: 5 3; }   /* dashed: what is planned, against the tracks' solid bars */
+/* a track: a bar at its energy over its stretch of time, with a wider place to click */
+.sbl-pl-tr { position: absolute; height: 10px; min-width: 3px; margin: -5px 0 0; padding: 0; border: 0; background: none; pointer-events: auto; cursor: pointer; }
+.sbl-pl-tr::after { content: ''; position: absolute; left: 1px; right: 1px; top: 3px; height: 4px; border-radius: var(--r-sm); background: var(--text); }
+.sbl-pl-tr.far::after { background: var(--amber); }
+.sbl-pl-tr.on::after { top: 1px; height: 8px; }
+.sbl-pl-tr:focus-visible { outline: 2px solid var(--focus); }
+/* the drag handles: the ends of a phase's energy line, shown under the pointer only so that the chart reads clean, and
+   a block's right edge (its minutes) */
+.sbl-pl-ends { position: absolute; top: 0; bottom: 0; z-index: 1; pointer-events: none; opacity: 0; }   /* over the tracks: an end can lie under a bar */
+.sbl-pl-chart:hover .sbl-pl-ends { opacity: 1; }
+.sbl-pl-dot { position: absolute; width: 9px; height: 9px; margin-top: -4.5px; box-sizing: border-box; border: 2px solid var(--text-3); border-radius: 50%; background: var(--surface); pointer-events: auto; cursor: ns-resize; touch-action: none; }
+.sbl-pl-dot.from { left: 2px; }
+.sbl-pl-dot.to { right: 2px; }
+.sbl-pl-dot:hover { border-color: var(--text); }
+.sbl-pl-edge { position: absolute; top: 0; bottom: 16px; width: 8px; margin-left: -4px; cursor: ew-resize; touch-action: none; }
+.sbl-pl-edge::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; }
+.sbl-pl-edge:hover::after { background: var(--text-3); }
+.sbl-pl-axis { position: absolute; left: 0; right: 0; bottom: 0; height: 16px; font-family: var(--mono); color: var(--text-3); }
+.sbl-pl-tick { position: absolute; top: 0; width: 1px; height: 3px; background: var(--line-2); }
+.sbl-pl-tick span { position: absolute; top: 1px; left: 0; transform: translateX(-50%); white-space: nowrap; }
+.sbl-pl-tick.first span { transform: none; }
+.sbl-pl-tick.last span { transform: translateX(-100%); }
+.sbl-pl-status { display: flex; flex-wrap: wrap; column-gap: var(--sp-2); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
+/* the header of a phase in the slot list, over its first slot */
+.sbl-phase { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin-top: var(--sp-2); padding: var(--sp-2) 0 var(--sp-1); border-top: 1px solid var(--line-2); }
+.sbl-phase:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.sbl-phase .sbl-lab { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.sbl-phase .sbl-pl-over { flex: none; color: var(--amber); }
+/* the set column's head: the strip's toggle stands at its end */
+.sbl-set .sbl-pl-toggle { margin-left: auto; }
+/* with the strip open the columns need room for the strip and a few slots under it: the page scrolls if need be */
+.sbl-cols:has(.sbl-pl-head) { min-height: 520px; }
+/* a phase's popover */
+.sbl-phf { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); width: 272px; max-width: 100%; }
+.sbl-phf .field { align-self: stretch; margin: 0; }
+.sbl-phf-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-self: stretch; gap: var(--sp-2); }
+.sbl-phf-row .input { min-width: 0; width: 100%; }
+/* a slot's own target before its artist */
 .sbl-subline { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); min-width: 0; }   /* a narrow column: the artist goes under the tag */
 .sbl-subline .sbl-artist { flex: 1 1 6em; min-width: 0; }
-.sbl-aim { flex: none; display: inline-flex; padding: 0; border: 0; background: none; border-radius: var(--r-sm); cursor: pointer; }
+.sbl-aim { flex: none; display: inline-flex; }
 .sbl-aim .tag { height: var(--lh-control); font-family: var(--mono); }
-.sbl-aim:hover .tag { color: var(--text); }
-.sbl-aim:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sbl-row-empty .sbl-aim { align-self: center; }
 /* between two slots, one line that starts where the track's title does: Listen together, Preview transition, the Saved tag */
 .sbl-between { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--sp-5); padding-left: calc(var(--sp-5) + var(--sp-1) + var(--sp-6) + var(--sp-2)); }
@@ -303,6 +364,8 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
    lower so that the page does not scroll */
 @media (max-height: 759px) {
   .sbl-cols { min-height: 200px; }
+  .sbl-cols:has(.sbl-pl-head) { min-height: 480px; }
+  .sbl-pl-chart { --pl-plot: 34px; }
   .sbl-wave-over { display: none; }
   .sbl-deck { --sbl-zoom-h: 48px; }
   .sbl-wave-zoom canvas { height: var(--sbl-zoom-h); }

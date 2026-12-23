@@ -44,6 +44,27 @@ function typical() {
   const other = { id: "s2", name: "Open air sunrise", at: 2, rev: 1, bpm: 128, bank: [], slots: [], trans: [] };
   return { files: all, sets: [set, other] };
 }
+/** the built-in club plan (web/pages/setmath.js) as a set holds it, names as the Polish app writes them */
+const CLUB = { len: 60, phases: [["Rozbieg", 10, 3, 6], ["Rozgrzewka", 10, 6, 7], ["Wypłaszczenie", 8, 7, 7], ["Bangery", 20, 9, 9], ["Wyhamowanie", 6, 8, 6], ["Hymny", 6, 7, 7]]
+  .map(([name, min, from, to], i) => ({ id: "ph" + (i + 1), name, min, from, to })) };
+/** `lib` with a set plan of 60 minutes on its first set: eight tracks and an empty slot, one track far from the plan
+ *  (the fifth), phases that tracks run past, one slot with a target of its own, and two saved templates. `energy` is
+ *  what the measurement answers for them (the fixed scale) */
+function planned(lib) {
+  const p = (i) => lib.files[i].path;
+  const at = [0, 1, 2, 3, 4, 6, 7, 8], heard = [3, 5, 6, 7, 4, 9, 9, 8];
+  const slots = [...at.map((f, i) => ({ id: "l" + (i + 1), main: p(f), alts: i === 1 ? [p(9), p(11)] : [], ...(i === 2 ? { aim: 6 } : {}) })), { id: "l9", main: null, alts: [] }];
+  const sets = lib.sets.map((set, k) => k ? set : { ...set, bank: at.map(p), slots, trans: [], plan: CLUB });
+  const templates = [{ name: "Piątek w klubie", plan: CLUB }, { name: "Plener o świcie, długie wejście", plan: { len: 120, phases: CLUB.phases } }];
+  return { ...lib, sets, templates, energy: Object.fromEntries(at.map((f, i) => [named(p(f)), heard[i]])) };
+}
+/** the `big` set with a plan of 20 phases with long names over six hours */
+function bigPlanned() {
+  const lib = big();
+  const phases = Array.from({ length: 20 }, (_, i) => ({ id: "ph" + (i + 1), name: ("Faza " + (i + 1) + ": długi rozbieg przed szczytem nocy").slice(0, 40),
+    min: i % 4 === 3 ? 6 : 22, from: 1 + (i * 3) % 10, to: 1 + (i * 7 + 4) % 10 }));
+  return { ...lib, sets: [{ ...lib.sets[0], plan: { len: 360, phases } }], templates: [] };
+}
 /** 400 tracks in the Bank, 60 slots, long names */
 function big() {
   const all = files(420, { long: true }), p = (i) => all[i].path;
@@ -109,9 +130,9 @@ function routes(lib, o = {}) {
   const mixes = new Map(Object.entries(o.mixes || {}).map(([p, v]) => [named(p), v]));
   const file = (req) => by.get(named(req.body.path)) || lib.files[0];
   return {
-    "POST /api/sets": (req) => req.body.op === "list" ? { json: { sets: lib.sets } } : { json: { sets: lib.sets, unchanged: true } },
+    "POST /api/sets": (req) => ({ json: { sets: lib.sets, templates: lib.templates || [], ...(req.body.op === "list" ? {} : { unchanged: true }) } }),
     "POST /api/sets/library": (req) => req.body.lib ? { json: { files: lib.files.slice(0, 14).map((f) => f.path), away: 3 } } : { json: { files: lib.files } },
-    "POST /api/sets/energy": (req) => ({ json: { energy: Object.fromEntries(req.body.paths.map((p) => [p, loudness(p)])), left: 0 } }),
+    "POST /api/sets/energy": (req) => ({ json: { energy: Object.fromEntries(req.body.paths.map((p) => [p, lib.energy && named(p) in lib.energy ? { e: lib.energy[named(p)] } : loudness(p)])), left: 0 } }),
     "POST /api/sets/mix": (req) => ({ json: mix(file(req), mixes.get(named(req.body.path)) || { cues: true, points: true }) }),
     "POST /api/peaks": (req) => ({ json: peaks(file(req)) }),
     "POST /api/peaks/fine": (req) => ({ json: peaksFine(file(req)) }),
@@ -124,4 +145,4 @@ function routes(lib, o = {}) {
   };
 }
 
-module.exports = { files, typical, big, mix, routes };
+module.exports = { files, typical, big, planned, bigPlanned, mix, routes };

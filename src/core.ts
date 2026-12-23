@@ -13,7 +13,7 @@ import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, co
 import { listEntries, extractEntry, ZipEntry } from "./zip";
 import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { applyTemplate, beatLevels, CueTemplate, DEFAULT_TEMPLATE, nearestBeat, phraseFixes, RuleSuggestion, templateProblem, TEMPLATES_MAX } from "./cuesuggest";
-import { applySetOp, remapSets, REMOVALS as SET_REMOVALS, SetRec, trailSlot } from "./sets";
+import { applySetOp, applyTemplateOp, PlanTemplate, remapSets, REMOVALS as SET_REMOVALS, SetRec, trailSlot } from "./sets";
 import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import * as notices from "./notices";
@@ -389,6 +389,8 @@ export interface AppState {
   /** the sets of the Set builder page, by id (src/sets.ts), their tracks by absolute path: this computer only,
    *  never synced or exported (replaceState keeps them, an import or a sync brings none) */
   sets?: Record<string, SetRec>;
+  /** the saved set plans of the Set builder page, not bound to a set: this computer only, as the sets are */
+  set_plans?: PlanTemplate[];
   /** SoundCloud track picked for a local file that isn't in the playlist, keyed "x:" + path */
   found: Record<string, Found>;
   /** "not available now": track id -> the links it had when marked; cleared when they change */
@@ -683,6 +685,7 @@ export function replaceState(next: AppState, ownSets = false): () => void {
   if (!next.loose_aiff_from && prev.loose_aiff_from) next.loose_aiff_from = prev.loose_aiff_from;
   if (!next.sc_look && prev.sc_look) next.sc_look = prev.sc_look;   // what Find all saw is this computer's (pruned by the next view where a file is gone)
   if (prev.sets && !ownSets) next.sets = prev.sets;   // neither an import nor a sync brings sets (an import that moved folders brings them remapped: ownSets)
+  if (prev.set_plans) next.set_plans = prev.set_plans;   // the saved set plans hold no path and always stay
   store.save(next);
   STATE = next;
   STATE_GEN++;
@@ -7129,8 +7132,10 @@ function undoForget(u: any): void {
 // ---------------- sets (Set builder) ----------------
 
 const setList = (): SetRec[] => Object.values(STATE.sets || {}).sort((a, b) => a.at - b.at);
-/** POST /api/sets {op, …}: `list` answers the sets, oldest first; every other op changes one set
- *  (applySetOp in src/sets.ts) and answers the sets too. A path to add that is not a file in a
+const planList = (): PlanTemplate[] => STATE.set_plans || [];
+/** POST /api/sets {op, …}: `list` answers the sets, oldest first, and the saved set plans (`templates`);
+ *  `tpl_save` and `tpl_delete` change the saved plans (applyTemplateOp), every other op changes one set
+ *  (applySetOp in src/sets.ts); each answers both lists. A path to add that is not a file in a
  *  collection folder is left out and counted in `skipped`. A removal is logged with Undo. */
 export function setsOp(data: any): any {
   const op = String(data?.op || "");
@@ -7139,7 +7144,12 @@ export function setsOp(data: any): any {
     let added = false;
     for (const set of Object.values(STATE.sets || {})) if (trailSlot(set)) added = true;
     if (added) saveState();
-    return { sets: setList() };
+    return { sets: setList(), templates: planList() };
+  }
+  if (op === "tpl_save" || op === "tpl_delete") {
+    const r = applyTemplateOp(planList(), data);
+    if (r.changed) { STATE.set_plans = r.list; saveState(); }
+    return { sets: setList(), templates: planList(), ...(r.changed ? {} : { unchanged: true }) };
   }
   let skipped = 0;
   const there = (v: unknown): string | null => {
@@ -7164,7 +7174,7 @@ export function setsOp(data: any): any {
     if (before) ref = historyLog("set:" + id, "set_" + op, { name: before.name }, { type: "set", id, before, rev: sets[id]?.rev ?? null });
     saveState();
   }
-  return { sets: setList(), ...(r.id ? { id: r.id } : {}), ...(skipped ? { skipped } : {}),
+  return { sets: setList(), templates: planList(), ...(r.id ? { id: r.id } : {}), ...(skipped ? { skipped } : {}),
            ...(r.changed ? {} : { unchanged: true }), ...(ref ? { undo_ref: ref } : {}) };
 }
 /** Undo of a removal from a set (setsOp): the set as it was before, only while nothing changed it since

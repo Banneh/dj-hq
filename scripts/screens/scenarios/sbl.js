@@ -3,7 +3,9 @@
  * cues, with suggestions only and without a beat grid, with an alternative picked on a deck, and as a stretch with an
  * overlap and a loop at each marker (SBL-03f, at the default zoom; SBL-03g zoomed out); its menus
  * and name dialogs (SBL-04); the export to rekordbox, its report and its errors (SBL-05); the panel under the
- * columns (above them) without a track, with the first slot's pair, on its tab Together and after Listen together (SBL-06), and with both decks nudged (SBL-06f); the Bank and the hints folded to their rails (SBL-01g, SBL-01h); an energy plan (SBL-01i, with long data SBL-01j) and the choice of a slot's target (SBL-04j). Every state answers the routes itself with made-up JSON and
+ * columns (above them) without a track, with the first slot's pair, on its tab Together and after Listen together (SBL-06), and with both decks nudged (SBL-06f); the Bank and the hints folded to their rails (SBL-01g, SBL-01h); a set plan (SBL-01i, with long data SBL-01j, without phases
+ * SBL-01k; SBL-01b shows the strip without a plan), the choice of a slot's own target (SBL-04j), a phase's popover
+ * (SBL-04k) and the plan's templates (SBL-04l to SBL-04n). Every state answers the routes itself with made-up JSON and
  * pictures (fixtures/sbl/data.js) and nothing plays (fixtures/sbl/prelude.js). */
 "use strict";
 const { closeAll, onPage, both, until, settled } = require("../scenario-lib");
@@ -28,7 +30,7 @@ const count = (sel, n) => holds(`document.querySelectorAll(${JSON.stringify(sel)
 /** the page with its set read and the energy of its tracks in; then `code` */
 const opens = (code, ready) => async (win) => {
   // what an earlier frame kept as a preference (a folded column, hidden decks, another set) is not this frame's
-  await win.js(`for (const k of ['setBuilderDecks', 'setBuilderBank', 'setBuilderHints', 'setBuilderLeft', 'setBuilderSet', 'setBuilderHintAlgo']) delete PREFS[k]; go('setbuilder'); return true;`);
+  await win.js(`for (const k of ['setBuilderDecks', 'setBuilderBank', 'setBuilderHints', 'setBuilderLeft', 'setBuilderSet', 'setBuilderHintAlgo', 'setBuilderPlan', 'setBuilderEnergyScale']) delete PREFS[k]; go('setbuilder'); return true;`);
   await until(win, "SB.sets !== null || !!SB.err");
   await until(win, "sbState() !== 'cols' || sbSetPaths(sbSet()).every((p) => !sbFile(p) || p in SB.energy)");
   if (code) await win.js(code + " return true;");
@@ -41,10 +43,12 @@ const lib = D.typical();
 const P = (i) => lib.files[i].path;
 const state = (id, kind, layers, extra) => ({ profile: "typical", fresh: true, boot: "default", id, kind, layers, covers: ["page:setbuilder"], leave: closeAll, ...extra });
 
-/** `data` with an energy plan on its first set: `aims` by slot, the n-th of them for the n-th slot (null: none) */
-const planned = (data, aims) => ({ ...data, sets: data.sets.map((set, k) => k ? set : { ...set, slots: set.slots.map((s, i) => aims(i) == null ? s : { ...s, aim: aims(i) }) }) });
-/** the small set with a plan: slot 4 (empty) has one too, the last slot none */
-const plan = planned(lib, (i) => [3, 5, 7, 8][i]);
+/** the small set with a set plan; its energies are read on the fixed scale, as the fixture gives them */
+const plan = D.planned(lib);
+/** the planned set with slot `id` chosen */
+const onPlan = (id, code) => `PREFS.setBuilderEnergyScale = 'fixed'; sbPaint(); ${slot(id)}${code || ""}`;
+/** a menu or popover of the plan's strip on the planned set */
+const stripMenu = (code, ready) => opens(`${onPlan("l5")} document.querySelector('#sbl-set').scrollIntoView({ block: 'start' }); ${code};`, ready || "!!document.querySelector('.menu')");
 
 /** the preview of the files a and b, both read */
 const deck = (a, b) => opens(`${slot("l2")} void sbDeckOpen(${JSON.stringify(a)}, ${JSON.stringify(b)});`,
@@ -123,7 +127,7 @@ module.exports = {
     // the set: a chosen slot with its hints, alternatives, a saved transition, a track without analysis, a missing file.
     // From 1180 px up the Bank, the set and the hints are three columns; below it the left column holds Hints, Bank and Add tracks as tabs
     state("SBL-01b", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: opens(slot("l3"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
-      assert: both(onPage("setbuilder"), barFits, count("#sbl-set .sbl-slot", 5), says("#sbl-set", "setbuilder.slots.alts"),
+      assert: both(onPage("setbuilder"), barFits, count("#sbl-set .sbl-slot", 5), says("#sbl-set", "setbuilder.slots.alts"), says("#sbl-plan", "setbuilder.plan.none"),
         holds("document.querySelector('.sbl-between button[title=\"Cut the bass at the break\"]')", "the saved transition is not marked"),
         holds("(() => { const set = sbSet(), i = set.slots.findIndex((s) => s.id === SB.slot), near = [sbNeighbour(set, i, -1), sbNeighbour(set, i, 1)].map((p) => 'hint:' + p + ':main'); return ![...document.querySelectorAll('#sbl-hints [data-sbk]')].some((b) => near.includes(b.dataset.sbk)); })()", "a neighbour is among the hints"),
         holds("document.querySelectorAll('#sbl-hints .sbl-row .co-art').length > 0", "no cover among the hints"),
@@ -133,15 +137,21 @@ module.exports = {
             holds("document.querySelectorAll('#sbl-bank .sbl-play .co-art img').length > 0 && !!document.querySelector('#sbl-bank .sbl-play .co-art.none')", "no cover, or no file without one, in the Bank"),
             inWindow("#sbl-bank", "#sbl-set", "#sbl-hints"))(win)
           : both(says("#sbl-left [role=tab]", "setbuilder.hints.tab", { n: 3 }), count("#sbl-bank", 0), inWindow("#sbl-left", "#sbl-set"))(win)) }),
-    // an energy plan: the curve over the set, a target tag in each planned slot (an empty one too), and in the set arc what
-    // the chosen slot's plan asks for
-    state("SBL-01i", "page", CORE, { routes: D.routes(plan), enter: opens("sbAlgoSet('arc'); " + slot("l4"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
-      assert: both(onPage("setbuilder"), count("#sbl-set .sbl-aim", 4), count("#sbl-plan svg", 1), holds("document.querySelectorAll('#sbl-plan .sbl-curve-dot').length === 4 && document.querySelectorAll('#sbl-plan .sbl-curve-plan').length === 3", "not the dots and the line of the plan"),
-        says("#sbl-set .sbl-aim", "setbuilder.plan.tag", { n: 5 }), says(".sbl-algo", "setbuilder.explain.linePlan", { aim: 8 }),
-        inWindow("#sbl-plan", "#sbl-set"),
-        holds("[...document.querySelectorAll('#sbl-set .sbl-aim')].every((b) => b.scrollWidth <= b.clientWidth + 1)", "a target tag is cut")) }),
-    state("SBL-01j", "page", ["stress"], { profile: "stress", routes: D.routes(planned(D.big(), (i) => 4 + (i % 6))), enter: opens(slot("l2"), "!!document.querySelector('#sbl-plan svg')"),
-      assert: both(onPage("setbuilder"), count("#sbl-set .sbl-aim", 60), inWindow("#sbl-plan")) }),
+    // a set plan: the strip with its phases, planned energy and tracks over the slot list (one track far from the plan,
+    // two phases run past), the phase headers in the list, the tag of a slot's own target, and for the empty slot what
+    // the plan asks for and the energy filter it sets
+    state("SBL-01i", "page", [...CORE, "focus"], { routes: D.routes(plan), enter: opens(onPlan("l9", "sbAlgoSet('arc');"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0 || !!document.querySelector('#sbl-hints .sbl-line')"),
+      assert: both(onPage("setbuilder"), count("#sbl-plan .sbl-ph", 6), count("#sbl-plan .sbl-pl-tr", 8), count("#sbl-plan .sbl-pl-tr.far", 1), count("#sbl-set .sbl-aim", 1),
+        holds("document.querySelectorAll('#sbl-plan .sbl-ph.late').length > 0", "no phase runs over"), holds("document.querySelectorAll('#sbl-set .sbl-phase').length >= 4", "not the phase headers"),
+        says("#sbl-plan", "setbuilder.plan.len"), says(".sbl-algo", "setbuilder.explain.linePlan", { aim: 6, name: "Wyhamowanie" }),
+        holds("sbHintEnNow() === 'down'", "the energy filter is not taken from the plan"),
+        holds("document.getElementById('sbl-slots').clientHeight >= 200", "the plan leaves the slot list no room"),
+        holds("document.querySelector('[data-sbk=\"plan:remove\"]').offsetTop === document.querySelector('[data-sbk=\"plan:tpl\"]').offsetTop", "the strip's buttons wrap")) }),
+    state("SBL-01j", "page", ["stress", "min"], { profile: "stress", routes: D.routes(D.bigPlanned()), enter: opens(slot("l2"), "!!document.querySelector('#sbl-plan .sbl-ph')"),
+      assert: both(onPage("setbuilder"), count("#sbl-plan .sbl-ph", 20), count("#sbl-set .sbl-slot", 60)) }),
+    // a new plan: no phases yet
+    state("SBL-01k", "page", CORE, { routes: D.routes({ ...lib, sets: lib.sets.map((set, k) => k ? set : { ...set, plan: { len: 60, phases: [] } }) }), enter: opens(slot("l3")),
+      assert: both(onPage("setbuilder"), count("#sbl-plan .sbl-ph", 0), says("#sbl-plan", "setbuilder.plan.noPhases")) }),
     // the Bank folded to its rail (below 1180 px: the tabbed left column), and then the hints too; the set takes the room
     state("SBL-01g", "page", CORE, { routes: D.routes(lib), enter: opens("sbFold(innerWidth >= 1180 ? 'bank' : 'left');", "!!document.querySelector('.sbl-folded')"),
       assert: both(onPage("setbuilder"), count(".sbl-folded", 1), count(".sbl-folded .sbl-rail-name", 1), count("#sbl-set .sbl-slot", 5), inWindow("#sbl-set"),
@@ -215,14 +225,23 @@ module.exports = {
     state("SBL-04a", "menu", CORE, { covers: ["sbBankMenu"], routes: D.routes(lib), enter: menu("#sbl-bank .sbl-row:nth-child(7) .sbl-acts button", `sbBankMenu(document.querySelector('[data-sbk="bank:more:' + CSS.escape(sbSet().bank[7]) + '"]'), sbSet().bank[7])`),
       assert: both(onPage("setbuilder"), says(".menu", "setbuilder.bank.newSlot"), says(".menu", "setbuilder.bank.asAlt", { n: 5 }), says(".menu", "setbuilder.bank.remove")) }),
     state("SBL-04b", "menu", CORE, { covers: ["sbSetMenu"], routes: D.routes(lib), enter: menu("#sbl-more", "sbSetMenu(document.getElementById('sbl-more'))"),
-      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.set.rename"), says(".menu", "setbuilder.set.delete"), says(".menu", "setbuilder.m3u.menu"), says(".menu", "setbuilder.txt.menu"), says(".menu", "setbuilder.plan.title"), says(".menu", "setbuilder.plan.wave")) }),
+      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.set.rename"), says(".menu", "setbuilder.set.delete"), says(".menu", "setbuilder.m3u.menu"), says(".menu", "setbuilder.txt.menu")) }),
     state("SBL-04c", "menu", CORE, { covers: ["sbSlotMenu"], routes: D.routes(lib), enter: menu('[data-sbk="slot:l2:more"]', `sbSlotMenu(document.querySelector('[data-sbk="slot:l2:more"]'), 'l2')`),
       assert: both(onPage("setbuilder"), says(".menu", "setbuilder.slots.up"), says(".menu", "setbuilder.plan.aim"), says(".menu", "setbuilder.slots.remove")) }),
     state("SBL-04h", "menu", CORE, { covers: ["sbAltMenu"], routes: D.routes(lib), enter: menu('[data-sbk^="slot:l2:more:"]', `(b => sbAltMenu(b, 'l2', sbSet().slots[1].alts[0]))(document.querySelector('[data-sbk^="slot:l2:more:"]'))`),
       assert: both(onPage("setbuilder"), says(".menu", "setbuilder.slots.makeMain"), says(".menu", "setbuilder.slots.removeAlt")) }),
-    // the choice of a slot's planned energy, from its target tag
-    state("SBL-04j", "menu", CORE, { covers: ["sbAimMenu"], routes: D.routes(plan), enter: menu('[data-sbk="slot:l2:aim"]', `sbAimMenu(document.querySelector('[data-sbk="slot:l2:aim"]'), 'l2')`),
-      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.plan.aim"), says(".menu", "setbuilder.plan.none"), says(".menu .menu-item.checked", "setbuilder.track.energy", { n: 5 })) }),
+    // the choice of a slot's own target, from its More
+    state("SBL-04j", "menu", CORE, { covers: ["sbAimMenu"], routes: D.routes(plan), enter: menu('[data-sbk="slot:l3:more"]', `PREFS.setBuilderEnergyScale = 'fixed'; sbPaint(); sbAimMenu(document.querySelector('[data-sbk="slot:l3:more"]'), 'l3')`),
+      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.plan.aim"), says(".menu", "setbuilder.plan.noAim"), says(".menu .menu-item.checked", "setbuilder.track.energy", { n: 6 })) }),
+    // a phase's popover, from its block on the chart
+    state("SBL-04k", "menu", CORE, { covers: ["sbPhasePop"], routes: D.routes(plan), enter: stripMenu(`sbPhasePop(document.querySelector('[data-sbk="plan:ph:ph4"]'), 'ph4')`, "!!document.querySelector('.sbl-phpop')"),
+      assert: both(onPage("setbuilder"), says(".sbl-phpop", "setbuilder.plan.delPhase"), says(".sbl-phpop", "setbuilder.plan.from"), inWindow(".sbl-phpop")) }),
+    state("SBL-04l", "menu", CORE, { covers: ["sbPlanTplMenu"], routes: D.routes(plan), enter: stripMenu(`sbPlanTplMenu(document.querySelector('[data-sbk="plan:tpl"]'))`),
+      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.plan.tplClub"), says(".menu", "setbuilder.plan.saveTpl"), says(".menu", "setbuilder.plan.delTpl")) }),
+    state("SBL-04m", "menu", CORE, { covers: ["sbPlanTplDelMenu"], routes: D.routes(plan), enter: stripMenu(`sbPlanTplDelMenu(document.querySelector('[data-sbk="plan:tpl"]'))`),
+      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.plan.delTitle")) }),
+    state("SBL-04n", "dialog", CORE, { covers: ["sbPlanSaveTpl", "sbAskName"], routes: D.routes(plan), enter: stripMenu(`void sbPlanSaveTpl()`, "!!document.querySelector('.dialog')"),
+      assert: both(onPage("setbuilder"), says(".dialog", "setbuilder.plan.saveTitle"), says(".dialog", "setbuilder.plan.saveOk")) }),
     // the help of the Listen panel: what the mouse and the keys do on the waveforms
     state("SBL-04g", "popover", CORE, { covers: ["sbDeckHelp"], routes: D.routes(lib),
       enter: async (win) => {

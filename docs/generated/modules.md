@@ -40,7 +40,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/sctoken.ts` | `SC_RENEW_MS`, `ScToken`, `ScTokenDeps`, `scTokenExp`, `scTokens`, `ScTokenTrouble` |
 | `src/server.ts` | `IN_USE_TEXT`, `PickKind`, `ScRect`, `ScView`, `ServerOpts`, `startServer`, `Updater`, `UpdState` |
 | `src/setbuilder.ts` | `ALT_MARK`, `energy`, `ExportMode`, `exportOrder`, `exportSet`, `library`, `Loudness`, `mix`, `MixTrack`, `playlistFiles`, `setFileName`, `setM3u`, `setOf` |
-| `src/sets.ts` | `ALTS_MAX`, `applySetOp`, `BANK_MAX`, `LAP_MAX`, `LOOP_BARS`, `LOOP_N_MAX`, `NAME_MAX`, `NOTE_MAX`, `NUDGE_MAX`, `remapSets`, `REMOVALS`, `SetOpResult`, `SetRec`, `Sets`, `SETS_MAX`, `SetSlot`, `SetTrans`, `SLOTS_MAX`, `trailSlot`, `TRANS_MAX`, `TransLoop` |
+| `src/sets.ts` | `ALTS_MAX`, `applySetOp`, `applyTemplateOp`, `BANK_MAX`, `LAP_MAX`, `LOOP_BARS`, `LOOP_N_MAX`, `NAME_MAX`, `NOTE_MAX`, `NUDGE_MAX`, `PHASE_MIN_MAX`, `PHASE_NAME_MAX`, `PHASES_MAX`, `PLAN_LEN_MAX`, `PLAN_LEN_MIN`, `PlanPhase`, `PlanTemplate`, `remapSets`, `REMOVALS`, `SetOpResult`, `SetPlan`, `SetRec`, `Sets`, `SETS_MAX`, `SetSlot`, `SetTrans`, `SLOTS_MAX`, `TEMPLATES_MAX`, `trailSlot`, `TRANS_MAX`, `TransLoop` |
 | `src/shortcuts.ts` | `freeMenuItems`, `KEYS_FORMAT`, `KEYS_FORMAT_FIELD`, `MENU_KEYS`, `menuRolesFreed`, `MenuTplItem`, `migrateKeys`, `neutralCombo`, `primaryMod` |
 | `src/store.ts` | `canSave`, `close`, `DB_FILE`, `dbPath`, `getPrefs`, `hardwareKey`, `HostInfo`, `keepMachineId`, `machineId`, `machineInfo`, `MachineInfo`, `newMachineId`, `open`, `OpenResult`, `Problem`, `save`, `setPrefs`, `snapshot`, `thisHost` |
 | `src/sync.ts` | `check`, `conflicts`, `detect`, `disable`, `enable`, `flush`, `init`, `InitOptions`, `joinApply`, `joinPlan`, `joinProbe`, `JournalHooks`, `lockedError`, `machineInfo`, `machineNames`, `markDirty`, `MoveEntry`, `MusicHooks`, `newComputer`, `now`, `privateLinks`, `publishMoves`, `pull`, `readMoves`, `resolve`, `rootsMap`, `runRound`, `Scope`, `setMusicHooks`, `sharedRoots`, `status`, `stop`, `syncFolder`, `SyncProvider`, `syncState`, `SyncStateName`, `wantsFlush` |
@@ -57,7 +57,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (44 files)
+## web/ scripts (45 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -101,6 +101,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/setdeck-worklet.js` | **no** |  |
 | `web/pages/setdeck.js` | yes |  |
 | `web/pages/setmath.js` | yes |  |
+| `web/pages/setplan.js` | yes |  |
 | `web/pages/settings.js` | yes | `settings` |
 | `web/pages/setup.js` | yes |  |
 | `web/pages/welcome.js` | yes | `welcome` |

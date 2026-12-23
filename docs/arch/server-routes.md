@@ -76,12 +76,17 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   that user, library and link, else `null`. The track lookup (`core.scNow`) is waited for at most 1 s (`track` is
   null meanwhile, the next poll has it) and tried again 3 s after a failure.
 - **`/api/sets`** (`core.setsOp`) is `direct`: each edit of a set is one synchronous change in memory, so editing never
-  waits behind a tag run. `{op: "list"}` answers `{sets}`; every other op answers `{sets, id?, skipped?, unchanged?, undo_ref?}`
+  waits behind a tag run. `{op: "list"}` answers `{sets, templates}`; every other op answers `{sets, templates, id?, skipped?, unchanged?, undo_ref?}`
   (not a view); a removal's Undo is `POST /api/undo`, refused once the set was changed since (`undo_set_changed`).
   `{op: "tempo_set", id, bpm}` stores the set tempo (60 to 200, rounded to 0.5) or, with `null`, goes back to the median
   of the main tracks (`applySetOp`; a set without `bpm` reads as `null`); no Undo.
-  `{op: "aim_set", id, aims: {slot id: 1..10 | null}}` stores each named slot's planned energy (rounded to a whole number,
-  `null` takes it away, an unknown slot is skipped); no `undo_ref`, the page's Undo sends the earlier values.
+  `{op: "aim_set", id, aims: {slot id: 1..10 | null}}` stores each named slot's own target energy (rounded to a whole
+  number, `null` takes it away, an unknown slot is skipped); no `undo_ref`, the page's Undo sends the earlier values.
+  `{op: "plan_set", id, plan: {len, phases: [{id, name, min, from, to}]} | null}` stores the set plan whole (`len` 10
+  to 600 minutes, up to 20 phases, names 1 to 40 characters, minutes 1 to 600, energies 1 to 10, all whole; anything
+  else is `bad_request`, nothing is clamped) or takes it away; no `undo_ref`, the page's Undo sends the earlier plan.
+  `{op: "tpl_save", name, plan}` (the same name is written over; at most 100, `set_tpl_full`) and `{op: "tpl_delete",
+  name}` change the saved plans (`applyTemplateOp`), which belong to no set.
 - **`/api/sets/library`**, **`/api/sets/energy`**, **`/api/sets/mix`** (`src/setbuilder.ts`) are `direct` reads. `/api/sets/mix` builds a guessed grid from `core.peaks`'s `guess` (as found), not its `auto` (at the whole BPM under "round the tempo", which the Keys page draws and saves); the whole BPM rides along as `grid.round` for the text only. `/api/peaks` leaves `guess` out.
   `library` is `keysList` with `bpm` (the grid set by hand, else rekordbox's), or `{lib}` for one playlist's `{files, away}` (`away`: its tracks with no file);
   `energy` measures at most one file per call (`energy.energyOf` at 22 050 Hz mono: `{e, parts: {step, e}}`, kept in

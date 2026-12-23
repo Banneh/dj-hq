@@ -9,6 +9,9 @@
 
 const SB = {
   sets: null,          // SetRec[] of /api/sets; null until the first answer
+  templates: [],       // the saved set plans, {name, plan}, of the same answers
+  planSent: new Map(), // set id -> { plan }: the last plan_set sent for it, until its answer is back (sbPlanOf)
+  planDrag: null,      // a drag on the set plan's chart (pages/setplan.js sbPlanDown)
   setId: '',           // the chosen set, kept as the preference setBuilderSet
   err: null,           // why the first read failed
   files: new Map(),    // the collection by path (/api/sets/library)
@@ -23,7 +26,8 @@ const SB = {
   tempoSent: new Map(),   // set id -> { bpm }: the last tempo_set sent for it, until its answer is back (sbTempoNow)
   slot: '',            // the chosen slot
   lim: null,           // how many rows the Bank and Add tracks lists draw, past SB_ROWS (sbLim): { bank, add }
-  hintEn: 'all',       // the hints' energy filter: 'all' | 'up' | 'same' | 'down' (sbHintEnergy), back to 'all' when another slot is chosen (sbChoose)
+  hintEn: null,        // the hints' energy filter clicked for slot hintEnFor, 'all' | 'up' | 'same' | 'down'; null: by the set plan (sbHintEnNow)
+  hintEnFor: '',       // the slot that click was for; another slot goes by the plan again
   enProg: null,        // how far the energy of the chosen set is measured: {done, total} (sbEnergyProg); null when it is done
   hintKey: null,       // the hints' key filter: 'fit' | 'joker' | 'all' (sbHintKey); null: the preference setBuilderHintKey
   hintSel: '',         // the hint for it heard last (Listen together, the keys sb.hintPrev / sb.hintNext); marked in the list
@@ -68,10 +72,11 @@ const sbSet = () => (SB.sets || []).find(s => s.id === SB.setId) || null;
 const sbState = () => !SB.sets ? (SB.err ? 'error' : 'loading') : sbSet() ? 'cols' : 'none';
 
 /* ---------- reading and editing ---------- */
-function sbTakeSets(sets, seq) {
+function sbTakeSets(r, seq) {
   if (seq < SB.applied) return;   // a newer answer is already here
   SB.applied = seq;
-  SB.sets = sets;
+  SB.sets = r.sets;
+  SB.templates = r.templates || [];
 }
 /** the chosen set and slot still exist, and the preview is of the chosen set */
 function sbFix() {
@@ -92,7 +97,7 @@ async function sbReload() {
   for (const [key, bpm] of SB.grids) if (bpm == null) SB.grids.delete(key);   // a file that gave none is asked again
   try {
     const [s, lib] = await Promise.all([api('/api/sets', { op: 'list' }), api('/api/sets/library', {})]);
-    sbTakeSets(s.sets, seq);
+    sbTakeSets(s, seq);
     SB.files = new Map(lib.files.map(f => [f.path, f]));
     SB.err = null;
   } catch (e) {
@@ -114,7 +119,7 @@ async function sbOp(op, data) {
   try {
     const r = await api('/api/sets', { op, ...(set && op !== 'create' ? { id: set.id } : {}), ...data });
     answered();
-    sbTakeSets(r.sets, seq);
+    sbTakeSets(r, seq);
     if (op === 'create') sbRemember(r.id);
     sbFix();
     sbPaint();
@@ -272,7 +277,6 @@ function sbRestore() {
   if (!f) return;
   const byKey = key => [...document.querySelectorAll('[data-sbk]')].find(x => x.dataset.sbk === key);
   let el = byKey(f.key);
-  if (!el && f.key.startsWith('slot:') && f.key.endsWith(':aim')) el = byKey(f.key.slice(0, -4));   // No target took the tag away
   if (!el && f.at >= 0) {   // its row is gone: the one in its place, else where that list is worked from
     const peers = sbFocusPeers(f.key);
     el = peers[Math.min(f.at, peers.length - 1)] || byKey(f.key.startsWith('hint:') ? 'slot:' + SB.slot : 'addq');
@@ -405,11 +409,11 @@ async function sbSaveM3u() {
   } catch (e) { toast(errText(e), true); }
 }
 /** the set as text, one tab-separated row per track: slot, role (main or alternative), artist, title, BPM, key,
- *  energy, the slot's planned energy, length, the saved transition out of a main track into the next one (out, in,
+ *  energy, the slot's target (its own, else the set plan's), length, the saved transition out of a main track into the next one (out, in,
  *  note) and the file */
 function sbSetText(set) {
   const scale = sbScale(set), T = k => t('setbuilder.txt.' + k), cell = x => String(x ?? '').replace(/[\t\r\n]+/g, ' ');
-  const st = sbSetTime(set), mains = set.slots.map(s => s.main).filter(Boolean);
+  const st = sbSetTime(set), mains = set.slots.map(s => s.main).filter(Boolean), now = sbPlanNow(set);
   const out = [set.name, [tn('setbuilder.sub.slots', sbSlotCount(set)), st.len ? t('setbuilder.sub.len', { len: sbLen(st.len) }) : '',
     st.saved ? t('setbuilder.sub.trans', { n: st.saved, of: st.pairs }) : ''].filter(Boolean).join(' · '), '',
     ['slot', 'role', 'artist', 'title', 'bpm', 'key', 'energy', 'aim', 'len', 'out', 'in', 'note', 'file'].map(T).join('\t')];
@@ -419,7 +423,7 @@ function sbSetText(set) {
     const nx = mains[mains.indexOf(s.main) + 1], tr = nx ? sbPair(set, s.main, nx) : null;
     for (const p of [s.main, ...s.alts]) {
       const x = sbTrack(p, scale), main = p === s.main, f = sbFile(p);
-      out.push([i + 1, T(main ? 'main' : 'alt'), x.artist, x.title, x.bpm ? sbBpm(x.bpm) : '', x.key || x.shown || '', x.energy || '', s.aim || '',
+      out.push([i + 1, T(main ? 'main' : 'alt'), x.artist, x.title, x.bpm ? sbBpm(x.bpm) : '', x.key || x.shown || '', x.energy || '', s.aim ?? now.slots[i].target ?? '',
         f && f.dur ? sbLen(f.dur) : '', main && tr ? ms(tr.out_ms) : '', main && tr ? ms(tr.in_ms) : '', main && tr ? tr.note : '', p].map(cell).join('\t'));
     }
   });
@@ -446,8 +450,8 @@ function sbAlgoSet(v) {
   sbPaint();
 }
 /** what the rankings need besides the tracks: the algorithm, the set scale's range, the saved transitions and the
- *  energies (scale in use) of up to 3 main tracks beyond the slot's neighbours and the slot's planned energy, for the
- *  set's arc */
+ *  energies (scale in use) of up to 3 main tracks beyond the slot's neighbours and the slot's target, for the set's
+ *  arc */
 function sbAlgoCtx(set, i, scale) {
   const mains = (_i, dir) => {
     const out = [];
@@ -460,17 +464,12 @@ function sbAlgoCtx(set, i, scale) {
   };
   const before = mains(i, -1).reverse(), after = mains(i, 1);
   return { algo: sbAlgo(), range: sbEnergyInSet() ? sbEnergyRange(sbEnergyItems(set)) : null,
-    trans: (a, b) => sbPair(set, a, b), arc: { before, after }, want: SB_HINT_EN[SB.hintEn], aim: set.slots[i].aim ?? null, setBpm: sbTempoNow() };
+    trans: (a, b) => sbPair(set, a, b), arc: { before, after }, want: SB_HINT_EN[sbHintEnNow()], aim: sbTargetOf(set, i), setBpm: sbTempoNow() };
 }
 function sbSetMenu(anchor) {
-  const set = sbSet();
   showMenu(anchor, [
     ...(DATA && DATA.can_pick ? [{ label: t('setbuilder.m3u.menu'), icon: 'download', onclick: sbSaveM3u },
       { label: t('setbuilder.txt.menu'), icon: 'file', onclick: sbSaveTxt }, '-'] : []),
-    { header: true, label: t('setbuilder.plan.title') },
-    ...Object.keys(SB_SHAPES).map(name => ({ label: t('setbuilder.plan.' + name), hint: t('setbuilder.plan.' + name + 'Tip'), disabled: !set || !sbSlotCount(set), onclick: () => sbAimShapeSet(name) })),
-    { label: t('setbuilder.plan.clear'), icon: 'x', disabled: !set || !set.slots.some(s => s.aim), onclick: sbAimClear },
-    '-',
     { header: true, label: t('setbuilder.enScale.title') },
     { label: t('setbuilder.enScale.set'), checked: sbEnergyInSet(), hint: t('setbuilder.enScale.setTip'), onclick: () => sbEnergyScaleSet('set') },
     { label: t('setbuilder.enScale.fixed'), checked: !sbEnergyInSet(), hint: t('setbuilder.enScale.fixedTip'), onclick: () => sbEnergyScaleSet('fixed') },
@@ -485,39 +484,18 @@ function sbSetMenu(anchor) {
     { label: t('setbuilder.set.delete'), icon: 'trash', danger: true, onclick: sbDeleteSet },
   ]);
 }
-/* ---------- the energy plan ---------- */
-/** planned energies written ({slot id: 1..10 | null}), only those that change, in one edit; the toast's Undo gives
- *  those slots what they had */
-async function sbAimsPut(aims, message) {
-  const set = sbSet();
-  if (!set) return;
-  const next = {}, was = {};
-  for (const s of set.slots) if (s.id in aims && (s.aim ?? null) !== aims[s.id]) { next[s.id] = aims[s.id]; was[s.id] = s.aim ?? null; }
-  if (!Object.keys(next).length) return;
-  const r = await sbOp('aim_set', { aims: next });
-  if (r && !r.unchanged) toast(message, false, 0, { label: t('common.undo'), onclick: () => sbOp('aim_set', { id: set.id, aims: was }) });
-}
-/** one slot's planned energy (null: none); the slots without one up to the next planned slot are filled in (sbAimFill) */
-function sbAimSet(slotId, v) {
+/* ---------- a slot's own target ---------- */
+/** one slot's own target (null: none, the set plan's then); the toast's Undo gives back what it had */
+async function sbAimSet(slotId, v) {
   const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === slotId) : -1;
   if (i < 0) return;
-  const now = set.slots.map(s => s.aim ?? null), next = sbAimFill(now, i, v);
-  const filled = next.some((a, k) => k !== i && a !== now[k]);
-  const key = v == null ? 'setbuilder.plan.unset' : filled ? 'setbuilder.plan.filled' : 'setbuilder.plan.set';
-  return sbAimsPut(Object.fromEntries(set.slots.map((s, k) => [s.id, next[k]])), t(key, { n: i + 1, e: v }));
+  const was = set.slots[i].aim ?? null;
+  if (was === v) return;
+  const r = await sbOp('aim_set', { aims: { [slotId]: v } });
+  if (r && !r.unchanged) toast(t(v == null ? 'setbuilder.plan.unset' : 'setbuilder.plan.set', { n: i + 1, e: v }), false, 0,
+    { label: t('common.undo'), onclick: () => sbOp('aim_set', { id: set.id, aims: { [slotId]: was } }) });
 }
-/** a shape of the set's More: every slot but the empty one at the end gets its planned energy */
-function sbAimShapeSet(name) {
-  const set = sbSet();
-  if (!set) return;
-  const slots = set.slots.slice(0, sbSlotCount(set)), aims = sbAimShape(name, slots.length);
-  return sbAimsPut(Object.fromEntries(slots.map((s, k) => [s.id, aims[k]])), t('setbuilder.plan.shaped', { name: t('setbuilder.plan.' + name) }));
-}
-function sbAimClear() {
-  const set = sbSet();
-  if (set) return sbAimsPut(Object.fromEntries(set.slots.map(s => [s.id, null])), t('setbuilder.plan.cleared'));
-}
-/** the choice of a slot's planned energy, opened from its More and from its target tag */
+/** the choice of a slot's own target, from its More */
 function sbAimMenu(anchor, slotId) {
   const set = sbSet(), slot = set && set.slots.find(s => s.id === slotId);
   if (!slot) return;
@@ -526,41 +504,15 @@ function sbAimMenu(anchor, slotId) {
     { header: true, label: t('setbuilder.plan.aim') },
     ...Array.from({ length: 10 }, (_, k) => item(k + 1, t('setbuilder.track.energy', { n: k + 1 }))),
     '-',
-    item(null, t('setbuilder.plan.none')),
+    item(null, t('setbuilder.plan.noAim')),
   ]);
 }
-/** the target tag of a slot with a planned energy: a button that opens the choice */
-function sbAimTag(s) {
-  if (!s.aim) return '';
-  const label = t('setbuilder.plan.tag', { n: s.aim }), tip = t('setbuilder.plan.tagTip');
-  return `<button type="button" class="sbl-aim" data-sbk="${esc('slot:' + s.id + ':aim')}" title="${esc(tip)}" aria-label="${esc(label + '. ' + tip)}" aria-haspopup="menu" onclick="sbAimMenu(this, ${sbArg(s.id)})">${tag(label, 'outline')}</button>`;
-}
-/** the curve over the set, there once a slot has a planned energy: the plan's line through the slots that have one (a
- *  gap where none) and a dot for each main track at its energy on the scale in use, marked when it is far from its
- *  slot's plan (sbAimFar). In percent of the picture, so it needs no measuring */
-function sbPlanInner(set, scale) {
-  const slots = set.slots.slice(0, sbSlotCount(set));
-  if (!slots.some(s => s.aim)) return '';
-  const pct = v => Math.round(v * 100) / 100 + '%';
-  const x = k => pct((k + .5) / slots.length * 100), y = e => pct(88 - (e - 1) / 9 * 76);
-  const line = (x1, a, x2, b) => `<line class="sbl-curve-plan" x1="${x1}" y1="${y(a)}" x2="${x2}" y2="${y(b)}"/>`;
-  let plan = '', dots = '';
-  slots.forEach((s, k) => {
-    const next = slots[k + 1], prev = slots[k - 1];
-    if (s.aim && next && next.aim) plan += line(x(k), s.aim, x(k + 1), next.aim);
-    else if (s.aim && !(prev && prev.aim)) plan += line(x(k - .3), s.aim, x(k + .3), s.aim);   // alone: a short level stroke
-    const tr = s.main ? sbTrack(s.main, scale) : null;
-    if (!tr || !tr.energy) return;
-    const far = sbAimFar(tr.energy, s.aim ?? null);
-    const tip = t(!s.aim ? 'setbuilder.plan.dot' : far ? 'setbuilder.plan.dotFar' : 'setbuilder.plan.dotAim', { n: k + 1, title: tr.title, e: tr.energy, a: s.aim });
-    dots += `<g><title>${esc(tip)}</title><circle class="sbl-curve-hit" cx="${x(k)}" cy="${y(tr.energy)}" r="8"/><circle class="sbl-curve-dot${far ? ' far' : ''}" cx="${x(k)}" cy="${y(tr.energy)}" r="${far ? 4 : 3}"/></g>`;
-  });
-  return `<span class="sbl-lab">${esc(t('setbuilder.plan.title'))}</span><svg class="sbl-curve" role="img" aria-label="${esc(t('setbuilder.plan.curve'))}"><line class="sbl-curve-mid" x1="0" y1="50%" x2="100%" y2="50%"/>${plan}${dots}</svg>`;
-}
+/** the tag of a slot with a target of its own */
+const sbAimTag = s => s.aim ? `<span class="sbl-aim">${tag(t('setbuilder.plan.tag', { n: s.aim }), 'outline', '', t('setbuilder.plan.tagTip'))}</span>` : '';
 function sbPick(id) {
   if (id === SB.setId) return;
   sbRemember(id);
-  SB.slot = ''; SB.hintSel = ''; SB.scroll = {}; SB.lim = null;
+  SB.slot = ''; SB.hintSel = ''; SB.hintEn = null; SB.scroll = {}; SB.lim = null;
   sbFix();
   sbPaint();
   sbEnergyRun();
@@ -677,21 +629,35 @@ function sbAltTrans(slotId, p) {
 const sbIsTrail = (set, s) => !!s && set.slots[set.slots.length - 1] === s && !s.main && !s.alts.length;
 /** how many slots the set has, the empty one at the end left out */
 const sbSlotCount = set => set.slots.length - (sbIsTrail(set, set.slots[set.slots.length - 1]) ? 1 : 0);
-/** the length of the set's main tracks, s */
-/** how long the set plays, s, and how many of its transitions are saved: each main track from where the saved
- *  transition into it enters it (else its start, and its entry loop's passes after the first) to where the next track
- *  comes in (the saved transition's exit less its overlap; else its end), at the tracks' own speed. { len, saved, pairs } */
-function sbSetTime(set) {
-  const mains = set.slots.map(x => x.main).filter(p => p && sbFile(p));
+/** where each slot's main track plays in the set, at the tracks' own speed: from where the saved transition into
+ *  it enters it (else its start, and its entry loop's passes after the first) to where the next track comes in (the
+ *  saved transition's exit less its overlap; else its end), back to back. { spans: per slot [start, end] s (both
+ *  the same, where the next one would start, for a slot without a track that is there), len (s), saved, pairs (of
+ *  its transitions) } */
+function sbSlotTimes(set) {
+  const at = [];
+  set.slots.forEach((s, i) => { if (s.main && sbFile(s.main)) at.push(i); });
+  const mains = at.map(i => set.slots[i].main);
   const bpm = p => (typeof sbMainBpm === 'function' ? sbMainBpm(p) : sbFile(p).bpm) || null;
-  let ms = 0, saved = 0;
+  const spans = new Array(set.slots.length);
+  let ms = 0, saved = 0, done = 0;
+  const gaps = to => { while (done < to) spans[done++] = [ms / 1000, ms / 1000]; };
   mains.forEach((p, i) => {
     const into = i > 0 ? sbPair(set, mains[i - 1], p) : null, out = i < mains.length - 1 ? sbPair(set, p, mains[i + 1]) : null;
     if (out) saved++;
-    const leave = out ? sbTransOwn(out, bpm(p), bpm(mains[i + 1])).enter : sbFile(p).dur * 1000;
-    ms += Math.max(0, leave - (into ? into.in_ms : 0)) + (into ? sbTransOwn(into, bpm(mains[i - 1]), bpm(p)).hold : 0);
+    const leave = out ? sbTransOwn(out, bpm(p), bpm(mains[i + 1])).enter : (sbFile(p).dur || 0) * 1000;
+    const own = Math.max(0, leave - (into ? into.in_ms : 0)) + (into ? sbTransOwn(into, bpm(mains[i - 1]), bpm(p)).hold : 0);
+    gaps(at[i]);
+    spans[done++] = [ms / 1000, (ms + own) / 1000];
+    ms += own;
   });
-  return { len: ms / 1000, saved, pairs: Math.max(0, mains.length - 1) };
+  gaps(set.slots.length);
+  return { spans, len: ms / 1000, saved, pairs: Math.max(0, mains.length - 1) };
+}
+/** how long the set plays, s, and how many of its transitions are saved: { len, saved, pairs } */
+function sbSetTime(set) {
+  const { len, saved, pairs } = sbSlotTimes(set);
+  return { len, saved, pairs };
 }
 /** the facts of a set's length: the time, and how many transitions it counts when some are saved */
 function sbLenFacts(set, text) {
@@ -700,14 +666,18 @@ function sbLenFacts(set, text) {
   return [esc(text(sbLen(st.len))), st.saved ? esc(t('setbuilder.sub.trans', { n: st.saved, of: st.pairs })) : ''];
 }
 function sbSlotsHtml() {
-  const set = sbSet(), scale = sbScale(set);
+  const set = sbSet(), scale = sbScale(set), now = sbPlanNow(set), open = sbPlanShown();
+  let phase = null;
   const list = set.slots.map((s, i) => {
     const next = set.slots[i + 1];
     const between = s.main && next && next.main && sbFile(sbSlotTrack(set, s)) && sbFile(sbSlotTrack(set, next)) ? sbBetweenHtml(set, s, next) : '';
-    return sbSlotHtml(set, s, i, scale) + between;
+    const k = now.slots[i].phase, head = k != null && k !== phase ? sbPhaseHeadHtml(now, k) : '';
+    phase = k;
+    return head + sbSlotHtml(set, s, i, scale) + between;
   }).join('');
-  return `<div class="sbl-head"><h3>${esc(t('setbuilder.slots.title'))}</h3><span class="sbl-meta">${factsHtml([esc(tn('setbuilder.sub.slots', sbSlotCount(set))), ...sbLenFacts(set, x => x)])}</span></div>
-    <div class="sbl-plan" id="sbl-plan">${sbPlanInner(set, scale)}</div>
+  return `<div class="sbl-head"><h3>${esc(t('setbuilder.slots.title'))}</h3><span class="sbl-meta sbl-set-meta">${factsHtml([esc(tn('setbuilder.sub.slots', sbSlotCount(set))), ...sbLenFacts(set, x => x)])}</span>
+      <button type="button" class="btn btn-ghost btn-sm sbl-pl-toggle" data-sbk="plan:toggle" aria-expanded="${open}" aria-controls="sbl-plan" onclick="sbPlanToggle()">${icon(open ? 'chevronDown' : 'chevronRight')}${esc(t('setbuilder.plan.title'))}</button></div>
+    <div class="sbl-plan" id="sbl-plan">${sbPlanHtml(set, scale)}</div>
     <div class="sbl-scroll" data-sbscroll="set" id="sbl-slots" ondragover="sbListOver(event)" ondrop="sbListDrop(event)" ondragleave="sbDragLeave(event)">
       ${list || `<p class="sbl-line faint">${esc(t('setbuilder.slots.empty'))}</p>`}
     </div>`;
@@ -719,8 +689,8 @@ function sbSlotClick(e, id) {
 /** another slot: the pair picked by hand goes, and playback stops; only Listen together starts sound. The slot is
  *  brought into view in the list (whichever way it was chosen: a click, a hint, the deck's picker) */
 function sbChoose(id) {
-  // the energy filter belongs to one slot's hints: another slot starts from Every
-  if (id !== SB.slot) { SB.cand = null; SB.hintSel = ''; SB.hintEn = 'all'; sbDeckPause(); }
+  // a click on the energy filter holds for one slot's hints: another slot goes by the set plan again
+  if (id !== SB.slot) { SB.cand = null; SB.hintSel = ''; SB.hintEn = null; sbDeckPause(); }
   SB.slot = id;
   sbPaint(['set', 'hints']);
   sbDeckSelect();
@@ -879,6 +849,20 @@ function sbHintEnergy(x) {
   return d == null ? null : Math.sign(d);
 }
 const SB_HINT_EN = { up: 1, same: 0, down: -1 };
+/** the energy filter a slot starts with: with a set plan the step from the track before to the slot's target
+ *  (Higher, Same or Lower), Any without a plan, a track before or an energy to compare */
+function sbHintEnAuto(set, i) {
+  if (!sbPlanOf(set)) return 'all';
+  const b = sbNeighbour(set, i, -1), e = b ? sbScale(set)[b] : null, target = sbTargetOf(set, i);
+  if (!e || target == null) return 'all';
+  return target >= e + 1 ? 'up' : target <= e - 1 ? 'down' : 'same';
+}
+/** the energy filter in use: the one clicked for the chosen slot, else by the plan */
+function sbHintEnNow() {
+  if (SB.hintEn && SB.hintEnFor === SB.slot) return SB.hintEn;
+  const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === SB.slot) : -1;
+  return i < 0 ? 'all' : sbHintEnAuto(set, i);
+}
 /** the hints for the chosen slot, best first and through the energy filter: { set, slot, prev, next, ranked, counts }
  *  (at most SB_ROWS; counts: how many each filter lets through), or { why } (the dictionary key of the line shown
  *  instead), with `counts` when it is the filter that leaves none */
@@ -894,7 +878,7 @@ function sbHintList() {
   const all = sbRank(list, prev, next, sbAlgoCtx(set, i, scale));
   if (!all.length) return { why: 'setbuilder.hints.none' };
   // each filter's counts are of what the other one lets through
-  const en = all.map(sbHintEnergy), key = all.map(sbHintKey), want = SB_HINT_EN[SB.hintEn];
+  const en = all.map(sbHintEnergy), key = all.map(sbHintKey), want = SB_HINT_EN[sbHintEnNow()];
   const enOk = j => want === undefined || en[j] === want, keyOk = (j, v) => v === 'all' || SB_HINT_KEY[v].includes(key[j]);
   const counts = { all: 0 }, kcounts = {};
   all.forEach((_, j) => { if (keyOk(j, sbKeyF())) counts.all++; });
@@ -919,9 +903,10 @@ function sbHintFilterHtml() {
   const h = sbHintList();
   if (!h.counts) return '';
   const b = (kind, v, label, n, on) => `<button type="button" data-sbk="${kind}:${v}" class="${on ? 'on' : ''}" aria-pressed="${on}" onclick="${kind === 'hen' ? 'sbHintEn' : 'sbHintKeyF'}('${v}')">${esc(label)}<span class="tnum faint">${I18N.num(n)}</span></button>`;
+  const now = sbHintEnNow();
   const row = (tip, label, btns) => `<div class="sbl-filter" title="${esc(tip)}"><span class="sbl-filter-l">${esc(label)}</span><div class="seg" role="group" aria-label="${esc(label)}">${btns}</div></div>`;
   const en = [['all', t('setbuilder.hints.fAll')], ['up', t('setbuilder.hints.fUp')], ['same', t('setbuilder.hints.fSame')], ['down', t('setbuilder.hints.fDown')]]
-    .map(([v, label]) => b('hen', v, label, h.counts[v], SB.hintEn === v)).join('');
+    .map(([v, label]) => b('hen', v, label, h.counts[v], now === v)).join('');
   const key = [['fit', t('setbuilder.hints.kFit')], ['joker', t('setbuilder.hints.kJoker')], ['all', t('setbuilder.hints.kAll')]]
     .map(([v, label]) => b('hkey', v, label, h.kcounts[v], sbKeyF() === v)).join('');
   return `<div class="sbl-filters">${row(t('setbuilder.hints.fTip'), t('setbuilder.hints.fEnergy'), en)}${row(t('setbuilder.hints.kTip'), t('setbuilder.hints.kKey'), key)}</div>`;
@@ -936,8 +921,9 @@ function sbHintKeyF(v) {
 }
 /** another energy filter: the hints are drawn again from the top */
 function sbHintEn(v) {
-  if (!(v === 'all' || v in SB_HINT_EN) || SB.hintEn === v) return;
+  if (!(v === 'all' || v in SB_HINT_EN) || (SB.hintEn === v && SB.hintEnFor === SB.slot)) return;
   SB.hintEn = v;
+  SB.hintEnFor = SB.slot;
   SB.scroll.hints = 0;
   sbPaint(['hints']);
 }
@@ -966,21 +952,26 @@ function sbHintsHtml() {
   return `<div class="sbl-head"><h3>${esc(t('setbuilder.hints.title'))}</h3>${i >= 0 ? `<span class="sbl-meta">${esc(t('setbuilder.hints.forSlot', { n: i + 1 }))}</span>` : ''}<span class="spacer"></span>${sbFoldBtn('hints', false)}</div>
     ${sbEnergyProgHtml()}${sbAlgoLineHtml()}${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div>`;
 }
-/** the line over the hints: the ranking in use, in the set arc what the set asks for and where that comes from, and the
- *  legend of every mark ("?") */
+/** the line over the hints: the ranking in use, what the set asks for at the slot (its own target or the set plan's,
+ *  with the phase; in the set arc without either also the filter's or a guess), and the legend of every mark ("?") */
 function sbAlgoLineHtml() {
   const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === SB.slot) : -1;
   let aim = '';
-  if (i >= 0 && sbAlgo() === 'arc') {
-    const scale = sbScale(set), b = sbNeighbour(set, i, -1), a = sbNeighbour(set, i, 1);
-    const target = sbArcAim(b ? sbTrack(b, scale) : null, a ? sbTrack(a, scale) : null, sbAlgoCtx(set, i, scale));
-    const words = { plan: 'setbuilder.explain.linePlan', filter: 'setbuilder.explain.lineFilter', guess: 'setbuilder.explain.lineGuess' };
-    if (target) aim = ` · ${esc(t(words[target.from], { aim: I18N.num(Math.round(target.aim * 10) / 10) }))}`;
+  if (i >= 0) {
+    const own = set.slots[i].aim, now = sbPlanNow(set), planned = now.slots[i].target;
+    if (own != null) aim = t('setbuilder.explain.lineSlot', { aim: own });
+    else if (planned != null) aim = t('setbuilder.explain.linePlan', { aim: planned, name: now.plan.phases[now.slots[i].phase].name });
+    else if (sbAlgo() === 'arc') {
+      const scale = sbScale(set), b = sbNeighbour(set, i, -1), a = sbNeighbour(set, i, 1);
+      const target = sbArcAim(b ? sbTrack(b, scale) : null, a ? sbTrack(a, scale) : null, sbAlgoCtx(set, i, scale));
+      const words = { filter: 'setbuilder.explain.lineFilter', guess: 'setbuilder.explain.lineGuess' };
+      if (target) aim = t(words[target.from], { aim: I18N.num(Math.round(target.aim * 10) / 10) });
+    }
   }
   const label = t('setbuilder.algo.row'), btn = v => `<button type="button" data-sbk="halgo:${v}" class="${sbAlgo() === v ? 'on' : ''}" aria-pressed="${sbAlgo() === v}" title="${esc(t('setbuilder.algo.' + v + 'Tip'))}" onclick="sbAlgoSet('${v}')">${esc(t('setbuilder.algo.' + v + 'Short'))}</button>`;
   return `<div class="sbl-filters"><div class="sbl-filter"><span class="sbl-filter-l">${esc(label)}</span><div class="seg" role="group" aria-label="${esc(label)}">${SB_ALGOS.map(btn).join('')}</div>
     <button class="btn btn-icon btn-sm" data-sbk="hints:legend" title="${esc(t('setbuilder.explain.legend'))}" aria-label="${esc(t('setbuilder.explain.legend'))}" aria-haspopup="dialog" onclick="sbLegend(this)">${icon('info')}</button></div></div>
-    ${aim ? `<div class="sbl-algo"><span class="trunc">${aim.replace(/^ · /, '')}</span></div>` : ''}`;
+    ${aim ? `<div class="sbl-algo"><span class="trunc" title="${esc(aim)}">${esc(aim)}</span></div>` : ''}`;
 }
 /** the legend: the ranking in use, then what every mark of a hint means */
 function sbLegend(anchor) {
@@ -1209,6 +1200,7 @@ PAGES.setbuilder = {
   },
   onHide: () => {
     if (SB.shown) sbKeep();
+    sbPlanDragEnd();
     SB.shown = false; SB.eSeq++; SB.drag = null; SB.down = false; SB.energyHeld = false; SB.hintsHeld = false; SB.tempoHeld = false;
     SB_PRESS.forEach(([name, fn]) => document.removeEventListener(name, fn, true));
     window.removeEventListener('blur', sbPointerUp);

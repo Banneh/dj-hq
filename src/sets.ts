@@ -16,7 +16,14 @@ export interface SetTrans { a: string; b: string; out_ms: number; in_ms: number;
   lap?: number; loop_a?: TransLoop; loop_b?: TransLoop; }
 /** `at`: when it was made; `rev`: raised by every change (Undo of a removal is refused past it); `bpm`: the set
  *  tempo typed by the user, null (or absent, in an older set) for the median of the main tracks */
-export interface SetRec { id: string; name: string; at: number; rev: number; bank: string[]; slots: SetSlot[]; trans: SetTrans[]; bpm?: number | null; }
+export interface SetRec { id: string; name: string; at: number; rev: number; bank: string[]; slots: SetSlot[]; trans: SetTrans[]; bpm?: number | null; plan?: SetPlan; }
+/** a stretch of a set plan: `min` whole minutes, the energy going from `from` to `to` (whole 1 to 10) along it */
+export interface PlanPhase { id: string; name: string; min: number; from: number; to: number; }
+/** a set plan: how long the set should be, minutes, and its phases back to back from the start (they may add up
+ *  to more or less than `len`) */
+export interface SetPlan { len: number; phases: PlanPhase[]; }
+/** a set plan saved under a name, for any set (AppState.set_plans) */
+export interface PlanTemplate { name: string; plan: SetPlan; }
 export type Sets = Record<string, SetRec>;
 
 export const NAME_MAX = 100;
@@ -35,6 +42,14 @@ export const LOOP_BARS = [1, 2, 4, 8, 16];
 export const LOOP_N_MAX = 8;
 /** the set tempo, BPM: its limits and step (web/pages/setmath.js SB_TEMPO) */
 const TEMPO_MIN = 60, TEMPO_MAX = 200, TEMPO_STEP = 0.5;
+
+/** the limits of a set plan and of the saved templates (web/pages/setmath.js SB_PLAN) */
+export const PLAN_LEN_MIN = 10;
+export const PLAN_LEN_MAX = 600;
+export const PHASE_NAME_MAX = 40;
+export const PHASE_MIN_MAX = 600;
+export const PHASES_MAX = 20;
+export const TEMPLATES_MAX = 100;
 
 /** the operations that take something away: each has an Undo (core.setsOp) */
 export const REMOVALS = new Set(["delete", "bank_remove", "slot_remove", "alt_remove", "trans_remove"]);
@@ -95,6 +110,26 @@ const aimOf = (v: unknown): number | null => {
   const n = Number(v);
   if (typeof v === "boolean" || !isFinite(n) || n < 1 || n > 10) throw fail("bad_request", "a planned energy is 1 to 10, or null");
   return Math.round(n);
+};
+const wholeOf = (v: unknown, lo: number, hi: number, what: string): number => {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < lo || v > hi) throw fail("bad_request", `${what} is a whole ${lo} to ${hi}`);
+  return v;
+};
+/** a set plan as stored, every value checked: a wrong one is refused, nothing is clamped */
+const planOf = (v: unknown): SetPlan => {
+  const o = v as any;
+  if (!o || typeof o !== "object" || !Array.isArray(o.phases) || o.phases.length > PHASES_MAX)
+    throw fail("bad_request", `a set plan is {len, phases: up to ${PHASES_MAX}}`);
+  const len = wholeOf(o.len, PLAN_LEN_MIN, PLAN_LEN_MAX, "a plan's length in minutes");
+  const ids = new Set<string>();
+  const phases = o.phases.map((p: any): PlanPhase => {
+    const id = typeof p?.id === "string" ? p.id : "", name = typeof p?.name === "string" ? p.name.trim() : "";
+    if (!id || id.length > 64 || ids.has(id)) throw fail("bad_request", "every phase needs an id of its own");
+    ids.add(id);
+    if (!name || name.length > PHASE_NAME_MAX) throw fail("bad_request", `a phase's name has 1 to ${PHASE_NAME_MAX} characters`);
+    return { id, name, min: wholeOf(p.min, 1, PHASE_MIN_MAX, "a phase's minutes"), from: wholeOf(p.from, 1, 10, "a phase's energy"), to: wholeOf(p.to, 1, 10, "a phase's energy") };
+  });
+  return { len, phases };
 };
 const clampAt = (v: unknown, len: number): number => {
   const n = Math.round(Number(v));
@@ -201,6 +236,14 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
         if (toBank(next, [p])) out.changed = true;
       }
     }
+  } else if (op === "plan_set") {
+    // {plan: {len, phases} | null}: the whole plan at once; null takes it away
+    if (data.plan === undefined) throw fail("bad_request", "a set plan, or null for none");
+    const plan = data.plan === null ? null : planOf(data.plan);
+    if (JSON.stringify(plan) !== JSON.stringify(next.plan ? planOf(next.plan) : null)) {
+      if (plan) next.plan = plan; else delete next.plan;
+      out.changed = true;
+    }
   } else if (op === "aim_set") {
     // {aims: {slot id: 1..10 | null}}: every slot named gets its planned energy; an unknown slot is skipped
     const aims = data.aims && typeof data.aims === "object" ? data.aims : {};
@@ -244,6 +287,19 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
   }
   if (out.changed) { trailSlot(next); next.rev = set.rev + 1; sets[id] = next; }
   return out;
+}
+
+/** Save (`tpl_save` {name, plan}: the same name is written over) or delete (`tpl_delete` {name}) a saved set
+ *  plan. Answers the list to keep; the given one is left alone. */
+export function applyTemplateOp(list: PlanTemplate[], data: any): { changed: boolean; list: PlanTemplate[] } {
+  const op = String(data?.op || ""), name = nameOf(data?.name);
+  const i = list.findIndex((t) => t.name === name);
+  if (op === "tpl_delete") return i < 0 ? { changed: false, list } : { changed: true, list: list.filter((_, k) => k !== i) };
+  const plan = planOf(data.plan);
+  if (i >= 0) return JSON.stringify(list[i].plan) === JSON.stringify(plan) ? { changed: false, list }
+    : { changed: true, list: list.map((t, k) => k === i ? { name, plan } : t) };
+  if (list.length >= TEMPLATES_MAX) throw fail("set_tpl_full", `there are ${TEMPLATES_MAX} saved plans already`);
+  return { changed: true, list: [...list, { name, plan }] };
 }
 
 /** Files that changed their path (`to`: old → new): the sets follow, in place. A repeat this creates

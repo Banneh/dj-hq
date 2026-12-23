@@ -153,6 +153,65 @@ test("a planned energy stays with its slot through a move, a put and a rename of
   assert.deepStrictEqual(aims(only(op({ op: "list" }))), [[s2, 8], [s1, 3]]);
 });
 
+const PHASE = (id, min, from = 5, to = from, name = "P " + id) => ({ id, name, min, from, to });
+
+test("plan_set: a set plan is stored whole or refused; a repeat changes nothing; null takes it away", async () => {
+  await world();
+  const id = op({ op: "create", name: "N" }).id;
+  const at = () => only(op({ op: "list" }));
+  const plan = { len: 60, phases: [PHASE("a", 10, 3, 6, "  Warm up  "), PHASE("b", 90, 9)] };
+  op({ op: "plan_set", id, plan });
+  assert.deepStrictEqual(copy(at().plan), { len: 60, phases: [PHASE("a", 10, 3, 6, "Warm up"), PHASE("b", 90, 9)] }, "the name trimmed; phases may add up to more than the length");
+  const rev = at().rev;
+  assert.strictEqual(op({ op: "plan_set", id, plan }).unchanged, true);
+  assert.strictEqual(at().rev, rev);
+  op({ op: "plan_set", id, plan: { len: 10, phases: [] } });
+  assert.deepStrictEqual(copy(at().plan), { len: 10, phases: [] });
+  const bad = (plan) => fails({ op: "plan_set", id, plan }, "bad_request");
+  bad(undefined); bad(7); bad({ len: 60 });
+  for (const len of [9, 601, 60.5, "60", null]) bad({ len, phases: [] });
+  const one = (more) => ({ len: 60, phases: [{ ...PHASE("a", 10), ...more }] });
+  for (const more of [{ id: "" }, { id: 3 }, { name: "  " }, { name: "x".repeat(41) }, { min: 0 }, { min: 601 }, { min: 1.5 }, { from: 0 }, { from: 11 }, { to: "5" }]) bad(one(more));
+  bad({ len: 60, phases: [PHASE("a", 1), PHASE("a", 1)] });
+  bad({ len: 60, phases: Array.from({ length: 21 }, (_, i) => PHASE("p" + i, 1)) });
+  op({ op: "plan_set", id, plan: { len: 600, phases: Array.from({ length: 20 }, (_, i) => PHASE("p" + i, 600, 10, 1, "x".repeat(40))) } });
+  assert.strictEqual(at().plan.phases.length, 20);
+  op({ op: "plan_set", id, plan: null });
+  assert.strictEqual("plan" in at(), false);
+  assert.strictEqual(op({ op: "plan_set", id, plan: null }).unchanged, true);
+  fails({ op: "plan_set", id: "nope", plan: null }, "set_gone");
+});
+
+test("saved set plans: the same name is written over, delete takes one, they outlast a restart and an import", async () => {
+  const w = await world();
+  const a = { len: 60, phases: [PHASE("a", 10)] }, b = { len: 90, phases: [PHASE("b", 20, 8)] };
+  const names = () => op({ op: "list" }).templates.map((x) => x.name);
+  assert.deepStrictEqual(names(), []);
+  op({ op: "tpl_save", name: " Friday ", plan: a });
+  op({ op: "tpl_save", name: "Closing", plan: b });
+  assert.strictEqual(op({ op: "tpl_save", name: "Friday", plan: a }).unchanged, true);
+  op({ op: "tpl_save", name: "Friday", plan: b });
+  assert.deepStrictEqual(names(), ["Friday", "Closing"]);
+  assert.deepStrictEqual(copy(op({ op: "list" }).templates[0].plan), b);
+  fails({ op: "tpl_save", name: "", plan: a }, "set_name_bad");
+  fails({ op: "tpl_save", name: "x", plan: { len: 5, phases: [] } }, "bad_request");
+  fails({ op: "tpl_save", name: "x", plan: null }, "bad_request");
+  assert.strictEqual(op({ op: "tpl_delete", name: "nope" }).unchanged, true);
+  assert.deepStrictEqual(op({ op: "create", name: "N" }).templates.map((x) => x.name), ["Friday", "Closing"], "every answer lists them");
+  core.shutdown();
+  core.init(w.data, false);
+  assert.deepStrictEqual(names(), ["Friday", "Closing"]);
+  const next = copy(core.STATE);
+  delete next.set_plans;
+  core.replaceState(core.withDefaults(next));
+  assert.deepStrictEqual(names(), ["Friday", "Closing"], "an import brings none and takes none");
+  op({ op: "tpl_delete", name: "Friday" });
+  assert.deepStrictEqual(names(), ["Closing"]);
+  for (let i = 1; i < 100; i++) op({ op: "tpl_save", name: "t" + i, plan: a });
+  fails({ op: "tpl_save", name: "one more", plan: a }, "set_tpl_full");
+  op({ op: "tpl_save", name: "Closing", plan: a });
+});
+
 test("put: the old main becomes the first alternative, an alternative swaps, a repeat changes nothing", async () => {
   const w = await world();
   const [a, b, c, d] = ["a.wav", "b.wav", "c.wav", "d.wav"].map((n) => stub(w.file(n)));
@@ -562,38 +621,39 @@ test("the set arc asks for the slot's planned energy first, before the energy fi
     assert.deepStrictEqual(copy(M.sbRank(c, prev, null, { algo, aim: 9 })), copy(M.sbRank(c, prev, null, { algo })), algo + " ignores the plan");
 });
 
-test("a new planned energy fills the free slots up to the nearest planned one on each side, evenly and whole", () => {
-  const fill = (aims, i, v) => copy(M.sbAimFill(aims, i, v));
-  const _ = null;
-  assert.deepStrictEqual(fill([_, _, _], 1, 6), [_, 6, _], "nothing planned around: the slot alone");
-  assert.deepStrictEqual(fill([3, _, _, _, _], 4, 7), [3, 4, 5, 6, 7], "from the one before");
-  assert.deepStrictEqual(fill([_, _, _, 8], 0, 2), [2, 4, 6, 8], "up to the one after");
-  assert.deepStrictEqual(fill([9, _, _, _, 3], 2, 5), [9, 7, 5, 4, 3], "both sides");
-  assert.deepStrictEqual(fill([5, _, _, _], 2, 8), [5, 7, 8, _], "rounded, and nothing past the slot without a plan beyond it");
-  assert.deepStrictEqual(fill([2, _, 9, _, _], 4, 3), [2, _, 9, 6, 3], "only up to the nearest planned one");
-  assert.deepStrictEqual(fill([4, 5, 6], 1, 9), [4, 9, 6], "planned neighbours stay");
-  assert.deepStrictEqual(fill([4, _, 6, _, 8], 2, null), [4, _, _, _, 8], "No target takes only that one away");
-  const before = [3, _, _];
-  M.sbAimFill(before, 2, 5);
-  assert.deepStrictEqual(before, [3, _, _], "the given list is left alone");
+const PLAN = { len: 30, phases: [PHASE("a", 10, 3, 7), PHASE("b", 5, 9), PHASE("c", 15, 8, 2)] };
+
+test("the set plan over time: phases back to back, the energy straight from each phase's start to its end", () => {
+  assert.deepStrictEqual(copy(M.sbPlanPhases(PLAN)).map((p) => [p.id, p.start, p.end]), [["a", 0, 10], ["b", 10, 15], ["c", 15, 30]]);
+  const at = (t) => M.sbPlanAt(PLAN, t);
+  assert.deepStrictEqual([at(0), at(5), at(10), at(14.9), at(15), at(22.5), at(30), at(99)], [3, 5, 9, 9, 8, 5, 2, 2], "a boundary belongs to the next phase; past the last one its end");
+  assert.deepStrictEqual([M.sbPlanAt(null, 3), M.sbPlanAt({ len: 30, phases: [] }, 3)], [null, null]);
+  assert.deepStrictEqual(copy(M.sbPlanPhases(null)), []);
 });
 
-test("the shapes of the energy plan: whole 1 to 10 for every slot, each with its own course", () => {
-  const shape = (name, n) => copy(M.sbAimShape(name, n));
-  for (const name of ["warm", "build", "peak", "wave", "cool"])
-    for (const n of [0, 1, 2, 3, 5, 9, 40, 500]) {
-      const a = shape(name, n);
-      assert.strictEqual(a.length, n, name + " " + n);
-      assert.ok(a.every((v) => Number.isInteger(v) && v >= 1 && v <= 10), name + " " + n + ": " + a.join());
-    }
-  assert.deepStrictEqual(shape("warm", 5), [3, 4, 5, 6, 7]);
-  assert.deepStrictEqual(shape("build", 6), [4, 5, 6, 7, 8, 9]);
-  assert.deepStrictEqual(shape("peak", 5), [5, 7, 9, 7, 5]);
-  assert.deepStrictEqual(shape("wave", 5), [4, 8, 5, 9, 6]);
-  assert.deepStrictEqual(shape("cool", 6), [8, 7, 6, 5, 4, 3]);
-  const wave = shape("wave", 17), peaks = wave.filter((v, i) => i && i < wave.length - 1 && v > wave[i - 1] && v > wave[i + 1]);
-  assert.deepStrictEqual(peaks, [8, 9], "two peaks: " + wave.join());
-  assert.deepStrictEqual(shape("nope", 4), []);
+test("the slots on the set plan: a track on a boundary goes to the phase it plays longer in; what runs past is counted", () => {
+  const r = copy(M.sbPlanSlots(PLAN, [[0, 6], [6, 12], [12, 19], [19, 19], [19, 34]]));
+  assert.deepStrictEqual(r.slots.map((x) => x.phase), [0, 0, 2, 2, 2], "6 to 12 plays 4 min in a and 2 in b; 12 to 19 plays 3 in b and 4 in c");
+  assert.deepStrictEqual(r.slots.map((x) => x.target), [4, 7, 8, 5, 3], "the plan at each track's middle, whole; an empty slot is read as 5 min");
+  assert.deepStrictEqual(r.phases.map((p) => [p.n, p.over]), [[2, 2], [0, 0], [2, 4]], "an empty slot is not counted");
+  assert.strictEqual(r.over, 4, "the set runs 4 min past its 30");
+  assert.strictEqual(copy(M.sbPlanSlots(PLAN, [[8, 12]])).slots[0].phase, 0, "an even split stays in the earlier phase");
+  assert.strictEqual(copy(M.sbPlanSlots(PLAN, [[31, 36]])).slots[0].phase, 2, "past the plan: the last phase");
+  assert.deepStrictEqual(copy(M.sbPlanSlots({ len: 20, phases: [] }, [[0, 25]])), { slots: [{ phase: null, target: null }], phases: [], over: 5 });
+});
+
+test("a template on a set: its minutes scaled to the set's length, whole, the last phase taking the rest", () => {
+  const mins = (phases, len) => copy(M.sbPlanFit(phases, len)).map((p) => p.min);
+  const p = (...m) => m.map((min) => ({ min }));
+  assert.deepStrictEqual(mins(p(10, 10, 10), 30), [10, 10, 10]);
+  assert.deepStrictEqual(mins(p(10, 10, 10), 100), [33, 33, 34]);
+  assert.deepStrictEqual(mins(p(10, 20), 45), [15, 30]);
+  assert.deepStrictEqual(mins(p(1, 100, 1), 10), [1, 8, 1], "a minute at least");
+  assert.deepStrictEqual(mins(p(), 60), []);
+  const tpl = vm.runInContext("SB_PLAN_TPL", M);
+  assert.deepStrictEqual(Object.keys(tpl), ["club", "peak", "closing"]);
+  for (const k of Object.keys(tpl)) assert.strictEqual(tpl[k].phases.reduce((a, x) => a + x[1], 0), tpl[k].len, k + " adds up");
+  assert.deepStrictEqual(copy(tpl.club.phases).map((x) => x.slice(1)), [[10, 3, 6], [10, 6, 7], [8, 7, 7], [20, 9, 9], [6, 8, 6], [6, 7, 7]]);
 });
 
 test("a score is its parts with their weights, over the neighbours that exist", () => {
@@ -2632,6 +2692,8 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
     artTile: (path, pic) => `<span class="art" data-pic="${pic}"></span>`, kpBars: () => {}, kbFind: (e) => e.code === "Space" ? "player.toggle" : "", rblDropIndex: () => 0,
     toast: (msg, _err, _ms, action) => toasts.push({ msg, action }),
     dialog: async () => answers.shift() ?? null, showMenu: () => {},
+    showPopover: (_anchor, html) => { ctx.closeMenu(); dom.document.body.insertAdjacentHTML("beforeend", `<div class="menu popover">${html}</div>`); },
+    closeMenu: () => { const m = dom.document.querySelector(".popover"); if (m) m.remove(); },
     api,
     /** as web/app.js: the answer is the new DATA and the page is drawn again */
     undoRefs: async (refs) => { await core.historyUndo({ refs: json(refs) }); ctx.DATA = { libraries: [] }; ctx.render(); },
@@ -2659,7 +2721,7 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
   }
   vm.createContext(ctx);
   if (discover) vm.runInContext(read("web/pages/discover.js"), ctx, { filename: "discover.js" });
-  for (const f of ["setmath", "setbank", "setdeck", "setbuilder"]) vm.runInContext(read(`web/pages/${f}.js`), ctx, { filename: f + ".js" });
+  for (const f of ["setmath", "setbank", "setdeck", "setplan", "setbuilder"]) vm.runInContext(read(`web/pages/${f}.js`), ctx, { filename: f + ".js" });
   const run = (code) => vm.runInContext(code, ctx);
   ctx.PAGES.setbuilder.onShow();
   ctx.render();
@@ -2682,7 +2744,7 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
     },
     /** the answer of waiting request `i` is worked out now, from the files as they sound now */
     freeze: (i) => { const answer = waiting[i].answer(); waiting[i].answer = () => answer; return answer; },
-    fireWindow: (name) => [...(windowOn.get(name) || [])].forEach((fn) => fn({})),
+    fireWindow: (name, e = {}) => [...(windowOn.get(name) || [])].forEach((fn) => fn(e)),
     listening: () => ({ document: dom.listening(), window: Object.fromEntries([...windowOn].filter(([, fns]) => fns.size).map(([n, fns]) => [n, fns.size])) }),
     /** the energy facts on the page, in its order */
     energyTexts: () => dom.document.querySelectorAll("[data-en]").map((el) => el.textContent),
@@ -4146,7 +4208,7 @@ test("page A12: the hints' energy filter lets through Higher, Same or Lower agai
     assert.strictEqual(p.by("hen:" + v).attrs["aria-pressed"], "true");
   }
   await act(p, "sbChoose(" + JSON.stringify(p.s1) + ")");
-  assert.strictEqual(p.run("SB.hintEn"), "all", "another slot starts from Every");
+  assert.strictEqual(p.run("sbHintEnNow()"), "all", "another slot starts from Every: no set plan");
   await act(p, "sbChoose(" + JSON.stringify(p.s2) + ")");
   await act(p, "sbHintEn('all')");
   assert.strictEqual(h().ranked.length, h().counts.all);
@@ -4236,56 +4298,207 @@ test("page A16: while the set is measured the hints say how far (X of Y) and the
   assert.strictEqual(line().textContent, "", "the line is gone");
 });
 
-test("page A17: a planned energy from the slot's choice fills the slots between, shows as tag and curve, and each change has Undo", async () => {
-  const p = await pageWorld({ names: ["a", "b", "c", "d"] });
+/** the set "Night" with four tracks a, b, c, d (energies 3, 8, 8, 2 on the fixed scale; 100 to 103 s long) and an empty
+ *  slot at the end, the plan's menus caught */
+async function planWorld(more = {}) {
+  const p = await pageWorld({ names: ["a", "b", "c", "d"], ...more });
   const S = (x) => JSON.stringify(x);
   await act(p, `sbOp('put', { slot: ${S(p.s2)}, path: ${S(p.b)}, as: 'main' })`);
   await act(p, `sbOp('slot_add', { path: ${S(p.c)} })`);
-  const slots = () => p.run("sbSet().slots.map(s => s.id)");
-  const aims = () => JSON.parse(p.run("JSON.stringify(sbSet().slots.map(s => s.aim ?? null))"));
-  const ids = [...slots()];
-  p.run(`SB.energy = Object.fromEntries([...SB.files.keys()].map((path) => [path, { e: { a: 2, b: 5, c: 9, d: 5 }[path.split("/").pop()[0]], parts: { step: 4000, e: [5] } }])); SB.checked = new Set(SB.files.keys()); PREFS.setBuilderEnergyScale = 'fixed'; sbPaint();`);
-  assert.strictEqual(p.$("#sbl-plan").textContent, "", "no plan: no curve");
-  let menu = null;
-  p.ctx.showMenu = (_a, list) => { menu = list; };
-  const pick = async (slot, label) => { p.run(`sbAimMenu(null, ${S(slot)})`); await act(p, "void 0"); await menu.find((x) => x.label === label).onclick(); await settle(); };
-  await pick(ids[0], "setbuilder.track.energy 3");
-  assert.deepStrictEqual(aims(), [3, null, null, null]);
-  p.toasts.length = 0;
-  await pick(ids[2], "setbuilder.track.energy 7");
-  assert.deepStrictEqual(aims(), [3, 5, 7, null], "the slot between is filled in the same edit");
-  assert.strictEqual(p.toasts.length, 1);
-  assert.match(p.toasts[0].msg, /setbuilder\.plan\.filled/);
-  assert.ok(p.by(`slot:${ids[1]}:aim`), "the tag");
-  assert.strictEqual(p.ctx.document.querySelectorAll(".sbl-curve-dot").length, 3, "a dot for each main track");
-  assert.strictEqual(p.ctx.document.querySelectorAll(".sbl-curve-plan").length, 2, "the line through the three planned slots");
-  assert.strictEqual(p.ctx.document.querySelectorAll(".sbl-curve-dot.far").length, 1, "E9 against a plan of E7 is far, E2 against E3 is not");
-  p.run(`sbAimMenu(null, ${S(ids[2])})`);
-  assert.deepStrictEqual(copy(menu.filter((x) => x.checked).map((x) => x.label)), ["setbuilder.track.energy 7"]);
-  await p.toasts[0].action.onclick();
-  await settle();
-  assert.deepStrictEqual(aims(), [3, null, null, null], "Undo gives every slot the edit touched what it had");
-  await pick(ids[0], "setbuilder.plan.none");
-  assert.deepStrictEqual(aims(), [null, null, null, null]);
-  assert.strictEqual(p.$("#sbl-plan").textContent, "");
-  // a shape from the set's More: every slot but the empty one at the end; Clear plan takes all away; both undo
-  p.toasts.length = 0;
-  p.run("sbSetMenu(null)");
-  assert.strictEqual(menu.find((x) => x.label === "setbuilder.plan.clear").disabled, true, "nothing to clear");
-  await menu.find((x) => x.label === "setbuilder.plan.warm").onclick();
-  await settle();
-  assert.deepStrictEqual(aims(), [3, 5, 7, null]);
-  p.run("sbSetMenu(null)");
-  await menu.find((x) => x.label === "setbuilder.plan.clear").onclick();
-  await settle();
-  assert.deepStrictEqual(aims(), [null, null, null, null]);
+  await act(p, `sbOp('slot_add', { path: ${S(p.d)} })`);
+  p.run(`SB.energy = Object.fromEntries([...SB.files.keys()].map((path) => [path, { e: { a: 3, b: 8, c: 8, d: 2 }[path.split("/").pop()[0]], parts: { step: 4000, e: [5] } }])); SB.checked = new Set(SB.files.keys()); PREFS.setBuilderEnergyScale = 'fixed'; sbPaint();`);
+  const ids = JSON.parse(p.run("JSON.stringify(sbSet().slots.map(s => s.id))"));
+  const set = () => p.sets().find((x) => x.id === p.id);
+  const menu = { items: null };
+  p.ctx.showMenu = (_a, list) => { menu.items = list; };
+  const choose = async (label) => { await menu.items.find((x) => x.label === label).onclick(); await settle(); await settle(); };
+  const chooseSlot = async (i) => { await act(p, `sbChoose(${S(ids[i])})`); };
+  const all = (sel) => p.ctx.document.querySelectorAll(sel);
+  return { ...p, S, ids, set, menu, choose, chooseSlot, all };
+}
+const PLAN_MIN = { len: 10, phases: [{ id: "p1", name: "Low", min: 3, from: 3, to: 3 }, { id: "p2", name: "High", min: 2, from: 9, to: 9 }, { id: "p3", name: "Down", min: 5, from: 8, to: 3 }] };
+
+test("page: the set plan's strip starts from a template, which keeps the set's length, and Undo takes it away", async () => {
+  const p = await planWorld();
+  assert.match(p.$("#sbl-plan").textContent, /setbuilder\.plan\.none/, "no plan: one row");
+  assert.ok(p.by("plan:new") && !p.$("#sbl-pl-chart"));
+  p.run("sbPlanTplMenu(null)");
+  assert.deepStrictEqual(copy(p.menu.items.filter((x) => x.label && !x.header).map((x) => [x.label, !!x.disabled])), [["setbuilder.plan.tplClub", false], ["setbuilder.plan.tplPeak", false],
+    ["setbuilder.plan.tplClosing", false], ["setbuilder.plan.saveTpl", true], ["setbuilder.plan.delTpl", true]]);
+  await p.choose("setbuilder.plan.tplClub");
+  assert.strictEqual(p.set().plan.len, 60);
+  assert.deepStrictEqual(p.set().plan.phases.map((x) => [x.name, x.min, x.from, x.to])[3], ["setbuilder.plan.ph.bangers", 20, 9, 9]);
+  assert.strictEqual(new Set(p.set().plan.phases.map((x) => x.id)).size, 6);
+  assert.strictEqual(p.all("#sbl-plan .sbl-ph").length, 6);
+  assert.strictEqual(p.all("#sbl-plan .sbl-pl-tr").length, 4, "a bar for each track");
+  assert.strictEqual(p.by("plan:len").value, "60");
   await p.toasts.pop().action.onclick();
   await settle();
-  assert.deepStrictEqual(aims(), [3, 5, 7, null]);
-  // the set arc says where its aim comes from
-  p.run("sbAlgoSet('arc')");
-  p.run(`sbChoose(${S(ids[1])})`);
-  assert.match(p.$("#sbl-hints").textContent, /setbuilder\.explain\.linePlan/);
+  assert.strictEqual(p.set().plan, undefined, "Undo: no plan again");
+  // on a set with a plan of another length the template is scaled to it
+  await act(p, `sbPlanPut({ len: 90, phases: [] })`);
+  p.run("sbPlanTplMenu(null)");
+  await p.choose("setbuilder.plan.tplClub");
+  assert.deepStrictEqual(p.set().plan.phases.map((x) => x.min), [15, 15, 12, 30, 9, 9]);
+  assert.strictEqual(p.set().plan.len, 90);
+});
+
+test("page: the strip opens and closes and is kept; the length field and Remove, with Undo", async () => {
+  const p = await planWorld();
+  assert.strictEqual(p.by("plan:toggle").attrs["aria-expanded"], "true", "open unless closed by hand");
+  await act(p, "sbPlanToggle()");
+  assert.deepStrictEqual([p.ctx.PREFS.setBuilderPlan, p.$("#sbl-plan").textContent, p.by("plan:toggle").attrs["aria-expanded"]], ["closed", "", "false"]);
+  await act(p, "sbPlanToggle()");
+  await act(p, "sbPlanNew()");
+  assert.deepStrictEqual(copy(p.set().plan), { len: 60, phases: [] });
+  assert.match(p.$("#sbl-plan").textContent, /setbuilder\.plan\.noPhases/);
+  const len = async (v) => { const el = p.by("plan:len"); el.value = v; p.ctx.__el = el; await act(p, "sbPlanLen(__el)"); return p.set().plan.len; };
+  assert.deepStrictEqual([await len("75"), await len("5"), await len("9999"), await len("")], [75, 10, 600, 600]);
+  assert.strictEqual(p.by("plan:len").value, "600");
+  const was = copy(p.set().plan);
+  p.toasts.length = 0;
+  await act(p, "sbPlanRemove()");
+  assert.strictEqual(p.set().plan, undefined);
+  await p.toasts.pop().action.onclick();
+  await settle();
+  assert.deepStrictEqual(copy(p.set().plan), was);
+});
+
+test("page: a phase is added and edited in its popover; Delete phase has Undo, at its place", async () => {
+  const p = await planWorld();
+  await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
+  p.toasts.length = 0;
+  await act(p, "sbPlanAddPhase()");
+  assert.strictEqual(p.set().plan.phases.length, 4);
+  const added = p.set().plan.phases[3];
+  assert.deepStrictEqual([added.name, added.min, added.from, added.to], ["setbuilder.plan.phaseN 4", 10, 3, 3], "the phases are full: 10 min at the last energy");
+  assert.ok(p.$("#sbl-ph-name"), "its popover is open");
+  const edit = async (fields) => { for (const [k, v] of Object.entries(fields)) p.$("#sbl-ph-" + k).value = v; await act(p, `sbPhaseEdit(${p.S(added.id)}, document.querySelector('.sbl-phf'))`); return p.set().plan.phases[3]; };
+  assert.deepStrictEqual(copy(await edit({ name: "  Anthems  ", min: "4", from: "7", to: "12" })), { id: added.id, name: "Anthems", min: 4, from: 7, to: 10 });
+  assert.deepStrictEqual(copy(await edit({ name: " ", min: "", from: "0" })), { id: added.id, name: "Anthems", min: 4, from: 1, to: 10 }, "a field without a usable value takes the phase's back");
+  assert.strictEqual(p.$("#sbl-ph-name").value, "Anthems");
+  p.run("closeMenu()");
+  p.ctx.__a = p.by("plan:ph:p2");
+  p.run("sbPhasePop(__a, 'p2')");
+  assert.deepStrictEqual([p.$("#sbl-ph-name").value, p.$("#sbl-ph-min").value, p.$("#sbl-ph-from").value, p.$("#sbl-ph-to").value], ["High", "2", "9", "9"]);
+  p.toasts.length = 0;
+  await act(p, "sbPhaseDelete('p2')");
+  assert.ok(!p.$("#sbl-ph-name"), "the popover went");
+  assert.deepStrictEqual(p.set().plan.phases.map((x) => x.id), ["p1", "p3", added.id]);
+  await p.toasts.pop().action.onclick();
+  await settle();
+  assert.deepStrictEqual(p.set().plan.phases.map((x) => x.id), ["p1", "p2", "p3", added.id]);
+});
+
+test("page: two fields committed one after the other, before an answer, both stay", async () => {
+  const p = await planWorld();
+  await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
+  await act(p, `(sbPlanPut({ ...sbPlanOf(sbSet()), len: 20 }), sbPlanPut({ ...sbPlanOf(sbSet()), phases: sbPlanOf(sbSet()).phases.slice(1) }))`);
+  await settle();
+  assert.deepStrictEqual([p.set().plan.len, p.set().plan.phases.map((x) => x.id)], [20, ["p2", "p3"]]);
+});
+
+test("page: a saved template is listed, applied and deleted with Undo", async () => {
+  const p = await planWorld();
+  await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
+  p.answers.push("Mine");
+  await act(p, "sbPlanSaveTpl()");
+  await settle();
+  assert.deepStrictEqual(op({ op: "list" }).templates.map((x) => x.name), ["Mine"]);
+  await act(p, "sbPlanPut({ len: 20, phases: [] })");
+  p.run("sbPlanTplMenu(null)");
+  await p.choose("Mine");
+  assert.deepStrictEqual(p.set().plan.phases.map((x) => [x.name, x.min]), [["Low", 6], ["High", 4], ["Down", 10]], "scaled to the set's 20 min");
+  p.run("sbPlanTplMenu(null)");
+  await p.choose("setbuilder.plan.delTpl");
+  await p.choose("Mine");
+  assert.deepStrictEqual(op({ op: "list" }).templates, []);
+  await p.toasts.pop().action.onclick();
+  await settle();
+  assert.deepStrictEqual(op({ op: "list" }).templates.map((x) => [x.name, x.plan.len]), [["Mine", 10]]);
+});
+
+test("page: a slot's target is its own, else the plan's, else a guess; the list's phase headers, the line and TXT say it", async () => {
+  const p = await planWorld();
+  const aims = () => JSON.parse(p.run("JSON.stringify(sbSet().slots.map((_, i) => sbAlgoCtx(sbSet(), i, sbScale(sbSet())).aim))"));
+  const txt = () => p.run("sbSetText(sbSet())").split("\n").slice(4).filter(Boolean).map((l) => l.split("\t")[7]);
+  assert.deepStrictEqual(aims(), [null, null, null, null, null]);
+  assert.strictEqual(p.all("#sbl-slots .sbl-phase").length, 0);
+  await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
+  // the tracks play 0-1.67, 1.67-3.35, 3.35-5.05, 5.05-6.77 min
+  assert.deepStrictEqual(aims(), [3, 3, 9, 7, 4]);
+  assert.deepStrictEqual(txt(), ["3", "3", "9", "7"]);
+  assert.strictEqual(p.all("#sbl-slots .sbl-phase").length, 3);
+  assert.match(p.all("#sbl-slots .sbl-phase")[0].textContent, /Low · 0–3 setbuilder\.plan\.min · setbuilder\.track\.energy 3/);
+  assert.deepStrictEqual(p.all("#sbl-plan .sbl-pl-tr").map((e) => e.classList.contains("far")), [false, true, false, true], "2 steps or more from the plan");
+  await act(p, `sbAimSet(${p.S(p.ids[1])}, 6)`);
+  assert.deepStrictEqual(aims(), [3, 6, 9, 7, 4], "its own target comes first");
+  assert.strictEqual(txt()[1], "6");
+  assert.deepStrictEqual(p.all("#sbl-slots .sbl-aim").length, 1, "only that one has a tag");
+  await p.chooseSlot(1);
+  assert.match(p.$("#sbl-hints").textContent, /setbuilder\.explain\.lineSlot/);
+  await p.chooseSlot(2);
+  assert.match(p.$("#sbl-hints").textContent, /setbuilder\.explain\.linePlan/, "in every ranking");
+  await p.toasts.pop().action.onclick();
+  await settle();
+  assert.deepStrictEqual(aims(), [3, 3, 9, 7, 4], "Undo of the slot's own target");
+  p.run(`sbAimMenu(null, ${p.S(p.ids[1])})`);
+  assert.deepStrictEqual(copy(p.menu.items.filter((x) => x.checked).map((x) => x.label)), ["setbuilder.plan.noAim"]);
+  // d plays 5.05 to 6.77 min, mostly before the boundary at 6: it counts for the first phase, 1 min past it
+  await act(p, `sbPlanPut({ len: 10, phases: [{ id: "x", name: "One", min: 6, from: 5, to: 5 }, { id: "y", name: "Two", min: 4, from: 5, to: 5 }] })`);
+  assert.strictEqual(p.all("#sbl-slots .sbl-phase .sbl-pl-over").length, 1);
+  assert.ok(p.all("#sbl-plan .sbl-ph")[0].classList.contains("late"));
+  assert.match(p.$(".sbl-pl-status").textContent, /setbuilder\.plan\.left/, "6.77 of its 10 min");
+});
+
+test("page: with a set plan the energy filter follows the step to the slot's target; a click holds for that slot only", async () => {
+  const p = await planWorld();
+  const now = async (i) => { await p.chooseSlot(i); return p.run("sbHintEnNow()"); };
+  assert.strictEqual(await now(2), "all", "no plan");
+  await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
+  // targets 3, 3, 9, 7, 4; the tracks before: none, 3, 8, 8, 2
+  assert.deepStrictEqual([await now(0), await now(1), await now(2), await now(3), await now(4)], ["all", "same", "up", "down", "up"]);
+  assert.strictEqual(p.by("hen:up").attrs["aria-pressed"], "true");
+  await act(p, "sbHintEn('all')");
+  assert.strictEqual(p.run("sbHintEnNow()"), "all");
+  await act(p, "sbPaint()");
+  assert.strictEqual(p.run("sbHintEnNow()"), "all", "a repaint keeps the click");
+  assert.strictEqual(await now(3), "down", "another slot goes by the plan");
+  assert.strictEqual(await now(4), "up", "and coming back does too");
+});
+
+test("page: a drag of a block's edge or of an end of its energy line writes the plan once on release; Escape drops it", async () => {
+  const p = await planWorld();
+  await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
+  const box = () => {
+    p.$("#sbl-pl-chart").getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 120 });
+    p.$("#sbl-pl-chart .sbl-pl-scale").getBoundingClientRect = () => ({ left: 0, top: 100, width: 600, height: 90 });
+  };
+  const sent = () => p.requests.filter((r) => r.body && r.body.op === "plan_set").length;
+  const down = (kind, i, x = 0) => { box(); p.ctx.__e = { button: 0, clientX: x, preventDefault: () => {} }; p.run(`sbPlanDown(__e, '${kind}', ${i})`); };
+  let n = sent();
+  // the axis is 10 min over 600 px: a minute is 60 px
+  down("edge", 0, 180);
+  p.fireWindow("pointermove", { clientX: 290 });
+  assert.strictEqual(p.run("sbPlanOf(sbSet()).phases[0].min"), 5);
+  assert.strictEqual(sent(), n, "nothing is written during the drag");
+  p.fireWindow("pointerup");
+  await settle();
+  assert.deepStrictEqual([sent(), p.set().plan.phases[0].min], [n + 1, 5]);
+  // energy: the top of the scale is 10, its bottom 1
+  down("to", 2);
+  p.fireWindow("pointermove", { clientY: 120 });
+  p.fireWindow("pointerup");
+  await settle();
+  assert.strictEqual(p.set().plan.phases[2].to, 8);
+  n = sent();
+  down("from", 0);
+  p.fireWindow("pointermove", { clientY: 500 });
+  p.fire("keydown", { key: "Escape", preventDefault: () => {}, stopPropagation: () => {} });
+  p.fireWindow("pointerup");
+  await settle();
+  assert.deepStrictEqual([sent(), p.set().plan.phases[0].from, p.run("SB.planDrag")], [n, 3, null]);
+  assert.deepStrictEqual(p.listening().window.pointermove, undefined, "no listener stays");
 });
 
 /** the key pressed in the tempo field, through the handler its markup names; whether the field's own action was stopped */

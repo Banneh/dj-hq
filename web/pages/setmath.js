@@ -237,32 +237,65 @@ function sbRank(list, prev, next, ctx) {
     .sort((a, b) => b.score - a.score || tie(a, b) || String(a.track.title || '').localeCompare(String(b.track.title || '')));
 }
 
-// ---------------- the energy plan ----------------
+// ---------------- the set plan ----------------
 
-/** the shapes of the set's More: the planned energy at points evenly along the set, straight between them */
-const SB_SHAPES = { warm: [3, 7], build: [4, 9], peak: [5, 9, 5], wave: [4, 8, 5, 9, 6], cool: [8, 3] };
-/** the planned energy of each of `n` slots by the shape `name`, whole; none for an unknown name */
-function sbAimShape(name, n) {
-  const at = SB_SHAPES[name];
-  if (!at) return [];
-  return Array.from({ length: n }, (_, k) => {
-    const x = n > 1 ? k * (at.length - 1) / (n - 1) : 0, i = Math.min(at.length - 2, Math.floor(x));
-    return Math.round(at[i] + (at[i + 1] - at[i]) * (x - i));
-  });
+/** the limits of a set plan (src/sets.ts checks the same) and `len`, the length a new one starts with. `empty`: the
+ *  minutes a slot without a track is read as, so that the plan has a target for it too */
+const SB_PLAN = { lenMin: 10, lenMax: 600, len: 60, nameMax: 40, minMax: 600, phases: 20, empty: 5 };
+/** the built-in templates: the length and the phases as [name key, minutes, energy from, to] */
+const SB_PLAN_TPL = {
+  club: { len: 60, phases: [['runup', 10, 3, 6], ['warmup', 10, 6, 7], ['plateau', 8, 7, 7], ['bangers', 20, 9, 9], ['brake', 6, 8, 6], ['anthems', 6, 7, 7]] },
+  peak: { len: 60, phases: [['entry', 8, 6, 8], ['bangers', 18, 9, 9], ['breather', 6, 7, 7], ['peak', 20, 9, 10], ['anthems', 8, 8, 8]] },
+  closing: { len: 90, phases: [['takeover', 10, 8, 8], ['bangers', 20, 9, 9], ['breather', 10, 7, 7], ['finale', 25, 8, 9], ['brake', 15, 7, 5], ['anthems', 10, 6, 6]] },
+};
+/** the phases of a plan with where each one starts and ends, minutes, back to back from 0 */
+function sbPlanPhases(plan) {
+  let at = 0;
+  return ((plan && plan.phases) || []).map(p => ({ ...p, start: at, end: at += p.min }));
 }
-/** `aims` (one per slot, null: none) with slot `i` planned at `v`. The slots without a plan between it and the
- *  nearest slot with one, before it and after it, get evenly spread ones. `v` null only takes slot i's away */
-function sbAimFill(aims, i, v) {
-  const out = aims.slice();
-  out[i] = v;
-  if (v == null) return out;
-  for (const dir of [-1, 1]) {
-    let j = i + dir;
-    while (j >= 0 && j < aims.length && aims[j] == null) j += dir;
-    if (j < 0 || j >= aims.length) continue;
-    for (let k = i + dir; k !== j; k += dir) out[k] = Math.round(v + (aims[j] - v) * (k - i) / (j - i));
-  }
-  return out;
+/** the energy the plan asks for at `t` minutes, straight from a phase's `from` to its `to` (unrounded); past the last
+ *  phase its `to`; null without a plan or phases */
+function sbPlanAt(plan, t) {
+  const phases = sbPlanPhases(plan);
+  if (!phases.length) return null;
+  const p = phases.find(x => t < x.end), last = phases[phases.length - 1];
+  return p ? p.from + (p.to - p.from) * Math.max(0, t - p.start) / p.min : last.to;
+}
+/** how the slots lie on the plan. `times`: per slot [start, end] of its main track in minutes of the set, both the
+ *  same for a slot without one. Answers { slots: per slot {phase (the index of the one it plays longer in; past
+ *  the last, the last), target (the plan at its middle, whole)}, both null without phases; phases: per phase {start,
+ *  end, n (its tracks), over (minutes its tracks run past its end)}; over: minutes the set runs past the plan's
+ *  length } */
+function sbPlanSlots(plan, times) {
+  const phases = sbPlanPhases(plan).map(p => ({ start: p.start, end: p.end, n: 0, over: 0 }));
+  let end = 0;
+  const slots = times.map(([from, to]) => {
+    const empty = !(to > from), middle = empty ? from + SB_PLAN.empty / 2 : (from + to) / 2;
+    end = Math.max(end, to);
+    if (!phases.length) return { phase: null, target: null };
+    let at = -1, most = 0;
+    if (!empty) phases.forEach((p, i) => {
+      const share = Math.min(to, p.end) - Math.max(from, p.start);
+      if (share > most + 1e-9) { most = share; at = i; }
+    });
+    if (at < 0) at = phases.findIndex(p => middle < p.end);
+    if (at < 0) at = phases.length - 1;
+    if (!empty) { phases[at].n++; phases[at].over = Math.max(phases[at].over, to - phases[at].end); }
+    return { phase: at, target: Math.round(sbPlanAt(plan, middle)) };
+  });
+  return { slots, phases, over: plan ? Math.max(0, end - plan.len) : 0 };
+}
+/** the phases' minutes scaled to add up to `len`: whole, one at least, the last takes what rounding leaves */
+function sbPlanFit(phases, len) {
+  const sum = phases.reduce((a, p) => a + p.min, 0);
+  if (!(sum > 0)) return [];
+  let left = len;
+  return phases.map((p, i) => {
+    const after = phases.length - 1 - i, fit = after ? Math.min(Math.round(p.min * len / sum), left - after) : left;
+    const min = sbClamp(fit, 1, SB_PLAN.minMax);
+    left -= min;
+    return { ...p, min };
+  });
 }
 /** whether a track of energy `e` is far from the planned `aim`: 2 steps or more; false when either is unknown */
 const sbAimFar = (e, aim) => e != null && aim != null && Math.abs(e - aim) >= 2;
