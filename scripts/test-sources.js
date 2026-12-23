@@ -265,14 +265,9 @@ test("an empty playlist: no rows and the answer itself states no videos", async 
     const r = await readList("PLempty001");
     assert.deepStrictEqual([r.playlist.title, r.playlist.tracks, r.unreadable], ["Made-up empty list", [], 0]);
   } finally { yt.setFetch(null); }
-});
-
-test("a stated zero beside a continuation of the list is no empty playlist: the continuation is followed", async () => {
-  for (const old of [true, false]) {
-    serveBy({ VLPLzero0001: page1([old ? moreOld("tok-z") : more("tok-z")], { total: 0, old }), "tok-z": next([lockup(v("z", 1), "Behind The Continuation", "Chan", "3:00")]) });
-    try { assert.deepStrictEqual((await readList("PLzero0001")).playlist.tracks.map((t) => t.title), ["Behind The Continuation"], old ? "old" : "new"); }
-    finally { yt.setFetch(null); }
-  }
+  serveBy({ VLPLempty001: page1([], { title: "Made-up empty list", total: 0, old: true }) });
+  try { assert.deepStrictEqual((await readList("PLempty001")).playlist.tracks, [], "an empty list of the older layout"); }
+  finally { yt.setFetch(null); }
 });
 
 test("a title that reads like a count is no stated total", async () => {
@@ -506,6 +501,10 @@ test("a private row keeps its stored row and its pinned file and counts as unrea
   } finally { yt.setFetch(null); }
 });
 
+/** page 1 stating no videos whose list holds `rows` */
+const zeroWith = (rows, opts = {}) => { const body = page1([], { total: 0, ...opts });
+    body.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents[0].itemSectionRenderer.contents = rows;
+    return body; };
 /** a page 2 whose answer never comes: the deadline ends it */
 const never = (init) => new Promise((ok, no) => init.signal.addEventListener("abort", () => no(new Error("aborted")), { once: true }));
 const unproven = {
@@ -543,6 +542,16 @@ const unproven = {
     return body; })() } },
   "a stated zero, an empty list and an alert that videos are hidden": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([], { total: 0, notice: "3 unavailable videos are hidden" }) } },
   "an empty later page and no total": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([lockup(s(1), "One - Row", "Chan", "3:00"), more("tok-s")]), "tok-s": next([]) } },
+  "a stated zero with an unknown entry": { code: "yt_unreadable", pages: { ["VL" + SAFE]: zeroWith([{ somethingNewViewModel: { title: { content: "Two - Row" } } }]) } },
+  "a stated zero with a notice to sign in": { code: "yt_unreadable", pages: { ["VL" + SAFE]: zeroWith([{ messageRenderer: { text: { simpleText: "Sign in to see the videos of this playlist" } } }]) } },
+  "a stated zero, an empty list and an alert to sign in": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
+    const body = page1([], { total: 0 });
+    body.alerts = [{ alertRenderer: { type: "INFO", text: { runs: [{ text: "Sign in to confirm your age" }] } } }];
+    return body; })() } },
+  "a stated zero beside only a continuation (today's layout)": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([more("tok-s")], { total: 0 }), "tok-s": next(safeRows()) } },
+  "a stated zero beside only a continuation (older layout)": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([moreOld("tok-s")], { total: 0, old: true }), "tok-s": next(safeRows()) } },
+  "a middle page with only a continuation and no total": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([lockup(s(1), "One - Row", "Chan", "3:00"), more("tok-s")]),
+    "tok-s": next([more("tok-s3")]), "tok-s3": next([lockup(s(3), "Three - Row", "Chan", "3:30")]) } },
   "a lockup without its content type": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
     const two = lockup(s(2), "Two - Row", "Chan", "3:20");
     delete two.lockupViewModel.contentType;

@@ -108,15 +108,10 @@ function rawText(v: any): string {
   if (Array.isArray(v.runs)) return v.runs.map((r: any) => (typeof r?.text === "string" ? r.text : "")).join("");
   return "";
 }
-const hasKey = (v: any, keys: Set<string>): boolean => Array.isArray(v) ? v.some((x) => hasKey(x, keys))
-  : isObj(v) && Object.entries(v).some(([k, x]) => keys.has(k) || hasKey(x, keys));
-
 /** the entries of a playlist's list: rows (a video lockup of today's layout, a classic row of the older one, a Short in
  *  either of its two forms) and the continuation that ends a page when there is more */
 const ROW_KEYS = ["lockupViewModel", "playlistVideoRenderer", "reelItemRenderer", "shortsLockupViewModel"];
 const MORE_KEYS = ["continuationItemViewModel", "continuationItemRenderer"];
-/** raw keys that say a part of a list holds a video or more to read: a playlist with any of them is no empty one */
-const VIDEO_KEYS = new Set([...ROW_KEYS, ...MORE_KEYS, "videoId", "contentId", "videoRenderer", "gridVideoRenderer"]);
 /** the lockups that are known to be no video: no track, counted as unreadable. A lockup of any other type, or of none,
  *  fails the read. */
 const OTHER_LOCKUPS = new Set(["LOCKUP_CONTENT_TYPE_PLAYLIST", "LOCKUP_CONTENT_TYPE_CHANNEL", "LOCKUP_CONTENT_TYPE_ALBUM", "LOCKUP_CONTENT_TYPE_PODCAST"]);
@@ -254,22 +249,18 @@ function statedTotal(data: any): number | null {
   return total;
 }
 
-/** An empty playlist says so itself: a stated zero, nothing of a video or of a continuation in its list (the section
- *  list's own trailing continuation aside), and no notice that videos are hidden. */
+/** An empty playlist says so itself, and nothing else stands on its page: a stated zero, no alert of any kind, and the
+ *  page's one list (`firstEntries`) either empty or holding only messages that say there are no videos. Anything else
+ *  with a stated zero (an unknown entry, a notice to sign in, a note that videos are hidden, a continuation) is read
+ *  as a list and so fails. */
+const NO_VIDEOS = /^(?:there are )?no videos(?: in this playlist)?(?: yet)?\.?$|^this playlist (?:is empty|has no videos)(?: yet)?\.?$/i;
 function emptyPlaylist(data: any, total: number | null): boolean {
   if (total !== 0) return false;
-  const tabs = data?.contents?.twoColumnBrowseResultsRenderer?.tabs;
-  const sections = Array.isArray(tabs) && tabs.length === 1 ? tabs[0]?.tabRenderer?.content?.sectionListRenderer?.contents : null;
-  const inner = Array.isArray(sections) ? sections.filter((s: any) => !(isObj(s) && MORE_KEYS.some((k) => k in s))) : data?.contents;
-  if (hasKey(inner, VIDEO_KEYS)) return false;
-  let hidden = false;
-  const walk = (v: any) => {
-    if (typeof v === "string") { if (/\bhidden\b|\bunavailable\b/i.test(v)) hidden = true; }
-    else if (Array.isArray(v)) v.forEach(walk);
-    else if (isObj(v)) { if (Array.isArray(v.runs)) walk(rawText(v)); Object.values(v).forEach(walk); }
-  };
-  walk([data?.contents, data?.alerts]);
-  return !hidden;
+  if (Array.isArray(data?.alerts) ? data.alerts.length : data?.alerts != null) return false;
+  let list: any[];
+  try { list = firstEntries(data, (why) => new Error(why)); } catch { return false; }
+  return list.every((e: any) => isObj(e) && Object.keys(e).length === 1 && isObj(e.messageRenderer)
+    && NO_VIDEOS.test(rawText(e.messageRenderer.text).trim()));
 }
 
 /** an answer for a playlist YouTube doesn't have (or doesn't show): no contents and an error alert */
@@ -338,11 +329,10 @@ async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead
           }
         });
         rowsListed += rowsHere;
-        // a page with nothing on it is no end of a list: only an empty playlist (above) lists no rows
-        if (!rowsHere && token === null) throw fail("no rows");
+        // a page without rows is no part of a list, whether or not it points on: only an empty playlist (above) lists none
+        if (!rowsHere) throw fail("no rows");
         if (token === null) {
           if (total !== null && rowsListed < total) throw fail(`${rowsListed} of ${total} rows`);
-          if (!rowsListed) throw fail("no rows");
           break;
         }
         if (seenTokens.has(token)) throw fail("a continuation seen before");

@@ -120,13 +120,13 @@ today the playlist tab's item section, the older layout a `playlistVideoListRend
 append or reload action of a later page) holds video lockups, classic rows or Shorts (`entryOf`) and at most one
 continuation, as its last entry; a lockup with no content type or an unknown one fails, a playlist, channel, album or
 podcast lockup is no track (`OTHER_LOCKUPS`); the section list's own trailing continuation is no page of rows and is not followed.
-A read is complete only when every page has exactly one such list with a row or a continuation on it, every entry is a known row or a continuation,
+A read is complete only when every page has exactly one such list with at least one row on it (a page with only a continuation fails too), every entry is a known row or a continuation,
 every continuation is followed to the end with no token seen twice and under the page limit, and, when the header or
 side bar states a total in its count fields, never a title (`statedTotal`: "62 videos", "1,560 videos", "87 episodes"), at least that many row entries
 were listed (duplicates count, as YouTube counts them). Anything else fails with `yt_unreadable` and leaves the stored
-playlist and the files pinned to its rows as they were. An empty playlist is one that states zero videos, holds
-nothing of a video or of a continuation in its list and no notice that videos are hidden (`emptyPlaylist`); any other
-page without rows fails. Rows keep the playlist's
+playlist and the files pinned to its rows as they were. An empty playlist is one that states zero videos, has no alert
+of any kind and a list that is empty or holds only messages saying there are no videos (`emptyPlaylist`); any other
+page without rows (an unknown entry, a notice to sign in or that videos are hidden, a lone continuation) fails. Rows keep the playlist's
 order, one row per video (its first place); the length is the badge's text ("3:47", "1:02:03"), 0 without one; a
 private or deleted video (no title, "No views") counts as unreadable and keeps the row it had; a lockup of a playlist
 or a channel counts as unreadable. A missing playlist (an error alert, no contents) is `yt_not_found`, a failed
