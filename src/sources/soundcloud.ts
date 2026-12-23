@@ -10,6 +10,7 @@ export const soundcloud: PlaylistSource = {
     const key = core.scPlaylistKey(url);
     return key ? { key, url: core.normScUrl(url) } : null;
   },
+  isLink: (url) => /^(https?:\/\/)?([a-z0-9-]+\.)?soundcloud\.com\//i.test(String(url || "").trim()),
   linkOk: (url) => scLinkOk(url),
   read: (url, prev) => core.readPlaylist(url, prev),
 };

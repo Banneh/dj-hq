@@ -293,4 +293,4 @@ async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead
   return { playlist: { title: title || "Playlist", url: rec.url, tracks }, unreadable, ids };
 }
 
-export const youtube: PlaylistSource = { id: "youtube", recognise, linkOk, read };
+export const youtube: PlaylistSource = { id: "youtube", recognise, isLink: isYoutubeLink, linkOk, read };

@@ -69,7 +69,7 @@ I18N.add('en', 'err', {
     other: 'SoundCloud showed DJ HQ only {seen} of the playlist’s {n} tracks, so it was left unchanged (saving would remove the ones it can’t see). Add or remove the track on SoundCloud instead.',
   },
   can_no_link: 'This playlist has no SoundCloud link yet; set it with Change link… in Settings.',
-  can_other_source: 'This playlist is on YouTube; tracks can only be added to SoundCloud playlists.',
+  can_other_source: 'This playlist isn’t on SoundCloud; tracks can only be added to SoundCloud playlists.',
   yt_offline: 'couldn’t reach YouTube. Is the internet connection working? ({error})',
   yt_not_found: 'YouTube doesn’t show this playlist to everyone. Make it public, or check the link',
   yt_unreadable: 'YouTube answered in a way DJ HQ can’t read. An update of DJ HQ may be needed',

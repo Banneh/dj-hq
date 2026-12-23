@@ -27,6 +27,11 @@ export interface PlaylistSource {
   /** Is this link a playlist of this source? No network. null: not its link. A link that is its own but can't be
    *  read (a YouTube mix) throws the error code that says why. */
   recognise(url: string): Recognised | null;
+  /** Is this a link on one of this service's hosts, whatever it points at (a playlist or not)? No network. */
+  isLink(url: string): boolean;
+  /** Can anything be read now? Throws the error code that says why not (no login, login ended …). A source that
+   *  needs nothing leaves it out. Asks no network. */
+  ready?(): void;
   /** may a track or playlist link of this source go into a click handler or a document (nothing else does) */
   linkOk(url: string): boolean;
   /** Read the playlist behind a link. `prev` is the snapshot it replaces: its first-seen times are kept (none at all

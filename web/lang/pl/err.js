@@ -68,7 +68,7 @@ I18N.add('pl', 'err', {
     many: 'SoundCloud pokazał DJ HQ tylko {seen} z {n} utworów playlisty, więc zostawiono ją bez zmian (zapis usunąłby utwory, których nie widać). Dodaj albo usuń utwór bezpośrednio na SoundCloud.',
   },
   can_no_link: 'Ta playlista nie ma jeszcze linku SoundCloud. Ustaw go przyciskiem „Zmień link…” w Ustawieniach.',
-  can_other_source: 'Ta playlista jest z YouTube, a utwory można dodawać tylko do playlist z SoundCloud.',
+  can_other_source: 'Ta playlista nie jest z SoundCloud, a utwory można dodawać tylko do playlist z SoundCloud.',
   yt_offline: 'nie udało się połączyć z YouTube. Czy działa internet? ({error})',
   yt_not_found: 'YouTube nie pokazuje tej playlisty wszystkim. Ustaw ją jako publiczną albo sprawdź link',
   yt_unreadable: 'YouTube odpowiedział w sposób, którego DJ HQ nie umie odczytać. Może być potrzebna aktualizacja DJ HQ',

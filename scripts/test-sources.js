@@ -479,6 +479,51 @@ test("a parser error belongs to the read that caused it, whichever read runs at 
   } finally { yt.setFetch(null); }
 });
 
+// ---------------- any number of sources ----------------
+
+test("the registry takes more sources: a link of its host that is no playlist, a source that isn't ready, and one this version doesn't know", async () => {
+  const host = (u) => { try { return new URL(u).hostname; } catch { return ""; } };
+  sources.SOURCES.fake = {
+    id: "fake",
+    recognise: (u) => host(u) === "fake.test" && /^\/p\/\w+$/.test(new URL(u).pathname) ? { key: "fake:" + new URL(u).pathname.slice(3), url: u } : null,
+    isLink: (u) => host(u) === "fake.test",
+    ready() { throw core.appError("fk_sign_in", "sign in first"); },
+    linkOk: () => false,
+    read: async () => { throw new Error("must not be read"); },
+  };
+  try {
+    assert.strictEqual(sources.sourceOf({}).id, "soundcloud");
+    assert.strictEqual(sources.sourceOf({ source: "youtube" }).id, "youtube");
+    assert.strictEqual(sources.sourceOf({ source: "fake" }).id, "fake");
+    assert.strictEqual(sources.sourceOf({ source: "toString" }), undefined, "inherited names are no sources");
+    assert.strictEqual(sources.sourceOf({ source: "from-the-future" }), undefined);
+    assert.strictEqual(sources.recogniseOther("https://fake.test/p/abc").key, "fake:abc");
+    assert.strictEqual(sources.recogniseOther("https://soundcloud.com/a/sets/b"), null);
+    assert.strictEqual(sources.otherLinkSource("https://fake.test/anything").id, "fake");
+    assert.strictEqual(sources.otherLinkSource("https://soundcloud.com/a/sets/b"), null);
+    const before = JSON.stringify([core.STATE.libraries.map((l) => l.id), core.STATE.collection]);
+    const dir = fs.mkdtempSync(path.join(tmp, "folder-"));
+    // not ready: nothing changes, not even the folder that came along
+    assert.strictEqual(await code(core.libraryOp({ op: "add", url: "https://fake.test/p/abc", dir })), "fk_sign_in");
+    // a link of its host that is no playlist
+    assert.strictEqual(await code(core.libraryOp({ op: "add", url: "https://fake.test/album/1", dir })), "url_not_full");
+    assert.strictEqual(JSON.stringify([core.STATE.libraries.map((l) => l.id), core.STATE.collection]), before);
+    // a link replaces only a link of the same source
+    const yl = core.STATE.libraries.find((l) => l.source === "youtube");
+    assert.ok(yl, "a YouTube playlist from the tests above");
+    assert.strictEqual(await code(core.libraryOp({ op: "set_url", id: yl.id, url: "https://fake.test/p/abc" })), "link_other_source");
+    assert.strictEqual(await code(core.libraryOp({ op: "set_url", id: yl.id, url: "https://fake.test/album/1" })), "url_not_full");
+    // a library of a source this version doesn't know is not read and its link is not replaced
+    const odd = { id: "odd", uid: "odd-uid-0000000", dir: "", url: "https://example.test/x", playlist: null, source: "from-the-future" };
+    core.STATE.libraries.push(odd);
+    try {
+      assert.strictEqual(await code(core.fetchPlaylist(odd)), "bad_request");
+      assert.strictEqual(await code(core.libraryOp({ op: "set_url", id: "odd", url: "https://fake.test/p/abc" })), "link_other_source");
+      assert.strictEqual(await code(core.libraryOp({ op: "set_url", id: "odd", url: "https://soundcloud.com/a/sets/b" })), "link_other_source");
+    } finally { core.STATE.libraries.splice(core.STATE.libraries.indexOf(odd), 1); }
+  } finally { delete sources.SOURCES.fake; }
+});
+
 (async () => {
   for (const run of pending) await run();
   assert.strictEqual(netCalls, 0, "the global fetch was never called");
