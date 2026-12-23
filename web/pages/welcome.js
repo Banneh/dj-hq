@@ -7,7 +7,8 @@
 
 /* ---------- shared form pieces (the dialog and the wizard) ---------- */
 const wlLooksLikeSoundCloud = u => /^(https?:\/\/)?([a-z0-9-]+\.)?soundcloud\.com\//i.test(String(u || '').trim());
-const wlLooksLikeYoutube = u => /^(https?:\/\/)?([a-z0-9-]+\.)?(youtube\.com|youtu\.be)\//i.test(String(u || '').trim());
+/** the hosts of src/sources/youtube.ts: another address of YouTube (Studio, a channel's own) is no playlist link */
+const wlLooksLikeYoutube = u => /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com|youtu\.be)\//i.test(String(u || '').trim());
 const wlYoutubeList = u => wlLooksLikeYoutube(u) && /[?&]list=[A-Za-z0-9_-]/.test(String(u));
 const wlErrHtml = msg => `${icon('alert')}<span>${esc(msg)}</span>`;
 

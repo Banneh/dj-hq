@@ -1938,7 +1938,9 @@ function libraryMenu(anchor) {
     { label: APP.version ? 'DJ HQ ' + APP.version : 'DJ HQ', header: true },
     // the icon rail hides the switcher (#lib): this is the only way there to the whole collection from a playlist
     ...(scopeAll() ? [] : [{ label: t('app.lib.all'), icon: 'folder', onclick: () => selectLibrary('_all') }, '-']),
-    ...(scopeAll() ? [] : [{ label: t('common.openPlaylistSc'), icon: typeof scInApp === 'function' && scInApp() ? 'cloud' : 'external', disabled: !DATA.playlist_url, onclick: () => scOpen(DATA.playlist_url) }]),
+    ...(scopeAll() ? [] : libSource() === 'youtube'
+      ? [{ label: t('common.openOnYouTube'), icon: 'external', disabled: !DATA.playlist_url, onclick: () => window.open(DATA.playlist_url, '_blank', 'noopener') }]
+      : [{ label: t('common.openPlaylistSc'), icon: typeof scInApp === 'function' && scInApp() ? 'cloud' : 'external', disabled: !DATA.playlist_url, onclick: () => scOpen(DATA.playlist_url) }]),
     ...(scOn() ? [{ label: t('app.libMenu.discover'), icon: 'cloud', onclick: () => go('discover') }] : []),
     { label: t('app.libMenu.rescan'), icon: 'folder', onclick: rescanFolder },
     ...(scopeAll() ? [] : [{ label: t('app.libMenu.exportXml'), icon: 'upload', onclick: () => typeof exportXml === 'function' ? exportXml() : go('prepare') }]),

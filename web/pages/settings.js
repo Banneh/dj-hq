@@ -491,9 +491,11 @@ function stPlaylistControls(lib, isLikes) {
   const target = lib.target || '';
   // where a download moved for this playlist really lands, and which setting says so (ibDest)
   const d = ibDestOf(lib);
+  const yt = lib.source === 'youtube';   // a YouTube playlist opens on YouTube in the browser, never through SoundCloud
   return `${plLinkHtml(lib.url)}
-     ${DATA.playlist_url ? `<button class="btn btn-sm" onclick="scOpen(DATA.playlist_url)">${icon(scInApp() ? 'cloud' : 'external')}${esc(t(isLikes ? 'common.openLikesSc' : 'common.openPlaylistSc'))}</button>` : ''}
-     <button class="btn btn-sm" onclick="stChangeLink()" title="${esc(t('settings.lib.changeLinkHint'))}">${icon('link')}${esc(t('common.changeLink'))}</button>
+     ${yt ? (DATA.playlist_url ? `<button class="btn btn-sm" onclick="window.open(${idArg(DATA.playlist_url)}, '_blank', 'noopener')">${icon('external')}${esc(t('common.openOnYouTube'))}</button>` : '')
+     : DATA.playlist_url ? `<button class="btn btn-sm" onclick="scOpen(DATA.playlist_url)">${icon(scInApp() ? 'cloud' : 'external')}${esc(t(isLikes ? 'common.openLikesSc' : 'common.openPlaylistSc'))}</button>` : ''}
+     <button class="btn btn-sm" onclick="stChangeLink()" title="${esc(t(yt ? 'welcome.noData.changeLinkHintYt' : 'settings.lib.changeLinkHint'))}">${icon('link')}${esc(t('common.changeLink'))}</button>
      <button class="btn btn-sm" onclick="uiAddLibrary()">${icon('plus')}${esc(t('common.addAnotherLibrary'))}</button>
      <button class="btn btn-sm" data-a="manage" onclick="go('playlists')">${icon('listMusic')}${esc(t('playlists.manage'))}</button>
      <div class="st-path-row st-wide st-dest" title="${esc(d.dir)}"><span class="st-dest-tx">${d.dir

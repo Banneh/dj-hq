@@ -25,7 +25,7 @@ function prpItem(r, p) {
   const bc = p.src === 'bandcamp';
   const diff = p.dur > 0 ? durDiff(p.dur - prpSecs(r.dur)) : '';
   const len = p.dur > 0 ? `${fmtSecs(p.dur)} (${diff})` : '';
-  const by = [p.by, bc ? 'Bandcamp' : 'SoundCloud'].filter(Boolean).join(' · ');
+  const by = p.by || '';   // the provider is a tag of its own: a long uploader name cuts, the provider stays
   const openLabel = t(bc ? 'proposals.openBc' : 'common.openOnSoundCloud');
   const plays = bc ? prpEmbed(p) : typeof scInApp === 'function' && scInApp();
   const playLabel = esc(plays ? t('common.play') : openLabel);
@@ -35,6 +35,7 @@ function prpItem(r, p) {
     <button class="btn btn-sm btn-icon prp-play"${url} onclick="prpPlay(this, ${idArg(r.id)})" title="${playLabel}" aria-label="${playLabel}">${icon(plays ? 'play' : 'external')}</button>
     <div class="prp-meta"><div class="prp-title" title="${esc(p.title)}">${esc(p.title)}</div><div class="prp-sub" title="${esc(by)}">${esc(by)}</div></div>
     ${len ? `<span class="prp-len tnum" title="${esc(len)}">${esc(len)}</span>` : ''}
+    ${tag(bc ? 'Bandcamp' : 'SoundCloud', 'outline')}
     ${PRP_WHY.includes(p.why) ? tag(t('proposals.why.' + p.why), 'outline') : ''}
     <div class="prp-acts">
       ${p.link ? `<button class="btn btn-sm"${url} onclick="prpSay(${idArg(r.id)}, this.dataset.url, 'yes')" title="${esc(t('proposals.useTip'))}">${icon('check')}${esc(t('proposals.use'))}</button>` : ''}
