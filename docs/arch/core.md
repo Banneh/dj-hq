@@ -110,22 +110,36 @@ and sends any other source through `fetchOther`. `playlistKey` is the SoundCloud
 else with `url_not_full`; `set_url` refuses a link of the other service (`link_other_source`).
 
 **YouTube** (`src/sources/youtube.ts`): public playlists by link, read without a key or an account through the
-npm package `youtubei.js` (pinned exactly; the package is ESM only, so it is loaded when first needed). The
-network is touched in one place (`setFetch`, `setClientFactory` replace it in tests); each request has a deadline that
-runs until its body is read (`setTimeoutMs` in tests; a stall is `yt_offline`). The page's items are normalised by
-`ytItem` whatever node the parser made of them (a classic `PlaylistVideo`, a `LockupView`, a `ReelItem`, a
-`ShortsLockupView`). A read follows the continuations, proves each answer page complete against its raw JSON, captured in the read's own fetch wrapper (`pageRows`: one list container per page, every entry a known kind and parsed, rows in the container's order), keeps one row per video (its first place), fails with `yt_unreadable` when a page is not proven complete or the page limit is reached with more to read; a page 1 with no list reads as an empty playlist only when it holds a message and nothing of a video, raw or parsed (the stored playlist and the files assigned to its rows stay as they were), counts a private, deleted or blocked video as unreadable and keeps the
-row it had, and fails with `yt_offline`, `yt_not_found` or `yt_unreadable`. `recognise` takes only YouTube's
+npm package `youtubei.js` (pinned exactly; the package is ESM only, so it is loaded when first needed). Only the
+library's client and its `actions.execute("/browse", …)` are used: the rows come from YouTube's raw JSON, never from
+the library's parser, so nothing depends on which nodes the parser knows. The network is touched in one place, the
+fetch the client gets (`setFetch` replaces it in tests and in the probe); each request has a deadline that runs until
+its body is read (`setTimeoutMs` in tests; a stall is `yt_offline`). Page 1 asks for `VL<list>` with the params that
+list hidden (unavailable) videos too; later pages follow the continuation token. A page's one list (`firstEntries`:
+today the playlist tab's item section, the older layout a `playlistVideoListRenderer` in it; `nextEntries`: the one
+append or reload action of a later page) holds video lockups or classic rows (`entryOf`) and at most one
+continuation, as its last entry; the section list's own trailing continuation is no page of rows and is not followed.
+A read is complete only when every page has exactly one such list, every entry is a known row or a continuation,
+every continuation is followed to the end with no token seen twice and under the page limit, and, when the header or
+side bar states a total (`statedTotal`: "62 videos", "1,560 videos", "87 episodes"), at least that many row entries
+were listed (duplicates count, as YouTube counts them). Anything else fails with `yt_unreadable` and leaves the stored
+playlist and the files pinned to its rows as they were. An empty playlist is one that states zero videos and holds
+nothing of a video; any other page without rows (a notice about hidden videos alone) fails. Rows keep the playlist's
+order, one row per video (its first place); the length is the badge's text ("3:47", "1:02:03"), 0 without one; a
+private or deleted video (no title, "No views") counts as unreadable and keeps the row it had; a lockup of a playlist
+or a channel counts as unreadable. A missing playlist (an error alert, no contents) is `yt_not_found`, a failed
+request `yt_offline`. All state of a read is its own: two reads at the same time share nothing. `recognise` takes only YouTube's
 own hosts over http(s), no credentials or port; mixes (`RD…`), Liked videos, Liked music and Watch later
 answer `yt_list_unsupported`. `ytTitle` (marks such as "(Official Video)") runs before `cleanTitle` in
-`artistTitle` and `trackMatchNames`; a "- Topic" channel is the artist (`pub_artist`). The matcher and its
+`artistTitle` and `trackMatchNames`; only a "- Topic" channel is the artist (`pub_artist`; a collaboration's channel
+text such as "A and 2 more" is none, and a title "Artist - Title" names the artist first). The matcher and its
 doubts are the SoundCloud ones (`MATCH_DOUBT` unchanged): a radio edit against a longer file is matched and
 marked "longer". A YouTube playlist is **local to this computer**: it is left out of every sync document and of
 `buildExport`; see [sync/core.md](sync/core.md#invariants). It is refreshed by the same poller as a SoundCloud
 one (`refresh_min`), is never offered Discover or Likes (`scCanWrite` answers `can_other_source`), and its
 tracks open on YouTube in the browser (`window.open`), never in the SoundCloud player. Tests:
-`scripts/test-sources.js` (invented fixtures `scripts/fixtures/youtube/`); `scripts/probe-youtube.js` is a
-hand-run check against the real service.
+`scripts/test-sources.js` (the real client on raw answers in YouTube's shape, invented data); `scripts/probe-youtube.js`
+is a hand-run check against the real service (it prints the stated total, the rows and the rows without a length).
 - `STATE` (exported `let`), `DATA_DIR` (`dataDir()`), `init(dataDir, canPick, canReveal)` → `store.open`
   → `migrateToCollection()` (one-time: library folders → collection roots) → `ensureUids` → `migrateKeyPrefs`.
 - `saveState()` → `store.save(STATE)` (diffs rows; no-op while `SAVE_BLOCKED`). `replaceState` (import),
