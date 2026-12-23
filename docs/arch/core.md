@@ -85,10 +85,11 @@ the folder has and no new key is made for a pin that did not resolve. `replaceSt
 `next.sets` given (the remapped copy) instead of the old state's. Records of this computer only that are not moved
 (`conversions`, `backups_of`, `loose_aiff_from`, `Library.aiff_from`) stay as they were.
 
-**Track ids and sources.** `Library.source` (`"soundcloud"` | `"youtube"`) says where a playlist comes from;
+**Track ids and sources.** `Library.source` (`"soundcloud"` | `"youtube"` | `"tidal"`) says where a playlist comes from;
 absent means SoundCloud. In memory every playlist track id is a **string** (`TrackId`, `src/trackid.ts`): a
 SoundCloud id is its digits (`"12345"`), another source's is `"<source>:<id>"` (a YouTube video is
-`"youtube:<11 characters>"`), so two services never meet in one key. On disk a SoundCloud id stays a JSON
+`"youtube:<11 characters>"`, a TIDAL track `"tidal:<id>"` with an id of `[A-Za-z0-9_-]` up to 64 characters,
+kept as the text TIDAL gives), so two services never meet in one key. On disk a SoundCloud id stays a JSON
 number, as in every earlier release (`tracks.data`, snapshots, history records, configuration files, sync
 documents), so the previous release opens a data folder this one saved: `idOut` writes, `idIn` reads
 (`stateOut` / `stateIn` for the whole state, `trackOut` / `trackIn`, `foundOut` / `foundIn` for pieces;
@@ -103,10 +104,13 @@ key that names the playlist whatever the link's spelling and the link DJ HQ keep
 the source's own but can't be read, such as a YouTube mix, throws its error code), `linkOk(url)` (may a track or
 playlist link go into a click handler) and `read(url, prev)` (the snapshot, how many tracks the service would
 not hand out, the ids the link lists). `src/sources/index.ts` has `SOURCES`, `sourceOf(library)` and `recogniseOther(url)`
-(a link of a source other than SoundCloud). `src/sources/soundcloud.ts` wraps the SoundCloud reader that stays in
+(a link of a source other than SoundCloud) and `otherLinkSource(url)` (the source whose host the link has, playlist or not,
+so an album link answers `url_not_full` before anything is asked). A source may also have `isLink(url)`, `ready()` (throws why a read can't start,
+asks nobody; `libraryOp` calls it before anything changes) and a split read, `list(url)` (the slow asking) and `merge(listed, prev)` (synchronous,
+makes the playlist), which `read` joins. `src/sources/soundcloud.ts` wraps the SoundCloud reader that stays in
 `core.ts` (`readPlaylist`); `fetchPlaylist` keeps the SoundCloud logic (gone rows, private-playlist query)
 and sends any other source through `fetchOther`. `playlistKey` is the SoundCloud key, else the source's.
-`libraryOp` `add` takes a YouTube link first (`recogniseOther`) and, with SoundCloud off, refuses anything
+`libraryOp` `add` takes a link of another source first (`recogniseOther`) and, with SoundCloud off, refuses anything
 else with `url_not_full`; `set_url` refuses a link of the other service (`link_other_source`).
 
 **YouTube** (`src/sources/youtube.ts`): public playlists by link, read without a key or an account through the
@@ -143,6 +147,29 @@ one (`refresh_min`), is never offered Discover or Likes (`scCanWrite` answers `c
 tracks open on YouTube in the browser (`window.open`), never in the SoundCloud player. Tests:
 `scripts/test-sources.js` (the real client on raw answers in YouTube's shape, invented data); `scripts/probe-youtube.js`
 is a hand-run check against the real service (it prints the stated total, the rows and the rows without a length).
+
+**TIDAL** (`src/sources/tidal.ts`, the login in `src/tidalauth.ts`, `src/tidallogin.ts`): playlists by link, and the tracks of the connected account's
+collection (`https://tidal.com/my-collection/tracks#<user>`), read through TIDAL's official API (JSON:API, base
+`https://openapi.tidal.com/v2`) with the user's own login. The login is Authorization Code with PKCE (S256) as a public client
+(the client id is public and no secret exists in the program), scopes `playlists.read collection.read user.read`, redirect
+`http://127.0.0.1`; it happens in a window of DJ HQ's own (`tidalWindow`, a session in memory that is wiped at the end), which
+catches the redirect before anything is loaded (`tidalRedirect`). `tidalAuth(deps)` takes everything it touches as stand-ins
+(`fetch`, clock, store, window), so `scripts/test-tidal.js` runs it without Electron: one sign-in at a time, `token()` refreshes one
+request at a time 60 s early, only a dead refresh token ends the login (`expired`), `epoch()` grows with every change of the login.
+Nothing is asked of TIDAL without a login: `ready()` answers `td_unavailable` (headless), `td_sign_in` or `td_expired`. The login is kept
+encrypted by Electron's `safeStorage` in `tidal-login.json` (mode 0600, see [storage.md](storage.md)); where the system has no safe place
+it lives in memory until DJ HQ quits (`kept: false`); there is no plain-text fallback. A disconnect removes the login only; the playlists
+and their matches stay. A read is **split**: `list` asks TIDAL (one request at a time, at least 500 ms apart, 20 s limit, 429 and 5xx
+waits) and records the login's epoch, `merge` (synchronous) makes the playlist and throws `td_changing` when the epoch moved, so
+rows of one account never land in a playlist read for another. A read that can't be proven complete changes nothing: every page,
+cursor and `itemId` is checked, the playlist's own record (`lastModifiedAt`, `numberOfItems`) must be the same before and after
+the pages and the count it states must be there (one retry, then `td_changing` or `td_incomplete`). A track TIDAL no longer shows keeps
+its previous row; a track listed twice is one row. `refreshAhead()` and `refresh(ahead)` of `src/core.ts` let `/api/refresh` run `list`
+outside the file queue and only the merge inside it. A TIDAL playlist is **local to this computer** like a YouTube one (left out of every
+sync document and of `buildExport`, kept on import) and read only: DJ HQ writes nothing to TIDAL. It is refreshed by the same poller
+(`refresh_min`); `MATCH_DOUBT` is unchanged; `artistTitle` takes the artist and title TIDAL names. Errors are `td_*` codes (`web/lang/*/err.js`).
+Tests: `scripts/test-tidal.js` (invented fixtures `scripts/fixtures/tidal/`; the global `fetch` must never be called), `scripts/test-tidal-login.js`
+(the window and the file, in a hidden muted Electron).
 - `STATE` (exported `let`), `DATA_DIR` (`dataDir()`), `init(dataDir, canPick, canReveal)` → `store.open`
   → `migrateToCollection()` (one-time: library folders → collection roots) → `ensureUids` → `migrateKeyPrefs`.
 - `saveState()` → `store.save(STATE)` (diffs rows; no-op while `SAVE_BLOCKED`). `replaceState` (import),

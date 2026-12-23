@@ -10,9 +10,16 @@ const wlLooksLikeSoundCloud = u => /^(https?:\/\/)?([a-z0-9-]+\.)?soundcloud\.co
 /** the hosts of src/sources/youtube.ts: another address of YouTube (Studio, a channel's own) is no playlist link */
 const wlLooksLikeYoutube = u => /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com|youtu\.be)\//i.test(String(u || '').trim());
 const wlYoutubeList = u => wlLooksLikeYoutube(u) && /[?&]list=[A-Za-z0-9_-]/.test(String(u));
+/** the hosts of src/sources/tidal.ts (the link's path is checked by the app: an album or a mix answers td_list_unsupported) */
+const wlLooksLikeTidal = u => /^(https?:\/\/)?((www|listen)\.)?tidal\.com\//i.test(String(u || '').trim());
+/** a playlist of TIDAL, or the tracks of a collection (what the picker hands over) */
+const wlTidalList = u => wlLooksLikeTidal(u) && /^(https?:\/\/)?((www|listen)\.)?tidal\.com(\/browse)?\/(playlist\/[A-Za-z0-9_-]|my-collection\/tracks)/i.test(String(u).trim());
+/** the link of a service other than SoundCloud: YouTube (a playlist) or TIDAL */
+const wlOtherList = u => wlYoutubeList(u) || wlLooksLikeTidal(u);
 const wlErrHtml = msg => `${icon('alert')}<span>${esc(msg)}</span>`;
 
-function wlFieldsHtml(p) {
+/** `other`: the Add a playlist dialog, where a playlist of YouTube or TIDAL can be linked too (the wizard takes SoundCloud only) */
+function wlFieldsHtml(p, { other = false } = {}) {
   const canPick = !!(DATA && DATA.can_pick);
   return `
     <div class="field">
@@ -27,7 +34,8 @@ function wlFieldsHtml(p) {
     <div class="field">
       <label for="${p}-url">${esc(t('welcome.field.url'))}</label>
       <input id="${p}-url" class="input" placeholder="${esc(t('welcome.field.urlExample'))}" spellcheck="false" autocomplete="off" autocapitalize="off">
-      <div class="hint">${th(scOff() ? 'welcome.field.urlHintYt' : 'welcome.field.urlHintAll')}</div>
+      <div class="hint">${th(scOff() ? 'welcome.field.urlHintNoSc' : 'welcome.field.urlHintAll')}</div>
+      ${other && typeof tdChooseHtml === 'function' ? tdChooseHtml(p) : ''}
       <div class="wl-err" id="${p}-url-err" hidden></div>
     </div>`;
 }
@@ -56,16 +64,19 @@ function wlClear(root, p, which) {
   el.hidden = true; input.classList.remove('wl-invalid');
   const hint = input.closest('.field').querySelector('.hint'); if (hint) hint.hidden = false;
 }
-/** returns {dir, url} or null after showing the first problem inline; `youtube`: the Add a library dialog, which also
- *  takes a public YouTube playlist link (only that, with SoundCloud off) */
-function wlValidate(root, p, { youtube = false } = {}) {
+/** returns {dir, url} or null after showing the first problem inline; `other`: the Add a library dialog, which also
+ *  takes a public YouTube playlist link or a TIDAL one (only those, with SoundCloud off). A TIDAL link without a login
+ *  says so under the field: nothing could be read from it yet. */
+function wlValidate(root, p, { other = false } = {}) {
   const dir = root.querySelector(`#${p}-dir`).value.trim(), url = root.querySelector(`#${p}-url`).value.trim();
   if (!dir) { wlError(root, p, 'dir', t('welcome.field.errDir')); return null; }
-  if (youtube) {
+  if (other) {
     if (!url) { wlError(root, p, 'url', t('welcome.field.errUrlAny')); return null; }
-    if (scOff() ? !wlYoutubeList(url) : !(wlLooksLikeSoundCloud(url) || wlLooksLikeYoutube(url))) {
-      wlError(root, p, 'url', t(scOff() ? 'welcome.field.errNotYt' : 'welcome.field.errNotLink')); return null;
+    if (scOff() ? !wlOtherList(url) : !(wlLooksLikeSoundCloud(url) || wlLooksLikeYoutube(url) || wlLooksLikeTidal(url))) {
+      wlError(root, p, 'url', t(scOff() ? 'welcome.field.errNoSc' : 'welcome.field.errNotLink')); return null;
     }
+    const login = typeof tdNeedsLogin === 'function' ? tdNeedsLogin(url) : '';
+    if (login) { wlError(root, p, 'url', login); return null; }
     return { dir, url };
   }
   if (!url) { wlError(root, p, 'url', t('welcome.field.errUrl')); return null; }
@@ -560,21 +571,21 @@ PAGES.welcome = {
     const dirsTip = roots.map(r => r.path + (r.subfolders ? ' ' + t('app.lib.withSubfolders') : '')).join('\n');
     // a fetch in flight (the start's, the timer's or a press): the button says so, a press joins it
     const fetching = plStatus().kind === 'busy';
-    const yt = libSource() === 'youtube';
+    const ext = extSource(libSource());
     return `
     <div class="wl-nodata">
       <div class="empty">
         <h4>${esc(t('app.head.noData'))}</h4>
-        <p>${named ? th(yt ? 'welcome.noData.textLibYt' : 'welcome.noData.textLib', { name: lib.name }) : th(yt ? 'welcome.noData.textYt' : 'welcome.noData.text')}</p>
+        <p>${named ? th(extKey(ext, 'welcome.noData.textLib'), { name: lib.name }) : th(extKey(ext, 'welcome.noData.text'))}</p>
         <div class="acts">
           <button class="btn btn-primary" data-fetch="welcome.noData.fetch" aria-disabled="${fetching}" onclick="manualRefresh()">${fetching ? spin(t('app.fresh.fetching')) : icon('refresh') + esc(t('welcome.noData.fetch'))}</button>
-          ${lib ? `<button class="btn" onclick="stChangeLink()" title="${esc(t(yt ? 'welcome.noData.changeLinkHintYt' : 'welcome.noData.changeLinkHint'))}">${icon('link')}${esc(t('common.changeLink'))}</button>` : ''}
-          ${yt && lib && lib.url ? `<button class="btn" onclick="window.open(${idArg(lib.url)}, '_blank', 'noopener')">${icon('external')}${esc(t('common.openOnYouTube'))}</button>` : ''}
-          ${!yt && DATA.playlist_url ? `<a class="btn" href="${esc(DATA.playlist_url)}" target="_blank" rel="noopener">${icon('external')}${esc(t('common.openOnSoundCloud'))}</a>` : ''}
+          ${lib ? `<button class="btn" onclick="stChangeLink()" title="${esc(t(extKey(ext, 'welcome.noData.changeLinkHint')))}">${icon('link')}${esc(t('common.changeLink'))}</button>` : ''}
+          ${ext && lib && lib.url ? `<button class="btn" onclick="window.open(${idArg(extLink(lib.url))}, '_blank', 'noopener')">${icon('external')}${esc(t(ext.open))}</button>` : ''}
+          ${!ext && DATA.playlist_url ? `<a class="btn" href="${esc(DATA.playlist_url)}" target="_blank" rel="noopener">${icon('external')}${esc(t('common.openOnSoundCloud'))}</a>` : ''}
         </div>
       </div>
       <div class="wl-hints">
-        <div class="wl-hint">${icon('check')}<span>${th(yt ? 'welcome.noData.hintPublicYt' : 'welcome.noData.hintPublic')}</span></div>
+        <div class="wl-hint">${icon('check')}<span>${th(ext ? ext.hint : 'welcome.noData.hintPublic')}</span></div>
         <div class="wl-hint">${icon('check')}<span>${th('welcome.noData.hintNet')}</span></div>
         ${roots.length ? `<div class="wl-hint">${icon('folder')}<span>${tnh('welcome.noData.hintFolder', roots.length, { path: I18N.raw(`<span title="${esc(dirsTip)}">${dirs}</span>`) })}</span></div>` : ''}
       </div>
@@ -604,12 +615,13 @@ function uiAddLibrary() {
   return dialog({
     title: th('welcome.add.title'),
     sub: th('welcome.add.sub'),
-    body: `<div class="wl-form" id="al-form">${wlFieldsHtml('al')}</div>`,
+    body: `<div class="wl-form" id="al-form">${wlFieldsHtml('al', { other: true })}</div>`,
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button><button class="btn btn-primary" data-a="ok">${icon('plus')}${esc(t('app.lib.add'))}</button>`,
     open(dlg, done) {
       const form = dlg.querySelector('#al-form');
       const { dir } = wlWire(form, 'al');
-      const submit = () => { const v = wlValidate(form, 'al', { youtube: true }); if (v) done(v); };
+      if (typeof tdChooseWire === 'function') tdChooseWire(form, 'al');
+      const submit = () => { const v = wlValidate(form, 'al', { other: true }); if (v) done(v); };
       dlg.querySelector('[data-a=ok]').onclick = submit;
       dlg.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); submit(); } });
       dir.focus();

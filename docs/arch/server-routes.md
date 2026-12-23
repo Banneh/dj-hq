@@ -57,6 +57,14 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **Save dialogs** (`/api/config/export`, `/api/state/raw`): headless answers `{unsupported: true}` and the
   page downloads the GET route of the same name instead. `/api/config/import/plan` takes `{pick: true}` (a
   file dialog) or `{text}` (headless).
+- **`/api/refresh`**: a source with a split read (TIDAL: `core.refreshAhead()`) runs `list` through `direct`, outside the
+  file queue, and only `core.refresh({id, url, listed})` is enqueued, so a slow read of TIDAL holds no file action; any other
+  playlist is `route(() => core.refresh())` as before. A merge into a playlist that was removed, relinked or replaced meanwhile writes nothing.
+- **`/api/tidal/{status,connect,cancel,disconnect,lists}`** (all `direct`, POST; `ServerOpts.tidal`, `/api/app` has `tidal` true only
+  where the desktop app built the login): `status` is `{available, state, name?, kept}` (`state`: `none`, `connecting`, `connected`,
+  `expired`, `unreadable`), `connect` waits for the sign-in window and answers the status, `cancel` closes that window, `disconnect`
+  removes the login, `lists` is the picker's `{collection: {url, count, known}, playlists: [{url, name, count, own, known}]}` (`known`: already
+  in DJ HQ). Headless answers `{available: false}` to every one. No token, code or login answer is ever in a body.
 - **`/api/sc/<action>`** goes to `scRoute` (the Discover view); add, remove, like and likes queue themselves.
   With SoundCloud turned off `status` answers `{available: false, disabled: true}`, `hide` works and every other
   action is `sc_disabled`; `/api/fetch-link` refuses a SoundCloud address and a link that needs the extension.

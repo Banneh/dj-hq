@@ -152,6 +152,35 @@ const SC_BOOT = {
     "POST /api/sc/*": () => ({ json: { ok: true } }),
   },
 };
+/** the desktop app with the TIDAL login: the Add a playlist dialog offers Choose from TIDAL…; nobody is signed in */
+const TIDAL_BOOT = {
+  routes: {
+    "GET /api/app": { transform: (_req, res) => ({ ...res, json: { ...(res.json || {}), tidal: true } }) },
+    "POST /api/tidal/status": () => ({ json: { available: true, state: "none", kept: true } }),
+  },
+};
+/** the page's own record of a connected account (the picker opens at once, no sign-in first), and what it forgets after */
+const TD_IN = `TD.st = { available: true, state: 'connected', name: 'DJ Sample', kept: true };`;
+const TD_OUT = `TD.st = null; TD.wait = false; return true;`;
+const TD_LIST = "https://tidal.com/browse/playlist/0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+/** what POST /api/tidal/lists answers: the collection, three playlists of the account (one already in DJ HQ, one with a very
+ *  long name) and one saved from another */
+const TD_LISTS = {
+  available: true, collection: { url: "https://tidal.com/my-collection/tracks#1", count: 312, known: false },
+  playlists: [
+    { url: "https://tidal.com/browse/playlist/aaaaaaaa-0001", name: "Peak time", count: 64, own: true, known: true },
+    { url: "https://tidal.com/browse/playlist/aaaaaaaa-0002", name: "Warm up", count: 41, own: true, known: false },
+    { url: "https://tidal.com/browse/playlist/aaaaaaaa-0003", name: "A playlist with a very long name that goes on past the width of the list, with every edit, dub and instrumental of the whole night", count: 1288, own: true, known: false },
+    { url: "https://tidal.com/browse/playlist/bbbbbbbb-0001", name: "Deep house essentials", count: 90, own: false, known: false },
+  ],
+};
+/** the picker over the Add dialog, opened as a user does: the button under the link field */
+const openPicker = async (win, lists) => {
+  win.route("POST /api/tidal/lists", lists);
+  await win.js(`${TD_IN} uiAddLibrary(); return true;`); await win.waitFor("#al-form");
+  await win.js(`${clickJs("#al-td")} return true;`);
+  await win.waitFor("#td-list .opt, #td-list .wl-err");
+};
 /** the boots whose first request for the data fails, as when the saved data cannot be read */
 const failedState = (text) => ({ routes: { "GET /api/state": () => ({ status: 500, json: { error: text } }) } });
 
@@ -160,6 +189,7 @@ module.exports = {
   group: { id: "onb", title: "Start and first run" },
   boots: {
     sc: SC_BOOT,
+    tidal: TIDAL_BOOT,
     loadError: failedState("The saved data could not be read: unexpected end of JSON input"),
     loadErrorPerm: failedState("EACCES: permission denied, open 'data/state.json'"),
   },
@@ -297,6 +327,16 @@ module.exports = {
           return [...document.querySelectorAll('#page-body .wl-hint')].some((e) => e.textContent.includes(want))`)) || "the hint does not name YouTube", async (win) => (await win.js(`return !!document.querySelector('#page-body .wl-nodata .acts .btn[onclick^="window.open"]')`)) || "there is no Open on YouTube button"),
       async leave(win) { await win.js(`DATA = window.__data; window.__data = null; render(); return true;`); } },
 
+    // a TIDAL playlist that was never read: the text, the hint and the button name TIDAL
+    { id: "ONB-06e", kind: "page", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["page:welcome"],
+      async enter(win) {
+        await win.js(`${NOT_READY} DATA = { ...DATA, source: 'tidal', libraries: DATA.libraries.map(l => l.id === DATA.active ? { ...l, source: 'tidal', url: '${TD_LIST}' } : l) }; render(); return true;`);
+      },
+      assert: both(noDataShown, async (win) => (await win.js(`const d = document.createElement('div'); d.innerHTML = th('welcome.noData.hintTd'); const want = d.textContent.trim();
+          return [...document.querySelectorAll('#page-body .wl-hint')].some((e) => e.textContent.includes(want))`)) || "the hint does not name TIDAL",
+        async (win) => (await win.js(`const b = document.querySelector('#page-body .wl-nodata .acts .btn[onclick^="window.open"]'); return !!b && b.textContent.includes(t('common.openOnTidal'))`)) || "there is no Open on TIDAL button"),
+      async leave(win) { await win.js(`DATA = window.__data; window.__data = null; render(); return true;`); } },
+
     // ---- the basics, the wizard's last step (ONB-07): its top and its bottom
     step("ONB-07a", 4, basics(false), [async (win) => (await win.js(`const w = document.getElementById('welcome'); return !!w.querySelector('.su-card #su-device') && w.scrollTop === 0`)) || "the basics are not shown from their top"],
       { layers: ["core", "min", "large", "plain-titlebar", "palettes", "stress", "stress-min"] }),
@@ -371,23 +411,84 @@ module.exports = {
     { id: "ONB-10a", kind: "dialog", profile: "typical", layers: ["core", "min", "focus"], covers: ["uiAddLibrary"],
       async enter(win) { await win.js(`uiAddLibrary(); return true;`); await win.waitFor("#al-form"); },
       assert: both(shows(".overlay #al-form"), async (win) => (await win.js(`return document.getElementById('al-dir').value === '' && document.getElementById('al-url').value === ''`)) || "the fields are not empty",
-        async (win) => (await win.js(`const h = document.querySelector('#al-form #al-url').closest('.field').querySelector('.hint'); return h.textContent.trim() === t('welcome.field.urlHintAll')`)) || "the hint does not name SoundCloud and YouTube"),
+        async (win) => (await win.js(`const h = document.querySelector('#al-form #al-url').closest('.field').querySelector('.hint'); return h.textContent.trim() === t('welcome.field.urlHintAll')`)) || "the hint does not name SoundCloud, YouTube and TIDAL",
+        async (win) => (await win.js(`return !document.getElementById('al-td')`)) || "the dialog offers TIDAL without the login machinery"),
       leave: closeAll },
     { id: "ONB-10b", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["uiAddLibrary"],
       async enter(win) {
         await win.js(`uiAddLibrary(); return true;`); await win.waitFor("#al-form");
-        await win.js(validate("#al-form", "al", "~/Music/House", "https://example.com/house", { youtube: true }));
+        await win.js(validate("#al-form", "al", "~/Music/House", "https://example.com/house", { other: true }));
       },
       assert: both(shows(".overlay #al-form"), fieldError("al-url", "welcome.field.errNotLink")),
       leave: closeAll },
-    // with SoundCloud off only a YouTube playlist link passes
+    // with SoundCloud off only a YouTube or TIDAL playlist link passes
     { id: "ONB-10c", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["uiAddLibrary"],
       async enter(win) {
         await win.js(`window.__data = DATA; DATA = { ...DATA, settings: { ...DATA.settings, sc_enabled: false, sc_choice: true } }; uiAddLibrary(); return true;`); await win.waitFor("#al-form");
-        await win.js(validate("#al-form", "al", "~/Music/House", "https://soundcloud.com/you/sets/house", { youtube: true }));
+        await win.js(validate("#al-form", "al", "~/Music/House", "https://soundcloud.com/you/sets/house", { other: true }));
       },
-      assert: both(shows(".overlay #al-form"), fieldError("al-url", "welcome.field.errNotYt")),
+      assert: both(shows(".overlay #al-form"), fieldError("al-url", "welcome.field.errNoSc")),
       async leave(win) { await closeAll(win); await win.js(`DATA = window.__data; window.__data = null; render(); return true;`); } },
+
+    // with the TIDAL login: the button under the link field
+    { id: "ONB-10d", kind: "dialog", profile: "typical", layers: ["core", "min", "focus"], boot: "tidal", covers: ["uiAddLibrary"],
+      async enter(win) { await win.js(`uiAddLibrary(); return true;`); await win.waitFor("#al-form"); },
+      assert: both(shows(".overlay #al-form"), shows(".overlay #al-td"),
+        async (win) => (await win.js(`const b = document.getElementById('al-td'); return !!b && b.textContent.includes(t('welcome.tidal.choose')) && b.classList.contains('btn-sm') && !b.classList.contains('btn-primary') && document.getElementById('al-td-picked').hidden`)) || "the TIDAL button is not there, or it has the accent, or a name is shown"),
+      leave: closeAll },
+    // the picker over the dialog: the collection first, then the account's own, then the saved; one is already in DJ HQ; one has a long name
+    { id: "ONB-10e", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "focus"], boot: "tidal", covers: ["tdPicker"],
+      async enter(win) { await openPicker(win, () => ({ json: TD_LISTS })); },
+      assert: both(shows(".overlay #td-list .opt"), async (win) => {
+        const r = await win.js(`const rows = [...document.querySelectorAll('#td-list .opt')];
+          return { n: rows.length, first: rows[0] && rows[0].querySelector('.fn').textContent, want: t('welcome.tidal.collection'), taken: rows.filter((r) => r.classList.contains('taken')).length,
+            known: rows.filter((r) => r.textContent.includes(t('welcome.tidal.known'))).length, saved: rows.filter((r) => r.textContent.includes(t('welcome.tidal.saved'))).length,
+            last: rows[rows.length - 1].querySelector('.fn').textContent, overlays: document.querySelectorAll('.overlay').length, foot: [...document.querySelectorAll('.overlay:last-child .dlg-foot .btn')].length }`);
+        if (r.n !== 5) return `${r.n} rows, not 5`;
+        if (r.first !== r.want) return `the first row is "${r.first}", not the collection`;
+        if (r.taken !== 1 || r.known !== 1) return `${r.taken} rows are taken, ${r.known} say they are already in DJ HQ`;
+        if (r.saved !== 1 || !/Deep house/.test(r.last)) return "the saved playlist is not last";
+        if (r.overlays !== 2) return `${r.overlays} dialogs, not the picker over the Add dialog`;
+        return r.foot === 1 || `${r.foot} buttons in the foot, not Cancel only`;
+      }),
+      async leave(win) { await closeAll(win); await win.js(TD_OUT); } },
+    // choosing one fills the link field and names it under it; the folder field keeps what it had
+    { id: "ONB-10h", kind: "dialog", profile: "typical", layers: ["core", "min"], boot: "tidal", covers: ["tdPicker"],
+      async enter(win) {
+        win.route("POST /api/tidal/lists", () => ({ json: TD_LISTS }));
+        await win.js(`${TD_IN} uiAddLibrary(); return true;`); await win.waitFor("#al-form");
+        await win.js(`document.getElementById('al-dir').value = '~/Music/House'; ${clickJs("#al-td")} return true;`);
+        await win.waitFor("#td-list .opt");
+        await win.js(`${clickJs('#td-list .opt[data-i="2"]')} return true;`);
+        await win.idle(); await win.tick(300);
+      },
+      assert: both(shows(".overlay #al-form"), async (win) => {
+        const r = await win.js(`return { url: document.getElementById('al-url').value, dir: document.getElementById('al-dir').value, said: document.getElementById('al-td-picked').textContent,
+          shown: !document.getElementById('al-td-picked').hidden, overlays: document.querySelectorAll('.overlay').length, want: t('welcome.tidal.picked', { name: 'Warm up' }) }`);
+        if (r.url !== "https://tidal.com/browse/playlist/aaaaaaaa-0002") return `the link field holds "${r.url}"`;
+        if (r.dir !== "~/Music/House") return `the folder field holds "${r.dir}"`;
+        if (!r.shown || r.said !== r.want) return `the line under the field says "${r.said}", not "${r.want}"`;
+        return r.overlays === 1 || `${r.overlays} dialogs are open`;
+      }),
+      async leave(win) { await closeAll(win); await win.js(TD_OUT); } },
+    // the account's playlists could not be read: the reason in the picker, the dialog under it untouched
+    { id: "ONB-10f", kind: "dialog", profile: "typical", layers: ["core", "min"], boot: "tidal", covers: ["tdPicker"],
+      async enter(win) { await openPicker(win, () => ({ status: 502, json: { error: "could not reach TIDAL (timeout)", code: "td_offline", vars: { error: "timeout" } } })); },
+      assert: both(shows(".overlay #td-list .wl-err"), async (win) => {
+        const r = await win.js(`return { said: document.querySelector('#td-list .wl-err').textContent.trim(), want: errText({ code: 'td_offline', vars: { error: 'timeout' } }), rows: document.querySelectorAll('#td-list .opt').length }`);
+        if (r.rows) return "rows are shown beside the failure";
+        return r.said === r.want || `the picker says "${r.said}", not "${r.want}"`;
+      }),
+      async leave(win) { await closeAll(win); await win.js(TD_OUT); } },
+    // a TIDAL link with no login: said under the field, not in a toast
+    { id: "ONB-10g", kind: "dialog", profile: "typical", layers: ["core", "min"], boot: "tidal", covers: ["uiAddLibrary"],
+      async enter(win) {
+        await win.js(`uiAddLibrary(); return true;`); await win.waitFor("#al-form");
+        await win.js(validate("#al-form", "al", "~/Music/House", TD_LIST, { other: true }));
+      },
+      assert: both(shows(".overlay #al-form"), fieldError("al-url", "err.td_sign_in"),
+        async (win) => (await win.js(`return !document.getElementById('toast').classList.contains('show')`)) || "a toast says it too"),
+      leave: closeAll },
 
     // ---- the first frame before the data arrives (ONB-11): one line says the library is loading
     { id: "ONB-11a", kind: "page", profile: "typical", layers: ["core", "min", "large"], fresh: true, hold: ["GET /api/state"], covers: [],

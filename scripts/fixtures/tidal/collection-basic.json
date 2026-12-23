@@ -1,0 +1,137 @@
+{
+  "user": "u-777",
+  "record": {
+    "data": {
+      "id": "u-777",
+      "type": "userCollectionTracks",
+      "attributes": {
+        "numberOfItems": 2,
+        "lastModifiedAt": "2026-02-03T00:00:00.000Z"
+      }
+    }
+  },
+  "pages": [
+    {
+      "cursor": null,
+      "doc": {
+        "data": [
+          {
+            "id": "col-1",
+            "type": "tracks",
+            "meta": {
+              "addedAt": "2026-01-01T00:00:00.000Z"
+            }
+          },
+          {
+            "id": "col-2",
+            "type": "tracks"
+          }
+        ],
+        "included": [
+          {
+            "id": "col-1",
+            "type": "tracks",
+            "attributes": {
+              "title": "Collected One",
+              "duration": "PT3M"
+            },
+            "relationships": {
+              "artists": {
+                "data": [
+                  {
+                    "id": "a-c",
+                    "type": "artists"
+                  }
+                ]
+              },
+              "albums": {
+                "data": [
+                  {
+                    "id": "al-c",
+                    "type": "albums"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "col-2",
+            "type": "tracks",
+            "attributes": {
+              "title": "Collected Two",
+              "duration": "PT2M30S"
+            },
+            "relationships": {
+              "artists": {
+                "data": [
+                  {
+                    "id": "a-c",
+                    "type": "artists"
+                  }
+                ]
+              },
+              "albums": {
+                "data": [
+                  {
+                    "id": "al-c",
+                    "type": "albums"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "a-c",
+            "type": "artists",
+            "attributes": {
+              "name": "Collector"
+            }
+          },
+          {
+            "id": "al-c",
+            "type": "albums",
+            "attributes": {
+              "title": "Col"
+            },
+            "relationships": {
+              "coverArt": {
+                "data": [
+                  {
+                    "id": "ar-c",
+                    "type": "artworks"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "ar-c",
+            "type": "artworks",
+            "attributes": {
+              "mediaType": "IMAGE",
+              "files": [
+                {
+                  "href": "https://resources.example.test/ar-c/1280x1280.jpg",
+                  "meta": {
+                    "width": 1280,
+                    "height": 1280
+                  }
+                },
+                {
+                  "href": "https://resources.example.test/ar-c/320x320.jpg",
+                  "meta": {
+                    "width": 320,
+                    "height": 320
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "links": {
+          "self": "/userCollectionTracks/me/relationships/items"
+        }
+      }
+    }
+  ]
+}

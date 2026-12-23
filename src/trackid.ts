@@ -11,6 +11,8 @@ export type TrackId = string;
 /** the sources whose track ids are prefixed, and what the part after the prefix looks like */
 const PREFIXED: Record<string, RegExp> = {
   youtube: /^[A-Za-z0-9_-]{11}$/,
+  /** TIDAL calls its ids opaque: any run of these characters, never read as a number */
+  tidal: /^[A-Za-z0-9_-]{1,64}$/,
 };
 const DIGITS = /^\d{1,16}$/;
 

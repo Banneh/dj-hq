@@ -249,7 +249,7 @@ function ncRender() {
          <div class="nc-row"><span class="nc-lbl">${lArtist}</span><span class="nc-big nc-clip">${r.artist ? `<bdi>${esc(r.artist)}</bdi>` : `<span class="faint">${esc(t('names.noArtist'))}</span>`}</span></div>
          <div class="nc-row"><span class="nc-lbl">${lTitle}</span><span class="nc-big nc-clip"><bdi>${esc(r.title)}</bdi></span></div>
        </div>`;
-  const art = isTrack ? `<button class="wt-art nc-art${r.art ? '' : ' none'}" onclick="window.open('${esc(r.url)}','_blank','noopener')" title="${esc(t(isYtTrack(r) ? 'common.openOnYouTube' : 'common.openOnSoundCloud'))}">${
+  const art = isTrack ? `<button class="wt-art nc-art${r.art ? '' : ' none'}" onclick="window.open('${esc(r.url)}','_blank','noopener')" title="${esc(t(extSource(r) ? extSource(r).open : 'common.openOnSoundCloud'))}">${
       r.art ? `<img src="${esc(r.art)}" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music')}</button>` : '';
   const why = r.edited ? t('names.byHand') : ncWhy(r);
   const sep = '<span class="faint"> · </span>';

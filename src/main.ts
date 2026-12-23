@@ -2,7 +2,7 @@
  *  and opens the UI in a window. External links open in the default browser.
  *  The Discover page embeds soundcloud.com in a WebContentsView that keeps its
  *  own session (persist:soundcloud), so the user signs in once and stays in. */
-import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell, WebContentsView } from "electron";
+import { app, BrowserWindow, dialog, Menu, nativeTheme, safeStorage, session, shell, WebContentsView } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import * as core from "./core";
@@ -15,6 +15,8 @@ import * as dlstop from "./dlstop";
 import * as directdl from "./directdl";
 import { SC_PARTITION } from "./partitions";
 import { scTokens } from "./sctoken";
+import { tidalAuth } from "./tidalauth";
+import { tidalStore, tidalWindow } from "./tidallogin";
 import { IN_USE_TEXT, PickKind, ScRect, ScView, startServer } from "./server";
 import { Lang, mainLang, mt } from "./lang";
 import { menuRolesFreed, freeMenuItems, MenuTplItem } from "./shortcuts";
@@ -791,9 +793,18 @@ app.whenReady().then(async () => {
     store: keys,
     relaunch: () => { app.relaunch(); app.quit(); },
   }, !app.isPackaged).catch((e) => console.error("[addon] not loaded:", e));
+  // the TIDAL login: its window and its file (src/tidallogin.ts), the rest in src/tidalauth.ts. Nothing is asked of TIDAL,
+  // and no key is touched, until the user presses Connect (the file is read only when it exists)
+  const tidalWin = tidalWindow({ parent: () => win, title: () => mt(uiLang(), "tidalSignIn"), netLog, openExternal: (u) => { shell.openExternal(u).catch(() => {}); } });
+  const tidal = tidalAuth({
+    fetch: (url, init) => globalThis.fetch(url, init),   // looked up at each call: DJHQ_NET_LOG wraps it (watchNet)
+    store: tidalStore(path.join(dataDir, "tidal-login.json"), safeStorage),
+    openLogin: tidalWin.open, closeLogin: tidalWin.close,
+  });
   try {
     server = await startServer({
       dataDir,
+      tidal,
       port: Number(process.env.DJHQ_PORT || 0),
       pickFolder: async () => {
         const r = await dialog.showOpenDialog(win!, {

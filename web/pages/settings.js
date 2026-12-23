@@ -166,6 +166,8 @@ PAGES.settings = {
            </label>`}`
         : `<button class="btn btn-sm btn-primary" onclick="dcOpen('https://soundcloud.com/signin')">${icon('cloud')}${esc(t('common.signInDiscover'))}</button>`);
 
+    const tidal = typeof tdSettingsCard === 'function' ? tdSettingsCard() : '';   // web/tidal.js: only in the desktop app
+
     const bandcamp = stCard('bag', 'amber', esc(t('settings.bandcamp.title')), th('settings.bandcamp.text'),
       `<label class="st-switch">
          <input type="checkbox" id="st-bandcamp" ${S.bandcamp ? 'checked' : ''} onchange="stToggleBandcamp(this)">
@@ -218,10 +220,10 @@ PAGES.settings = {
       ${scopeAll() ? '' : group('playlist', playlist, refresh)}
       ${group('files', aiff, backups)}
       ${group('analysis', keys, cueCard)}
-      ${group('integrations', soundcloud, addonIntegrations, rekordbox, account, links, bandcamp)}
+      ${group('integrations', soundcloud, addonIntegrations, rekordbox, account, tidal, links, bandcamp)}
       ${group('app', appearance, language, typeof kbSettingsCard === 'function' ? kbSettingsCard() : '', typeof syncSettingsCard === 'function' ? syncSettingsCard() : '', config, about, accessCard)}</div></div>`;
   },
-  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stSavesShown(); stRbxLoad(); if (typeof syncPageShown === 'function') syncPageShown(); if (typeof accessDevicesLoad === 'function') accessDevicesLoad(); },
+  onShow: () => { ST_SEC = 'collection'; ST_CARD = ''; stSavesShown(); if (typeof tdPageShown === 'function') tdPageShown(); stRbxLoad(); if (typeof syncPageShown === 'function') syncPageShown(); if (typeof accessDevicesLoad === 'function') accessDevicesLoad(); },
   after: () => { stAiffResume(); stTocSubs(); stTocWatch(); stSavePaint(); },
 };
 
@@ -491,11 +493,12 @@ function stPlaylistControls(lib, isLikes) {
   const target = lib.target || '';
   // where a download moved for this playlist really lands, and which setting says so (ibDest)
   const d = ibDestOf(lib);
-  const yt = lib.source === 'youtube';   // a YouTube playlist opens on YouTube in the browser, never through SoundCloud
+  const ext = extSource(lib);   // a YouTube or TIDAL playlist opens on its service in the browser, never through SoundCloud
   return `${plLinkHtml(lib.url)}
-     ${yt ? (DATA.playlist_url ? `<button class="btn btn-sm" onclick="window.open(${idArg(DATA.playlist_url)}, '_blank', 'noopener')">${icon('external')}${esc(t('common.openOnYouTube'))}</button>` : '')
+     ${ext ? (DATA.playlist_url ? `<button class="btn btn-sm" onclick="window.open(${idArg(extLink(DATA.playlist_url))}, '_blank', 'noopener')">${icon('external')}${esc(t(ext.open))}</button>
+     <button class="btn btn-sm" onclick="copyText(${idArg(extLink(DATA.playlist_url))}, t('common.linkCopied'))">${icon('copy')}${esc(t(ext.copy))}</button>` : '')
      : DATA.playlist_url ? `<button class="btn btn-sm" onclick="scOpen(DATA.playlist_url)">${icon(scInApp() ? 'cloud' : 'external')}${esc(t(isLikes ? 'common.openLikesSc' : 'common.openPlaylistSc'))}</button>` : ''}
-     <button class="btn btn-sm" onclick="stChangeLink()" title="${esc(t(yt ? 'welcome.noData.changeLinkHintYt' : 'settings.lib.changeLinkHint'))}">${icon('link')}${esc(t('common.changeLink'))}</button>
+     <button class="btn btn-sm" onclick="stChangeLink()" title="${esc(t(ext ? extKey(ext, 'welcome.noData.changeLinkHint') : 'settings.lib.changeLinkHint'))}">${icon('link')}${esc(t('common.changeLink'))}</button>
      <button class="btn btn-sm" onclick="uiAddLibrary()">${icon('plus')}${esc(t('common.addAnotherLibrary'))}</button>
      <button class="btn btn-sm" data-a="manage" onclick="go('playlists')">${icon('listMusic')}${esc(t('playlists.manage'))}</button>
      <div class="st-path-row st-wide st-dest" title="${esc(d.dir)}"><span class="st-dest-tx">${d.dir
@@ -597,14 +600,14 @@ async function stClearPlTarget() {
 /* the library's SoundCloud link: the new one is fetched first, the old one stays if that fails */
 function stChangeLink(id = DATA.active) {
   const lib = (DATA.libraries || []).find(l => l.id === id) || {};
-  const yt = lib.source === 'youtube';
+  const ext = extSource(lib);
   return dialog({
-    title: th(yt ? 'settings.link.titleYt' : 'settings.link.title'),
-    sub: th(yt ? 'settings.link.subYt' : 'settings.link.sub'),
+    title: th(extKey(ext, 'settings.link.title')),
+    sub: th(extKey(ext, 'settings.link.sub')),
     body: `<div class="wl-form" id="cl-form"><div class="field">
-        <label for="cl-url">${th(yt ? 'settings.link.labelYt' : 'settings.link.label')}</label>
+        <label for="cl-url">${th(extKey(ext, 'settings.link.label'))}</label>
         <input id="cl-url" class="input" value="${esc(lib.url || '')}" spellcheck="false" autocomplete="off" autocapitalize="off">
-        <div class="hint">${th(yt ? 'settings.link.hintYt' : 'settings.link.hint')}</div>
+        <div class="hint">${th(extKey(ext, 'settings.link.hint'))}</div>
         <div class="wl-err" id="cl-url-err" hidden></div>
       </div></div>`,
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button><button class="btn btn-primary" data-a="ok">${icon('link')}${esc(t('settings.link.use'))}</button>`,
@@ -613,9 +616,11 @@ function stChangeLink(id = DATA.active) {
       input.oninput = () => wlClear(form, 'cl', 'url');
       const submit = () => {
         const v = input.value.trim();
-        if (yt) {
+        if (ext) {
           if (!v) return wlError(form, 'cl', 'url', t('welcome.field.errUrlAny'));
-          if (!wlYoutubeList(v)) return wlError(form, 'cl', 'url', t('welcome.field.errNotYt'));
+          if (!(ext.id === 'tidal' ? wlTidalList(v) : wlYoutubeList(v))) return wlError(form, 'cl', 'url', t(ext.errNot));
+          const login = ext.id === 'tidal' && typeof tdNeedsLogin === 'function' ? tdNeedsLogin(v) : '';
+          if (login) return wlError(form, 'cl', 'url', login);
           return done(v);
         }
         if (!v) return wlError(form, 'cl', 'url', t('settings.link.empty'));

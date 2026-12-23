@@ -18,8 +18,9 @@ import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import * as notices from "./notices";
 import { newUid, isUid } from "./uid";
-import { sourceOf, recogniseOther, SOURCES } from "./sources";
-import { ytTitle, isYoutubeLink } from "./sources/youtube";
+import { sourceOf, recogniseOther, otherLinkSource } from "./sources";
+import type { SourceId, Listed } from "./sources";
+import { ytTitle } from "./sources/youtube";
 import { TrackId, isTrackId, idIn, idOut, sourceOfId, scNumber, stateIn, syncsLibrary } from "./trackid";
 import type { ScToken } from "./sctoken";
 import { statAvailability, placeholderTarget, FileAvail, MoveKind } from "./syncfiles";
@@ -141,7 +142,7 @@ export interface Library {
   id: string; dir: string; url: string; playlist: Playlist | null;
   /** where the playlist comes from; absent: SoundCloud (identifier rule: docs/arch/core.md). Another source's
    *  playlist stays on this computer: never in sync documents nor configuration files */
-  source?: "soundcloud" | "youtube";
+  source?: SourceId;
   /** the playlist's own move target (opt-in): downloads moved in this playlist's context go here */
   target?: string;
   /** legacy: further folders that belonged to this library before the collection */
@@ -1259,7 +1260,7 @@ export async function fetchPlaylist(lib: Library): Promise<{ unreadable: number;
 /** A refresh of a playlist of another source than SoundCloud: read, and the snapshot replaced. Such a playlist has no
  *  rows that vanish (the source keeps what it can't read itself) and no secret links. */
 async function fetchOther(lib: Library): Promise<{ unreadable: number; gone: number }> {
-  const src = SOURCES[lib.source as "youtube"];
+  const src = sourceOf(lib);
   if (!src) throw appError("bad_request", "this playlist can't be read by this version of DJ HQ");   // a source a newer DJ HQ knows
   const r = await src.read(lib.url, lib.playlist);
   if (JSON.stringify(r.playlist) !== JSON.stringify(lib.playlist)) lib.snap_at = Date.now();
@@ -1748,7 +1749,7 @@ const cannot = (likes: boolean, code: string, why: string, vars?: Record<string,
 export async function scCanWrite(token: string): Promise<ScCan> {
   const lib = activeLib();
   if (!lib) return cannot(false, "no_library", "no playlist");
-  if (lib.source && lib.source !== "soundcloud") return cannot(false, "can_other_source", "This playlist is on YouTube; tracks can only be added to SoundCloud playlists.");
+  if (lib.source && lib.source !== "soundcloud") return cannot(false, "can_other_source", "This playlist isn't on SoundCloud; tracks can only be added to SoundCloud playlists.");
   const me = await scMe(token);
   await healLibUrl(lib);
   if (!lib.url) return cannot(false, "can_no_link", "This playlist has no SoundCloud link yet; set it with Change link… in Settings.");
@@ -2708,6 +2709,8 @@ const bracketOnly = (s: string) => /^[\[(][^\])]*[\])]$/.test(s);
  *  the artist is the left side of the dash. `known` holds names (compact) that
  *  other tracks of the same library confirmed as artists; see knownArtists. */
 function artistTitle(t: PlTrack, known?: Set<string>): Named {
+  // TIDAL names the artists and the title itself: no dash is split, nothing is cleaned up ("Kick It - Reprise" is one title)
+  if (sourceOfId(t.id) === "tidal") return { artist: (t.pub_artist || t.user || "").trim(), title: t.title, conf: "high", why: "pub" };
   const { s, dangling, sp } = prepName(sourceOfId(t.id) === "youtube" ? ytTitle(t.title) : t.title);
   const fallback = (t.pub_artist || t.user || "").trim();
   if (!sp) return { artist: fallback, title: s, conf: t.pub_artist ? "high" : "medium", why: t.pub_artist ? "pub" : "uploader" };
@@ -5059,9 +5062,9 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   const coll = collection();
   const base: any = {
     // dest: where a plain move for this playlist lands right now (moveDest: a stored folder that is gone is skipped)
-    libraries: STATE.libraries.map((l) => ({ id: l.id, uid: l.uid, name: libName(l), url: l.url, source: sourceOf(l).id, target: l.target || null, dest: moveDest(l) })),
+    libraries: STATE.libraries.map((l) => ({ id: l.id, uid: l.uid, name: libName(l), url: l.url, source: l.source || "soundcloud", target: l.target || null, dest: moveDest(l) })),
     active: lib ? lib.id : null,
-    source: lib ? sourceOf(lib).id : null,
+    source: lib ? lib.source || "soundcloud" : null,
     collection: { roots: coll.roots.map((r) => ({ id: r.id, uid: r.uid || null, path: r.path, subfolders: !!r.subfolders })),
                   move_target: coll.move_target || null, last_target: coll.last_target || null, dest: moveDest(null) },
     device: dev,
@@ -6644,6 +6647,9 @@ function userDir(raw: any): string {
   return path.resolve(d);
 }
 
+/** a link on soundcloud.com (any path) */
+const SC_LINK = /^(https?:\/\/)?([a-z0-9-]+\.)?soundcloud\.com\//i;
+
 /** POST /api/library: {op: "add", url, dir?} · {op: "select", id} · {op: "remove", id}
  *  · {op: "set_url", url, id?} · {op: "set_target", dir, id?} (the playlist's own move
  *  target; "" or null clears it) · {op: "files_ready", id?}
@@ -6670,17 +6676,19 @@ export async function libraryOp(data: any): Promise<any> {
     return lib;
   };
   if (op === "add") {
-    // a link of another source (a public YouTube playlist) is its own; anything else is SoundCloud's
+    // a link of another source (a public YouTube playlist, a TIDAL one) is its own; anything else is SoundCloud's
     const other = recogniseOther(String(data.url || ""));
-    if (!other && isYoutubeLink(String(data.url || ""))) throw appError("url_not_full", "that is not a link to a YouTube playlist");
-    // anything that is neither a YouTube playlist nor a SoundCloud link (a YouTube Studio address, another site) adds nothing
-    if (!other && !/^(https?:\/\/)?([a-z0-9-]+\.)?soundcloud\.com\//i.test(String(data.url || "").trim())) throw appError("url_not_full", "please give a full SoundCloud or YouTube playlist link");
-    if (!other) assertScOn();   // before anything is added: a new playlist is read right away
+    // a link on another source's host that is no playlist of it (a YouTube Studio address, a TIDAL album page) adds nothing
+    if (!other && otherLinkSource(String(data.url || ""))) throw appError("url_not_full", "that is not a link to a playlist of that service");
+    // anything that is none of the sources' links (another site) adds nothing
+    if (!other && !SC_LINK.test(String(data.url || "").trim())) throw appError("url_not_full", "please give a full SoundCloud, YouTube or TIDAL playlist link");
+    // before anything is added (no folder, no library): a new playlist is read right away
+    if (other) other.source.ready?.(); else assertScOn();
     const url = other ? other.url : await expandScUrl(data.url);
     if (!url.startsWith("http")) throw appError("url_not_full", "please give a full SoundCloud playlist or likes URL");
     if (data.dir) addRoot(userDir(data.dir));   // the setup page brings the first folder along
     const key = other ? other.key : playlistKey(url);
-    const source = other ? { source: other.source.id as "youtube" } : {};
+    const source = other ? { source: other.source.id } : {};
     const same = key ? libs.filter((l) => libraryKey(l) === key) : [];
     let lib = same.find((l) => l.playlist) || same[0];
     if (lib && key) reclaimRemoved(STATE, lib, key);
@@ -6728,11 +6736,13 @@ export async function libraryOp(data: any): Promise<any> {
     // read it first; only a good read replaces the link and the snapshot. Everything keyed by
     // track id or file stays as it is, and refresh's merge keeps the first-seen times.
     const lib = target();
-    // a link is for a library of its own service: a YouTube playlist's link can't replace a SoundCloud one, nor the other way round
+    // a link is for a library of its own service: a YouTube playlist's link can't replace a SoundCloud or a TIDAL one, and so on
     const other = recogniseOther(String(data.url || ""));
-    if (isYoutubeLink(String(data.url || "")) && !other) throw appError("url_not_full", "that is not a link to a YouTube playlist");
-    if (!!other !== (!!lib.source && lib.source !== "soundcloud")) throw appError("link_other_source", "this link is of another service; add it as a new playlist");
-    if (!other) assertScOn();
+    if (!other && otherLinkSource(String(data.url || ""))) throw appError("url_not_full", "that is not a link to a playlist of that service");
+    if ((other ? other.source.id : "soundcloud") !== (lib.source || "soundcloud")) throw appError("link_other_source", "this link is of another service; add it as a new playlist");
+    const src = sourceOf(lib);
+    if (!src) throw appError("bad_request", "this playlist can't be read by this version of DJ HQ");
+    if (other) other.source.ready?.(); else assertScOn();
     const url = other ? other.url : await expandScUrl(data.url);
     if (!url.startsWith("http")) throw appError("url_not_full", "please give a full SoundCloud playlist or likes URL");
     // (a library imported without its link has none to compare with: the track check below still guards it)
@@ -6742,7 +6752,7 @@ export async function libraryOp(data: any): Promise<any> {
     const key = playlistKey(url);
     if (key && key !== libraryKey(lib) && libs.some((l) => l !== lib && libraryKey(l) === key))
       throw appError("playlist_known", "this playlist is already in DJ HQ");
-    const r = await sourceOf(lib).read(url, lib.playlist);
+    const r = await src.read(url, lib.playlist);
     const was = lib.playlist?.tracks || [];
     const before = new Set(was.filter((t) => t.gone === undefined).map((t) => t.id));
     const same = r.playlist.tracks.filter((t) => before.has(t.id)).length;
@@ -6896,10 +6906,37 @@ export function moveTargets(under?: string): { path: string; name: string; dirs:
   return collRoots().map((r) => ({ path: r.path, name: path.basename(r.path), dirs: list(r.path) }));
 }
 
-export async function refresh(): Promise<any> {
-  const report = await fetchPlaylist(requireLib());
+/** What a refresh of the open playlist asks the source before it takes its turn in the file queue (`refresh`): for a
+ *  library whose source reads in two halves (`list`: the slow one that asks the service, `merge`: the quick one that
+ *  changes the playlist), the library's id and link and the slow half; null for every other (SoundCloud, YouTube,
+ *  no open playlist): they refresh as one piece, in the queue. */
+export function refreshAhead(): { id: string; url: string; list: () => Promise<Listed> } | null {
+  const lib = activeLib();
+  const src = lib && lib.url ? sourceOf(lib) : undefined;
+  if (!lib || !src || !src.list || !src.merge) return null;
+  const { id, url } = lib;
+  return { id, url, list: () => src.list!(url) };
+}
+
+/** POST /api/refresh: read the open playlist again. `ahead`: the slow half is done (`refreshAhead`, awaited outside the
+ *  queue): `listed` is merged into the playlist as it is now. A playlist that is gone, or has another link or source
+ *  by now (removed, link changed, a configuration imported), gets nothing, and the answer is the view as it is. */
+export async function refresh(ahead?: { id: string; url: string; listed: Listed }): Promise<any> {
+  if (!ahead) {
+    const report = await fetchPlaylist(requireLib());
+    const view = await buildView();
+    view.fetch_report = report;
+    return view;
+  }
+  const lib = STATE.libraries.find((l) => l.id === ahead.id);
+  const src = lib && sourceOf(lib);
+  if (!lib || !src || !src.merge || lib.url !== ahead.url || src.id !== ahead.listed.source) return buildView();
+  const r = src.merge(ahead.listed, lib.playlist);
+  if (JSON.stringify(r.playlist) !== JSON.stringify(lib.playlist)) lib.snap_at = Date.now();
+  lib.playlist = r.playlist;
+  saveState();
   const view = await buildView();
-  view.fetch_report = report;
+  view.fetch_report = { unreadable: r.unreadable, gone: 0 };
   return view;
 }
 
