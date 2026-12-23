@@ -199,6 +199,15 @@ module.exports = {
         await win.idle();
       },
       assert: both(onPage("setbuilder"), says(".sbl-helppop", "setbuilder.deck.waveHint")) }),
+    // the legend of the hints' marks, and the chosen slot's lines of how its main and alternatives fit
+    state("SBL-04i", "popover", CORE, { covers: ["sbLegend"], routes: D.routes(lib),
+      enter: async (win) => {
+        await opens(slot("l2"), "!!document.querySelector('[data-sbk=\"hints:legend\"]')")(win);
+        await win.js(`sbLegend(document.querySelector('[data-sbk="hints:legend"]')); return true;`);
+        await until(win, "!!document.querySelector('.menu.popover.sbl-helppop')");
+        await win.idle();
+      },
+      assert: both(onPage("setbuilder"), says(".sbl-helppop", "setbuilder.explain.legendKey")) }),
     state("SBL-04d", "dialog", CORE, { covers: ["sbNewSet"], routes: D.routes(lib), enter: opens("void sbNewSet();", "!!document.querySelector('.dialog #sbl-name')"),
       assert: both(says(".dialog", "setbuilder.set.newTitle"), holds("document.getElementById('sbl-name').value === t('setbuilder.set.defName')", "the default name is not there")) }),
     state("SBL-04e", "dialog", CORE, { covers: ["sbRenameSet"], routes: D.routes(lib), enter: opens("void sbRenameSet();", "!!document.querySelector('.dialog #sbl-name')"),

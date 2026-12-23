@@ -332,3 +332,9 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-enprog:empty { display: none; }
 .sbl-enprog { display: flex; align-items: center; gap: var(--sp-2); padding: 0 0 var(--sp-2); font-size: var(--fs-meta); color: var(--text-2); }
 .sbl-enprog .bar { min-width: 0; }
+
+/* the line over the hints (the ranking, what the set asks for, the legend) and a slot track's score line */
+.sbl-algo{display:flex;align-items:center;gap:var(--sp-2);padding:0 0 var(--sp-2);font-size:var(--fs-meta);color:var(--text-2);min-width:0}
+.sbl-algo .trunc{flex:1;min-width:0}
+.sbl-fit{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;font-size:var(--fs-meta)}
+.sbl-fitbox{display:flex;flex-direction:column;gap:var(--sp-1);padding:0 0 var(--sp-2) var(--sp-6);min-width:0}

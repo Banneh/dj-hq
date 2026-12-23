@@ -457,7 +457,7 @@ function sbAlgoCtx(set, i, scale) {
   };
   const before = mains(i, -1).reverse(), after = mains(i, 1);
   return { algo: sbAlgo(), range: sbEnergyInSet() ? sbEnergyRange(sbEnergyItems(set)) : null,
-    trans: (a, b) => sbPair(set, a, b), arc: { before, after } };
+    trans: (a, b) => sbPair(set, a, b), arc: { before, after }, want: SB_HINT_EN[SB.hintEn] };
 }
 function sbSetMenu(anchor) {
   showMenu(anchor, [
@@ -519,8 +519,9 @@ function sbSlotHtml(set, s, i, scale) {
   const n = i + 1, key = 'slot:' + s.id, zone = z => `data-zone="${z}" data-slot="${esc(s.id)}" ondragover="sbZoneOver(event)" ondrop="sbZoneDrop(event)" ondragleave="sbDragLeave(event)"`;
   const trail = sbIsTrail(set, s);   // the empty slot at the end: nothing to move or remove, the server keeps it there
   const more = trail ? '' : sbIconBtn('more', t('setbuilder.slots.more', { n }), `sbSlotMenu(this, ${sbArg(s.id)})`, key + ':more', ' aria-haspopup="menu"');
+  const fits = SB.slot === s.id ? sbSlotFits(set, i, scale) : null;
   const main = s.main
-    ? sbRowHtml(sbTrack(s.main, scale), { col: key, energy: true, layout: 'set', badge: true, acts: more })
+    ? sbRowHtml(sbTrack(s.main, scale), { col: key, energy: true, layout: 'set', badge: true, acts: more }) + (fits ? sbFitHtml(fits, s.main) : '')
     : `<div class="sbl-row sbl-row-empty"><p class="sbl-drop">${esc(t('setbuilder.slots.drop'))}</p><div class="sbl-acts">${more}</div></div>`;
   const pick = sbPickOf(set, s);
   const alts = s.alts.map(p => sbRowHtml(sbTrack(p, scale), {
@@ -529,7 +530,7 @@ function sbSlotHtml(set, s, i, scale) {
     acts: sbIconBtn('sliders', t(pick === p ? 'setbuilder.slots.transMain' : 'setbuilder.slots.transAlt'), `sbAltTrans(${sbArg(s.id)}, ${sbArg(p)})`, key + ':tr:' + p, (sbFile(p) ? '' : ' disabled') + ` aria-pressed="${pick === p}"`)
       + sbListenBtn(set, s, p, key + ':pre:' + p)
       + sbIconBtn('more', t('setbuilder.slots.altMore'), `sbAltMenu(this, ${sbArg(s.id)}, ${sbArg(p)})`, key + ':more:' + p, ' aria-haspopup="menu"'),
-  })).join('');
+  }) + (fits ? sbFitHtml(fits, p) : '')).join('');
   const label = t('setbuilder.slots.slot', { n });
   return `<div class="sbl-slot${SB.slot === s.id ? ' on' : ''}" data-slotid="${esc(s.id)}" onclick="sbSlotClick(event, ${sbArg(s.id)})">
     <div class="sbl-gut">
@@ -544,6 +545,43 @@ function sbSlotHtml(set, s, i, scale) {
       </div>
     </div>
   </div>`;
+}
+/** how the main track and each alternative of slot `i` fit the main tracks before and after it, by the ranking in use:
+ *  { prev, next, by: {path → score answer}, main } (a track without a key or a BPM has none) */
+function sbSlotFits(set, i, scale) {
+  const s = set.slots[i], b = sbNeighbour(set, i, -1), a = sbNeighbour(set, i, 1);
+  const prev = b ? sbTrack(b, scale) : null, next = a ? sbTrack(a, scale) : null;
+  if (!prev && !next) return null;
+  const ctx = sbAlgoCtx(set, i, scale), by = {};
+  for (const p of [s.main, ...s.alts].filter(Boolean)) {
+    const tr = sbTrack(p, scale);
+    if (!tr.noAn && tr.key) { const r = sbScoreBy(tr, prev, next, ctx); if (r.score != null) by[p] = r; }
+  }
+  return { prev, next, by, main: s.main };
+}
+/** a slot track's lines: its score, against the main track for an alternative, and how it follows the track before and
+ *  leads into the one after (the hints' marks) */
+function sbFitHtml(fits, p) {
+  const r = fits.by[p];
+  if (!r) return '';
+  const m = fits.main !== p && fits.by[fits.main] ? r.score - fits.by[fits.main].score : null;
+  const vs = m == null ? '' : tag(t(m === 0 ? 'setbuilder.fit.vsSame' : 'setbuilder.fit.vsMain', { d: sbSigned(m) }), m > 0 ? 'ok' : m < 0 ? 'warn' : '', '', t('setbuilder.fit.vsTip'));
+  const line = (label, fit, isAfter) => fit ? `<div class="sbl-why"><span class="sbl-why-l trunc" title="${esc(label)}">${esc(label)}</span>${sbWhyHtml(fit, isAfter)}</div>` : '';
+  return `<div class="sbl-fitbox"><div class="sbl-fit"><b class="sbl-score tnum" title="${esc(t('setbuilder.hints.score', { n: r.score }))}">${r.score}</b><span class="faint">${esc(t('setbuilder.fit.label'))}</span>${vs}</div>`
+    + line(fits.prev ? t('setbuilder.hints.after', { name: fits.prev.title }) : '', r.prev, true)
+    + line(fits.next ? t('setbuilder.hints.before', { name: fits.next.title }) : '', r.next, false) + '</div>';
+}
+/** an alternative becomes the slot's main: the toast says how the slot's score moves, with Undo (the old main back) */
+async function sbMakeMain(slotId, p) {
+  const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === slotId) : -1;
+  if (i < 0) return null;
+  const was = set.slots[i].main, fits = sbSlotFits(set, i, sbScale(set));
+  const r = await sbOp('put', { slot: slotId, path: p, as: 'main' });
+  if (!r || !was) return r;
+  const a = fits && fits.by[was], b = fits && fits.by[p];
+  toast(a && b ? t('setbuilder.fit.swapped', { n: i + 1, a: a.score, b: b.score }) : t('setbuilder.fit.swappedPlain', { n: i + 1 }), false, 0,
+    { label: t('common.undo'), onclick: () => sbOp('put', { slot: slotId, path: was, as: 'main' }) });
+  return r;
 }
 /** an alternative used in the transitions of its slot, or the main again when it already is: the rows between this
  *  slot and its neighbours (Preview transition, saved, cleared) and the decks then take it in the main's place */
@@ -615,7 +653,7 @@ async function sbNewSlot(path, at) {
 /** an alternative's More: Make main (its file must be there) and Remove */
 function sbAltMenu(anchor, slotId, p) {
   showMenu(anchor, [
-    { label: t('setbuilder.slots.makeMain'), icon: 'swap', disabled: !sbFile(p), onclick: () => sbOp('put', { slot: slotId, path: p, as: 'main' }) },
+    { label: t('setbuilder.slots.makeMain'), icon: 'swap', disabled: !sbFile(p), onclick: () => sbMakeMain(slotId, p) },
     '-',
     { label: t('setbuilder.slots.removeAlt'), icon: 'x', danger: true, onclick: () => sbRemove('alt_remove', { slot: slotId, path: p }, t('setbuilder.slots.altRemoved')) },
   ]);
@@ -720,16 +758,30 @@ const sbSigned = v => (v > 0 ? '+' : '') + I18N.num(v);
 /** the three marks of one step (from the neighbour to the candidate, or on to the next). `after`: the
  *  candidate follows the neighbour, which decides whether a tempo match is the candidate's half or double */
 function sbWhyHtml(fit, after) {
-  const out = [];
-  if (fit.key) out.push(tag(t('setbuilder.hints.key.' + fit.key.kind, { n: fit.key.step }), { fit: 'ok', joker: 'warn', far: 'bad' }[SB_KEY_LIGHT[fit.key.kind]]));
+  const out = [], n = v => I18N.num(Math.abs(Math.round(v * 10) / 10));
+  if (fit.key) {
+    const kind = fit.key.kind;
+    out.push(tag(t('setbuilder.hints.key.' + kind, { n: fit.key.step }), { fit: 'ok', joker: 'warn', far: 'bad' }[SB_KEY_LIGHT[kind]], '',
+      t('setbuilder.explain.key.' + kind)));
+  }
   if (fit.bpm) {
     const pct = sbSigned(Math.round(fit.bpm.pct * 10) / 10), half = fit.bpm.mult === (after ? 2 : .5);
     out.push(tag(t(fit.bpm.mult === 1 ? 'setbuilder.hints.bpm' : half ? 'setbuilder.hints.bpmHalf' : 'setbuilder.hints.bpmDouble', { pct }),
-      fit.bpm.score >= SB_BPM.atGood ? 'ok' : fit.bpm.score > 0 ? '' : 'warn'));
+      fit.bpm.score >= SB_BPM.atGood ? 'ok' : fit.bpm.score > 0 ? '' : 'warn', '',
+      t(fit.bpm.mult === 1 ? 'setbuilder.explain.bpm' : 'setbuilder.explain.bpmMult', { pct })));
   }
-  if (fit.energy) out.push(tag(fit.energy.diff === 0 ? t('setbuilder.hints.energySame') : t('setbuilder.hints.energy', { diff: sbSigned(fit.energy.diff) }), fit.energy.score === 1 ? 'ok' : ''));
-  if (fit.mix) out.push(tag(t('setbuilder.algo.mixTag', { diff: sbSigned(fit.mix.diff) }), Math.abs(fit.mix.diff) <= 1.5 ? 'ok' : Math.abs(fit.mix.diff) >= 3 ? 'warn' : ''));
-  if (fit.aim) out.push(tag(t('setbuilder.algo.aimTag', { aim: I18N.num(fit.aim.aim) }), fit.aim.light));
+  if (fit.energy) {
+    const d = fit.energy.diff;
+    out.push(tag(d === 0 ? t('setbuilder.hints.energySame') : t('setbuilder.hints.energy', { diff: sbSigned(d) }), fit.energy.score === 1 ? 'ok' : '', '',
+      t(d === 0 ? 'setbuilder.explain.energySame' : d > 0 ? 'setbuilder.explain.energyUp' : 'setbuilder.explain.energyDown', { n: n(d) })));
+  }
+  if (fit.mix) {
+    const d = fit.mix.diff;
+    out.push(tag(t('setbuilder.algo.mixTag', { diff: sbSigned(d) }), Math.abs(d) <= 1.5 ? 'ok' : Math.abs(d) >= 3 ? 'warn' : '', '',
+      t(Math.abs(d) < .5 ? 'setbuilder.explain.mixSame' : d > 0 ? 'setbuilder.explain.mixUp' : 'setbuilder.explain.mixDown', { n: n(d) })));
+  }
+  if (fit.aim) out.push(tag(t('setbuilder.algo.aimTag', { aim: I18N.num(fit.aim.aim) }), fit.aim.light, '',
+    t(fit.aim.from === 'filter' ? 'setbuilder.explain.aimFilter' : 'setbuilder.explain.aimGuess', { aim: I18N.num(fit.aim.aim) })));
   return out.join('');
 }
 /** a hint's energy against the track before the slot (without one: the track after it): 1 higher, 0 the same, -1
@@ -824,14 +876,34 @@ function sbHintsBody() {
 function sbHintsHtml() {
   const i = sbSet().slots.findIndex(s => s.id === SB.slot);
   return `<div class="sbl-head"><h3>${esc(t('setbuilder.hints.title'))}</h3>${i >= 0 ? `<span class="sbl-meta">${esc(t('setbuilder.hints.forSlot', { n: i + 1 }))}</span>` : ''}<span class="spacer"></span>${sbFoldBtn('hints', false)}</div>
-    ${sbEnergyProgHtml()}${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div>`;
+    ${sbEnergyProgHtml()}${sbAlgoLineHtml()}${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div>`;
+}
+/** the line over the hints: the ranking in use, in the set arc what the set asks for and where that comes from, and the
+ *  legend of every mark ("?") */
+function sbAlgoLineHtml() {
+  const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === SB.slot) : -1;
+  let aim = '';
+  if (i >= 0 && sbAlgo() === 'arc') {
+    const scale = sbScale(set), b = sbNeighbour(set, i, -1), a = sbNeighbour(set, i, 1);
+    const target = sbArcAim(b ? sbTrack(b, scale) : null, a ? sbTrack(a, scale) : null, sbAlgoCtx(set, i, scale));
+    if (target) aim = ` · ${esc(t(target.from === 'filter' ? 'setbuilder.explain.lineFilter' : 'setbuilder.explain.lineGuess', { aim: I18N.num(Math.round(target.aim * 10) / 10) }))}`;
+  }
+  return `<div class="sbl-algo"><span class="trunc">${esc(t('setbuilder.explain.line', { name: t('setbuilder.algo.' + sbAlgo()) }))}${aim}</span>
+    <button class="btn btn-icon btn-sm" data-sbk="hints:legend" title="${esc(t('setbuilder.explain.legend'))}" aria-label="${esc(t('setbuilder.explain.legend'))}" aria-haspopup="dialog" onclick="sbLegend(this)">${icon('info')}</button></div>`;
+}
+/** the legend: the ranking in use, then what every mark of a hint means */
+function sbLegend(anchor) {
+  if (typeof showPopover !== 'function') return;
+  const p = key => `<p>${esc(t(key))}</p>`;
+  showPopover(anchor, `<p><b>${esc(t('setbuilder.algo.' + sbAlgo()))}</b>: ${esc(t('setbuilder.algo.' + sbAlgo() + 'Tip'))}</p>`
+    + ['legendScore', 'legendKey', 'legendBpm', 'legendEnergy', 'legendMix', 'legendAim', 'legendSlot'].map(k => p('setbuilder.explain.' + k)).join(''), { cls: 'sbl-helppop' });
 }
 /** the left column of tabbed columns: Hints for the chosen slot, the Bank and Add tracks as tabs, and the one shown */
 function sbLeftHtml() {
   const left = sbLeft(), i = sbSet().slots.findIndex(s => s.id === SB.slot);
   const tab = (v, label) => `<button role="tab" data-sbk="left:tab:${v}" class="${left === v ? 'on' : ''}" aria-selected="${left === v}" onclick="sbLeftTab('${v}')">${esc(label)}</button>`;
   const tabs = tab('hints', i >= 0 ? t('setbuilder.hints.tab', { n: i + 1 }) : t('setbuilder.hints.title')) + tab('bank', t('setbuilder.bank.title')) + tab('add', t('setbuilder.bank.add'));
-  const body = left === 'hints' ? `<div class="sbl-pane" id="sbl-hints">${sbEnergyProgHtml()}${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div></div>`
+  const body = left === 'hints' ? `<div class="sbl-pane" id="sbl-hints">${sbEnergyProgHtml()}${sbAlgoLineHtml()}${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div></div>`
     : `<div class="sbl-pane" id="sbl-bank">${left === 'bank' ? sbBankTabHtml() : sbAddTabHtml()}</div>`;
   return `<div class="sbl-head"><div class="seg" role="tablist">${tabs}</div><span class="spacer"></span>${sbFoldBtn('left', false)}</div>${body}`;
 }

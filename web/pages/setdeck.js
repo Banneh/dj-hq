@@ -233,7 +233,7 @@ async function sbDeckMakeMain(side) {
   const set = sbSet(), d = SB.deck, dk = d && d[side], slot = dk && set && sbDeckSlot(set, side, dk.path);
   if (!slot || dk.path === slot.main || !slot.alts.includes(dk.path)) return;
   const id = set.id, slotId = slot.id, p = dk.path;
-  const r = await sbOp('put', { slot: slotId, path: p, as: 'main' });
+  const r = await sbMakeMain(slotId, p);
   if (!r) return;
   if (SB.pick[id]) delete SB.pick[id][slotId];
   sbDeckPaint();

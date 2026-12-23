@@ -166,10 +166,17 @@ function sbScoreMix(c, prev, next, ctx) {
   if (!sides.length) return { score: null, prev: p, next: n };
   return { score: Math.round(100 * sides.reduce((s, x) => s + x.S, 0) / sides.length), prev: p, next: n, tie: [Math.min(...sides.map(x => x.lo))] };
 }
-/** the energy the set asks for at the slot: between both neighbours their middle, else the neighbour's moved by the
- *  set's mean step over up to 3 more main tracks (held to one step either way); null without a known neighbour */
+/** the energy the set asks for at the slot, {aim, from}: the energy filter's direction when one is chosen (`ctx.want`
+ *  1, 0 or -1, against the track before, else the one after: from 'filter'); else guessed ('guess'): between both
+ *  neighbours their middle, else the neighbour's moved by the set's mean step over up to 3 more main tracks (held to
+ *  one step either way); null without a known neighbour */
 function sbArcAim(prev, next, ctx) {
-  const pe = prev && prev.energy, ne = next && next.energy, arc = ctx && ctx.arc || {};
+  const pe = prev && prev.energy, ne = next && next.energy, want = ctx && ctx.want;
+  if (want != null && (pe || ne)) return { aim: sbClamp((pe || ne) + want, 1, 10), from: 'filter' };
+  const v = sbArcGuess(pe, ne, ctx && ctx.arc || {});
+  return v == null ? null : { aim: v, from: 'guess' };
+}
+function sbArcGuess(pe, ne, arc) {
   if (pe && ne) return (pe + ne) / 2;
   const drift = (vals) => {
     const v = vals.filter(Number.isFinite);
@@ -184,7 +191,7 @@ function sbArcAim(prev, next, ctx) {
 function sbScoreArc(c, prev, next, ctx) {
   const p = prev ? sbFit(prev, c) : null, n = next ? sbFit(c, next) : null, fits = [p, n].filter(Boolean);
   if (!fits.length) return { score: null, prev: p, next: n };
-  const aim = sbArcAim(prev, next, ctx), dist = aim != null && c.energy ? Math.abs(c.energy - aim) : null;
+  const target = sbArcAim(prev, next, ctx), aim = target ? target.aim : null, dist = aim != null && c.energy ? Math.abs(c.energy - aim) : null;
   const lights = fits.filter(f => f.key).map(f => SB_KEY_LIGHT[f.key.kind]);
   const rank = { fit: 0, joker: 1, far: 2 }, keyTier = lights.length ? Math.max(...lights.map(l => rank[l])) : 0;
   const enTier = dist == null ? 0 : dist <= 1 ? 0 : dist <= 2 ? 1 : 2, tier = Math.max(keyTier, enTier);
@@ -193,7 +200,7 @@ function sbScoreArc(c, prev, next, ctx) {
   const Ts = fits.map(sbT).filter(v => v != null), T = Ts.length ? Math.min(...Ts) : 1;
   const q = .55 * Ea + .3 * K + .15 * T;
   const score = Math.round([70 + 30 * q, 40 + 29 * q, 39 * q][tier]);
-  if (aim != null) (p || n).aim = { aim: Math.round(aim * 10) / 10, light: ['ok', 'warn', 'bad'][enTier] };
+  if (aim != null) (p || n).aim = { aim: Math.round(aim * 10) / 10, from: target.from, light: ['ok', 'warn', 'bad'][enTier] };
   return { score, prev: p, next: n, tie: [Ea, K, T], tier };
 }
 /** a candidate's score by the algorithm `ctx.algo` (weighted without one) */
