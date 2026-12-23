@@ -46,7 +46,8 @@ function sbTrack(path, scale) {
   const shown = f ? kShown(f) : null, k = shown ? kParse(shown.key) : null;
   const cam = k ? kCam(k.pc, k.minor ? 'moll' : 'dur') : null;
   return { path, file: f, gone: !f, title: named.title, artist: named.artist, key: cam, shown: shown ? shown.key : '',
-    bpm: f && f.bpm || 0, energy: scale && scale[path] || null, noAn: !!f && (!cam || !(f.bpm > 0)) };
+    bpm: f && f.bpm || 0, energy: scale && scale[path] || null, noAn: !!f && (!cam || !(f.bpm > 0)),
+    e: SB.energy[path] ? SB.energy[path].e : null, parts: SB.energy[path] ? SB.energy[path].parts : null };
 }
 
 /* ---------- a row ---------- */

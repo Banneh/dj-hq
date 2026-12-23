@@ -437,6 +437,28 @@ function sbEnergyScaleSet(v) {
   sbPaint();
   if (typeof sbDeckPaint === 'function') sbDeckPaint();
 }
+/** the hint ranking in use (the preference setBuilderHintAlgo, a beta choice): one of SB_ALGOS, 'weighted' at first */
+const sbAlgo = () => SB_ALGOS.includes(PREFS.setBuilderHintAlgo) ? PREFS.setBuilderHintAlgo : 'weighted';
+function sbAlgoSet(v) {
+  setPref('setBuilderHintAlgo', v);
+  sbPaint();
+}
+/** what the rankings need besides the tracks: the algorithm, the set scale's range, the saved transitions and the
+ *  energies (scale in use) of up to 3 main tracks beyond the slot's neighbours, for the set's arc */
+function sbAlgoCtx(set, i, scale) {
+  const mains = (_i, dir) => {
+    const out = [];
+    for (let j = sbNeighbourAt(set, i, dir), k = j; k >= 0 && out.length < 3;) {
+      k = sbNeighbourAt(set, k, dir);
+      if (k < 0) break;
+      out.push(scale[set.slots[k].main] || null);
+    }
+    return out;
+  };
+  const before = mains(i, -1).reverse(), after = mains(i, 1);
+  return { algo: sbAlgo(), range: sbEnergyInSet() ? sbEnergyRange(sbEnergyItems(set)) : null,
+    trans: (a, b) => sbPair(set, a, b), arc: { before, after } };
+}
 function sbSetMenu(anchor) {
   showMenu(anchor, [
     ...(DATA && DATA.can_pick ? [{ label: t('setbuilder.m3u.menu'), icon: 'download', onclick: sbSaveM3u },
@@ -444,6 +466,12 @@ function sbSetMenu(anchor) {
     { header: true, label: t('setbuilder.enScale.title') },
     { label: t('setbuilder.enScale.set'), checked: sbEnergyInSet(), hint: t('setbuilder.enScale.setTip'), onclick: () => sbEnergyScaleSet('set') },
     { label: t('setbuilder.enScale.fixed'), checked: !sbEnergyInSet(), hint: t('setbuilder.enScale.fixedTip'), onclick: () => sbEnergyScaleSet('fixed') },
+    '-',
+    { header: true, label: t('setbuilder.algo.title') },
+    { label: t('setbuilder.algo.weighted'), checked: sbAlgo() === 'weighted', hint: t('setbuilder.algo.weightedTip'), onclick: () => sbAlgoSet('weighted') },
+    { label: t('setbuilder.algo.strict'), checked: sbAlgo() === 'strict', hint: t('setbuilder.algo.strictTip'), onclick: () => sbAlgoSet('strict') },
+    { label: t('setbuilder.algo.mix'), checked: sbAlgo() === 'mix', hint: t('setbuilder.algo.mixTip'), onclick: () => sbAlgoSet('mix') },
+    { label: t('setbuilder.algo.arc'), checked: sbAlgo() === 'arc', hint: t('setbuilder.algo.arcTip'), onclick: () => sbAlgoSet('arc') },
     '-',
     { label: t('setbuilder.set.rename'), icon: 'pencil', onclick: sbRenameSet },
     { label: t('setbuilder.set.delete'), icon: 'trash', danger: true, onclick: sbDeleteSet },
@@ -700,6 +728,8 @@ function sbWhyHtml(fit, after) {
       fit.bpm.score >= SB_BPM.atGood ? 'ok' : fit.bpm.score > 0 ? '' : 'warn'));
   }
   if (fit.energy) out.push(tag(fit.energy.diff === 0 ? t('setbuilder.hints.energySame') : t('setbuilder.hints.energy', { diff: sbSigned(fit.energy.diff) }), fit.energy.score === 1 ? 'ok' : ''));
+  if (fit.mix) out.push(tag(t('setbuilder.algo.mixTag', { diff: sbSigned(fit.mix.diff) }), Math.abs(fit.mix.diff) <= 1.5 ? 'ok' : Math.abs(fit.mix.diff) >= 3 ? 'warn' : ''));
+  if (fit.aim) out.push(tag(t('setbuilder.algo.aimTag', { aim: I18N.num(fit.aim.aim) }), fit.aim.light));
   return out.join('');
 }
 /** a hint's energy against the track before the slot (without one: the track after it): 1 higher, 0 the same, -1
@@ -721,7 +751,7 @@ function sbHintList() {
   const scale = sbScale(set), slot = set.slots[i], here = new Set([slot.main, ...slot.alts, before, after]);
   const prev = before ? sbTrack(before, scale) : null, next = after ? sbTrack(after, scale) : null;
   const list = set.bank.filter(p => !here.has(p) && sbFile(p)).map(p => sbTrack(p, scale));
-  const all = sbRank(list, prev, next);
+  const all = sbRank(list, prev, next, sbAlgoCtx(set, i, scale));
   if (!all.length) return { why: 'setbuilder.hints.none' };
   // each filter's counts are of what the other one lets through
   const en = all.map(sbHintEnergy), key = all.map(sbHintKey), want = SB_HINT_EN[SB.hintEn];

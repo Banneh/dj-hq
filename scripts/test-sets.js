@@ -443,8 +443,8 @@ test("every key relation, from one Camelot key to another", () => {
   const table = [
     ["8A", "8A", "same", 0, 1], ["8A", "9A", "near", 1, .9], ["8A", "7A", "near", 11, .9], ["12A", "1A", "near", 1, .9],
     ["1A", "12A", "near", 11, .9], ["8A", "10A", "boost", 2, .7], ["8A", "3A", "boost", 7, .7], ["8B", "8A", "mode", 0, .9],
-    ["8A", "8B", "mode", 0, .9], ["8A", "9B", "diag", 1, .6], ["8B", "7A", "diag", 11, .6], ["8A", "7B", "far", 11, .25], ["8B", "9A", "far", 1, .25],
-    ["8A", "11A", "far", 3, .25], ["8A", "6A", "far", 10, .25],
+    ["8A", "8B", "mode", 0, .9], ["8A", "9B", "diag", 1, .6], ["8B", "7A", "diag", 11, .6], ["8A", "7B", "far", 11, .1], ["8B", "9A", "far", 1, .1],
+    ["8A", "11A", "far", 3, .1], ["8A", "6A", "far", 10, .1],
     ["08a", "8A", "same", 0, 1],
   ];
   for (const [a, b, kind, step, score] of table) {
@@ -466,8 +466,8 @@ test("tempo: half and double, the 6 % and 16 % borders", () => {
   assert.strictEqual(M.sbBpmRel(120, null), null);
 });
 
-test("energy: flat up to 1, gone at 7, unknown is null", () => {
-  for (const [a, b, diff, score] of [[5, 5, 0, 1], [5, 6, 1, 1], [5, 4, -1, 1], [5, 9, 4, .5], [2, 9, 7, 0], [1, 10, 9, 0]]) {
+test("energy: each step costs a quarter, gone at 4, unknown is null", () => {
+  for (const [a, b, diff, score] of [[5, 5, 0, 1], [5, 6, 1, .75], [5, 4, -1, .75], [5, 7, 2, .5], [5, 2, -3, .25], [5, 9, 4, 0], [1, 10, 9, 0]]) {
     const r = M.sbEnergyRel(a, b);
     assert.strictEqual(r.diff, diff, `${a} -> ${b}`);
     near(r.score, score, `${a} -> ${b}`);
@@ -476,13 +476,38 @@ test("energy: flat up to 1, gone at 7, unknown is null", () => {
   assert.strictEqual(M.sbEnergyRel(5, null), null);
 });
 
+test("the hint algorithms: strict multiplies, mix hears the seam, arc follows the set; a clash and a big jump end low in all three", () => {
+  const prev = { key: "8A", bpm: 128, energy: 6, title: "prev" };
+  const c = [["8A", 128, 6], ["9A", 130, 9], ["3A", 128, 6], ["8B", 126, 5], ["2A", 128, 6], ["9A", 128, 7]].map(([key, bpm, energy]) => ({ key, bpm, energy, title: key + " E" + energy }));
+  const order = (algo, ctx = {}) => copy(M.sbRank(c, prev, null, { algo, ...ctx })).map((x) => x.track.title + " " + x.score);
+  assert.deepStrictEqual(order("strict"), ["8A E6 100", "9A E7 83", "8B E5 79", "3A E6 70", "9A E9 33", "2A E6 20"]);
+  assert.deepStrictEqual(order("arc", { arc: { before: [4, 5] } }), ["9A E7 100", "8A E6 95", "3A E6 61", "9A E9 58", "8B E5 57", "2A E6 22"], "a set building up asks for one more");
+  assert.strictEqual(order("arc")[0], "8A E6 100", "a flat set asks for the same");
+  for (const algo of ["weighted", "strict", "mix", "arc"]) {
+    const o = order(algo, { arc: { before: [4, 5] } });
+    assert.ok(o.indexOf(o.find((x) => x.startsWith("2A"))) >= 4 && o.indexOf(o.find((x) => x.startsWith("9A E9"))) >= 3, algo + ": " + o.join(", "));
+  }
+  // mix: a hint with a long quiet intro lands low at the seam, so it falls below one that starts on its groove
+  const flat = (n, v) => Array.from({ length: n }, () => v), parts = (e) => ({ step: 4000, e });
+  const p2 = { ...prev, path: "p", e: 6, parts: parts(flat(60, 7)) };
+  const groove = { key: "8A", bpm: 128, energy: 6, title: "groove", path: "g", e: 6, parts: parts(flat(60, 7)) };
+  const intro = { key: "8A", bpm: 128, energy: 6, title: "intro", path: "i", e: 6, parts: parts([...flat(16, 2), ...flat(44, 7)]) };
+  const mix = copy(M.sbRank([intro, groove], p2, null, { algo: "mix" }));
+  assert.deepStrictEqual(mix.map((x) => x.track.title), ["groove", "intro"]);
+  assert.ok(mix[1].prev.mix.diff < -1.5, JSON.stringify(mix[1].prev.mix));
+  // a saved transition is where the seam is heard: entering intro after its quiet start reads like the groove
+  const saved = copy(M.sbRank([intro], p2, null, { algo: "mix", trans: (a, b) => b === "i" ? { out_ms: 200000, in_ms: 80000 } : null }));
+  assert.strictEqual(saved[0].score, mix[0].score);
+  assert.deepStrictEqual(copy(M.sbRank(c, prev, null)).map((x) => x.score), copy(M.sbRank(c, prev, null, { algo: "weighted" })).map((x) => x.score), "no algorithm is the weighted one");
+});
+
 test("a score is its parts with their weights, over the neighbours that exist", () => {
   const prev = { key: "8A", bpm: 128, energy: 5 }, c = { key: "9A", bpm: 128, energy: 9 }, next = { key: "9B", bpm: 133, energy: null };
   const r = M.sbScore(c, prev, next);
-  const fit = (p) => (.45 * p.key.score + .35 * p.bpm.score + .2 * p.energy.score) / 1;
+  const fit = (p) => (.4 * p.key.score + .2 * p.bpm.score + .4 * p.energy.score) / 1;
   near(r.prev.score, fit(r.prev), "prev");
-  near(r.prev.score, .45 * .9 + .35 + .2 * .5, "prev by hand");
-  near(r.next.score, (.45 * r.next.key.score + .35 * r.next.bpm.score) / .8, "the unknown energy is left out of the weights");
+  near(r.prev.score, .4 * .9 + .2 + .4 * 0, "prev by hand");
+  near(r.next.score, (.4 * r.next.key.score + .2 * r.next.bpm.score) / .6, "the unknown energy is left out of the weights");
   assert.strictEqual(r.next.energy, null);
   assert.strictEqual(r.score, Math.round(100 * (r.prev.score + r.next.score) / 2));
   assert.strictEqual(M.sbScore(c, prev, null).score, Math.round(100 * r.prev.score), "one neighbour");
