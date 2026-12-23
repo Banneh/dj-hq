@@ -68,8 +68,8 @@ function tdSettingsCard() {
   if (state === 'connected') {
     text = th('settings.tidal.textOn');
     controls = `<div class="st-account">${TD.st.name ? `<b>${esc(TD.st.name)}</b>` : ''}${tag(t('settings.account.connected'), 'ok', 'check')}</div>
-      <button class="btn btn-sm" onclick="tdDisconnect()">${icon('cloudOff')}${esc(t('settings.tidal.disconnect'))}</button>
-      ${kept ? '' : `<p class="faint">${esc(t('settings.tidal.session'))}</p>`}`;
+      ${kept ? '' : `<div class="st-account faint">${esc(t('settings.tidal.session'))}</div>`}
+      <button class="btn btn-sm" onclick="tdDisconnect()">${icon('cloudOff')}${esc(t('settings.tidal.disconnect'))}</button>`;
   } else if (state === 'connecting') {
     text = th('settings.tidal.text');
     controls = `<div class="st-account">${spin(t('settings.tidal.connecting'))}</div>

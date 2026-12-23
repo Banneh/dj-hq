@@ -44,7 +44,7 @@ const st = (id, kind, layers, covers, enter, assert, extra = {}) => ({
 // ---- Playlists ----
 /** three playlists in the view and what GET /api/libraries says about them: the active one, a private share link
  *  and a second library of that same playlist; under stress with long names and links. `one` leaves the active one */
-async function plmEnter(win, { one = false, open = false, yt = false } = {}) {
+async function plmEnter(win, { one = false, open = false, yt = false, td = false } = {}) {
   const long = /^stress/.test(win.layer);
   const { active, dest } = await win.js(`return { active: DATA.active, dest: (DATA.libraries.find((l) => l.id === DATA.active) || {}).dest || '' }`);
   const tail = long ? " and a very long name that goes on past the width of the card, with every edit and dub" : "";
@@ -52,14 +52,15 @@ async function plmEnter(win, { one = false, open = false, yt = false } = {}) {
   const libs = [
     { id: active, name: "Peak time" + tail, url: "https://soundcloud.com/sample-user/sets/peak-time", target: "", dest },
     { id: "plm-private", name: "Warm up" + tail, url: share, target: "", dest },
-    yt ? { id: "plm-yt", name: "Warm up from YouTube" + tail, url: "https://www.youtube.com/playlist?list=PLsample", source: "youtube", target: "", dest }
+    td ? { id: "plm-td", name: "Warm up from TIDAL" + tail, url: "https://tidal.com/browse/playlist/0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", source: "tidal", target: "", dest }
+    : yt ? { id: "plm-yt", name: "Warm up from YouTube" + tail, url: "https://www.youtube.com/playlist?list=PLsample", source: "youtube", target: "", dest }
        : { id: "plm-copy", name: "Warm up copy" + tail, url: share, target: "", dest },
   ].slice(0, one ? 1 : 3);
   const same = (id) => [{ id, how: "link" }];
   const info = [
     { id: active, tracks: 128, have: 96, missing: 32, snap_at: "2026-01-05T18:20:00.000Z", same: [] },
     { id: "plm-private", tracks: 42, have: 30, missing: 12, snap_at: "2026-01-02T09:00:00.000Z", same: same("plm-copy") },
-    yt ? { id: "plm-yt", tracks: 64, have: 40, missing: 24, snap_at: "2026-01-04T12:00:00.000Z", same: [] }
+    yt || td ? { id: td ? "plm-td" : "plm-yt", tracks: 64, have: 40, missing: 24, snap_at: "2026-01-04T12:00:00.000Z", same: [] }
        : { id: "plm-copy", tracks: null, have: null, missing: null, snap_at: null, same: same("plm-private") },
   ].slice(0, libs.length);
   win.route("GET /api/libraries", () => ({ json: { libraries: info } }));
@@ -168,6 +169,14 @@ const YOUTUBE_LIST = `go('missing');
     art: '' })), { source: 'youtube' });
   return true;`;
 
+/** a TIDAL playlist's page: the same with TIDAL's text ids and track links */
+const TIDAL_LIST = `go('missing');
+  window.__ytlibs = DATA.libraries;
+  DATA.libraries = DATA.libraries.map((l) => l.id === DATA.active ? { ...l, source: 'tidal', url: 'https://tidal.com/browse/playlist/0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0', name: 'Warm up from TIDAL' } : l);
+  __pls.put(DATA.tracks.map((r, i) => ({ ...r, id: 'tidal:' + (100000 + i), url: 'https://tidal.com/browse/track/' + (100000 + i),
+    art: '' })), { source: 'tidal' });
+  return true;`;
+
 // ---- dialogs ----
 /** Work through: the first track with a link; the downloads folder answers with its file, or with nothing */
 const WT = new WeakMap();
@@ -269,6 +278,8 @@ module.exports = {
     plm("PLM-01b", DLG_EMPTY, { open: true }, both(onPage("playlists"), shows("#page-body .plm-more dl dd"), shows("#page-body .plm-btns .btn"))),
     // a YouTube playlist: its tag, the line that says it stays on this computer, one Open on YouTube button
     plm("PLM-01d", [...DLG_EMPTY, "stress"], { yt: true, open: false }, both(onPage("playlists"), key("#page-body .plm-card .plm-link", "playlists.localOnly"), shows("#page-body .plm-card .tag", "YouTube"))),
+    // a TIDAL playlist: the same, with its own tag
+    plm("PLM-01e", [...DLG_EMPTY, "stress"], { td: true, open: false }, both(onPage("playlists"), key("#page-body .plm-card .plm-link", "playlists.localOnly"), shows("#page-body .plm-card .tag", "TIDAL"))),
     plm("PLM-01c", DLG_EMPTY, { one: true }, both(onPage("playlists"), shows("#page-body .plm-acts .plm-rm:disabled"))),
     // ---- New ----
     page("NEW-01a", "new", { layers: [...LIST, "plain-titlebar"], leave: reset }),
@@ -358,6 +369,19 @@ module.exports = {
         async (win) => (await win.js(`libraryMenu(document.getElementById('btn-addlib') || document.body);
           const items = [...document.querySelectorAll('.menu [role=menuitem], .menu button')].map((e) => e.textContent);
           closeMenu && closeMenu(); return items.some((x) => x.includes(t('common.openOnYouTube'))) && !items.some((x) => x.includes(t('common.openPlaylistSc')))`)) || "the library menu offers SoundCloud for a YouTube playlist"),
+      { async leave(win) { await win.js(`DATA.libraries = window.__ytlibs; return true;`); await reset(win); } }),
+    // a TIDAL playlist's page asserts as a YouTube one does, with TIDAL's words
+    st("MIS-09b", "page", LIST_EMPTY, ["page:missing"], TIDAL_LIST,
+      both(onPage("missing"), async (win) => (await win.js(`const b = document.querySelector('#page-body .tr .art'); return !!b && b.getAttribute('title') === t('common.openOnTidal')`)) || "the cover does not open TIDAL",
+        async (win) => (await win.js(`const h = stPlaylistControls(DATA.libraries.find((l) => l.id === DATA.active), false);
+          return h.includes(t('common.openOnTidal')) && h.includes(t('common.copyTidalLink')) && !h.includes('scOpen(') && !h.includes(t('common.openPlaylistSc'))`)) || "the playlist card offers SoundCloud for a TIDAL playlist",
+        async (win) => (await win.js(`libraryMenu(document.getElementById('btn-addlib') || document.body);
+          const items = [...document.querySelectorAll('.menu [role=menuitem], .menu button')].map((e) => e.textContent);
+          closeMenu && closeMenu(); return items.some((x) => x.includes(t('common.openOnTidal'))) && items.some((x) => x.includes(t('common.copyTidalLink'))) && !items.some((x) => x.includes(t('common.openPlaylistSc')))`)) || "the library menu offers SoundCloud for a TIDAL playlist",
+        // the row's menu: Open on TIDAL and Copy TIDAL link, nothing of SoundCloud's
+        async (win) => (await win.js(`rowMenu(document.querySelector('#page-body .tr .more'), DATA.tracks[0].id);
+          const items = [...document.querySelectorAll('.menu [role=menuitem], .menu button')].map((e) => e.textContent);
+          closeMenu && closeMenu(); return items.some((x) => x.includes(t('common.openOnTidal'))) && items.some((x) => x.includes(t('common.copyTidalLink'))) && !items.some((x) => x.includes(t('common.openOnSoundCloud')) || x.includes(t('common.copyScLink')))`)) || "the row menu is not TIDAL's"),
       { async leave(win) { await win.js(`DATA.libraries = window.__ytlibs; return true;`); await reset(win); } }),
     st("MIS-08a", "page", LIST, ["page:missing"], BUTTONS_A,
       both(onPage("missing"), shows("#page-body .tr .btn-get.wait"), shows("#page-body .nolink"))),

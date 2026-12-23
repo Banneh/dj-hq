@@ -60,7 +60,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (44 files)
+## web/ scripts (45 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -76,6 +76,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/rbsave.js` | yes |  |
 | `web/shortcuts.js` | yes |  |
 | `web/sync.js` | yes |  |
+| `web/tidal.js` | yes |  |
 | `web/tour.js` | yes |  |
 | `web/pages/backups.js` | yes |  |
 | `web/pages/checkfile.js` | yes |  |

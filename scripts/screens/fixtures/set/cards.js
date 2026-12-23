@@ -114,6 +114,23 @@ async function flipSc(win, on) {
 }
 const NAV_SC = "['discover', 'likes'].filter(p => document.querySelector('.nav-item[data-page=\"' + p + '\"]')).length";
 
+// ---- SET-16: the TIDAL account card, one answer of `POST /api/tidal/status` per state ----
+const TIDAL = { title: "settings.tidal.title" };
+const TD_STATE = {
+  none: { available: true, state: "none", kept: true },
+  connected: { available: true, state: "connected", name: "DJ Sample", kept: true },
+  expired: { available: true, state: "expired", kept: true },
+  session: { available: true, state: "connected", name: "DJ Sample", kept: false },
+};
+const tdRoute = (answer) => ({ "POST /api/tidal/status": () => ({ json: answer }) });
+/** page code: ask the login state (the page does it at the start and when Settings opens) */
+const tdPrep = () => `await tdLoad(); return true;`;
+/** the end of a TIDAL state: the page forgets the login state it was shown, then the view is given back */
+async function tdEnd(win, toast = false) {
+  await win.js(`TD.st = null; TD.wait = false; return true;`);
+  await L.finish(win, { toast });
+}
+
 const states = [
   card("SET-15a", SC_CARD, { boot: "sc", has: "#st-sc:checked", text: "t('settings.sc.synced')", prep: `DATA.sync = { state: 'ok', gen: 0, conflicts: 0 }; render(); return true;` }),
   card("SET-15b", SC_CARD, { boot: "sc", has: "#st-sc:not(:checked)", text: "t('settings.sc.text')", prep: SC_OFF }),
@@ -154,6 +171,44 @@ const states = [
   card("SET-05a", { title: "settings.account.title" }, { boot: "sc", has: "[onclick^='dcOpen']", text: "t('settings.account.textSignedOut')", prep: SIGNED_OUT,
     routes: { "POST /api/sc/status": () => ({ json: { available: true, signed_in: false, me: null, can: null, captcha: false, url: "", now: null, start: null } }) } }),
   card("SET-05b", { title: "settings.account.title" }, { boot: "sc", has: "[onclick='scSignOut()']", text: "t('settings.account.connected')", prep: "render(); return true;" }),
+
+  // ---- SET-16: the TIDAL account (boot tidal: the card is drawn only where the app has the TIDAL login) ----
+  card("SET-16a", TIDAL, { boot: "tidal", has: "[onclick='tdConnect()']", text: "t('settings.tidal.text')", prep: tdPrep(), routes: tdRoute(TD_STATE.none), leave: tdEnd }),
+  card("SET-16b", TIDAL, { boot: "tidal", has: "[onclick='tdDisconnect()']", text: "t('settings.account.connected')", prep: tdPrep(), routes: tdRoute(TD_STATE.connected), leave: tdEnd }),
+  card("SET-16c", TIDAL, { boot: "tidal", has: "[onclick='tdConnect()']", text: "t('settings.tidal.expired')", prep: tdPrep(), routes: tdRoute(TD_STATE.expired), leave: tdEnd }),
+  card("SET-16d", TIDAL, { boot: "tidal", has: "[onclick='tdDisconnect()']", text: "t('settings.tidal.session')", prep: tdPrep(), routes: tdRoute(TD_STATE.session), leave: tdEnd }),
+  // the sign-in window is open: a line that says so and Cancel
+  card("SET-16e", TIDAL, { boot: "tidal", has: "[onclick='tdCancel()']", text: "t('settings.tidal.connecting')", prep: "await tdLoad(); TD.wait = true; render(); return true;",
+    routes: tdRoute(TD_STATE.none), leave: tdEnd }),
+  // Disconnect asks first
+  {
+    id: "SET-16f", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["tdDisconnect#uiConfirm"], boot: "tidal",
+    async enter(win) {
+      await L.cardEnter(TIDAL, { routes: tdRoute(TD_STATE.connected), prep: tdPrep() })(win);
+      await win.js(`tdDisconnect(); return true;`);
+      await win.idle();
+    },
+    assert: L.dialogSays("t('settings.tidal.ask.body')"),
+    leave: tdEnd,
+  },
+  // and after yes: its toast, and the card asks to connect again
+  {
+    id: "SET-16g", kind: "toast", profile: "typical", layers: ["core", "min"], covers: ["tdDisconnect#off"], boot: "tidal",
+    async enter(win) {
+      await L.cardEnter(TIDAL, { routes: { ...tdRoute(TD_STATE.connected), "POST /api/tidal/disconnect": () => ({ json: TD_STATE.none }) }, prep: tdPrep() })(win);
+      await win.js(`tdDisconnect(); return true;`);
+      await win.waitFor(".overlay .dialog [data-a=ok]");
+      await win.click(".overlay .dialog [data-a=ok]");
+      await win.waitFor("#toast.show");
+      await win.idle();
+      await win.tick(300);
+    },
+    assert: async (win) => {
+      const said = await L.toastSays("t('settings.tidal.off')")(win);
+      return said === true ? ((await win.js(`return !!document.querySelector("[onclick='tdConnect()']")`)) || "the card does not ask to connect again") : said;
+    },
+    async leave(win) { await tdEnd(win, true); },
+  },
 
   // ---- SET-06: file conversion ----
   card("SET-06a", { has: "#st-originals" }, { has: "#st-aiff-count", text: "t('settings.conv.todoNone')", prep: "DATA.aiff = { on: false, wav: 0, todo: 0 }; render(); return true;" }),

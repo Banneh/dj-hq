@@ -19,10 +19,10 @@ What every change to sync must keep (the tests check them; break one and data is
   absent only when the folder is healthy and the document was never there.
 - **Never put `djhq.db`, or another computer's paths, into the shared documents.** Paths live only in a
   computer's own machine document; files are named by path key `@<root uid>/<rel>`.
-- **A playlist of another source stays on this computer.** A library with `source: "youtube"` is not in any
+- **A playlist of another source stays on this computer.** A library with `source: "youtube"` or `source: "tidal"` is not in any
   document `encodeAll` writes, not in the playlist document list, not in `buildExport` or its `replaces`
   list (`syncsLibrary` in `src/trackid.ts`); records keyed by its ids are not written either. Applying a peer's
-  documents, or importing a configuration, keeps this computer's YouTube playlists and their records
+  documents, or importing a configuration, keeps this computer's YouTube and TIDAL playlists and their records
   (`keepLocalLibraries` in `src/config.ts`, with the records as the import moved them to the chosen folders). The cue template
   chosen for such a playlist (`cue_template_libs` of the settings document) is left out of what is written and kept when
   the others are applied (`localTemplates` in `src/syncdocs.ts`); removing the playlist (`libraryOp` `remove`) deletes its entry. SoundCloud ids in documents stay JSON numbers (`trackOut`,
