@@ -179,8 +179,8 @@ test("the pinned parser's own nodes are read: classic rows and video lockups; a 
   yt.setFetch(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
   try {
     const r = await yt.youtube.read("https://www.youtube.com/playlist?list=PLreal", null);
-    // (the parser lists its node kinds one after the other, so the rows are compared by id)
-    assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.id, t.title, t.user, t.dur]).sort((x, y) => x[0] < y[0] ? -1 : 1), [
+    // in the page's own order, though the parser lists its node kinds one after the other (classic rows, then lockups)
+    assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.id, t.title, t.user, t.dur]), [
       ["youtube:dddddddddd1", "Classic - Row", "Classic Channel", 190],
       ["youtube:dddddddddd2", "Mira Vale - Glasshouse", "Mira Vale Music", 215],
       ["youtube:dddddddddd3", "Paper Moon", "Kora Lind", 3723]]);
@@ -198,6 +198,25 @@ test("a refresh keeps the rows and the file a video lockup stands for", async ()
     const prev = { ...first.playlist, tracks: first.playlist.tracks.map((t) => ({ ...t, added: 77 })) };
     const again = await yt.youtube.read("https://www.youtube.com/playlist?list=PLreal", prev);
     assert.deepStrictEqual([again.playlist.tracks.map((t) => [t.id, t.added]), again.unreadable], [[["youtube:dddddddddd2", 77]], 0]);
+  } finally { yt.setFetch(null); }
+});
+
+test("a page that mixes node kinds keeps the playlist's order and a repeated video its first place", async () => {
+  const body = playlistPage([
+    lockup("eeeeeeeeee1", "First - Lockup", "Chan A", "3:00"),
+    classic("eeeeeeeeee2", "Second - Classic", "Chan B", 200),
+    lockup("eeeeeeeeee3", "Third - Lockup", "Chan C", "4:00"),
+    classic("eeeeeeeeee1", "First - Again Classic", "Chan Z", 999),   // the same video later: the first row stays
+    lockup("eeeeeeeeee2", "Second - Again Lockup", "Chan Z", "9:00"),
+  ]);
+  yt.setClientFactory(null);
+  yt.setFetch(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+  try {
+    const r = await yt.youtube.read("https://www.youtube.com/playlist?list=PLreal", null);
+    assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.id, t.title, t.dur]), [
+      ["youtube:eeeeeeeeee1", "First - Lockup", 180],
+      ["youtube:eeeeeeeeee2", "Second - Classic", 200],
+      ["youtube:eeeeeeeeee3", "Third - Lockup", 240]]);
   } finally { yt.setFetch(null); }
 });
 
@@ -271,6 +290,42 @@ test("a YouTube playlist is added, kept apart from SoundCloud's and refreshed li
   const fetched = await core.refresh();
   assert.ok(fetched, "refresh answers");
   assert.strictEqual(core.STATE.libraries[0].playlist.tracks.length, 3);
+});
+
+test("a row the parser can't make of what YouTube sent fails the read and the stored playlist stays as it was", async () => {
+  const good = playlistPage([classic("ffffffffff1", "Kept - Row", "Chan", 180), classic("ffffffffff2", "Assigned - Row", "Chan", 200)]);
+  const serve = (body) => yt.setFetch(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+  yt.setClientFactory(null);
+  serve(good);
+  try {
+    const view = await core.libraryOp({ op: "add", url: "https://www.youtube.com/playlist?list=PLreal" });
+    const lib = core.STATE.libraries.find((l) => l.id === core.STATE.active);
+    assert.strictEqual(lib.playlist.tracks.length, 2);
+    const before = JSON.stringify(lib.playlist);
+    // a row of a kind the parser doesn't know, a row it can't parse, and a row it can't parse among others
+    const broken = {
+      unknown: [classic("ffffffffff1", "Kept - Row", "Chan", 180), { somethingNewRenderer: { videoId: "ffffffffff2" } }],
+      unparsed: [classic("ffffffffff1", "Kept - Row", "Chan", 180), { playlistVideoRenderer: { videoId: "ffffffffff2", title: 5 } }],
+    };
+    for (const [name, rows] of Object.entries(broken)) {
+      serve(playlistPage(rows));
+      assert.strictEqual(await code(core.fetchPlaylist(lib)), "yt_unreadable", name);
+      assert.strictEqual(JSON.stringify(lib.playlist), before, name + ": the playlist is as it was");
+    }
+    // the same page without the broken row is a complete list: the removed video goes, as it should
+    serve(playlistPage([classic("ffffffffff1", "Kept - Row", "Chan", 180)]));
+    await core.fetchPlaylist(lib);
+    assert.deepStrictEqual(lib.playlist.tracks.map((t) => t.id), ["youtube:ffffffffff1"]);
+    assert.ok(view);
+  } finally { yt.setFetch(null); }
+});
+
+test("removing a playlist of this computer takes its cue-template choice along, so sync never sees it", async () => {
+  const [first, second] = core.STATE.libraries;
+  assert.ok(first.uid && second.uid && first.source === "youtube" && second.source === "youtube");
+  core.STATE.settings = { ...(core.STATE.settings || {}), cue_template_libs: { [first.uid]: "tplone", [second.uid]: "tpltwo" } };
+  await core.libraryOp({ op: "remove", id: second.id });
+  assert.deepStrictEqual(core.STATE.settings.cue_template_libs, { [first.uid]: "tplone" });
 });
 
 (async () => {

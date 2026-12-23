@@ -20,7 +20,7 @@ import * as notices from "./notices";
 import { newUid, isUid } from "./uid";
 import { sourceOf, recogniseOther, SOURCES } from "./sources";
 import { ytTitle, isYoutubeLink } from "./sources/youtube";
-import { TrackId, isTrackId, idIn, idOut, sourceOfId, scNumber, stateIn } from "./trackid";
+import { TrackId, isTrackId, idIn, idOut, sourceOfId, scNumber, stateIn, syncsLibrary } from "./trackid";
 import type { ScToken } from "./sctoken";
 import { statAvailability, placeholderTarget, FileAvail, MoveKind } from "./syncfiles";
 
@@ -6767,6 +6767,8 @@ export async function libraryOp(data: any): Promise<any> {
     // a never-read one (no snapshot: nothing of it would be lost)
     if (libs.length <= 1 && !(data.setup === true && gone && gone.playlist == null)) throw appError("last_library", "the last playlist can't be removed");
     if (gone) rememberRemoved(STATE, gone);
+    // a playlist that stays on this computer takes its cue-template choice along: nothing else would ever clear it
+    if (gone?.uid && !syncsLibrary(gone) && STATE.settings?.cue_template_libs) delete STATE.settings.cue_template_libs[gone.uid];
     // the wizard's own removal stays this computer's: sync keeps the playlist in the folder's index
     if (libs.length <= 1 && gone?.uid) STATE.setup_removed = [...new Set([...(STATE.setup_removed || []), gone.uid])];
     STATE.libraries = libs.filter((l) => l.id !== data.id);

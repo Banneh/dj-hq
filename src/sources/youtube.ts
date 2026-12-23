@@ -83,6 +83,7 @@ export function setFetch(f: ((input: any, init?: any) => Promise<any>) | null): 
 export interface YtPage {
   info?: { title?: string };
   items?: any[];
+  memo?: { get(type: string): any[] | undefined };
   has_continuation?: boolean;
   getContinuation(): Promise<YtPage>;
 }
@@ -91,19 +92,20 @@ type ClientFactory = (fetch: (input: any, init?: any) => Promise<any>) => Promis
 
 /** the library is ESM only and loaded when it is first needed (a real dynamic import: TypeScript would turn a plain one into require) */
 const importEsm = new Function("s", "return import(s)") as (s: string) => Promise<any>;
-let makeClient: ClientFactory = async (fetch) => {
+/** the node kinds that make a row of a playlist */
+const ROW_KINDS = new Set(["PlaylistVideo", "LockupView", "ReelItem", "ShortsLockupView"]);
+/** rows the parser could not make of what YouTube sent (it drops them and goes on): a read that lost one is no complete list */
+let rowsLost = 0;
+const realClient: ClientFactory = async (fetch) => {
   const mod = await importEsm("youtubei.js");
+  // the parser tells (and logs) what it can't read: only a lost row matters here
+  mod.Parser?.setParserErrorHandler?.((e: any) => { if (ROW_KINDS.has(String(e?.classname)) && (e.error_type === "parse" || e.error_type === "typecheck")) rowsLost++; });
   const Innertube = mod.Innertube || mod.default?.Innertube || mod.default;
   return Innertube.create({ fetch, generate_session_locally: true, retrieve_player: false, enable_session_cache: false, lang: "en" });
 };
+let makeClient: ClientFactory = realClient;
 /** tests: a client of their own (no network at all) */
-export function setClientFactory(f: ClientFactory | null): void {
-  makeClient = f || (async (fetch) => {
-    const mod = await importEsm("youtubei.js");
-    const Innertube = mod.Innertube || mod.default?.Innertube || mod.default;
-    return Innertube.create({ fetch, generate_session_locally: true, retrieve_player: false, enable_session_cache: false, lang: "en" });
-  });
-}
+export function setClientFactory(f: ClientFactory | null): void { makeClient = f || realClient; }
 
 const text = (v: any): string => v == null ? "" : typeof v === "string" ? v : typeof v.text === "string" ? v.text : typeof v.toString === "function" && v.toString !== Object.prototype.toString ? String(v.toString()) : "";
 
@@ -123,6 +125,27 @@ function ytItem(it: any): YtItem {
     seconds: Math.max(0, Math.floor(Number(it?.duration?.seconds) || 0)),
     playable: it?.is_playable !== false,   // a node with no such field (a lockup) is shown, so it plays
   };
+}
+
+/** The rows of one page in the playlist's own order, and how many of its nodes were no row at all. The parser's `items`
+ *  lists its node kinds one after the other (classic rows, then lockups …), so the order is taken from the list node
+ *  the rows sit in; a client without such nodes (a test's) gives its items as they are. A node that is neither a row
+ *  nor a continuation (a kind the parser doesn't know) is counted: it may have been a track. */
+function pageRows(page: YtPage): { rows: any[]; skipped: number } {
+  const items = Array.isArray(page.items) ? page.items : [];
+  const lists: any[][] = [
+    ...(page.memo?.get("PlaylistVideoList") || []).map((n: any) => n.videos),
+    ...(page.memo?.get("AppendContinuationItemsAction") || []).map((n: any) => n.contents)].filter(Array.isArray);
+  if (!lists.length) return { rows: items, skipped: 0 };
+  const want = new Set(items), rows: any[] = [];
+  let skipped = 0;
+  for (const n of lists.flat()) {
+    if (want.has(n)) { rows.push(n); want.delete(n); }
+    // (a lockup of a playlist or a channel is a known node that is no track; the parser leaves it out of `items`)
+    else if (!/^(ContinuationItem(View)?|LockupView)$/.test(String(n?.type)) && n?.style !== "PLAYLIST_VIDEO_RENDERER_STYLE_RECOMMENDED_VIDEO") skipped++;
+  }
+  rows.push(...want);   // rows the list nodes don't hold (none known) go last
+  return { rows, skipped };
 }
 
 async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead> {
@@ -146,13 +169,16 @@ async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead
   };
   const offline = () => core.appError("yt_offline", String((netError as any)?.message || netError), { error: String((netError as any)?.cause?.code || (netError as any)?.message || netError) });
   const items: any[] = [];
-  let title = "";
+  let title = "", skipped = 0;
+  rowsLost = 0;
   try {
     const client = await makeClient(fetch);
     let page = await client.getPlaylist(list);
     title = text(page.info?.title);
     for (let n = 0; ; n++) {
-      items.push(...(Array.isArray(page.items) ? page.items : []));
+      const got = pageRows(page);
+      items.push(...got.rows);
+      skipped += got.skipped;
       if (!page.has_continuation || n >= MAX_PAGES) break;
       page = await page.getContinuation();
     }
@@ -164,6 +190,8 @@ async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead
     throw core.appError("yt_unreadable", "YouTube answered in a way DJ HQ can't read: " + String(e?.message || e));
   }
   endDeadline();
+  // a playlist read with a row missing would replace the list and take the file assigned to that row with it: not read at all
+  if (rowsLost || skipped) throw core.appError("yt_unreadable", `YouTube answered in a way DJ HQ can't read: ${rowsLost + skipped} rows`);
   if (!title && !items.length) throw core.appError("yt_not_found", "YouTube doesn't show this playlist to everyone");
 
   const prevRows = new Map<string, PlTrack>();
