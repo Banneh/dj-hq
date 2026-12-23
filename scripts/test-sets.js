@@ -499,6 +499,16 @@ test("the hint algorithms: strict multiplies, mix hears the seam, arc follows th
   const saved = copy(M.sbRank([intro], p2, null, { algo: "mix", trans: (a, b) => b === "i" ? { out_ms: 200000, in_ms: 80000 } : null }));
   assert.strictEqual(saved[0].score, mix[0].score);
   assert.deepStrictEqual(copy(M.sbRank(c, prev, null)).map((x) => x.score), copy(M.sbRank(c, prev, null, { algo: "weighted" })).map((x) => x.score), "no algorithm is the weighted one");
+  // with a set tempo the decks play every track at it: what counts is the track's change to the set tempo, not the step from its neighbour
+  const fast = { key: "8A", bpm: 140, energy: 6, title: "fast" };
+  for (const algo of ["strict", "mix", "arc"]) {
+    assert.ok(copy(M.sbRank([fast], prev, null, { algo }))[0].score < 100, algo + " without a set tempo");
+    assert.strictEqual(copy(M.sbRank([fast], prev, null, { algo, setBpm: 138.5 }))[0].score, 100, algo + " at the set tempo");
+  }
+  assert.ok(copy(M.sbRank([fast], prev, null, { algo: "strict", setBpm: 120 }))[0].score < 100, "far from the set tempo still costs");
+  // without a saved transition the mix is the earlier track's outro into the later one's intro: a quiet outro lands low
+  const outro = { ...p2, parts: parts([...flat(44, 7), ...flat(16, 2)]) };
+  assert.ok(copy(M.sbRank([groove], outro, null, { algo: "mix" }))[0].prev.mix.a < copy(M.sbRank([groove], p2, null, { algo: "mix" }))[0].prev.mix.a, "the outro is where a leaves");
 });
 
 test("a score is its parts with their weights, over the neighbours that exist", () => {

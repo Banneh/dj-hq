@@ -457,7 +457,7 @@ function sbAlgoCtx(set, i, scale) {
   };
   const before = mains(i, -1).reverse(), after = mains(i, 1);
   return { algo: sbAlgo(), range: sbEnergyInSet() ? sbEnergyRange(sbEnergyItems(set)) : null,
-    trans: (a, b) => sbPair(set, a, b), arc: { before, after }, want: SB_HINT_EN[SB.hintEn] };
+    trans: (a, b) => sbPair(set, a, b), arc: { before, after }, want: SB_HINT_EN[SB.hintEn], setBpm: sbTempoNow() };
 }
 function sbSetMenu(anchor) {
   showMenu(anchor, [

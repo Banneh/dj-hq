@@ -96,16 +96,18 @@ function sbScore(c, prev, next) {
 const SB_ALGOS = ['weighted', 'strict', 'mix', 'arc'];
 /** how well a key follows a key, for the three new ones */
 const SB_K = { same: 1, near: .95, mode: .9, boost: .7, diag: .6, far: .2 };
-/** tempo: free up to `free` percent, then `per` a percent, never under `least` */
-const SB_T = { free: 4, per: .06, least: .4 };
-/** the mix windows, ms, and how much of a window's level against the track's own drops moves its energy */
-const SB_SEAM = { win: 64000, pull: .6, outAt: .85 };
+/** tempo: free up to `free` percent, then `per` a percent, never under `least`. With a set tempo (`ctx.setBpm`) it is the
+ *  candidate's change to it, as the decks play every track at the set tempo with key lock; else the step from the neighbour */
+const SB_T = { free: 6, per: .04, least: .6 };
+/** the mix windows: without a saved transition the last `bars` before the earlier track's end (its outro) against the
+ *  first `bars` of the later one (its intro), as the decks' default points stand; `win` ms with a saved one; how much
+ *  a window's level against the track's own drops moves its energy */
+const SB_SEAM = { win: 64000, pull: .6, bars: 32 };
 const sbK = fit => fit && fit.key ? SB_K[fit.key.kind] : null;
-const sbT = fit => {
-  if (!fit || !fit.bpm) return null;
-  const p = Math.abs(fit.bpm.pct);
-  return p <= SB_T.free ? 1 : Math.max(SB_T.least, 1 - SB_T.per * (p - SB_T.free));
-};
+const sbTPct = p => p <= SB_T.free ? 1 : Math.max(SB_T.least, 1 - SB_T.per * (p - SB_T.free));
+const sbT = fit => fit && fit.bpm ? sbTPct(Math.abs(fit.bpm.pct)) : null;
+/** the tempo factor of candidate `c` against the set tempo, or null without one */
+const sbTSet = (c, ctx) => { const r = ctx && ctx.setBpm > 0 ? sbBpmRel(ctx.setBpm, c.bpm) : null; return r ? sbTPct(Math.abs(r.pct)) : null; };
 const sbClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const sbPctl = (a, q) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.round(q * (s.length - 1))] : null; };
 /** the energy of a stretch of a track [from, to) ms on the scale in use, unrounded: the track's heard energy moved by
@@ -118,29 +120,34 @@ function sbSeam(t, from, to, range) {
   const v = sbClamp(t.e + SB_SEAM.pull * (sbPctl(win, .8) - sbPctl(heard, .9)), 1, 10);
   return range ? sbClamp(1 + 9 * (v - range.lo) / (range.hi - range.lo), 1, 10) : v;
 }
-/** where `a` leaves and `b` comes in: the pair's saved transition, else 85 % into a and b's first heard part */
+/** where the mix from `a` into `b` is heard: the pair's saved transition ({out, inn, win} ms), else a's outro, the last
+ *  SB_SEAM.bars before its last heard part, against b's intro, the first bars from its first heard part */
 function sbSeamPoints(a, b, ctx) {
   const tr = ctx && ctx.trans ? ctx.trans(a.path, b.path) : null;
-  if (tr) return { out: tr.out_ms, inn: tr.in_ms };
+  if (tr) return { out: tr.out_ms, inn: tr.in_ms, wa: SB_SEAM.win, wb: SB_SEAM.win };
   const pa = a.parts, pb = b.parts;
   if (!pa || !pb || !pa.e || !pb.e) return null;
-  const first = pb.e.findIndex(v => v > 1);
-  return { out: SB_SEAM.outAt * pa.e.length * pa.step, inn: Math.max(0, first) * pb.step };
+  const bars = (t, p) => SB_SEAM.bars * 4 * 60000 / (t.bpm > 0 ? t.bpm : 128) + p.step / 2;
+  let last = pa.e.length - 1;
+  while (last > 0 && !(pa.e[last] > 1)) last--;
+  const first = Math.max(0, pb.e.findIndex(v => v > 1));
+  return { out: (last + 1) * pa.step, inn: first * pb.step, wa: bars(a, pa), wb: bars(b, pb) };
 }
 /** the energy step at the mix from `a` into `b`: {a, b, diff}, or null */
 function sbSeamRel(a, b, ctx) {
   const at = sbSeamPoints(a, b, ctx);
   if (!at) return null;
   const range = ctx && ctx.range || null;
-  const ea = sbSeam(a, at.out - SB_SEAM.win, at.out, range), eb = sbSeam(b, at.inn, at.inn + SB_SEAM.win, range);
+  const ea = sbSeam(a, at.out - at.wa, at.out, range), eb = sbSeam(b, at.inn, at.inn + at.wb, range);
   return ea == null || eb == null ? null : { a: ea, b: eb, diff: Math.round((eb - ea) * 10) / 10 };
 }
 /** strict: key times energy times tempo, both sides as a geometric mean */
-function sbScoreStrict(c, prev, next) {
+function sbScoreStrict(c, prev, next, ctx) {
+  const ts = sbTSet(c, ctx);
   const side = f => {
     if (!f) return null;
     const d = f.energy ? Math.min(4, Math.abs(f.energy.diff)) : null, E = d == null ? .75 : Math.max(0, 1 - Math.pow(d / 4, 1.5));
-    const K = sbK(f) ?? 1, T = sbT(f) ?? 1;
+    const K = sbK(f) ?? 1, T = ts ?? sbT(f) ?? 1;
     return { F: K * E * T, E, K, T };
   };
   const p = prev ? sbFit(prev, c) : null, n = next ? sbFit(c, next) : null, sp = side(p), sn = side(n);
@@ -152,9 +159,10 @@ function sbScoreStrict(c, prev, next) {
 }
 /** mix: key, the whole tracks' energy and the energy at the mix, the weakest of them weighing most */
 function sbScoreMix(c, prev, next, ctx) {
+  const ts = sbTSet(c, ctx);
   const side = (f, a, b) => {
     if (!f) return null;
-    const K = sbK(f) ?? 1, T = sbT(f) ?? 1, parts = [K];
+    const K = sbK(f) ?? 1, T = ts ?? sbT(f) ?? 1, parts = [K];
     if (f.energy) parts.push(Math.max(0, 1 - Math.max(0, Math.abs(f.energy.diff) - 1) / 3));
     const m = sbSeamRel(a, b, ctx);
     if (m) { f.mix = m; parts.push(Math.max(0, 1 - Math.max(0, Math.abs(m.diff) - 1.5) / 3)); }
@@ -197,7 +205,7 @@ function sbScoreArc(c, prev, next, ctx) {
   const enTier = dist == null ? 0 : dist <= 1 ? 0 : dist <= 2 ? 1 : 2, tier = Math.max(keyTier, enTier);
   const Ea = dist == null ? .5 : Math.max(0, 1 - dist / 3);
   const Ks = fits.map(sbK).filter(v => v != null), K = Ks.length ? Math.min(...Ks) : 1;
-  const Ts = fits.map(sbT).filter(v => v != null), T = Ts.length ? Math.min(...Ts) : 1;
+  const ts = sbTSet(c, ctx), Ts = fits.map(sbT).filter(v => v != null), T = ts ?? (Ts.length ? Math.min(...Ts) : 1);
   const q = .55 * Ea + .3 * K + .15 * T;
   const score = Math.round([70 + 30 * q, 40 + 29 * q, 39 * q][tier]);
   if (aim != null) (p || n).aim = { aim: Math.round(aim * 10) / 10, from: target.from, light: ['ok', 'warn', 'bad'][enTier] };
@@ -206,7 +214,7 @@ function sbScoreArc(c, prev, next, ctx) {
 /** a candidate's score by the algorithm `ctx.algo` (weighted without one) */
 function sbScoreBy(c, prev, next, ctx) {
   const algo = ctx && ctx.algo;
-  return algo === 'strict' ? sbScoreStrict(c, prev, next) : algo === 'mix' ? sbScoreMix(c, prev, next, ctx)
+  return algo === 'strict' ? sbScoreStrict(c, prev, next, ctx) : algo === 'mix' ? sbScoreMix(c, prev, next, ctx)
     : algo === 'arc' ? sbScoreArc(c, prev, next, ctx) : sbScore(c, prev, next);
 }
 /** the candidates that can be compared (with a key and a BPM), best first: the score, then its `tie`, then the title */
