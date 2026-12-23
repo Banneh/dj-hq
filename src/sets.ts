@@ -3,7 +3,8 @@
  *  track is an absolute path; times are ms inside that file. */
 import { randomUUID } from "crypto";
 
-export interface SetSlot { id: string; main: string | null; alts: string[]; }
+/** `aim`: the energy the DJ plans for the slot, 1 to 10 on the scale the page shows; absent or null: none */
+export interface SetSlot { id: string; main: string | null; alts: string[]; aim?: number | null; }
 /** where to leave `a` and where to enter `b`; it belongs to the pair, not to slot numbers, so it
  *  survives reordering and swaps. `nudge_a` and `nudge_b`: how much later (ms, negative: earlier) each deck sounds
  *  against the shared clock, found by ear on the decks; absent in a record saved before they existed, which reads as 0 */
@@ -63,6 +64,13 @@ const nudgeOf = (v: unknown): number => {
   if (!isFinite(n)) throw fail("bad_request", "a nudge is a number of ms");
   const r = Math.round(Math.max(-NUDGE_MAX, Math.min(NUDGE_MAX, n)) / NUDGE_STEP) * NUDGE_STEP;
   return Math.round(r * 10) / 10 + 0;   // + 0: no -0
+};
+/** a slot's planned energy as stored: a whole 1 to 10, or null for none */
+const aimOf = (v: unknown): number | null => {
+  if (v === null || v === undefined) return null;
+  const n = Number(v);
+  if (typeof v === "boolean" || !isFinite(n) || n < 1 || n > 10) throw fail("bad_request", "a planned energy is 1 to 10, or null");
+  return Math.round(n);
 };
 const clampAt = (v: unknown, len: number): number => {
   const n = Math.round(Number(v));
@@ -168,6 +176,15 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
         }
         if (toBank(next, [p])) out.changed = true;
       }
+    }
+  } else if (op === "aim_set") {
+    // {aims: {slot id: 1..10 | null}}: every slot named gets its planned energy; an unknown slot is skipped
+    const aims = data.aims && typeof data.aims === "object" ? data.aims : {};
+    const want = Object.entries(aims).map(([id, v]) => [id, aimOf(v)] as const);
+    for (const [id, v] of want) {
+      const s = next.slots.find((x) => x.id === id);
+      if (!s) continue;
+      if ((s.aim ?? null) !== v) { if (v == null) delete s.aim; else s.aim = v; out.changed = true; }
     }
   } else if (op === "alt_remove") {
     const s = slot(), i = s ? s.alts.indexOf(String(data.path)) : -1;

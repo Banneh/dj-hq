@@ -117,6 +117,21 @@ test("a path that is not a file in the collection is left out and counted", asyn
   assert.deepStrictEqual(only(op({ op: "list" })).trans, []);
 });
 
+test("aim_set: a slot's planned energy is a whole 1 to 10 or none; an unknown slot is skipped; a repeat changes nothing", async () => {
+  const w = await world();
+  const a = stub(w.file("a.wav"));
+  const id = op({ op: "create", name: "N" }).id;
+  const slot = op({ op: "slot_add", id, path: a }).id;
+  const at = () => only(op({ op: "list" })).slots[0];
+  op({ op: "aim_set", id, aims: { [slot]: 7.4 } });
+  assert.strictEqual(at().aim, 7, "rounded");
+  assert.strictEqual(op({ op: "aim_set", id, aims: { [slot]: 7 } }).unchanged, true);
+  assert.strictEqual(op({ op: "aim_set", id, aims: { nope: 5 } }).unchanged, true, "an unknown slot is skipped");
+  op({ op: "aim_set", id, aims: { [slot]: null } });
+  assert.strictEqual("aim" in at(), false, "none leaves no field");
+  for (const v of [0, 11, "x", true]) fails({ op: "aim_set", id, aims: { [slot]: v } }, "bad_request");
+});
+
 test("put: the old main becomes the first alternative, an alternative swaps, a repeat changes nothing", async () => {
   const w = await world();
   const [a, b, c, d] = ["a.wav", "b.wav", "c.wav", "d.wav"].map((n) => stub(w.file(n)));
