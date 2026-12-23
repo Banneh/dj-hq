@@ -1,8 +1,8 @@
 /* Offline checks of the YouTube source (src/sources/youtube.ts) and of what the source layer does with it:
  * which links it recognises, how a playlist with continuations, repeats and unplayable items is read, how its
- * titles are cleaned, and that a radio edit is matched with the longer file of the same name. The client of
- * YouTube is a stand-in built from scripts/fixtures/youtube/*.json (invented data); the global fetch throws,
- * so nothing here can reach the network.
+ * titles are cleaned, and that a radio edit is matched with the longer file of the same name. The real client of
+ * youtubei.js runs; its requests go through `setFetch` to raw answers in YouTube's shape built here (invented ids,
+ * titles and channels); the global fetch throws, so nothing here can reach the network.
  *
  *   npm run test:sources
  *
@@ -29,24 +29,6 @@ const test = (name, fn) => pending.push(async () => {
   try { await fn(); passed++; console.log("ok   " + name); }
   catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
 });
-const fixture = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "youtube", name + ".json"), "utf8"));
-
-/** a client that serves a fixture's pages in order, as youtubei.js does with its continuations */
-function clientOf(fx, seen = []) {
-  return async () => ({
-    async getPlaylist(id) {
-      seen.push(id);
-      const page = (n) => ({
-        info: { title: fx.title },
-        items: fx.pages[n].items.map((i) => ({ id: i.id, title: { text: i.title }, author: { name: i.author }, duration: { seconds: i.seconds }, is_playable: i.is_playable })),
-        has_continuation: !!fx.pages[n].has_continuation,
-        getContinuation: async () => page(n + 1),
-      });
-      return page(0);
-    },
-  });
-}
-const failing = (message) => async () => ({ getPlaylist: async () => { throw new Error(message); } });
 const code = async (p) => { try { await p; } catch (e) { return e.code || e.body?.error || e.message; } return null; };
 
 // ---------------- the links ----------------
@@ -108,131 +90,280 @@ test("only a watch link or a canonical playlist link may go into a handler", () 
     assert.strictEqual(yt.youtube.linkOk(l), false, l);
 });
 
+// ---------------- YouTube's raw answers (invented ids, titles and channels) ----------------
+
+const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+/** a row of today's layout: a video lockup (the length only as the badge's text) */
+const lockup = (id, title, channel, duration, type = "VIDEO") => ({ lockupViewModel: { contentId: id, contentType: "LOCKUP_CONTENT_TYPE_" + type,
+  contentImage: { thumbnailViewModel: { image: { sources: [{ url: "https://i.ytimg.com/x.jpg", width: 10, height: 10 }] },
+    overlays: duration ? [{ thumbnailOverlayHoverViewModel: {} }, { thumbnailBottomOverlayViewModel: { badges: [{ thumbnailBadgeViewModel: { text: duration } }] } }] : [] } },
+  metadata: { lockupMetadataViewModel: { title: { content: title }, metadata: { contentMetadataViewModel: { metadataRows: [
+    { metadataParts: [{ text: { content: channel } }] }, { metadataParts: [{ text: { content: "1M views" } }, { text: { content: "2 years ago" } }] }] } } } } } });
+/** a private or deleted video: no title, no length badge, "No views" where the channel would be */
+const gone = (id) => ({ lockupViewModel: { contentId: id, contentType: "LOCKUP_CONTENT_TYPE_VIDEO",
+  contentImage: { thumbnailViewModel: { image: { sources: [] }, overlays: [] } },
+  metadata: { lockupMetadataViewModel: { metadata: { contentMetadataViewModel: { metadataRows: [{ metadataParts: [{ text: { content: "No views" } }] }] } } } } } });
+/** a row of the older layout */
+const classic = (id, title, channel, seconds, playable = true) => ({ playlistVideoRenderer: { videoId: id, title: { runs: [{ text: title }] },
+  shortBylineText: { runs: [{ text: channel }] }, lengthSeconds: String(seconds), lengthText: { simpleText: "3:00" }, isPlayable: playable, index: { simpleText: "1" } } });
+/** a Short, in its two forms */
+const reel = (id, title) => ({ reelItemRenderer: { videoId: id, headline: { simpleText: title }, viewCountText: { simpleText: "1K views" } } });
+const shortLockup = (id, title) => ({ shortsLockupViewModel: { entityId: "shorts-shelf-item-" + id,
+  onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: id } } }, overlayMetadata: { primaryText: { content: title }, secondaryText: { content: "1K views" } } } });
+/** the continuation that ends a page when there is more: today's and the older one */
+const more = (token) => ({ continuationItemViewModel: { trigger: "CONTINUATION_TRIGGER_ON_ITEM_SHOWN",
+  continuationCommand: { innertubeCommand: { continuationCommand: { token, request: "CONTINUATION_REQUEST_TYPE_BROWSE" } } } } });
+const moreOld = (token) => ({ continuationItemRenderer: { trigger: "CONTINUATION_TRIGGER_ON_ITEM_SHOWN",
+  continuationEndpoint: { continuationCommand: { token, request: "CONTINUATION_REQUEST_TYPE_BROWSE" } } } });
+/** the stated total as YouTube writes it in the header and in the side bar ("62 videos", "1,560 videos") */
+const totalText = (n) => n === 0 ? "No videos" : n.toLocaleString("en-US") + (n === 1 ? " video" : " videos");
+/** page 1 of a playlist: `rows` are the item section's entries (old: inside a playlistVideoListRenderer); the section
+ *  list ends with a continuation of its own that is no page of rows (an unknown token: following it fails the test) */
+function page1(rows, { title = "Made-up list", total = null, old = false, sidebar = true, notice = null } = {}) {
+  const section = { itemSectionRenderer: { contents: old ? [{ playlistVideoListRenderer: { playlistId: "PLx", contents: rows } }] : rows } };
+  const metaRows = [{ metadataParts: [{ avatarStack: { avatarStackViewModel: { text: { content: "by Made-up Owner" } } } }] },
+    { metadataParts: [{ text: { content: "Playlist" } }, ...(total === null ? [] : [{ text: { content: totalText(total) } }]), { text: { content: "Last updated on Nov 1, 2026" } }] }];
+  return {
+    responseContext: {},
+    contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { selected: true, content: { sectionListRenderer: { contents: [
+      section, more("section-list-token-not-a-page")] } } } }] } },
+    header: { pageHeaderRenderer: { pageTitle: title, content: { pageHeaderViewModel: { title: { dynamicTextViewModel: { text: { content: title } } },
+      metadata: { contentMetadataViewModel: { metadataRows: metaRows } } } } } },
+    ...(notice ? { alerts: [{ alertWithButtonRenderer: { type: "INFO", text: { simpleText: notice } } }] } : {}),
+    metadata: { playlistMetadataRenderer: { title } },
+    ...(sidebar && total !== null ? { sidebar: { playlistSidebarRenderer: { items: [{ playlistSidebarPrimaryInfoRenderer: { stats: [
+      total === 0 ? { simpleText: "No videos" } : { runs: [{ text: total.toLocaleString("en-US") }, { text: total === 1 ? " video" : " videos" }] },
+      { simpleText: "12 views" }] } }] } } } : {}),
+  };
+}
+/** a later page: the rows of one append action (or the older reload command) */
+const next = (rows) => ({ responseContext: {}, onResponseReceivedActions: [{ appendContinuationItemsAction: { targetId: "PLx", continuationItems: rows } }] });
+const nextReload = (rows) => ({ responseContext: {}, onResponseReceivedActions: [{ reloadContinuationItemsCommand: { targetId: "PLx", slot: "RELOAD_CONTINUATION_SLOT_BODY", continuationItems: rows } }] });
+/** a playlist YouTube doesn't have: no contents, an error alert */
+const missing = { responseContext: {}, alerts: [{ alertRenderer: { type: "ERROR", text: { runs: [{ text: "The playlist does not exist." }] } } }] };
+
+/** Answers the real client's requests by what they ask for: `pages` maps a page 1 ("VL<list>") or a continuation token to
+ *  an answer, a Response, or a function giving one (a promise: a request held until the test lets it go); /config gets {}.
+ *  `asked` collects each browse request's body. A request nobody expects fails like a lost connection. */
+function serveBy(pages, asked = []) {
+  yt.setFetch(async (input, init) => {
+    const url = typeof input === "string" ? input : input.url;
+    if (!/\/youtubei\/v1\/browse$/.test(new URL(url).pathname)) return json({});
+    const req = JSON.parse(String(init?.body || "{}"));
+    asked.push(req);
+    const got = pages[req.continuation || req.browseId];
+    if (got === undefined) throw new Error("no answer for " + (req.continuation || req.browseId));
+    const body = typeof got === "function" ? await got(init) : got;
+    return body instanceof Response ? body : json(body);
+  });
+  return asked;
+}
+/** a request held until the test lets it go, and a promise that tells when it came */
+const held = () => { let open, asked; const came = new Promise((ok) => { asked = ok; }); const gate = new Promise((ok) => { open = ok; }); return { came, open: () => open(), answer: (body) => () => { asked(); return gate.then(() => body); } }; };
+const link = (list) => "https://www.youtube.com/playlist?list=" + list;
+const readList = (list, prev = null) => yt.youtube.read(link(list), prev);
+const v = (c, i) => (c.repeat(9) + String(i).padStart(2, "0")).slice(0, 11);   // an invented video id, 11 characters
+
 // ---------------- reading ----------------
 
-const LINK = "https://www.youtube.com/playlist?list=PLmadeup1";
-
-test("a playlist is read through its continuations, one row per video, unplayable ones counted", async () => {
-  const seen = [];
-  yt.setClientFactory(clientOf(fixture("playlist-basic"), seen));
-  const r = await yt.youtube.read(LINK, null);
-  assert.deepStrictEqual(seen, ["PLmadeup1"]);
-  assert.deepStrictEqual(r.playlist.tracks.map((t) => t.id), ["youtube:aaaaaaaaaa1", "youtube:aaaaaaaaaa2", "youtube:aaaaaaaaaa4"]);
-  assert.deepStrictEqual([r.playlist.title, r.playlist.url, r.unreadable], ["Made-up warm up", LINK, 2]);   // the hidden video and the "show more" card
-  assert.deepStrictEqual(r.ids, ["youtube:aaaaaaaaaa1", "youtube:aaaaaaaaaa2", "youtube:aaaaaaaaaa3", "youtube:aaaaaaaaaa4"]);
-  const [a, b, c] = r.playlist.tracks;
-  assert.deepStrictEqual([a.dur, a.user, a.pub_artist, a.url, a.added], [215, "Mira Vale Music", null, "https://www.youtube.com/watch?v=aaaaaaaaaa1", 0]);
-  assert.deepStrictEqual([b.user, b.pub_artist], ["Kora Lind", "Kora Lind"]);   // a Topic channel is the artist
-  assert.strictEqual(c.user, "Nox Arden");   // no VEVO
-  assert.ok(a.art.startsWith("https://i.ytimg.com/vi/aaaaaaaaaa1/"));
+test("one page: rows in order with title, channel and length; page 1 asks for the hidden videos too", async () => {
+  const asked = serveBy({ VLPLone00001: page1([
+    lockup(v("a", 1), "Mira Vale - Glasshouse (Official Video)", "Mira Vale Music", "3:35"),
+    lockup(v("a", 2), "Paper Moon", "Kora Lind - Topic", "1:02:03"),
+    lockup(v("a", 3), "Blocked Here - Still A Row", "Nox ArdenVEVO", "4:01"),   // blocked in one country: an ordinary row
+  ], { total: 3 }) });
+  try {
+    const r = await readList("PLone00001");
+    assert.deepStrictEqual(asked, [{ browseId: "VLPLone00001", params: "wgYCCAA=" }].map((x) => ({ ...asked[0], ...x })));
+    assert.strictEqual(asked.length, 1, "the section list's own continuation is not followed");
+    assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.id, t.title, t.user, t.pub_artist, t.dur]), [
+      ["youtube:" + v("a", 1), "Mira Vale - Glasshouse (Official Video)", "Mira Vale Music", null, 215],
+      ["youtube:" + v("a", 2), "Paper Moon", "Kora Lind", "Kora Lind", 3723],
+      ["youtube:" + v("a", 3), "Blocked Here - Still A Row", "Nox Arden", null, 241]]);
+    assert.deepStrictEqual([r.playlist.title, r.playlist.url, r.unreadable, r.ids.length], ["Made-up list", link("PLone00001"), 0, 3]);
+    const a = r.playlist.tracks[0];
+    assert.deepStrictEqual([a.url, a.added], ["https://www.youtube.com/watch?v=" + v("a", 1), 0]);
+    assert.ok(a.art.startsWith("https://i.ytimg.com/vi/" + v("a", 1) + "/"));
+  } finally { yt.setFetch(null); }
 });
 
-test("a second read keeps first-seen times and a row whose video turned unplayable", async () => {
-  yt.setClientFactory(clientOf(fixture("playlist-basic")));
-  const first = await yt.youtube.read(LINK, null);
-  const prev = { ...first.playlist, tracks: first.playlist.tracks.map((t) => ({ ...t, added: 1000 })) };
-  prev.tracks.push({ ...prev.tracks[0], id: "youtube:aaaaaaaaaa3", title: "Hidden Track", added: 500 });
-  const again = await yt.youtube.read(LINK, prev);
-  assert.deepStrictEqual(again.playlist.tracks.map((t) => [t.id, t.added]), [["youtube:aaaaaaaaaa1", 1000], ["youtube:aaaaaaaaaa2", 1000], ["youtube:aaaaaaaaaa3", 500], ["youtube:aaaaaaaaaa4", 1000]]);
-  assert.strictEqual(again.unreadable, 2);
-  const added = (await yt.youtube.read(LINK, { ...prev, tracks: prev.tracks.slice(0, 1) })).playlist.tracks.find((t) => t.id === "youtube:aaaaaaaaaa4");
-  assert.ok(added.added > 0, "a track new to a known playlist is stamped with now");
+test("three pages through their continuations, in order; a total in the side bar alone counts too", async () => {
+  const asked = serveBy({
+    VLPLthree001: page1([lockup(v("b", 1), "One", "Chan", "3:00"), lockup(v("b", 2), "Two", "Chan", "3:00"), more("tok-b2")], { total: 5 }),
+    "tok-b2": next([lockup(v("b", 3), "Three", "Chan", "3:00"), lockup(v("b", 4), "Four", "Chan", "3:00"), more("tok-b3")]),
+    "tok-b3": next([lockup(v("b", 5), "Five", "Chan", "3:00")]),
+  });
+  try {
+    const r = await readList("PLthree001");
+    assert.deepStrictEqual(r.playlist.tracks.map((t) => t.title), ["One", "Two", "Three", "Four", "Five"]);
+    assert.deepStrictEqual(asked.map((x) => x.continuation || x.browseId), ["VLPLthree001", "tok-b2", "tok-b3"]);
+  } finally { yt.setFetch(null); }
 });
 
-test("the errors say what went wrong: offline, not shown, unreadable, and an empty answer", async () => {
+test("duplicates: the first place of a video wins and the total counts every entry", async () => {
+  serveBy({
+    VLPLdup00001: page1([lockup(v("c", 1), "First", "Chan", "3:00"), lockup(v("c", 2), "Second", "Chan", "3:00"), more("tok-c")], { total: 4 }),
+    "tok-c": next([lockup(v("c", 1), "First Again", "Other", "9:00"), lockup(v("c", 3), "Third", "Chan", "3:00")]),
+  });
+  try {
+    const r = await readList("PLdup00001");
+    assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.title, t.dur]), [["First", 180], ["Second", 180], ["Third", 180]]);
+    assert.deepStrictEqual([r.ids.length, r.unreadable], [3, 0]);
+  } finally { yt.setFetch(null); }
+});
+
+test("a row without a length badge (a stream recording) reads with length 0; a lockup of a playlist is no track", async () => {
+  serveBy({ VLPLbadge001: page1([lockup(v("d", 1), "Live Set", "Chan", ""), lockup(v("d", 2), "Badge Not A Time", "Chan", "LIVE"),
+    lockup("PLnotavideo1234567890123456789012", "Another playlist", "Somebody", "", "PLAYLIST")], { total: 3 }) });
+  try {
+    const r = await readList("PLbadge001");
+    assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.title, t.dur]), [["Live Set", 0], ["Badge Not A Time", 0]]);
+    assert.strictEqual(r.unreadable, 1);
+  } finally { yt.setFetch(null); }
+});
+
+test("a podcast playlist states its total in episodes", async () => {
+  const body = page1([lockup(v("e", 1), "Episode One", "Chan", "58:00"), lockup(v("e", 2), "Episode Two", "Chan", "1:01:00")], { total: 3, sidebar: false });
+  body.header.pageHeaderRenderer.content.pageHeaderViewModel.metadata.contentMetadataViewModel.metadataRows[1].metadataParts[1].text.content = "3 episodes";
+  serveBy({ VLPLpod00001: body });
+  try { assert.strictEqual(await code(readList("PLpod00001")), "yt_unreadable", "2 rows of 3 episodes"); }
+  finally { yt.setFetch(null); }
+  body.header.pageHeaderRenderer.content.pageHeaderViewModel.metadata.contentMetadataViewModel.metadataRows[1].metadataParts[1].text.content = "2 episodes";
+  serveBy({ VLPLpod00001: body });
+  try { assert.strictEqual((await readList("PLpod00001")).playlist.tracks.length, 2); }
+  finally { yt.setFetch(null); }
+});
+
+test("a page with no stated total is read by its structure alone", async () => {
+  serveBy({ VLPLnototal1: page1([lockup(v("f", 1), "One", "Chan", "3:00"), more("tok-f")]), "tok-f": next([lockup(v("f", 2), "Two", "Chan", "3:00")]) });
+  try { assert.deepStrictEqual((await readList("PLnototal1")).playlist.tracks.map((t) => t.title), ["One", "Two"]); }
+  finally { yt.setFetch(null); }
+});
+
+test("the older layout: classic rows and Shorts in a playlistVideoListRenderer, its continuation, append and reload", async () => {
+  for (const cont of [next, nextReload]) {
+    serveBy({
+      VLPLold00001: page1([classic(v("g", 1), "Classic - One", "Classic Channel", 190), lockup(v("g", 2), "Lockup - Two", "Chan", "3:00"),
+        classic(v("g", 3), "Private", "", 0, false), reel(v("g", 5), "Short - Five"), moreOld("tok-g")], { total: 7, old: true }),
+      "tok-g": cont([classic(v("g", 4), "Classic - Four", "Chan", 200), shortLockup(v("g", 6), "Short - Six"), classic(v("g", 1), "Classic - One Again", "Chan", 999)]),
+    });
+    try {
+      const r = await readList("PLold00001");
+      assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.id, t.title, t.dur]), [["youtube:" + v("g", 1), "Classic - One", 190], ["youtube:" + v("g", 2), "Lockup - Two", 180],
+        ["youtube:" + v("g", 5), "Short - Five", 0], ["youtube:" + v("g", 4), "Classic - Four", 200], ["youtube:" + v("g", 6), "Short - Six", 0]]);
+      assert.deepStrictEqual([r.unreadable, r.ids.length], [1, 6]);
+    } finally { yt.setFetch(null); }
+  }
+});
+
+test("an empty playlist: no rows and the answer itself states no videos", async () => {
+  const body = page1([], { title: "Made-up empty list", total: 0 });
+  body.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents[0].itemSectionRenderer.contents =
+    [{ messageRenderer: { text: { simpleText: "There are no videos in this playlist yet" } } }];
+  serveBy({ VLPLempty001: body });
+  try {
+    const r = await readList("PLempty001");
+    assert.deepStrictEqual([r.playlist.title, r.playlist.tracks, r.unreadable], ["Made-up empty list", [], 0]);
+  } finally { yt.setFetch(null); }
+  serveBy({ VLPLempty001: page1([], { title: "Made-up empty list", total: 0, old: true }) });
+  try { assert.deepStrictEqual((await readList("PLempty001")).playlist.tracks, [], "an empty list of the older layout"); }
+  finally { yt.setFetch(null); }
+});
+
+test("a title that reads like a count is no stated total", async () => {
+  const body = page1([lockup(v("t", 1), "One", "Chan", "3:00"), lockup(v("t", 2), "Two", "Chan", "3:00")], { title: "100 videos", total: 2 });
+  body.sidebar.playlistSidebarRenderer.items[0].playlistSidebarPrimaryInfoRenderer.title = { runs: [{ text: "100 videos" }] };
+  serveBy({ VLPLtitle001: body });
+  try { assert.deepStrictEqual((await readList("PLtitle001")).playlist.tracks.map((t) => t.title), ["One", "Two"]); }
+  finally { yt.setFetch(null); }
+});
+
+test("the errors say what went wrong: offline, missing, unreadable, not a link of YouTube", async () => {
   const netError = Object.assign(new Error("getaddrinfo ENOTFOUND"), { cause: { code: "ENOTFOUND" } });
-  yt.setClientFactory(async (fetch) => ({ getPlaylist: async () => { await fetch("https://www.youtube.com/x").catch(() => {}); throw new Error("Failed to fetch"); } }));
   yt.setFetch(async () => { throw netError; });
-  assert.strictEqual(await code(yt.youtube.read(LINK, null)), "yt_offline");
-  yt.setFetch(null);
-  yt.setClientFactory(failing("The playlist does not exist."));
-  assert.strictEqual(await code(yt.youtube.read(LINK, null)), "yt_not_found");
-  yt.setClientFactory(failing("Unexpected token <"));
-  assert.strictEqual(await code(yt.youtube.read(LINK, null)), "yt_unreadable");
-  yt.setClientFactory(clientOf(fixture("playlist-empty")));
-  assert.strictEqual(await code(yt.youtube.read(LINK, null)), "yt_not_found");
+  try { assert.strictEqual(await code(readList("PLerr000001")), "yt_offline"); } finally { yt.setFetch(null); }
+  serveBy({ VLPLerr000001: missing });
+  try { assert.strictEqual(await code(readList("PLerr000001")), "yt_not_found"); } finally { yt.setFetch(null); }
+  serveBy({ VLPLerr000001: json(missing, 404) });
+  try { assert.strictEqual(await code(readList("PLerr000001")), "yt_not_found", "the same alert with a status of 404"); } finally { yt.setFetch(null); }
+  serveBy({ VLPLerr000001: new Response("<html>Unexpected", { status: 200, headers: { "content-type": "text/html" } }) });
+  try { assert.strictEqual(await code(readList("PLerr000001")), "yt_unreadable"); } finally { yt.setFetch(null); }
   assert.strictEqual(await code(yt.youtube.read("https://soundcloud.com/a/sets/b", null)), "url_not_full");
 });
 
-/** a playlist page in the shape YouTube answers with, made of the nodes the pinned parser knows: a classic video row,
- *  video lockups (the newer node, with `contentId` and no `videoId`), a lockup of a playlist and a short */
-const lockup = (id, title, channel, duration, type = "VIDEO") => ({ lockupViewModel: { contentId: id, contentType: "LOCKUP_CONTENT_TYPE_" + type,
-  contentImage: { thumbnailViewModel: { image: { sources: [{ url: "https://i.ytimg.com/x.jpg", width: 10, height: 10 }] },
-    overlays: duration ? [{ thumbnailBottomOverlayViewModel: { badges: [{ thumbnailBadgeViewModel: { text: duration } }] } }] : [] } },
-  metadata: { lockupMetadataViewModel: { title: { content: title }, metadata: { contentMetadataViewModel: { metadataRows: [
-    { metadataParts: [{ text: { content: channel } }] }, { metadataParts: [{ text: { content: "1M views" } }] }] } } } } } });
-const classic = (id, title, channel, seconds) => ({ playlistVideoRenderer: { videoId: id, title: { runs: [{ text: title }], accessibility: { accessibilityData: { label: title } } },
-  shortBylineText: { runs: [{ text: channel }] }, lengthSeconds: String(seconds), lengthText: { simpleText: "3:00" }, isPlayable: true, index: { simpleText: "1" } } });
-const playlistPage = (contents) => ({
-  contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [
-    { playlistVideoListRenderer: { playlistId: "PLreal", contents } }] } }] } } } }] } },
-  metadata: { playlistMetadataRenderer: { title: "Made-up parser list" } } });
-
-test("the pinned parser's own nodes are read: classic rows and video lockups; a lockup of a playlist is no track", async () => {
-  const body = playlistPage([
-    classic("dddddddddd1", "Classic - Row", "Classic Channel", 190),
-    lockup("dddddddddd2", "Mira Vale - Glasshouse", "Mira Vale Music", "3:35"),
-    lockup("dddddddddd3", "Paper Moon", "Kora Lind - Topic", "1:02:03"),
-    lockup("PLnotavideo1234567890123456789012", "Another playlist", "Somebody", "", "PLAYLIST"),
-  ]);
-  yt.setClientFactory(null);   // the real client
-  yt.setFetch(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
-  try {
-    const r = await yt.youtube.read("https://www.youtube.com/playlist?list=PLreal", null);
-    // in the page's own order, though the parser lists its node kinds one after the other (classic rows, then lockups)
-    assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.id, t.title, t.user, t.dur]), [
-      ["youtube:dddddddddd1", "Classic - Row", "Classic Channel", 190],
-      ["youtube:dddddddddd2", "Mira Vale - Glasshouse", "Mira Vale Music", 215],
-      ["youtube:dddddddddd3", "Paper Moon", "Kora Lind", 3723]]);
-    assert.strictEqual(r.playlist.tracks.find((t) => t.id === "youtube:dddddddddd3").pub_artist, "Kora Lind");
-    assert.strictEqual(r.playlist.tracks.length, 3);
-  } finally { yt.setFetch(null); }
-});
-
-test("a refresh keeps the rows and the file a video lockup stands for", async () => {
-  const body = playlistPage([lockup("dddddddddd2", "Mira Vale - Glasshouse", "Mira Vale Music", "3:35")]);
-  yt.setClientFactory(null);
-  yt.setFetch(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
-  try {
-    const first = await yt.youtube.read("https://www.youtube.com/playlist?list=PLreal", null);
-    const prev = { ...first.playlist, tracks: first.playlist.tracks.map((t) => ({ ...t, added: 77 })) };
-    const again = await yt.youtube.read("https://www.youtube.com/playlist?list=PLreal", prev);
-    assert.deepStrictEqual([again.playlist.tracks.map((t) => [t.id, t.added]), again.unreadable], [[["youtube:dddddddddd2", 77]], 0]);
-  } finally { yt.setFetch(null); }
-});
-
-test("a page that mixes node kinds keeps the playlist's order and a repeated video its first place", async () => {
-  const body = playlistPage([
-    lockup("eeeeeeeeee1", "First - Lockup", "Chan A", "3:00"),
-    classic("eeeeeeeeee2", "Second - Classic", "Chan B", 200),
-    lockup("eeeeeeeeee3", "Third - Lockup", "Chan C", "4:00"),
-    classic("eeeeeeeeee1", "First - Again Classic", "Chan Z", 999),   // the same video later: the first row stays
-    lockup("eeeeeeeeee2", "Second - Again Lockup", "Chan Z", "9:00"),
-  ]);
-  yt.setClientFactory(null);
-  yt.setFetch(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
-  try {
-    const r = await yt.youtube.read("https://www.youtube.com/playlist?list=PLreal", null);
-    assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.id, t.title, t.dur]), [
-      ["youtube:eeeeeeeeee1", "First - Lockup", 180],
-      ["youtube:eeeeeeeeee2", "Second - Classic", 200],
-      ["youtube:eeeeeeeeee3", "Third - Lockup", 240]]);
-  } finally { yt.setFetch(null); }
-});
-
-test("a connection that stalls after the headers ends at the deadline as offline", async () => {
+/** a server on this computer that answers the client's own requests, method, path and body as sent: /config gets {},
+ *  a browse request gets the headers and the start of a body, then `how` ("stall": nothing more; "drop": the connection
+ *  is cut). `seen` collects the browse requests that reached it. */
+async function loopback(how) {
   const http = require("http");
-  const server = http.createServer((req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.write('{"contents":'); /* and never ends */ });
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => {
+      if (!/\/youtubei\/v1\/browse$/.test(req.url.split("?")[0])) { res.writeHead(200, { "content-type": "application/json" }); res.end("{}"); return; }
+      seen.push({ method: req.method, path: req.url.split("?")[0], body: JSON.parse(body || "{}") });
+      res.writeHead(200, { "content-type": "application/json", "content-length": "100000" });
+      res.write('{"contents":', () => { if (how === "drop") setTimeout(() => res.socket.destroy(), 20); });
+    });
+  });
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   const port = server.address().port;
-  yt.setClientFactory(null);
-  yt.setFetch((input, init) => realFetch(`http://127.0.0.1:${port}/`, init));   // only this computer is reached
-  yt.setTimeoutMs(150);
+  // only this computer is reached, with the request the client made
+  yt.setFetch(async (input, init) => {
+    const req = new Request(input, init);
+    const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.text();
+    return realFetch(`http://127.0.0.1:${port}${new URL(req.url).pathname}`, { method: req.method, headers: req.headers, body, signal: init?.signal });
+  });
+  return { seen, close: () => { server.closeAllConnections?.(); server.close(); } };
+}
+
+test("a connection that stalls after the headers ends at the deadline as offline", async () => {
+  const srv = await loopback("stall");
+  yt.setTimeoutMs(300);
   const t0 = Date.now();
   try {
-    assert.strictEqual(await code(yt.youtube.read("https://www.youtube.com/playlist?list=PLstall", null)), "yt_offline");
+    assert.strictEqual(await code(readList("PLstall0001")), "yt_offline");
     assert.ok(Date.now() - t0 < 3000, "ended in " + (Date.now() - t0) + " ms");
-  } finally { yt.setTimeoutMs(null); yt.setFetch(null); server.closeAllConnections?.(); server.close(); }
+    assert.deepStrictEqual(srv.seen.map((x) => [x.method, x.path, x.body.browseId]), [["POST", "/youtubei/v1/browse", "VLPLstall0001"]], "the request reached the server");
+  } finally { yt.setTimeoutMs(null); yt.setFetch(null); srv.close(); }
+});
+
+test("a connection cut in the middle of an answer is offline, not an answer DJ HQ can't read", async () => {
+  const srv = await loopback("drop");
+  try {
+    assert.strictEqual(await code(readList("PLdrop00001")), "yt_offline");
+    assert.strictEqual(srv.seen.length, 1, "the request reached the server");
+  } finally { yt.setFetch(null); srv.close(); }
+});
+
+test("two reads at the same time share nothing: a failing one does not touch the other", async () => {
+  const A = "PLaaaaaaaaa1", B = "PLbbbbbbbbb1";
+  const a = held(), b = held();
+  serveBy({
+    ["VL" + A]: page1([lockup(v("h", 1), "A - One", "Chan", "3:00"), more("tok-a")], { total: 2 }),
+    "tok-a": a.answer(next([{ somethingNewViewModel: { contentId: v("h", 2) } }])),
+    ["VL" + B]: page1([lockup(v("i", 1), "B - One", "Chan", "3:00"), more("tok-b")], { total: 2 }),
+    "tok-b": b.answer(next([lockup(v("i", 2), "B - Two", "Chan", "3:00")])),
+  });
+  try {
+    const readA = code(readList(A)), readB = readList(B);
+    await Promise.all([a.came, b.came]);
+    a.open();
+    assert.strictEqual(await readA, "yt_unreadable", "A");
+    b.open();
+    assert.deepStrictEqual((await readB).playlist.tracks.map((t) => t.title), ["B - One", "B - Two"]);
+    // and the other way round: B waits on its continuation while A fails and ends first
+    const again = held();
+    serveBy({ ["VL" + A]: page1([lockup(v("h", 1), "A - One", "Chan", "3:00")], { total: 2 }),
+      ["VL" + B]: page1([lockup(v("i", 1), "B - One", "Chan", "3:00"), more("tok-b")], { total: 2 }),
+      "tok-b": again.answer(next([lockup(v("i", 2), "B - Two", "Chan", "3:00")])) });
+    const readB2 = readList(B);
+    await again.came;
+    assert.strictEqual(await code(readList(A)), "yt_unreadable", "A: 1 row of 2");
+    again.open();
+    assert.deepStrictEqual((await readB2).playlist.tracks.map((t) => t.title), ["B - One", "B - Two"]);
+  } finally { yt.setFetch(null); }
 });
 
 // ---------------- titles ----------------
@@ -247,19 +378,28 @@ test("a YouTube title loses the marks of the upload, a SoundCloud one is not tou
   assert.deepStrictEqual(yt.ytChannel("Nox ArdenVEVO"), { user: "Nox Arden", topic: false });
 });
 
-test("a track of a Topic channel gets its artist from the channel", async () => {
-  yt.setClientFactory(clientOf(fixture("playlist-basic")));
-  const r = await yt.youtube.read(LINK, null);
-  const named = core.matchInternals.trackMatchNames(r.playlist.tracks);
-  assert.ok(named.get("youtube:aaaaaaaaaa2").some((n) => /Kora Lind - Paper Moon/.test(n)), JSON.stringify(named.get("youtube:aaaaaaaaaa2")));
-  assert.ok(named.get("youtube:aaaaaaaaaa1").every((n) => !/official video/i.test(n)), JSON.stringify(named.get("youtube:aaaaaaaaaa1")));
+test("a Topic channel gives the artist; a collaboration's channel text does not, the title's own artist comes first", async () => {
+  serveBy({ VLPLartist01: page1([
+    lockup(v("j", 1), "Mira Vale - Glasshouse (Official Video)", "Mira Vale Music", "3:35"),
+    lockup(v("j", 2), "Paper Moon", "Kora Lind - Topic", "3:08"),
+    lockup(v("j", 3), "Lio Brandt & Sela - Night Swim", "Lio Brandt and 2 more", "3:20"),
+  ], { total: 3 }) });
+  try {
+    const r = await readList("PLartist01");
+    assert.strictEqual(r.playlist.tracks[2].pub_artist, null, "a collaboration's channel text is no artist name");
+    const named = core.matchInternals.trackMatchNames(r.playlist.tracks);
+    assert.ok(named.get("youtube:" + v("j", 2)).some((n) => /Kora Lind - Paper Moon/.test(n)), JSON.stringify(named.get("youtube:" + v("j", 2))));
+    assert.ok(named.get("youtube:" + v("j", 1)).every((n) => !/official video/i.test(n)), JSON.stringify(named.get("youtube:" + v("j", 1))));
+    assert.strictEqual(named.get("youtube:" + v("j", 3))[0], "Lio Brandt & Sela - Night Swim", JSON.stringify(named.get("youtube:" + v("j", 3))));
+  } finally { yt.setFetch(null); }
 });
 
 // ---------------- matching ----------------
 
 test("a 3:30 radio edit is matched with a 6:40 file of the same name and marked longer", async () => {
-  yt.setClientFactory(clientOf(fixture("playlist-radio-edit")));
-  const r = await yt.youtube.read("https://www.youtube.com/playlist?list=PLradio", null);
+  serveBy({ VLPLradio0001: page1([lockup("bbbbbbbbbb1", "Linds - Kick It (Radio Edit)", "Linds", "3:30")], { total: 1 }) });
+  let r;
+  try { r = await readList("PLradio0001"); } finally { yt.setFetch(null); }
   const f = { name: "/m/Linds - Kick It (Radio Edit).wav", base: "Linds - Kick It (Radio Edit).wav", path: "/m/Linds - Kick It (Radio Edit).wav", dur: 400, fmt: ["pcm_s16le", 44100, 16], tags: ["", "", ""] };
   const { matchFiles, trackMatchNames } = core.matchInternals;
   const m = matchFiles([f], r.playlist.tracks, new Map(), new Map(), trackMatchNames(r.playlist.tracks), new Map());
@@ -270,57 +410,52 @@ test("a 3:30 radio edit is matched with a 6:40 file of the same name and marked 
 
 // ---------------- the library ----------------
 
-test("a YouTube playlist is added, kept apart from SoundCloud's and refreshed like it", async () => {
-  yt.setClientFactory(clientOf(fixture("playlist-basic")));
-  const view = await core.libraryOp({ op: "add", url: "https://youtu.be/dQw4w9WgXcQ?list=PLmadeup1" });
-  assert.strictEqual(view.fetch_report.unreadable, 2);
-  const lib = core.STATE.libraries.find((l) => l.id === core.STATE.active);
-  assert.deepStrictEqual([lib.source, lib.url, lib.playlist.tracks.length], ["youtube", LINK, 3]);
-  assert.deepStrictEqual(view.libraries.map((l) => l.source), ["youtube"]);
-  assert.ok(view.tracks.every((t) => typeof t.id === "string" && t.id.startsWith("youtube:")));
-  const again = await core.libraryOp({ op: "add", url: "https://www.youtube.com/playlist?list=PLmadeup1" });
-  assert.strictEqual(again.library_known, true);   // the same playlist is not added twice
-  assert.strictEqual(core.STATE.libraries.length, 1);
-  assert.strictEqual(await code(core.libraryOp({ op: "set_url", url: "https://soundcloud.com/a/sets/b" })), "link_other_source");
-  assert.strictEqual(await code(core.libraryOp({ op: "add", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" })), "url_not_full");
-  for (const u of ["https://studio.youtube.com/playlist/PLmadeup/videos", "https://www.youtube.com.evil.test/playlist?list=PLx", "https://example.com/house"])
-    assert.strictEqual(await code(core.libraryOp({ op: "add", url: u })), "url_not_full", u);
-  assert.strictEqual(core.STATE.libraries.length, 1, "none of those added a playlist");
-  assert.strictEqual(await code(core.libraryOp({ op: "add", url: "https://www.youtube.com/playlist?list=WL" })), "yt_list_unsupported");
-  const fetched = await core.refresh();
-  assert.ok(fetched, "refresh answers");
-  assert.strictEqual(core.STATE.libraries[0].playlist.tracks.length, 3);
+const BASIC = "PLmadeup1";
+const basicPages = () => ({
+  ["VL" + BASIC]: page1([lockup(v("k", 1), "Mira Vale - Glasshouse", "Mira Vale Music", "3:35"), lockup(v("k", 2), "Paper Moon", "Kora Lind - Topic", "3:08"),
+    gone(v("k", 3)), more("tok-k")], { title: "Made-up warm up", total: 5 }),
+  "tok-k": next([lockup(v("k", 1), "Mira Vale - Glasshouse", "Mira Vale Music", "3:35"), lockup(v("k", 4), "Blue Hour", "Nox ArdenVEVO", "5:01")]),
 });
 
-test("a row the parser can't make of what YouTube sent fails the read and the stored playlist stays as it was", async () => {
-  const good = playlistPage([classic("ffffffffff1", "Kept - Row", "Chan", 180), classic("ffffffffff2", "Assigned - Row", "Chan", 200)]);
-  const serve = (body) => yt.setFetch(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
-  yt.setClientFactory(null);
-  serve(good);
+test("a YouTube playlist is added, kept apart from SoundCloud's and refreshed like it", async () => {
+  serveBy(basicPages());
   try {
-    const view = await core.libraryOp({ op: "add", url: "https://www.youtube.com/playlist?list=PLreal" });
+    const view = await core.libraryOp({ op: "add", url: "https://youtu.be/dQw4w9WgXcQ?list=" + BASIC });
+    assert.strictEqual(view.fetch_report.unreadable, 1);
     const lib = core.STATE.libraries.find((l) => l.id === core.STATE.active);
-    assert.strictEqual(lib.playlist.tracks.length, 2);
-    const before = JSON.stringify(lib.playlist);
-    // a row of a kind the parser doesn't know, a row it can't parse, and a row it can't parse among others
-    const broken = {
-      unknown: [classic("ffffffffff1", "Kept - Row", "Chan", 180), { somethingNewRenderer: { videoId: "ffffffffff2" } }],
-      unparsed: [classic("ffffffffff1", "Kept - Row", "Chan", 180), { playlistVideoRenderer: { videoId: "ffffffffff2", title: 5 } }],
-    };
-    for (const [name, rows] of Object.entries(broken)) {
-      serve(playlistPage(rows));
-      assert.strictEqual(await code(core.fetchPlaylist(lib)), "yt_unreadable", name);
-      assert.strictEqual(JSON.stringify(lib.playlist), before, name + ": the playlist is as it was");
-    }
-    // the same page without the broken row is a complete list: the removed video goes, as it should
-    serve(playlistPage([classic("ffffffffff1", "Kept - Row", "Chan", 180)]));
-    await core.fetchPlaylist(lib);
-    assert.deepStrictEqual(lib.playlist.tracks.map((t) => t.id), ["youtube:ffffffffff1"]);
-    assert.ok(view);
+    assert.deepStrictEqual([lib.source, lib.url, lib.playlist.tracks.length], ["youtube", link(BASIC), 3]);
+    assert.deepStrictEqual(view.libraries.map((l) => l.source), ["youtube"]);
+    assert.ok(view.tracks.every((t) => typeof t.id === "string" && t.id.startsWith("youtube:")));
+    const again = await core.libraryOp({ op: "add", url: link(BASIC) });
+    assert.strictEqual(again.library_known, true);   // the same playlist is not added twice
+    assert.strictEqual(core.STATE.libraries.length, 1);
+    assert.strictEqual(await code(core.libraryOp({ op: "set_url", url: "https://soundcloud.com/a/sets/b" })), "link_other_source");
+    assert.strictEqual(await code(core.libraryOp({ op: "add", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" })), "url_not_full");
+    for (const u of ["https://studio.youtube.com/playlist/PLmadeup/videos", "https://www.youtube.com.evil.test/playlist?list=PLx", "https://example.com/house"])
+      assert.strictEqual(await code(core.libraryOp({ op: "add", url: u })), "url_not_full", u);
+    assert.strictEqual(core.STATE.libraries.length, 1, "none of those added a playlist");
+    assert.strictEqual(await code(core.libraryOp({ op: "add", url: "https://www.youtube.com/playlist?list=WL" })), "yt_list_unsupported");
+    const fetched = await core.refresh();
+    assert.ok(fetched, "refresh answers");
+    assert.strictEqual(core.STATE.libraries[0].playlist.tracks.length, 3);
+  } finally { yt.setFetch(null); }
+});
+
+test("a second read keeps first-seen times; a track new to a known playlist is stamped with now", async () => {
+  serveBy(basicPages());
+  try {
+    const first = await readList(BASIC);
+    const prev = { ...first.playlist, tracks: first.playlist.tracks.map((t) => ({ ...t, added: 1000 })) };
+    const again = await readList(BASIC, prev);
+    assert.deepStrictEqual(again.playlist.tracks.map((t) => t.added), [1000, 1000, 1000]);
+    const added = (await readList(BASIC, { ...prev, tracks: prev.tracks.slice(0, 1) })).playlist.tracks.find((t) => t.id === "youtube:" + v("k", 4));
+    assert.ok(added.added > 0, "a track new to a known playlist is stamped with now");
   } finally { yt.setFetch(null); }
 });
 
 test("removing a playlist of this computer takes its cue-template choice along, so sync never sees it", async () => {
+  serveBy({ VLPLsecond01: page1([lockup(v("l", 1), "Only", "Chan", "3:00")], { total: 1 }) });
+  try { await core.libraryOp({ op: "add", url: link("PLsecond01") }); } finally { yt.setFetch(null); }
   const [first, second] = core.STATE.libraries;
   assert.ok(first.uid && second.uid && first.source === "youtube" && second.source === "youtube");
   core.STATE.settings = { ...(core.STATE.settings || {}), cue_template_libs: { [first.uid]: "tplone", [second.uid]: "tpltwo" } };
@@ -328,154 +463,129 @@ test("removing a playlist of this computer takes its cue-template choice along, 
   assert.deepStrictEqual(core.STATE.settings.cue_template_libs, { [first.uid]: "tplone" });
 });
 
-// ---------------- a page proven complete, or no read ----------------
-
-const json = (b) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
-/** answers the real client's requests by what they ask for: `pages` maps a page 1 ("VL<list>") or a continuation token
- *  to its answer, or to a function giving one (a promise: a request held until the test lets it go); /config gets {} */
-const serveBy = (pages) => yt.setFetch(async (input, init) => {
-  const url = typeof input === "string" ? input : input.url;
-  if (!/\/youtubei\/v1\/browse$/.test(new URL(url).pathname)) return json({});
-  const req = JSON.parse(String(init?.body || "{}"));
-  const got = pages[req.continuation || req.browseId];
-  if (got === undefined) throw new Error("no answer for " + (req.continuation || req.browseId));
-  return json(typeof got === "function" ? await got() : got);
-});
-const more = (token) => ({ continuationItemRenderer: { trigger: "CONTINUATION_TRIGGER_ON_ITEM_SHOWN",
-  continuationEndpoint: { continuationCommand: { token, request: "CONTINUATION_REQUEST_TYPE_BROWSE" } } } });
-const appendPage = (items) => ({ responseContext: {}, onResponseReceivedActions: [{ appendContinuationItemsAction: { targetId: "PLreal", continuationItems: items } }] });
-const reloadPage = (items) => ({ responseContext: {}, onResponseReceivedActions: [{ reloadContinuationItemsCommand: { targetId: "PLreal", slot: "RELOAD_CONTINUATION_SLOT_BODY", continuationItems: items } }] });
-/** a promise the test lets go of when it wants, and one that tells when the request came */
-const held = () => { let open, asked; const came = new Promise((ok) => { asked = ok; }); const gate = new Promise((ok) => { open = ok; }); return { came, open: () => open(), answer: (body) => () => { asked(); return gate.then(() => body); } }; };
+// ---------------- a read proven complete, or no change ----------------
 
 const SAFE = "PLsafe00001";
-const g = (i) => "ggggggggg0" + i;
-const safePages = (page1, page2) => ({ ["VL" + SAFE]: page1, tokgood: page2 });
-const goodSafe = () => safePages(playlistPage([classic(g(1), "One - Row", "Chan", 180), classic(g(2), "Two - Row", "Chan", 200), more("tokgood")]),
-  appendPage([classic(g(3), "Three - Row", "Chan", 210)]));
+const s = (i) => v("s", i);
+const safeRows = () => [lockup(s(1), "One - Row", "Chan", "3:00"), lockup(s(2), "Two - Row", "Chan", "3:20")];
+const goodSafe = () => ({ ["VL" + SAFE]: page1([...safeRows(), more("tok-s")], { total: 3 }), "tok-s": next([lockup(s(3), "Three - Row", "Chan", "3:30")]) });
 const reopen = () => { core.saveState(); core.shutdown(); core.init(tmp, false); };
-const safeLib = () => core.STATE.libraries.find((l) => l.url === "https://www.youtube.com/playlist?list=" + SAFE);
-const stored = () => JSON.stringify([safeLib().playlist, core.STATE.assigned]);
+const safeLib = () => core.STATE.libraries.find((l) => l.url === link(SAFE));
+/** the stored playlist and the files pinned to its rows (by hand too) */
+const stored = () => JSON.stringify([safeLib().playlist, core.STATE.assigned, core.STATE.by_hand]);
+const PINNED = () => path.join(tmp, "music", "Invented - Two.wav");
 
-test("a refresh of a complete two-page playlist reads every row, and one assigned file is set up", async () => {
-  yt.setClientFactory(null);
+test("a complete three-row playlist is added and a file is pinned to its second row", async () => {
   serveBy(goodSafe());
   try {
-    await core.libraryOp({ op: "add", url: "https://www.youtube.com/playlist?list=" + SAFE });
-    assert.deepStrictEqual(safeLib().playlist.tracks.map((t) => t.id), [1, 2, 3].map((i) => "youtube:" + g(i)));
-    core.STATE.assigned["youtube:" + g(2)] = path.join(tmp, "music", "Invented - Two.wav");
+    await core.libraryOp({ op: "add", url: link(SAFE) });
+    assert.deepStrictEqual(safeLib().playlist.tracks.map((t) => t.id), [1, 2, 3].map((i) => "youtube:" + s(i)));
+    core.STATE.assigned["youtube:" + s(2)] = PINNED();
+    core.STATE.by_hand = { ...(core.STATE.by_hand || {}), ["youtube:" + s(2)]: true };
     reopen();
-    assert.strictEqual(core.STATE.assigned["youtube:" + g(2)], path.join(tmp, "music", "Invented - Two.wav"), "the assignment is stored");
+    assert.strictEqual(core.STATE.assigned["youtube:" + s(2)], PINNED(), "the pin is stored");
   } finally { yt.setFetch(null); }
 });
 
+test("a private row keeps its stored row and its pinned file and counts as unreadable", async () => {
+  serveBy({ ["VL" + SAFE]: page1([lockup(s(1), "One - Row", "Chan", "3:00"), gone(s(2)), more("tok-s")], { total: 3 }),
+    "tok-s": next([lockup(s(3), "Three - Row", "Chan", "3:30")]) });
+  try {
+    const two = JSON.stringify(safeLib().playlist.tracks.find((t) => t.id === "youtube:" + s(2)));
+    const r = await core.fetchPlaylist(safeLib());
+    assert.strictEqual(r.unreadable, 1);
+    reopen();
+    assert.deepStrictEqual(safeLib().playlist.tracks.map((t) => t.id), [1, 2, 3].map((i) => "youtube:" + s(i)));
+    assert.strictEqual(JSON.stringify(safeLib().playlist.tracks[1]), two, "the private row is as it was");
+    assert.strictEqual(core.STATE.assigned["youtube:" + s(2)], PINNED(), "its file stays pinned");
+  } finally { yt.setFetch(null); }
+});
+
+/** page 1 stating no videos whose list holds `rows` */
+const zeroWith = (rows, opts = {}) => { const body = page1([], { total: 0, ...opts });
+    body.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents[0].itemSectionRenderer.contents = rows;
+    return body; };
+/** a page 2 whose answer never comes: the deadline ends it */
+const never = (init) => new Promise((ok, no) => init.signal.addEventListener("abort", () => no(new Error("aborted")), { once: true }));
 const unproven = {
-  "(a) page 1's list holds an object, not a list": safePages(
-    playlistPage({ playlistVideoRenderer: classic(g(1), "One - Row", "Chan", 180).playlistVideoRenderer }), appendPage([])),
-  "(b) a continuation's append action has no items": safePages(
-    playlistPage([classic(g(1), "One - Row", "Chan", 180), classic(g(2), "Two - Row", "Chan", 200), more("tokgood")]),
-    { responseContext: {}, onResponseReceivedActions: [{ appendContinuationItemsAction: { targetId: "PLreal" } }] }),
-  "(c) an unknown renderer on page 1": safePages(
-    playlistPage([classic(g(1), "One - Row", "Chan", 180), { somethingNewRenderer: { videoId: g(2) } }, more("tokgood")]),
-    appendPage([classic(g(3), "Three - Row", "Chan", 210)])),
-  "(d) an unknown renderer in an append action": safePages(
-    playlistPage([classic(g(1), "One - Row", "Chan", 180), classic(g(2), "Two - Row", "Chan", 200), more("tokgood")]),
-    appendPage([{ somethingNewRenderer: { videoId: g(3) } }])),
-  "(e) an unknown renderer in a reload command": safePages(
-    playlistPage([classic(g(1), "One - Row", "Chan", 180), classic(g(2), "Two - Row", "Chan", 200), more("tokgood")]),
-    reloadPage([classic(g(3), "Three - Row", "Chan", 210), { somethingNewRenderer: { videoId: g(4) } }])),
-  "(f) a continuation answer with no list": safePages(
-    playlistPage([classic(g(1), "One - Row", "Chan", 180), classic(g(2), "Two - Row", "Chan", 200), more("tokgood")]),
-    { responseContext: {}, onResponseReceivedActions: [] }),
-  "(g) a notice beside videos in another layout than the playlist's list": { ["VL" + SAFE]: { responseContext: {},
-    metadata: { playlistMetadataRenderer: { title: "Made-up parser list" } },
-    contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [
-      { itemSectionRenderer: { contents: [{ messageRenderer: { text: { simpleText: "Unavailable videos are hidden" } } }] } },
-      { itemSectionRenderer: { contents: [{ gridRenderer: { items: [
-        { gridVideoRenderer: { videoId: g(1), title: { simpleText: "One - Row" } } },
-        { gridVideoRenderer: { videoId: g(2), title: { simpleText: "Two - Row" } } },
-        lockup(g(3), "Three - Row", "Chan", "3:30")] } }] } }] } } } }] } } } },
+  "the total is larger than the rows": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([...safeRows(), more("tok-s")], { total: 4 }), "tok-s": next([lockup(s(3), "Three - Row", "Chan", "3:30")]) } },
+  "an unknown entry on page 1": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([lockup(s(1), "One - Row", "Chan", "3:00"), { somethingNewViewModel: { contentId: s(2) } }, more("tok-s")], { total: 3 }), "tok-s": next([lockup(s(3), "Three - Row", "Chan", "3:30")]) } },
+  "an unknown entry on page 2": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([...safeRows(), more("tok-s")], { total: 3 }), "tok-s": next([{ somethingNewViewModel: { contentId: s(3) } }]) } },
+  "page 2 without a container": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([...safeRows(), more("tok-s")], { total: 3 }), "tok-s": { responseContext: {}, onResponseReceivedActions: [] } } },
+  "page 2's action without its items": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([...safeRows(), more("tok-s")], { total: 3 }), "tok-s": { responseContext: {}, onResponseReceivedActions: [{ appendContinuationItemsAction: { targetId: "PLx" } }] } } },
+  "a continuation token seen twice": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([...safeRows(), more("tok-s")]), "tok-s": next([lockup(s(3), "Three - Row", "Chan", "3:30"), more("tok-s")]) } },
+  "a continuation before the end of a page": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([lockup(s(1), "One - Row", "Chan", "3:00"), more("tok-s"), lockup(s(2), "Two - Row", "Chan", "3:20")]), "tok-s": next([lockup(s(3), "Three - Row", "Chan", "3:30")]) } },
+  "a video row without its title": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([lockup(s(1), "One - Row", "Chan", "3:00"), lockup(s(2), "", "Chan", "3:20"), more("tok-s")], { total: 3 }), "tok-s": next([lockup(s(3), "Three - Row", "Chan", "3:30")]) } },
+  "page 2 failing": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([...safeRows(), more("tok-s")], { total: 3 }), "tok-s": json({ error: { code: 500 } }, 500) } },
+  "page 2 lost on the way": { code: "yt_offline", pages: { ["VL" + SAFE]: page1([...safeRows(), more("tok-s")], { total: 3 }) } },
+  "page 2 timing out": { code: "yt_offline", timeout: 150, pages: { ["VL" + SAFE]: page1([...safeRows(), more("tok-s")], { total: 3 }), "tok-s": never } },
+  "only the notice about hidden videos": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
+    const body = page1([], { total: 3, notice: "1 unavailable video is hidden" });
+    body.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents[0].itemSectionRenderer.contents =
+      [{ messageRenderer: { text: { simpleText: "1 unavailable video is hidden" } } }];
+    return body; })() } },
+  "a notice and no total": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
+    const body = page1([]);
+    body.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents[0].itemSectionRenderer.contents =
+      [{ messageRenderer: { text: { simpleText: "1 unavailable video is hidden" } } }];
+    return body; })() } },
+  "no rows at all and no total": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([]) } },
+  "rows in a second list beside the first": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
+    const body = page1(safeRows(), { total: 2 });
+    body.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents.unshift({ itemSectionRenderer: { contents: [lockup(s(3), "Three - Row", "Chan", "3:30")] } });
+    return body; })() } },
+  "the playlist is missing": { code: "yt_not_found", pages: { ["VL" + SAFE]: missing } },
+  "a stated zero with only the notice about hidden videos": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
+    const body = page1([], { total: 0 });
+    body.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents[0].itemSectionRenderer.contents =
+      [{ messageRenderer: { text: { simpleText: "3 unavailable videos are hidden" } } }];
+    return body; })() } },
+  "a stated zero, an empty list and an alert that videos are hidden": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([], { total: 0, notice: "3 unavailable videos are hidden" }) } },
+  "an empty later page and no total": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([lockup(s(1), "One - Row", "Chan", "3:00"), more("tok-s")]), "tok-s": next([]) } },
+  "a stated zero with an unknown entry": { code: "yt_unreadable", pages: { ["VL" + SAFE]: zeroWith([{ somethingNewViewModel: { title: { content: "Two - Row" } } }]) } },
+  "a stated zero with a notice to sign in": { code: "yt_unreadable", pages: { ["VL" + SAFE]: zeroWith([{ messageRenderer: { text: { simpleText: "Sign in to see the videos of this playlist" } } }]) } },
+  "a stated zero, an empty list and an alert to sign in": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
+    const body = page1([], { total: 0 });
+    body.alerts = [{ alertRenderer: { type: "INFO", text: { runs: [{ text: "Sign in to confirm your age" }] } } }];
+    return body; })() } },
+  "a stated zero beside only a continuation (today's layout)": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([more("tok-s")], { total: 0 }), "tok-s": next(safeRows()) } },
+  "a stated zero beside only a continuation (older layout)": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([moreOld("tok-s")], { total: 0, old: true }), "tok-s": next(safeRows()) } },
+  "a middle page with only a continuation and no total": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([lockup(s(1), "One - Row", "Chan", "3:00"), more("tok-s")]),
+    "tok-s": next([more("tok-s3")]), "tok-s3": next([lockup(s(3), "Three - Row", "Chan", "3:30")]) } },
+  "a stated zero, an empty list and a notice about hidden videos in the section's header": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
+    const body = zeroWith([]);
+    body.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents[0].itemSectionRenderer.header =
+      { itemSectionHeaderRenderer: { title: { simpleText: "3 unavailable videos are hidden" } } };
+    return body; })() } },
+  "a page that says in every way it is empty, over a playlist with rows": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([], { total: 0 }) } },
+  "a lockup without its content type": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
+    const two = lockup(s(2), "Two - Row", "Chan", "3:20");
+    delete two.lockupViewModel.contentType;
+    return page1([lockup(s(1), "One - Row", "Chan", "3:00"), two, lockup(s(3), "Three - Row", "Chan", "3:30")], { total: 3 }); })() } },
+  "a lockup of an unknown content type": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([lockup(s(1), "One - Row", "Chan", "3:00"),
+    lockup(s(2), "Two - Row", "Chan", "3:20", "SOMETHING_NEW"), lockup(s(3), "Three - Row", "Chan", "3:30")], { total: 3 }) } },
 };
-for (const [name, pages] of Object.entries(unproven))
-  test(`${name}: the read fails and the stored playlist and its assigned file stay as they were, on disk too`, async () => {
-    yt.setClientFactory(null);
+for (const [name, { code: want, pages, timeout }] of Object.entries(unproven))
+  test(`${name}: the read fails (${want}) and the stored playlist and its pins stay byte-identical, after a reload too`, async () => {
     const before = stored();
-    assert.ok(core.STATE.assigned["youtube:" + g(2)], "set up by the test before");
+    assert.strictEqual(core.STATE.assigned["youtube:" + s(2)], PINNED(), "set up by the tests before");
     serveBy(pages);
+    if (timeout) yt.setTimeoutMs(timeout);
     try {
-      assert.strictEqual(await code(core.fetchPlaylist(safeLib())), "yt_unreadable");
+      assert.strictEqual(await code(core.fetchPlaylist(safeLib())), want);
       assert.strictEqual(stored(), before, "in memory");
       reopen();
       assert.strictEqual(stored(), before, "after the state is opened again");
-    } finally { yt.setFetch(null); }
+    } finally { yt.setTimeoutMs(null); yt.setFetch(null); }
   });
 
-test("a complete read: an unplayable row keeps its stored row, a video that left goes, a page with only a message is an empty playlist", async () => {
-  yt.setClientFactory(null);
-  const unplayable = classic(g(2), "Two - Row", "Chan", 200);
-  unplayable.playlistVideoRenderer.isPlayable = false;
-  serveBy(safePages(playlistPage([classic(g(1), "One - Row", "Chan", 180), unplayable, more("tokgood")]), appendPage([])));
+test("the same playlist read completely again: a video that left goes, the pin stays", async () => {
+  serveBy({ ["VL" + SAFE]: page1(safeRows(), { total: 2 }) });
   try {
-    const lib = safeLib();
-    const two = JSON.stringify(lib.playlist.tracks.find((t) => t.id === "youtube:" + g(2)));
-    const r = await core.fetchPlaylist(lib);
-    assert.strictEqual(r.unreadable, 1);
-    assert.deepStrictEqual(lib.playlist.tracks.map((t) => t.id), [1, 2].map((i) => "youtube:" + g(i)));   // the third left
-    assert.strictEqual(JSON.stringify(lib.playlist.tracks[1]), two);
-    serveBy({ ["VL" + SAFE]: { responseContext: {}, metadata: { playlistMetadataRenderer: { title: "Made-up empty list" } },
-      contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [
-        { messageRenderer: { text: { simpleText: "There are no videos in this playlist yet" } } }] } }] } } } }] } } } });
-    const empty = await yt.youtube.read("https://www.youtube.com/playlist?list=" + SAFE, null);
-    assert.deepStrictEqual([empty.playlist.title, empty.playlist.tracks, empty.unreadable], ["Made-up empty list", [], 0]);
-  } finally { yt.setFetch(null); }
-});
-
-for (const [kind, cont] of [["append", appendPage], ["reload", reloadPage]])
-  test(`rows of a continuation (${kind}) keep the playlist's order across node kinds`, async () => {
-    yt.setClientFactory(null);
-    const o = (i) => "ooooooooo0" + i;
-    const page1 = playlistPage([classic(o(1), "One - Classic", "Chan", 180), lockup(o(5), "Five - Lockup", "Chan", "3:00"), more("tokorder")]);
-    try {
-      serveBy({ VLPLorder0001: page1, tokorder: cont([classic(o(6), "Six - Classic", "Chan", 200), classic(o(5), "Five - Again", "Chan", 999)]) });
-      const r = await yt.youtube.read("https://www.youtube.com/playlist?list=PLorder0001", null);
-      assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.id, t.title]), [["youtube:" + o(1), "One - Classic"], ["youtube:" + o(5), "Five - Lockup"], ["youtube:" + o(6), "Six - Classic"]]);
-      // a lockup between classic rows on the continuation: the parser lists lockups first
-      serveBy({ VLPLorder0001: page1, tokorder: cont([classic(o(6), "Six - Classic", "Chan", 200), lockup(o(7), "Seven - Lockup", "Chan", "4:00"), classic(o(5), "Five - Again", "Chan", 999)]) });
-      const mixed = await yt.youtube.read("https://www.youtube.com/playlist?list=PLorder0001", null);
-      assert.deepStrictEqual(mixed.playlist.tracks.map((t) => [t.id, t.title]), [["youtube:" + o(1), "One - Classic"], ["youtube:" + o(5), "Five - Lockup"], ["youtube:" + o(6), "Six - Classic"], ["youtube:" + o(7), "Seven - Lockup"]]);
-    } finally { yt.setFetch(null); }
-  });
-
-test("a parser error belongs to the read that caused it, whichever read runs at the same time", async () => {
-  yt.setClientFactory(null);
-  const A = "PLaaaaaaaaa1", B = "PLbbbbbbbbb1", B2 = "PLccccccccc1", C = "PLddddddddd1";
-  const lost = (id) => ({ playlistVideoRenderer: { videoId: id, title: 5 } });
-  const a = held(), b2 = held();
-  serveBy({
-    ["VL" + A]: playlistPage([classic("aaaaaaaaa01", "A - One", "Chan", 180), lost("aaaaaaaaa02"), more("toka")]),
-    toka: a.answer(appendPage([classic("aaaaaaaaa03", "A - Three", "Chan", 180)])),
-    ["VL" + B]: playlistPage([classic("bbbbbbbbb01", "B - One", "Chan", 180), classic("bbbbbbbbb02", "B - Two", "Chan", 180)]),
-    ["VL" + B2]: playlistPage([classic("ccccccccc01", "B2 - One", "Chan", 180), more("tokb2")]),
-    tokb2: b2.answer(appendPage([classic("ccccccccc02", "B2 - Two", "Chan", 180)])),
-    ["VL" + C]: playlistPage([classic("ddddddddd01", "C - One", "Chan", 180), lost("ddddddddd02")]),
-  });
-  try {
-    // A has lost a row and its continuation waits; B is added meanwhile
-    const readA = yt.youtube.read("https://www.youtube.com/playlist?list=" + A, null);
-    const doneA = code(readA);
-    await Promise.race([doneA, a.came]);
-    await core.libraryOp({ op: "add", url: "https://www.youtube.com/playlist?list=" + B });
-    const libB = core.STATE.libraries.find((l) => l.url.endsWith(B));
-    assert.deepStrictEqual(libB.playlist.tracks.map((t) => t.id), ["youtube:bbbbbbbbb01", "youtube:bbbbbbbbb02"]);
-    a.open();
-    assert.strictEqual(await doneA, "yt_unreadable", "A");
-    // the other way round: B' complete, waiting on its continuation, while a read with a lost row fails
-    const readB2 = yt.youtube.read("https://www.youtube.com/playlist?list=" + B2, null);
-    await b2.came;
-    assert.strictEqual(await code(yt.youtube.read("https://www.youtube.com/playlist?list=" + C, null)), "yt_unreadable", "C");
-    b2.open();
-    const rB2 = await readB2;
-    assert.deepStrictEqual(rB2.playlist.tracks.map((t) => t.id), ["youtube:ccccccccc01", "youtube:ccccccccc02"]);
+    await core.fetchPlaylist(safeLib());
+    reopen();
+    assert.deepStrictEqual(safeLib().playlist.tracks.map((t) => t.id), [1, 2].map((i) => "youtube:" + s(i)));
+    assert.strictEqual(core.STATE.assigned["youtube:" + s(2)], PINNED());
   } finally { yt.setFetch(null); }
 });
 
