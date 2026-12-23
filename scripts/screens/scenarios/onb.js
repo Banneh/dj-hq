@@ -437,7 +437,7 @@ module.exports = {
         async (win) => (await win.js(`const b = document.getElementById('al-td'); return !!b && b.textContent.includes(t('welcome.tidal.choose')) && b.classList.contains('btn-sm') && !b.classList.contains('btn-primary') && document.getElementById('al-td-picked').hidden`)) || "the TIDAL button is not there, or it has the accent, or a name is shown"),
       leave: closeAll },
     // the picker over the dialog: the collection first, then the account's own, then the saved; one is already in DJ HQ; one has a long name
-    { id: "ONB-10e", kind: "dialog", profile: "typical", layers: ["core", "min", "stress"], boot: "tidal", covers: ["tdPicker"],
+    { id: "ONB-10e", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "focus"], boot: "tidal", covers: ["tdPicker"],
       async enter(win) { await openPicker(win, () => ({ json: TD_LISTS })); },
       assert: both(shows(".overlay #td-list .opt"), async (win) => {
         const r = await win.js(`const rows = [...document.querySelectorAll('#td-list .opt')];

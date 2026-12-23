@@ -250,7 +250,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | onb | ONB-10b | dialog | typical | core, min | `uiAddLibrary` |
 | onb | ONB-10c | dialog | typical | core, min | `uiAddLibrary` |
 | onb | ONB-10d | dialog | typical | core, min, focus | `uiAddLibrary` |
-| onb | ONB-10e | dialog | typical | core, min, stress | `tdPicker` |
+| onb | ONB-10e | dialog | typical | core, min, stress, focus | `tdPicker` |
 | onb | ONB-10h | dialog | typical | core, min | `tdPicker` |
 | onb | ONB-10f | dialog | typical | core, min | `tdPicker` |
 | onb | ONB-10g | dialog | typical | core, min | `uiAddLibrary` |
