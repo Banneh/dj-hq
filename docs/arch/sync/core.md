@@ -23,7 +23,9 @@ What every change to sync must keep (the tests check them; break one and data is
   document `encodeAll` writes, not in the playlist document list, not in `buildExport` or its `replaces`
   list (`syncsLibrary` in `src/trackid.ts`); records keyed by its ids are not written either. Applying a peer's
   documents, or importing a configuration, keeps this computer's YouTube playlists and their records
-  (`keepLocalLibraries` in `src/config.ts`). SoundCloud ids in documents stay JSON numbers (`trackOut`,
+  (`keepLocalLibraries` in `src/config.ts`, with the records as the import moved them to the chosen folders). The cue template
+  chosen for such a playlist (`cue_template_libs` of the settings document) is left out of what is written and kept when
+  the others are applied (`localTemplates` in `src/syncdocs.ts`). SoundCloud ids in documents stay JSON numbers (`trackOut`,
   `trackIn`), so an older release reads them.
 - **Never share private links without the user's yes** (`scrubSecrets`, `includePrivateLinks`).
 - **Never settle a conflict without the user**, except the kinds `autoResolve` settles (snapshots, seen

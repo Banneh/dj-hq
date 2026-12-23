@@ -4257,6 +4257,55 @@ test("sources: a 4.0 computer's documents are applied and this computer's YouTub
   noYoutube(folder);
 });
 
+test("sources: the cue template chosen for a YouTube playlist is not shared and survives a peer's change of the others", () => {
+  const A = withYoutube(A0()), folder = new Map();
+  A.st.settings.cue_template_libs = { [L1]: "tpla", [L3]: "tplyt" };
+  const r = syncRound(A, folder);
+  assert.deepStrictEqual(r.conflicts, []);
+  assert.deepStrictEqual(folder.get(DOC.settings).settings.cue_template_libs, { [L1]: "tpla" });
+  noYoutube(folder);
+  assert.ok(!JSON.stringify(folder.get(DOC.settings)).includes(L3), "the playlist's uid is not in the settings document");
+  // a peer changes the shared ones: this computer takes that and keeps its own choice
+  const remote = clone(folder.get(DOC.settings));
+  remote.settings.cue_template_libs = { [L1]: "tplb" };
+  folder.set(DOC.settings, remote);
+  const again = syncRound(A, folder);
+  assert.deepStrictEqual(again.conflicts, []);
+  assert.deepStrictEqual(A.st.settings.cue_template_libs, { [L1]: "tplb", [L3]: "tplyt" });
+  // and a peer that drops all of them leaves it as well
+  const none = clone(folder.get(DOC.settings));
+  delete none.settings.cue_template_libs;
+  folder.set(DOC.settings, none);
+  syncRound(A, folder);
+  assert.deepStrictEqual(A.st.settings.cue_template_libs, { [L3]: "tplyt" });
+});
+
+test("sources: an import into another folder carries the pin of a YouTube track to the new place", async () => {
+  const config = require("../dist/config");
+  const { execFileSync } = require("child_process");
+  const ffmpeg = require("ffmpeg-static");
+  const wav = (dir, name) => execFileSync(ffmpeg, ["-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=440:d=2", "-y", path.join(dir, name)]);
+  core.shutdown();
+  core.init(tmpDir("yt-move"), false);
+  const from = tmpDir("yt-move-from"), to = tmpDir("yt-move-to");
+  fs.mkdirSync(path.join(to, "Sorted"));   // the new folder is laid out differently: the files are one level down
+  for (const d of [from, path.join(to, "Sorted")]) { wav(d, "Mira Vale - Glasshouse.wav"); wav(d, "Kora Lind - Paper Moon.wav"); }
+  core.STATE.collection = { roots: [{ id: "r1", uid: "aaaaaaaaaaaa0001", path: from, subfolders: true }] };
+  core.STATE.libraries = [PL_LIB("lib1"), { id: "lib2", dir: "", url: "https://www.youtube.com/playlist?list=PLmadeup", source: "youtube",
+    playlist: { title: "yt", url: "https://www.youtube.com/playlist?list=PLmadeup", tracks: [{ id: YT, title: "Glasshouse", user: "Mira Vale", pub_artist: null, dur: 2, url: "https://www.youtube.com/watch?v=aaaaaaaaaa1", art: "" }] } }];
+  core.STATE.active = "lib1";
+  core.STATE.assigned = { "42": path.join(from, "Kora Lind - Paper Moon.wav"), [YT]: path.join(from, "Mira Vale - Glasshouse.wav") };
+  core.STATE.by_hand = { [YT]: true };
+  core.ensureUids(core.STATE);
+  core.saveState();
+  const plan = config.plan(JSON.stringify(config.buildExport({})));
+  core.STATE.collection.roots[0].uid = "bbbbbbbbbbbb0002";   // this computer's folder is another one than the file's (as when the file comes from another computer)
+  await config.apply({ plan: plan.plan, roots: [to], confirm_replace: true });
+  assert.strictEqual(core.STATE.assigned["42"], path.join(to, "Sorted", "Kora Lind - Paper Moon.wav"), "the SoundCloud pin follows the folder");
+  assert.strictEqual(core.STATE.assigned[YT], path.join(to, "Sorted", "Mira Vale - Glasshouse.wav"), "so does the YouTube pin");
+  assert.strictEqual(core.STATE.by_hand[YT], true);
+});
+
 test("sources: a configuration export holds no YouTube playlist, and an import keeps this computer's", async () => {
   const config = require("../dist/config");
   core.shutdown();

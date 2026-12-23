@@ -111,8 +111,10 @@ else with `url_not_full`; `set_url` refuses a link of the other service (`link_o
 
 **YouTube** (`src/sources/youtube.ts`): public playlists by link, read without a key or an account through the
 npm package `youtubei.js` (pinned exactly; the package is ESM only, so it is loaded when first needed). The
-network is touched in one place (`setFetch`, `setClientFactory` replace it in tests); a read follows the
-continuations, keeps one row per video, counts a private, deleted or blocked video as unreadable and keeps the
+network is touched in one place (`setFetch`, `setClientFactory` replace it in tests); each request has a deadline that
+runs until its body is read (`setTimeoutMs` in tests; a stall is `yt_offline`). The page's items are normalised by
+`ytItem` whatever node the parser made of them (a classic `PlaylistVideo`, a `LockupView`, a `ReelItem`, a
+`ShortsLockupView`). A read follows the continuations, keeps one row per video, counts a private, deleted or blocked video as unreadable and keeps the
 row it had, and fails with `yt_offline`, `yt_not_found` or `yt_unreadable`. `recognise` takes only YouTube's
 own hosts over http(s), no credentials or port; mixes (`RD…`), Liked videos, Liked music and Watch later
 answer `yt_list_unsupported`. `ytTitle` (marks such as "(Official Video)") runs before `cleanTitle` in

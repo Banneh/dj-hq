@@ -70,7 +70,9 @@ export function ytChannel(name: string): { user: string; topic: boolean } {
 
 // ---------------- the network ----------------
 
-const TIMEOUT_MS = 30000;
+let timeoutMs = 30000;
+/** tests: how long one request of a read may take, headers and body together */
+export function setTimeoutMs(ms: number | null): void { timeoutMs = ms && ms > 0 ? ms : 30000; }
 let netFetch: (input: any, init?: any) => Promise<any> = (input, init) => (globalThis as any).fetch(input, init);
 /** tests: what the client's requests go through (the default is the global fetch) */
 export function setFetch(f: ((input: any, init?: any) => Promise<any>) | null): void {
@@ -109,18 +111,38 @@ const text = (v: any): string => v == null ? "" : typeof v === "string" ? v : ty
 
 const MAX_PAGES = 400;
 
+/** what one item of a playlist page comes to, whatever node the parser made of it (a PlaylistVideo, a LockupView,
+ *  a ReelItem, a ShortsLockupView) */
+interface YtItem { video: string; title: string; author: string; seconds: number; playable: boolean; }
+function ytItem(it: any): YtItem {
+  const parts = it?.metadata?.metadata?.metadata_rows?.[0]?.metadata_parts;
+  return {
+    video: String(it?.id ?? it?.content_id ?? it?.on_tap_endpoint?.payload?.videoId ?? ""),
+    title: text(it?.title) || text(it?.metadata?.title) || text(it?.overlay_metadata?.primary_text),
+    author: text(it?.author?.name) || text(Array.isArray(parts) ? parts[0]?.text : null),
+    seconds: Math.max(0, Math.floor(Number(it?.duration?.seconds) || 0)),
+    playable: it?.is_playable !== false,   // a node with no such field (a lockup) is shown, so it plays
+  };
+}
+
 async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead> {
   const rec = recognise(rawUrl);
   if (!rec) throw core.appError("url_not_full", "please give a full YouTube playlist link");
   const list = rec.key.slice("youtube:".length);
   // a request that failed (no connection, no answer in time) is told apart from an answer that can't be read
   let netError: unknown = null;
+  // one deadline per request that runs until the body is read too (the client reads it after the headers came);
+  // the requests are one after the other, so the next one (or the end of the read) ends the last one's
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const endDeadline = () => { if (timer) clearTimeout(timer); timer = null; };
   const fetch = async (input: any, init?: any) => {
+    endDeadline();
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
-    try { return await netFetch(input, { ...(init || {}), signal: init?.signal || ctl.signal }); }
-    catch (e) { netError = e; throw e; }
-    finally { clearTimeout(timer); }
+    timer = setTimeout(() => { netError = netError || new Error("no answer in time"); ctl.abort(); }, timeoutMs);
+    const caller: AbortSignal | undefined = init?.signal;
+    if (caller) { if (caller.aborted) ctl.abort(); else caller.addEventListener("abort", () => ctl.abort(), { once: true }); }
+    try { return await netFetch(input, { ...(init || {}), signal: ctl.signal }); }
+    catch (e) { netError = netError || e; throw e; }
   };
   const offline = () => core.appError("yt_offline", String((netError as any)?.message || netError), { error: String((netError as any)?.cause?.code || (netError as any)?.message || netError) });
   const items: any[] = [];
@@ -135,11 +157,13 @@ async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead
       page = await page.getContinuation();
     }
   } catch (e: any) {
+    endDeadline();
     if (e?.code && /^yt_/.test(String(e.code))) throw e;
     if (netError) throw offline();
     if (/does not exist|not exist|not found|unavailable|private|no longer|couldn.t find/i.test(String(e?.message || e))) throw core.appError("yt_not_found", "YouTube doesn't show this playlist to everyone");
     throw core.appError("yt_unreadable", "YouTube answered in a way DJ HQ can't read: " + String(e?.message || e));
   }
+  endDeadline();
   if (!title && !items.length) throw core.appError("yt_not_found", "YouTube doesn't show this playlist to everyone");
 
   const prevRows = new Map<string, PlTrack>();
@@ -148,22 +172,22 @@ async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead
   const tracks: PlTrack[] = [], seen = new Set<string>(), ids: string[] = [];
   let unreadable = 0;
   for (const it of items) {
-    const video = String(it?.id || "");
+    const { video, title: name, author, seconds, playable } = ytItem(it);
     if (!VIDEO.test(video)) { unreadable++; continue; }   // a node that isn't a video (a "show more" card)
     const id = "youtube:" + video;
     if (seen.has(id)) continue;   // one row per video: its first place
     seen.add(id);
     ids.push(id);
     const old = prevRows.get(id);
-    if (it.is_playable === false) {   // private, deleted or blocked: counted, and the row it had stays
+    if (!playable) {   // private, deleted or blocked: counted, and the row it had stays
       unreadable++;
       if (old) tracks.push(old);
       continue;
     }
-    const ch = ytChannel(text(it.author?.name));
-    const dur = Math.max(0, Math.floor(Number(it.duration?.seconds) || 0));
+    const ch = ytChannel(author);
+    const dur = seconds;
     tracks.push({
-      id, title: text(it.title), user: ch.user, pub_artist: ch.topic ? ch.user : null, dur, url: watchUrl(video),
+      id, title: name, user: ch.user, pub_artist: ch.topic ? ch.user : null, dur, url: watchUrl(video),
       art: `https://i.ytimg.com/vi/${video}/mqdefault.jpg`, added: !prev ? 0 : old ? old.added || 0 : now,
     });
   }

@@ -489,19 +489,20 @@ export function plan(text: string): any {
 
 /** The playlists of another source than SoundCloud stay on this computer and are never in a configuration file, so an
  *  import keeps them and the records of their tracks (pins, marks, edits, arrival times): `next` is the state the
- *  import builds, `S` the one it replaces. */
-function keepLocalLibraries(S: AppState, next: any): void {
-  const local = S.libraries.filter((l) => !syncsLibrary(l) && !next.libraries.some((n: Library) => n.id === l.id));
+ *  import builds, `S` the one it replaces; `from` holds the records as they are after the import moved this
+ *  computer's paths to the chosen folders (default: `S` itself), so a pin follows its file to the new folder. */
+function keepLocalLibraries(S: AppState, next: any, from: any = S): void {
+  const local = (from.libraries as Library[]).filter((l) => !syncsLibrary(l) && !next.libraries.some((n: Library) => n.id === l.id));
   for (const lib of local) {
     next.libraries.push(lib);
     const ids = new Set((lib.playlist?.tracks || []).flatMap((t) => [t.id, ...(t.was || []).map((w) => w.id)]));
     for (const m of ["assigned", "by_hand", "rejected", "match_ok", "overrides", "na", "edits", "dl_dead", "bandcamp"]) {
-      const from = (S as any)[m] as Record<string, unknown> | undefined;
-      if (!from) continue;
+      const src = from[m] as Record<string, unknown> | undefined;
+      if (!src) continue;
       const to = next[m] || (next[m] = {});
-      for (const id of ids) if (id in from && !(id in to)) to[id] = from[id];
+      for (const id of ids) if (id in src && !(id in to)) to[id] = src[id];
     }
-    for (const [k, v] of Object.entries(S.acquired || {})) if (k.startsWith(lib.id + ":")) next.acquired[k] = v;
+    for (const [k, v] of Object.entries(from.acquired || {})) if (k.startsWith(lib.id + ":")) next.acquired[k] = v;
   }
 }
 
@@ -887,6 +888,9 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   const next: any = structuredClone(S);
   core.remapPaths(next, moves);
   const prevColl = next.collection;
+  // this computer's own playlists (another source's) are kept as moved, before the file's replace the maps below
+  const moved = { libraries: next.libraries, acquired: next.acquired, assigned: next.assigned, by_hand: next.by_hand, rejected: next.rejected,
+                  match_ok: next.match_ok, overrides: next.overrides, na: next.na, edits: { ...next.edits }, dl_dead: next.dl_dead, bandcamp: next.bandcamp };
   next.collection = { roots: [] };
   next.dur_cache = {};
   if (p.libs.length > 0) {
@@ -1012,7 +1016,7 @@ async function applyV2(p: Plan, data: any): Promise<any> {
   }
   next.settings = { ...S.settings, ...st };
   if (core.DEVICES[p.doc.device]) next.device = p.doc.device;
-  if (p.libs.length > 0) keepLocalLibraries(S, next);
+  if (p.libs.length > 0) keepLocalLibraries(S, next, moved);
   const state: AppState = core.withDefaults(next);
 
   if (!core.canSave()) throw fail("store_blocked", "DJ HQ can't save right now, so nothing was imported");

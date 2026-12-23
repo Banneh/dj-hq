@@ -6670,7 +6670,8 @@ export async function libraryOp(data: any): Promise<any> {
     // a link of another source (a public YouTube playlist) is its own; anything else is SoundCloud's
     const other = recogniseOther(String(data.url || ""));
     if (!other && isYoutubeLink(String(data.url || ""))) throw appError("url_not_full", "that is not a link to a YouTube playlist");
-    if (!other && !scOn() && !/soundcloud\.com/i.test(String(data.url || ""))) throw appError("url_not_full", "please give a full SoundCloud or YouTube playlist link");
+    // anything that is neither a YouTube playlist nor a SoundCloud link (a YouTube Studio address, another site) adds nothing
+    if (!other && !/^(https?:\/\/)?([a-z0-9-]+\.)?soundcloud\.com\//i.test(String(data.url || "").trim())) throw appError("url_not_full", "please give a full SoundCloud or YouTube playlist link");
     if (!other) assertScOn();   // before anything is added: a new playlist is read right away
     const url = other ? other.url : await expandScUrl(data.url);
     if (!url.startsWith("http")) throw appError("url_not_full", "please give a full SoundCloud playlist or likes URL");

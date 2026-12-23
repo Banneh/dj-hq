@@ -370,6 +370,14 @@ export function normalizeKeys(data: Record<string, unknown>, writerPlatform: str
 
 // ---------------- what is shared ----------------
 
+/** the uids of the playlists that never leave this computer (another source's) */
+const localTemplateUids = (st: AppState): Set<string> => new Set((st.libraries || []).filter((l) => l.uid && !syncsLibrary(l)).map((l) => l.uid!));
+/** the cue-template choices (uid -> template id) of those playlists */
+const localTemplates = (st: AppState, m: Record<string, unknown>): Record<string, unknown> => {
+  const mine = localTemplateUids(st);
+  return Object.fromEntries(Object.entries(m).filter(([uid]) => mine.has(uid)));
+};
+
 export const SHARED_SETTINGS = ["auto_move", "refresh_min", "like_on_add", "sc_open", "sc_enabled", "aiff_auto", "convert_rules", "originals",
   "bandcamp", "bandcamp_days", "key_format", "key_names", "wave_style", "cue_view", "cue_colors", "grid_round", "bar_marks", "bar_phrase",
   "cue_templates", "cue_template", "cue_template_libs"] as const;
@@ -582,6 +590,11 @@ export function encodeAll(st: AppState, prefs: Record<string, unknown>, ctx: Cod
   // shared/settings
   const s: any = st.settings || {}, settings: Record<string, unknown> = {};
   for (const k of SHARED_SETTINGS) if (s[k] !== undefined) settings[k] = clone(s[k]);
+  // a playlist of another source stays on this computer, so does the cue template chosen for it
+  if (isObj(settings.cue_template_libs)) {
+    const mine = localTemplateUids(st), kept = Object.fromEntries(Object.entries(settings.cue_template_libs as Record<string, unknown>).filter(([uid]) => !mine.has(uid)));
+    if (Object.keys(kept).length) settings.cue_template_libs = kept; else delete settings.cue_template_libs;
+  }
   const sp: Record<string, unknown> = {};
   for (const k of SHARED_PREFS) if (prefs[k] !== undefined) sp[k] = clone(prefs[k]);
   const keys: Record<string, unknown> = {};
@@ -1123,7 +1136,9 @@ export function applyDoc(doc: string, st: AppState, prefs: Record<string, unknow
       if (kind === "settings") {
         if (p[0] === "device") { if (c.has) st.device = c.value as string; ok(c); }
         else if (p[0] === "settings" && p.length === 2 && (SHARED_SETTINGS as readonly string[]).includes(p[1])) {
+          const mine = p[1] === "cue_template_libs" && isObj(settingsObj()[p[1]]) ? localTemplates(st, settingsObj()[p[1]]) : {};   // this computer's own stay
           if (c.has) settingsObj()[p[1]] = clone(c.value); else delete settingsObj()[p[1]];
+          if (Object.keys(mine).length) settingsObj()[p[1]] = { ...(isObj(settingsObj()[p[1]]) ? settingsObj()[p[1]] : {}), ...mine };
           ok(c);
         } else if (p[0] === "prefs" && p.length === 2 && (SHARED_PREFS as readonly string[]).includes(p[1])) {
           if (!res.prefs) res.prefs = {};

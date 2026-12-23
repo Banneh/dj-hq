@@ -13,6 +13,7 @@ const os = require("os");
 const path = require("path");
 
 let netCalls = 0;
+const realFetch = globalThis.fetch;   // only for a server on this computer (127.0.0.1), see the timeout check
 globalThis.fetch = async () => { netCalls++; throw new Error("the network must not be touched"); };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-sources-"));
@@ -153,6 +154,68 @@ test("the errors say what went wrong: offline, not shown, unreadable, and an emp
   assert.strictEqual(await code(yt.youtube.read("https://soundcloud.com/a/sets/b", null)), "url_not_full");
 });
 
+/** a playlist page in the shape YouTube answers with, made of the nodes the pinned parser knows: a classic video row,
+ *  video lockups (the newer node, with `contentId` and no `videoId`), a lockup of a playlist and a short */
+const lockup = (id, title, channel, duration, type = "VIDEO") => ({ lockupViewModel: { contentId: id, contentType: "LOCKUP_CONTENT_TYPE_" + type,
+  contentImage: { thumbnailViewModel: { image: { sources: [{ url: "https://i.ytimg.com/x.jpg", width: 10, height: 10 }] },
+    overlays: duration ? [{ thumbnailBottomOverlayViewModel: { badges: [{ thumbnailBadgeViewModel: { text: duration } }] } }] : [] } },
+  metadata: { lockupMetadataViewModel: { title: { content: title }, metadata: { contentMetadataViewModel: { metadataRows: [
+    { metadataParts: [{ text: { content: channel } }] }, { metadataParts: [{ text: { content: "1M views" } }] }] } } } } } });
+const classic = (id, title, channel, seconds) => ({ playlistVideoRenderer: { videoId: id, title: { runs: [{ text: title }], accessibility: { accessibilityData: { label: title } } },
+  shortBylineText: { runs: [{ text: channel }] }, lengthSeconds: String(seconds), lengthText: { simpleText: "3:00" }, isPlayable: true, index: { simpleText: "1" } } });
+const playlistPage = (contents) => ({
+  contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [
+    { playlistVideoListRenderer: { playlistId: "PLreal", contents } }] } }] } } } }] } },
+  metadata: { playlistMetadataRenderer: { title: "Made-up parser list" } } });
+
+test("the pinned parser's own nodes are read: classic rows and video lockups; a lockup of a playlist is no track", async () => {
+  const body = playlistPage([
+    classic("dddddddddd1", "Classic - Row", "Classic Channel", 190),
+    lockup("dddddddddd2", "Mira Vale - Glasshouse", "Mira Vale Music", "3:35"),
+    lockup("dddddddddd3", "Paper Moon", "Kora Lind - Topic", "1:02:03"),
+    lockup("PLnotavideo1234567890123456789012", "Another playlist", "Somebody", "", "PLAYLIST"),
+  ]);
+  yt.setClientFactory(null);   // the real client
+  yt.setFetch(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+  try {
+    const r = await yt.youtube.read("https://www.youtube.com/playlist?list=PLreal", null);
+    // (the parser lists its node kinds one after the other, so the rows are compared by id)
+    assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.id, t.title, t.user, t.dur]).sort((x, y) => x[0] < y[0] ? -1 : 1), [
+      ["youtube:dddddddddd1", "Classic - Row", "Classic Channel", 190],
+      ["youtube:dddddddddd2", "Mira Vale - Glasshouse", "Mira Vale Music", 215],
+      ["youtube:dddddddddd3", "Paper Moon", "Kora Lind", 3723]]);
+    assert.strictEqual(r.playlist.tracks.find((t) => t.id === "youtube:dddddddddd3").pub_artist, "Kora Lind");
+    assert.strictEqual(r.playlist.tracks.length, 3);
+  } finally { yt.setFetch(null); }
+});
+
+test("a refresh keeps the rows and the file a video lockup stands for", async () => {
+  const body = playlistPage([lockup("dddddddddd2", "Mira Vale - Glasshouse", "Mira Vale Music", "3:35")]);
+  yt.setClientFactory(null);
+  yt.setFetch(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+  try {
+    const first = await yt.youtube.read("https://www.youtube.com/playlist?list=PLreal", null);
+    const prev = { ...first.playlist, tracks: first.playlist.tracks.map((t) => ({ ...t, added: 77 })) };
+    const again = await yt.youtube.read("https://www.youtube.com/playlist?list=PLreal", prev);
+    assert.deepStrictEqual([again.playlist.tracks.map((t) => [t.id, t.added]), again.unreadable], [[["youtube:dddddddddd2", 77]], 0]);
+  } finally { yt.setFetch(null); }
+});
+
+test("a connection that stalls after the headers ends at the deadline as offline", async () => {
+  const http = require("http");
+  const server = http.createServer((req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.write('{"contents":'); /* and never ends */ });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const port = server.address().port;
+  yt.setClientFactory(null);
+  yt.setFetch((input, init) => realFetch(`http://127.0.0.1:${port}/`, init));   // only this computer is reached
+  yt.setTimeoutMs(150);
+  const t0 = Date.now();
+  try {
+    assert.strictEqual(await code(yt.youtube.read("https://www.youtube.com/playlist?list=PLstall", null)), "yt_offline");
+    assert.ok(Date.now() - t0 < 3000, "ended in " + (Date.now() - t0) + " ms");
+  } finally { yt.setTimeoutMs(null); yt.setFetch(null); server.closeAllConnections?.(); server.close(); }
+});
+
 // ---------------- titles ----------------
 
 test("a YouTube title loses the marks of the upload, a SoundCloud one is not touched", () => {
@@ -201,6 +264,9 @@ test("a YouTube playlist is added, kept apart from SoundCloud's and refreshed li
   assert.strictEqual(core.STATE.libraries.length, 1);
   assert.strictEqual(await code(core.libraryOp({ op: "set_url", url: "https://soundcloud.com/a/sets/b" })), "link_other_source");
   assert.strictEqual(await code(core.libraryOp({ op: "add", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" })), "url_not_full");
+  for (const u of ["https://studio.youtube.com/playlist/PLmadeup/videos", "https://www.youtube.com.evil.test/playlist?list=PLx", "https://example.com/house"])
+    assert.strictEqual(await code(core.libraryOp({ op: "add", url: u })), "url_not_full", u);
+  assert.strictEqual(core.STATE.libraries.length, 1, "none of those added a playlist");
   assert.strictEqual(await code(core.libraryOp({ op: "add", url: "https://www.youtube.com/playlist?list=WL" })), "yt_list_unsupported");
   const fetched = await core.refresh();
   assert.ok(fetched, "refresh answers");
