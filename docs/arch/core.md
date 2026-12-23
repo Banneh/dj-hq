@@ -126,7 +126,8 @@ side bar states a total in its count fields, never a title (`statedTotal`: "62 v
 were listed (duplicates count, as YouTube counts them). Anything else fails with `yt_unreadable` and leaves the stored
 playlist and the files pinned to its rows as they were. An empty playlist is one that states zero videos, has no alert
 of any kind and a list that is empty or holds only messages saying there are no videos (`emptyPlaylist`); any other
-page without rows (an unknown entry, a notice to sign in or that videos are hidden, a lone continuation) fails. Rows keep the playlist's
+page without rows (an unknown entry, a notice to sign in or that videos are hidden, a lone continuation) fails. Even an answer
+that says it is empty fails when the stored playlist has tracks: they stay until the playlist lists a video again or is removed here. Rows keep the playlist's
 order, one row per video (its first place); the length is the badge's text ("3:47", "1:02:03"), 0 without one; a
 private or deleted video (no title, "No views") counts as unreadable and keeps the row it had; a lockup of a playlist
 or a channel counts as unreadable. A missing playlist (an error alert, no contents) is `yt_not_found`, a failed

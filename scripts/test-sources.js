@@ -552,6 +552,12 @@ const unproven = {
   "a stated zero beside only a continuation (older layout)": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([moreOld("tok-s")], { total: 0, old: true }), "tok-s": next(safeRows()) } },
   "a middle page with only a continuation and no total": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([lockup(s(1), "One - Row", "Chan", "3:00"), more("tok-s")]),
     "tok-s": next([more("tok-s3")]), "tok-s3": next([lockup(s(3), "Three - Row", "Chan", "3:30")]) } },
+  "a stated zero, an empty list and a notice about hidden videos in the section's header": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
+    const body = zeroWith([]);
+    body.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents[0].itemSectionRenderer.header =
+      { itemSectionHeaderRenderer: { title: { simpleText: "3 unavailable videos are hidden" } } };
+    return body; })() } },
+  "a page that says in every way it is empty, over a playlist with rows": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([], { total: 0 }) } },
   "a lockup without its content type": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
     const two = lockup(s(2), "Two - Row", "Chan", "3:20");
     delete two.lockupViewModel.contentType;

@@ -352,6 +352,9 @@ async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead
     throw core.appError("yt_unreadable", "YouTube answered in a way DJ HQ can't read: " + String(e?.message || e));
   }
   if (!title && !entries.length && !empty) throw notFound();
+  // "no videos" over a playlist that has rows here is never believed: YouTube can word or place a notice about videos it
+  // holds back in ways no check knows, and an empty list would take the files assigned to the rows with it
+  if (empty && prev?.tracks?.length) throw unreadablePage(1, "an empty list for a playlist that has tracks here");
 
   const prevRows = new Map<string, PlTrack>();
   for (const p of prev?.tracks || []) prevRows.set(p.id, p);
