@@ -13,6 +13,7 @@ const PREFIXED: Record<string, RegExp> = {
   youtube: /^[A-Za-z0-9_-]{11}$/,
   /** TIDAL calls its ids opaque: any run of these characters, never read as a number */
   tidal: /^[A-Za-z0-9_-]{1,64}$/,
+  apple: /^\d{1,20}$/,
 };
 const DIGITS = /^\d{1,16}$/;
 

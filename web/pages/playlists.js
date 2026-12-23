@@ -78,6 +78,7 @@ function plmCard(l) {
           </div>
           <div class="plm-link">${esc(link.text || t('playlists.noLink'))}</div>
           ${ext ? `<div class="plm-link">${esc(t('playlists.localOnly'))}</div>` : ''}
+          ${cutText(l) ? `<div class="plm-same">${icon('alert')}<span>${esc(t('playlists.cut', { text: cutText(l) }))}</span></div>` : ''}
           ${same}
         </div>
         <div class="plm-acts">

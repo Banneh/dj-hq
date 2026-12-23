@@ -3,7 +3,7 @@
 import type { Playlist } from "../core";
 import type { TrackId } from "../trackid";
 
-export type SourceId = "soundcloud" | "youtube" | "tidal";
+export type SourceId = "soundcloud" | "youtube" | "tidal" | "apple";
 
 /** what one read of a playlist link gives: the snapshot, how many tracks the service would not hand out, and
  *  the ids the link lists (handed out or not) */

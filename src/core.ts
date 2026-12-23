@@ -114,7 +114,11 @@ export interface PlTrack {
 /** An old upload of a row's recording: its id (its file choices stay under it), when DJ HQ found it gone, the names
  *  its files are matched with, and `free`: the DJ sent the new row back to automatic, so it leaves the old pin alone */
 export interface Former { id: TrackId; at: number; names: string[]; free?: boolean; }
-export interface Playlist { title: string; url: string; tracks: PlTrack[]; }
+export interface Playlist {
+  title: string; url: string; tracks: PlTrack[];
+  /** the service shows only this many tracks of a playlist and doesn't say whether it has more (Apple Music's page) */
+  cut?: number;
+}
 
 /** One watched folder of the collection. `id` ("r1", "r2", …) stays with the root for its
  *  lifetime and keys the backups of files under it, so paths can change without losing them.
@@ -2709,8 +2713,8 @@ const bracketOnly = (s: string) => /^[\[(][^\])]*[\])]$/.test(s);
  *  the artist is the left side of the dash. `known` holds names (compact) that
  *  other tracks of the same library confirmed as artists; see knownArtists. */
 function artistTitle(t: PlTrack, known?: Set<string>): Named {
-  // TIDAL names the artists and the title itself: no dash is split, nothing is cleaned up ("Kick It - Reprise" is one title)
-  if (sourceOfId(t.id) === "tidal") return { artist: (t.pub_artist || t.user || "").trim(), title: t.title, conf: "high", why: "pub" };
+  // TIDAL and Apple Music name the artists and the title themselves: no dash is split, nothing is cleaned up ("Kick It - Reprise" is one title)
+  if (["tidal", "apple"].includes(sourceOfId(t.id)!)) return { artist: (t.pub_artist || t.user || "").trim(), title: t.title, conf: "high", why: "pub" };
   const { s, dangling, sp } = prepName(sourceOfId(t.id) === "youtube" ? ytTitle(t.title) : t.title);
   const fallback = (t.pub_artist || t.user || "").trim();
   if (!sp) return { artist: fallback, title: s, conf: t.pub_artist ? "high" : "medium", why: t.pub_artist ? "pub" : "uploader" };
@@ -5062,7 +5066,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
   const coll = collection();
   const base: any = {
     // dest: where a plain move for this playlist lands right now (moveDest: a stored folder that is gone is skipped)
-    libraries: STATE.libraries.map((l) => ({ id: l.id, uid: l.uid, name: libName(l), url: l.url, source: l.source || "soundcloud", target: l.target || null, dest: moveDest(l) })),
+    libraries: STATE.libraries.map((l) => ({ id: l.id, uid: l.uid, name: libName(l), url: l.url, source: l.source || "soundcloud", ...(l.playlist?.cut ? { cut: l.playlist.cut } : {}), target: l.target || null, dest: moveDest(l) })),
     active: lib ? lib.id : null,
     source: lib ? lib.source || "soundcloud" : null,
     collection: { roots: coll.roots.map((r) => ({ id: r.id, uid: r.uid || null, path: r.path, subfolders: !!r.subfolders })),
@@ -6702,12 +6706,12 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
     return lib;
   };
   if (op === "add") {
-    // a link of another source (a public YouTube playlist, a TIDAL one) is its own; anything else is SoundCloud's
+    // a link of another source (a public YouTube or Apple Music playlist, a TIDAL one) is its own; anything else is SoundCloud's
     const other = recogniseOther(String(data.url || ""));
     // a link on another source's host that is no playlist of it (a YouTube Studio address, a TIDAL album page) adds nothing
     if (!other && otherLinkSource(String(data.url || ""))) throw appError("url_not_full", "that is not a link to a playlist of that service");
     // anything that is none of the sources' links (another site) adds nothing
-    if (!other && !SC_LINK.test(String(data.url || "").trim())) throw appError("url_not_full", "please give a full SoundCloud, YouTube or TIDAL playlist link");
+    if (!other && !SC_LINK.test(String(data.url || "").trim())) throw appError("url_not_full", "please give a full SoundCloud, YouTube, TIDAL or Apple Music playlist link");
     // before anything is added (no folder, no library): a new playlist is read right away
     if (other) other.source.ready?.(); else assertScOn();
     const url = other ? other.url : await expandScUrl(data.url);

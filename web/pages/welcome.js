@@ -14,11 +14,14 @@ const wlYoutubeList = u => wlLooksLikeYoutube(u) && /[?&]list=[A-Za-z0-9_-]/.tes
 const wlLooksLikeTidal = u => /^(https?:\/\/)?((www|listen)\.)?tidal\.com\//i.test(String(u || '').trim());
 /** a playlist of TIDAL, or the tracks of a collection (what the picker hands over) */
 const wlTidalList = u => wlLooksLikeTidal(u) && /^(https?:\/\/)?((www|listen)\.)?tidal\.com(\/browse)?\/(playlist\/[A-Za-z0-9_-]|my-collection\/tracks)/i.test(String(u).trim());
-/** the link of a service other than SoundCloud: YouTube (a playlist) or TIDAL */
-const wlOtherList = u => wlYoutubeList(u) || wlLooksLikeTidal(u);
+/** the hosts of src/sources/apple.ts (an album or a private playlist answers ap_list_unsupported) */
+const wlLooksLikeApple = u => /^(https?:\/\/)?((geo|embed)\.)?music\.apple\.com\//i.test(String(u || '').trim());
+const wlAppleList = u => wlLooksLikeApple(u) && /\/playlist\/([^/?#]+\/)?pl\.[A-Za-z0-9-]/i.test(String(u));
+/** the link of a service other than SoundCloud: YouTube (a playlist), TIDAL or Apple Music */
+const wlOtherList = u => wlYoutubeList(u) || wlLooksLikeTidal(u) || wlLooksLikeApple(u);
 const wlErrHtml = msg => `${icon('alert')}<span>${esc(msg)}</span>`;
 
-/** `other`: the Add a playlist dialog, where a playlist of YouTube or TIDAL can be linked too (the wizard takes SoundCloud only) */
+/** `other`: the Add a playlist dialog, where a playlist of YouTube, TIDAL or Apple Music can be linked too (the wizard takes SoundCloud only) */
 function wlFieldsHtml(p, { other = false } = {}) {
   const canPick = !!(DATA && DATA.can_pick);
   return `
@@ -65,14 +68,14 @@ function wlClear(root, p, which) {
   const hint = input.closest('.field').querySelector('.hint'); if (hint) hint.hidden = false;
 }
 /** returns {dir, url} or null after showing the first problem inline; `other`: the Add a library dialog, which also
- *  takes a public YouTube playlist link or a TIDAL one (only those, with SoundCloud off). A TIDAL link without a login
+ *  takes a public YouTube or Apple Music playlist link or a TIDAL one (only those, with SoundCloud off). A TIDAL link without a login
  *  says so under the field: nothing could be read from it yet. */
 function wlValidate(root, p, { other = false } = {}) {
   const dir = root.querySelector(`#${p}-dir`).value.trim(), url = root.querySelector(`#${p}-url`).value.trim();
   if (!dir) { wlError(root, p, 'dir', t('welcome.field.errDir')); return null; }
   if (other) {
     if (!url) { wlError(root, p, 'url', t('welcome.field.errUrlAny')); return null; }
-    if (scOff() ? !wlOtherList(url) : !(wlLooksLikeSoundCloud(url) || wlLooksLikeYoutube(url) || wlLooksLikeTidal(url))) {
+    if (scOff() ? !wlOtherList(url) : !(wlLooksLikeSoundCloud(url) || wlLooksLikeYoutube(url) || wlLooksLikeTidal(url) || wlLooksLikeApple(url))) {
       wlError(root, p, 'url', t(scOff() ? 'welcome.field.errNoSc' : 'welcome.field.errNotLink')); return null;
     }
     const login = typeof tdNeedsLogin === 'function' ? tdNeedsLogin(url) : '';

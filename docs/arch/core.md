@@ -85,11 +85,11 @@ the folder has and no new key is made for a pin that did not resolve. `replaceSt
 `next.sets` given (the remapped copy) instead of the old state's. Records of this computer only that are not moved
 (`conversions`, `backups_of`, `loose_aiff_from`, `Library.aiff_from`) stay as they were.
 
-**Track ids and sources.** `Library.source` (`"soundcloud"` | `"youtube"` | `"tidal"`) says where a playlist comes from;
+**Track ids and sources.** `Library.source` (`"soundcloud"` | `"youtube"` | `"tidal"` | `"apple"`) says where a playlist comes from;
 absent means SoundCloud. In memory every playlist track id is a **string** (`TrackId`, `src/trackid.ts`): a
 SoundCloud id is its digits (`"12345"`), another source's is `"<source>:<id>"` (a YouTube video is
 `"youtube:<11 characters>"`, a TIDAL track `"tidal:<id>"` with an id of `[A-Za-z0-9_-]` up to 64 characters,
-kept as the text TIDAL gives), so two services never meet in one key. On disk a SoundCloud id stays a JSON
+kept as the text TIDAL gives, an Apple Music song `"apple:<digits>"`), so two services never meet in one key. On disk a SoundCloud id stays a JSON
 number, as in every earlier release (`tracks.data`, snapshots, history records, configuration files, sync
 documents), so the previous release opens a data folder this one saved: `idOut` writes, `idIn` reads
 (`stateOut` / `stateIn` for the whole state, `trackOut` / `trackIn`, `foundOut` / `foundIn` for pieces;
@@ -147,6 +147,18 @@ one (`refresh_min`), is never offered Discover or Likes (`scCanWrite` answers `c
 tracks open on YouTube in the browser (`window.open`), never in the SoundCloud player. Tests:
 `scripts/test-sources.js` (the real client on raw answers in YouTube's shape, invented data); `scripts/probe-youtube.js`
 is a hand-run check against the real service (it prints the stated total, the rows and the rows without a length).
+
+**Apple Music** (`src/sources/apple.ts`): public playlists by link, read from the playlist's page on
+`music.apple.com` without a key or an account: one request, and the JSON the page carries (`serialized-server-data`: the
+header's title and `trackCount`, the `trackLockup` rows). The key is `apple:<pl.…>` whatever the country in the link; the link
+kept is `https://music.apple.com/<country>/playlist/<id>`. Albums, artists, songs and the private library answer
+`ap_list_unsupported`. A page counts as whole only when it is that playlist's and lists as many rows as it counts; anything else is
+`ap_unreadable`, 404 `ap_not_found`, a lost connection, 429 or 5xx `ap_offline`, and the stored playlist stays; an empty list over a
+playlist with tracks is not believed. **The page lists at most 300 tracks and never says that there are more** (its own count
+says 300 too), so a read of 300 sets `Playlist.cut`, `libraries[].cut` in the view, and the page says so (`cutText` in
+`web/app.js`). Music videos count as unreadable. The read is split (`list`, `merge`) as TIDAL's, so it waits outside the file
+queue. `artistTitle` takes the artists and title Apple Music names. **Local to this computer**, read only, the same poller.
+Tests: `scripts/test-apple.js` (made-up pages; the global `fetch` must never be called).
 
 **TIDAL** (`src/sources/tidal.ts`, the login in `src/tidalauth.ts`, `src/tidallogin.ts`): playlists by link, and the tracks of the connected account's
 collection (`https://tidal.com/my-collection/tracks#<user>`), read through TIDAL's official API (JSON:API, base

@@ -77,6 +77,9 @@ jobs:
       # YouTube playlists by link: the links it takes, continuations and repeats, titles, the radio edit (stand-in client, offline)
       - run: npm run test:sources
 
+      # Apple Music playlists by link: the links it takes, the page it reads, the cut at 300 tracks (made-up pages, offline)
+      - run: npm run test:apple
+
       # TIDAL: the login (PKCE, state, refresh) and the playlist reading, against stand-ins (offline)
       - run: npm run test:tidal
 

@@ -44,7 +44,7 @@ const st = (id, kind, layers, covers, enter, assert, extra = {}) => ({
 // ---- Playlists ----
 /** three playlists in the view and what GET /api/libraries says about them: the active one, a private share link
  *  and a second library of that same playlist; under stress with long names and links. `one` leaves the active one */
-async function plmEnter(win, { one = false, open = false, yt = false, td = false } = {}) {
+async function plmEnter(win, { one = false, open = false, yt = false, td = false, am = false } = {}) {
   const long = /^stress/.test(win.layer);
   const { active, dest } = await win.js(`return { active: DATA.active, dest: (DATA.libraries.find((l) => l.id === DATA.active) || {}).dest || '' }`);
   const tail = long ? " and a very long name that goes on past the width of the card, with every edit and dub" : "";
@@ -52,7 +52,8 @@ async function plmEnter(win, { one = false, open = false, yt = false, td = false
   const libs = [
     { id: active, name: "Peak time" + tail, url: "https://soundcloud.com/sample-user/sets/peak-time", target: "", dest },
     { id: "plm-private", name: "Warm up" + tail, url: share, target: "", dest },
-    td ? { id: "plm-td", name: "Warm up from TIDAL" + tail, url: "https://tidal.com/browse/playlist/0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", source: "tidal", target: "", dest }
+    am ? { id: "plm-am", name: "Warm up from Apple Music" + tail, url: "https://music.apple.com/us/playlist/pl.u-sample", source: "apple", cut: 300, target: "", dest }
+    : td ? { id: "plm-td", name: "Warm up from TIDAL" + tail, url: "https://tidal.com/browse/playlist/0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", source: "tidal", target: "", dest }
     : yt ? { id: "plm-yt", name: "Warm up from YouTube" + tail, url: "https://www.youtube.com/playlist?list=PLsample", source: "youtube", target: "", dest }
        : { id: "plm-copy", name: "Warm up copy" + tail, url: share, target: "", dest },
   ].slice(0, one ? 1 : 3);
@@ -60,7 +61,7 @@ async function plmEnter(win, { one = false, open = false, yt = false, td = false
   const info = [
     { id: active, tracks: 128, have: 96, missing: 32, snap_at: "2026-01-05T18:20:00.000Z", same: [] },
     { id: "plm-private", tracks: 42, have: 30, missing: 12, snap_at: "2026-01-02T09:00:00.000Z", same: same("plm-copy") },
-    yt || td ? { id: td ? "plm-td" : "plm-yt", tracks: 64, have: 40, missing: 24, snap_at: "2026-01-04T12:00:00.000Z", same: [] }
+    yt || td || am ? { id: am ? "plm-am" : td ? "plm-td" : "plm-yt", tracks: am ? 300 : 64, have: 40, missing: 24, snap_at: "2026-01-04T12:00:00.000Z", same: [] }
        : { id: "plm-copy", tracks: null, have: null, missing: null, snap_at: null, same: same("plm-private") },
   ].slice(0, libs.length);
   win.route("GET /api/libraries", () => ({ json: { libraries: info } }));
@@ -280,6 +281,9 @@ module.exports = {
     plm("PLM-01d", [...DLG_EMPTY, "stress"], { yt: true, open: false }, both(onPage("playlists"), key("#page-body .plm-card .plm-link", "playlists.localOnly"), shows("#page-body .plm-card .tag", "YouTube"))),
     // a TIDAL playlist: the same, with its own tag
     plm("PLM-01e", [...DLG_EMPTY, "stress"], { td: true, open: false }, both(onPage("playlists"), key("#page-body .plm-card .plm-link", "playlists.localOnly"), shows("#page-body .plm-card .tag", "TIDAL"))),
+    // an Apple Music playlist cut at 300 tracks: its tag and the line that says so
+    plm("PLM-01f", [...DLG_EMPTY, "stress"], { am: true, open: false }, both(onPage("playlists"), key("#page-body .plm-card .plm-link", "playlists.localOnly"), shows("#page-body .plm-card .tag", "Apple Music"),
+      async (win) => (await win.js(`return document.querySelector('#page-body .plm-card[data-id="plm-am"] .plm-same').textContent.trim() === t('playlists.cut', { text: tn('app.status.cut', 300, { service: 'Apple Music' }) })`)) || "the card does not say that the playlist is cut")),
     plm("PLM-01c", DLG_EMPTY, { one: true }, both(onPage("playlists"), shows("#page-body .plm-acts .plm-rm:disabled"))),
     // ---- New ----
     page("NEW-01a", "new", { layers: [...LIST, "plain-titlebar"], leave: reset }),

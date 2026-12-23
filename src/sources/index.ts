@@ -2,11 +2,12 @@
 import { soundcloud } from "./soundcloud";
 import { youtube } from "./youtube";
 import { tidal } from "./tidal";
+import { apple } from "./apple";
 import type { PlaylistSource, SourceId } from "./types";
 
 export type { PlaylistSource, SourceId, PlaylistRead, Recognised, Listed } from "./types";
 
-export const SOURCES: Record<SourceId, PlaylistSource> = { soundcloud, youtube, tidal };
+export const SOURCES: Record<SourceId, PlaylistSource> = { soundcloud, youtube, tidal, apple };
 
 /** the source of a library (absent: SoundCloud); undefined for a source this version does not know (a newer DJ HQ's) */
 export const sourceOf = (lib: { source?: string } | null | undefined): PlaylistSource | undefined => {

@@ -493,8 +493,9 @@ function stPlaylistControls(lib, isLikes) {
   const target = lib.target || '';
   // where a download moved for this playlist really lands, and which setting says so (ibDest)
   const d = ibDestOf(lib);
-  const ext = extSource(lib);   // a YouTube or TIDAL playlist opens on its service in the browser, never through SoundCloud
+  const ext = extSource(lib);   // a playlist of another service opens there in the browser, never through SoundCloud
   return `${plLinkHtml(lib.url)}
+     ${cutText(lib) ? `<div class="plm-same st-wide">${icon('alert')}<span>${esc(t('playlists.cut', { text: cutText(lib) }))}</span></div>` : ''}
      ${ext ? (DATA.playlist_url ? `<button class="btn btn-sm" onclick="window.open(${idArg(extLink(DATA.playlist_url))}, '_blank', 'noopener')">${icon('external')}${esc(t(ext.open))}</button>
      <button class="btn btn-sm" onclick="copyText(${idArg(DATA.playlist_url)}, t('common.linkCopied'))">${icon('copy')}${esc(t(ext.copy))}</button>` : '')
      : DATA.playlist_url ? `<button class="btn btn-sm" onclick="scOpen(DATA.playlist_url)">${icon(scInApp() ? 'cloud' : 'external')}${esc(t(isLikes ? 'common.openLikesSc' : 'common.openPlaylistSc'))}</button>` : ''}
@@ -618,7 +619,7 @@ function stChangeLink(id = DATA.active) {
         const v = input.value.trim();
         if (ext) {
           if (!v) return wlError(form, 'cl', 'url', t('welcome.field.errUrlAny'));
-          if (!(ext.id === 'tidal' ? wlTidalList(v) : wlYoutubeList(v))) return wlError(form, 'cl', 'url', t(ext.errNot));
+          if (!{ tidal: wlTidalList, youtube: wlYoutubeList, apple: wlAppleList }[ext.id](v)) return wlError(form, 'cl', 'url', t(ext.errNot));
           const login = ext.id === 'tidal' && typeof tdNeedsLogin === 'function' ? tdNeedsLogin(v) : '';
           if (login) return wlError(form, 'cl', 'url', login);
           return done(v);

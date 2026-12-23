@@ -10,6 +10,7 @@ I18N.add('en', 'playlists', {
   likes: 'Likes',
   private: 'Private link',
   noLink: 'No SoundCloud link',
+  cut: '{text}. If the playlist is longer, the rest is not in DJ HQ. Split it into shorter playlists to have all of it.',
   localOnly: 'Only on this computer, not synced',
   sameLink: 'Points to the same SoundCloud playlist as “{name}”.',
   sameTracks: 'Has exactly the same tracks as “{name}”.',

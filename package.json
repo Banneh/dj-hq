@@ -41,6 +41,7 @@
     "test:rbl-drag": "node scripts/test-rbl-drag.js",
     "test:sync": "npm run build && node scripts/test-sync.js",
     "test:sources": "npm run build && node scripts/test-sources.js",
+    "test:apple": "npm run build && node scripts/test-apple.js",
     "test:tidal": "npm run build && node scripts/test-tidal.js",
     "test:tidal-login": "npm run build && electron scripts/test-tidal-login.js",
     "test:sync-e2e": "npm run build && node scripts/test-sync-e2e.js",

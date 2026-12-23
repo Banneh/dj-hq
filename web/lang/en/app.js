@@ -40,7 +40,7 @@ I18N.add('en', 'app', {
     removed: 'Playlist removed',
     rescanned: 'Folders rescanned',
     add: 'Add playlist',
-    addHint: 'Link another SoundCloud, YouTube or TIDAL playlist to the collection',
+    addHint: 'Link another SoundCloud, YouTube, TIDAL or Apple Music playlist to the collection',
     options: 'More',
   },
 
@@ -86,6 +86,7 @@ I18N.add('en', 'app', {
   // the refresh toasts
   status: {
     unreadable: { one: '{n} track could not be read', other: '{n} tracks could not be read' },
+    cut: { one: '{service} shows only the first track', other: '{service} shows only the first {n} tracks' },
     diff: '{added} new, {removed} removed',
     refreshed: 'Playlist and folder refreshed',
     refreshedDiff: 'Playlist and folder refreshed · {diff}',

@@ -44,7 +44,7 @@ const scopeAll = () => !!DATA && (DATA.scope ? DATA.scope === 'all' : !DATA.acti
 const scOn = () => !!APP.sc && !(DATA && DATA.settings && DATA.settings.sc_enabled === false);
 /** the user turned SoundCloud off: playlists keep their last snapshot */
 const scOff = () => !!(DATA && DATA.settings && DATA.settings.sc_enabled === false);
-/** where the open playlist comes from: 'soundcloud', or another source's (a YouTube or TIDAL playlist stays readable with SoundCloud off) */
+/** where the open playlist comes from: 'soundcloud', or another source's (a YouTube, TIDAL or Apple Music playlist stays readable with SoundCloud off) */
 const libSource = () => (DATA && DATA.source) || 'soundcloud';
 /** nothing to fetch for the open playlist: SoundCloud is off and the playlist is SoundCloud's */
 const fetchOff = () => scOff() && libSource() === 'soundcloud';
@@ -60,13 +60,14 @@ const pageOffered = id => !(scopeAll() && PLAYLIST_PAGES.includes(id)) && !(scOf
 /* ---------- tiny helpers ---------- */
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-/** a track id as an argument of an inline handler: its text, quoted (ids are text: "12345", "youtube:<id>" or "tidal:<id>") */
+/** a track id as an argument of an inline handler: its text, quoted (ids are text: "12345", "youtube:<id>", "tidal:<id>" or "apple:<id>") */
 const idArg = id => esc(JSON.stringify(String(id)));
 /** the playlist sources outside SoundCloud (src/sources/): their playlists open on the service in the browser, never
  *  in the SoundCloud player. `sfx` ends the text keys that differ per service (settings.link.titleYt, welcome.noData.textTd) */
 const EXT_SOURCES = {
   youtube: { id: 'youtube', tag: 'YouTube', sfx: 'Yt', open: 'common.openOnYouTube', copy: 'common.copyYtLink', hint: 'welcome.noData.hintPublicYt', errNot: 'welcome.field.errNotYt' },
   tidal: { id: 'tidal', tag: 'TIDAL', sfx: 'Td', open: 'common.openOnTidal', copy: 'common.copyTidalLink', hint: 'welcome.noData.hintTd', errNot: 'welcome.field.errNotTd' },
+  apple: { id: 'apple', tag: 'Apple Music', sfx: 'Am', open: 'common.openOnApple', copy: 'common.copyAppleLink', hint: 'welcome.noData.hintPublicAm', errNot: 'welcome.field.errNotAm' },
 };
 /** the EXT_SOURCES entry of a track (its id), a track id ("tidal:<id>"), a library (its `source`) or a source id; null for SoundCloud's */
 function extSource(x) {
@@ -956,7 +957,12 @@ function freshDone(id, view) {
 /** " · 3 tracks could not be read" after a fetch that SoundCloud didn't fully answer (view.fetch_report), for toasts */
 function unreadableNote(r) {
   const n = r && r.unreadable || 0;
-  return n ? ' · ' + tn('app.status.unreadable', n) : '';
+  return (n ? ' · ' + tn('app.status.unreadable', n) : '') + (r && cutText() ? ' · ' + cutText() : '');
+}
+/** "Apple Music shows only the first 300 tracks" for a playlist its service cuts there (`cut`; the open one by default), else "" */
+function cutText(lib = (DATA && DATA.libraries || []).find(l => l.id === DATA.active)) {
+  const src = lib && lib.cut ? extSource(lib) : null;
+  return src ? tn('app.status.cut', lib.cut, { service: src.tag }) : '';
 }
 /** the first element of `sel` that is on screen (one control per width: the others are display: none) */
 const shownOf = sel => [...document.querySelectorAll(sel)].find(el => el.getClientRects().length > 0) || null;
@@ -1821,7 +1827,7 @@ function renderSidebar() {
   $('.lib-progress').hidden = all;   // nothing to be a share of
   $('#lib-bar').style.width = pct + '%';
   $('#lib-pct').textContent = DATA.ready ? pct + '%' : '';
-  $('#btn-addlib').hidden = false;   // a YouTube or TIDAL playlist can be added with SoundCloud turned off too
+  $('#btn-addlib').hidden = false;   // a playlist of another service can be added with SoundCloud turned off too
   // without a playlist to fetch the header's refresh button rescans the folders
   const refresh = $('#btn-refresh'), hint = all || fetchOff() ? 'app.libMenu.rescan' : 'app.head.refreshHint';
   refresh.setAttribute('data-i18n-title', hint); refresh.title = t(hint);
@@ -2261,12 +2267,12 @@ async function boot() {
   await bootLoad();
 }
 /** a refresh is due: the active playlist was not checked for the interval of Settings (or never, this session) */
-/** a playlist is due when its last good check is older than the interval; a TIDAL one whose last try failed waits the interval
+/** a playlist is due when its last good check is older than the interval; a TIDAL or Apple Music one whose last try failed waits the interval
  *  from that try too (a failed try never records a check, so it would be tried again every minute) */
 const refreshDue = () => {
   if (!DATA || !DATA.active) return false;
   const f = freshOf(DATA.active), now = Date.now();
-  if (f.err && libSource() === 'tidal' && now - f.tried < refreshMs()) return false;
+  if (f.err && ['tidal', 'apple'].includes(libSource()) && now - f.tried < refreshMs()) return false;
   return now - f.ok >= refreshMs();
 };
 /** the rest of the start, once the data is there */

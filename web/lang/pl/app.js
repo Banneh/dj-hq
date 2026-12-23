@@ -40,7 +40,7 @@ I18N.add('pl', 'app', {
     removed: 'Usunięto playlistę',
     rescanned: 'Ponownie przeskanowano foldery',
     add: 'Dodaj playlistę',
-    addHint: 'Połącz kolejną playlistę z SoundCloud, YouTube albo TIDAL z kolekcją',
+    addHint: 'Połącz kolejną playlistę z SoundCloud, YouTube, TIDAL albo Apple Music z kolekcją',
     options: 'Więcej',
   },
 
@@ -90,6 +90,7 @@ I18N.add('pl', 'app', {
       few: 'nie udało się odczytać {n} utworów',
       many: 'nie udało się odczytać {n} utworów',
     },
+    cut: { one: '{service} pokazuje tylko pierwszy utwór', few: '{service} pokazuje tylko pierwsze {n} utwory', many: '{service} pokazuje tylko pierwsze {n} utworów' },
     diff: 'nowe: {added}, usunięte: {removed}',
     refreshed: 'Odświeżono playlistę i folder',
     refreshedDiff: 'Odświeżono playlistę i folder · {diff}',

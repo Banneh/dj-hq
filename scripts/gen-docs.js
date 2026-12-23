@@ -46,6 +46,7 @@ const NOTES = {
   "test:rbl-drag": "the rekordbox page's drag and drop, buttons, tree menu and strings, on synthetic events",
   "test:shortcuts": "stored shortcut format (`Mod`), matching, recording, editor warnings, per injected OS",
   "test:sources": "YouTube playlists by link on a stand-in client (links, continuations, titles, the radio edit); nothing leaves the computer",
+  "test:apple": "public Apple Music playlists by link on made-up pages (links, rows, what is refused, the cut at 300 tracks); nothing leaves the computer",
   "test:tidal": "the TIDAL login (PKCE, state, refresh, what ends a login) and the TIDAL playlist source on stand-ins and invented fixtures; nothing leaves the computer",
   "test:tidal-login": "the TIDAL login window and its file in a hidden, muted Electron: the redirect is caught before it loads, other local addresses are blocked, the session is emptied, the file holds no token as text (by hand, not in CI)",
   "test:sync": "sync core: merge, sync-folder I/O on an in-memory fs, codec, resolver, cloud folders per OS",

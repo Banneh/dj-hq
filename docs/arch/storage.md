@@ -24,7 +24,7 @@ What is synced between computers: [sync/core.md](sync/core.md).
 | `addons/` (packaged) / `addons-dev/<id>/` (unpackaged, `DJHQ_DATA_DIR`) | access.ts, main.ts | access key card: key, device key, stored build; the extension's own `settings.json` + `shared.json` |
 
 **In memory:** `core.STATE` (`AppState` in `src/core.ts`; every field documented inline in the interface):
-`libraries[]` (one SoundCloud, YouTube or TIDAL playlist each, with `playlist` snapshot; may be empty; a YouTube one has `source: "youtube"`, a TIDAL one `source: "tidal"`, and both stay on this computer), `active` (a playlist's id,
+`libraries[]` (one SoundCloud, YouTube, TIDAL or Apple Music playlist each, with `playlist` snapshot; may be empty; a YouTube one has `source: "youtube"`, a TIDAL one `source: "tidal"`, an Apple Music one `source: "apple"`, and all three stay on this computer), `active` (a playlist's id,
 or `"_all"`: the whole collection), `settings.sc_enabled` (false: SoundCloud turned off; absent: on; shared and
 in configuration files), `collection.roots[]`, per-track
 maps keyed by track id (`assigned`, `by_hand`, `rejected`, `match_ok`, `overrides`, `na`, `dl_dead`,
