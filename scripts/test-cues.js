@@ -521,7 +521,7 @@ if (runs()) {
   /** a library with a playlist of the tracks `ids` (the shape test-rekordbox.js uses) */
   const lib = (id, ids) => ({ id, uid: id.padEnd(16, "0"), dir: "", url: "https://soundcloud.com/dj/sets/" + id, snap_at: 1,
     playlist: { title: "List " + id, url: "https://soundcloud.com/dj/sets/" + id,
-      tracks: ids.map((n) => ({ id: n, title: "T" + n, user: "U", pub_artist: null, dur: 1, url: "https://soundcloud.com/u/t" + n, art: "" })) } });
+      tracks: ids.map((n) => ({ id: String(n), title: "T" + n, user: "U", pub_artist: null, dur: 1, url: "https://soundcloud.com/u/t" + n, art: "" })) } });
   const mine = (id, ...rules) => ({ id, name: "Template " + id, rules });
   const ONLY_CHORUS = (id) => mine(id, rule("a", { at: "intro_loop" }, { hot: 5, loop: 4, memory: false }));
   const ids = (got) => got.suggestions.map((x) => x.id);
