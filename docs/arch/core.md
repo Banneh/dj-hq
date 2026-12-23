@@ -156,7 +156,9 @@ kept is `https://music.apple.com/<country>/playlist/<id>`. Albums, artists, song
 `ap_unreadable`, 404 `ap_not_found`, a lost connection, 429 or 5xx `ap_offline`, and the stored playlist stays; an empty list over a
 playlist with tracks is not believed. **The page lists at most 300 tracks and never says that there are more** (its own count
 says 300 too), so a read of 300 sets `Playlist.cut`, `libraries[].cut` in the view, and the page says so (`cutText` in
-`web/app.js`). Music videos count as unreadable. The read is split (`list`, `merge`) as TIDAL's, so it waits outside the file
+`web/app.js`). A stored row such a page doesn't list may only have moved past its end, so it stays, after the listed ones, with
+the file chosen for it; only a read that isn't cut takes rows away (a new link to another playlist carries none over). A known song
+listed without a name keeps the row it had. Music videos count as unreadable. The read is split (`list`, `merge`) as TIDAL's, so it waits outside the file
 queue. `artistTitle` takes the artists and title Apple Music names. **Local to this computer**, read only, the same poller.
 Tests: `scripts/test-apple.js` (made-up pages; the global `fetch` must never be called).
 

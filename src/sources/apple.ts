@@ -4,7 +4,8 @@
  *
  *  The page carries its data as JSON (`serialized-server-data`). One request gives the whole read. The page lists at
  *  most PAGE_MAX tracks and never says that there are more: its own count stops there too. So a read of that many is
- *  marked `cut` on the playlist, and the pages of DJ HQ say so.
+ *  marked `cut` on the playlist, and the pages of DJ HQ say so. What such a page doesn't list may only have moved past
+ *  its end, so those rows stay here (with the files chosen for them); only a read that isn't cut takes rows away.
  *
  *  A page that can't be proven whole changes nothing: it has to be the playlist asked for, and list as many tracks as
  *  it counts. The network is touched in one place, `netFetch`, which tests replace (`setFetch`). */
@@ -85,10 +86,12 @@ async function page(url: string): Promise<string> {
 // ---------------- the page ----------------
 
 type Row = Omit<PlTrack, "added">;
+/** an entry of the page: its track id ("" for one that is no song, such as a music video) and its row (null: no song, or
+ *  one without a name) */
+interface Entry { id: string; row: Row | null; }
 interface AppleListed extends Listed {
   readonly title: string;
-  /** null: an entry that is no song (a music video) or has no name */
-  readonly rows: readonly (Row | null)[];
+  readonly rows: readonly Entry[];
 }
 
 /** the cover at 400 px; "" for anything but a picture on Apple's picture hosts */
@@ -97,19 +100,20 @@ function coverOf(artwork: any): string {
   return /^https:\/\/[a-z0-9-]+\.mzstatic\.com\/[A-Za-z0-9._~%/-]+$/.test(url) ? url : "";
 }
 
-function rowOf(it: any, store: string): Row | null {
-  const of = it?.contentDescriptor, id = String(of?.identifiers?.storeAdamID ?? "");
-  const title = text(it?.title), credit = text(it?.artistName);
-  if (of?.kind !== "song" || !SONG.test(id) || !title || !credit) return null;
+function entryOf(it: any, store: string): Entry {
+  const of = it?.contentDescriptor, song = String(of?.identifiers?.storeAdamID ?? "");
+  if (of?.kind !== "song" || !SONG.test(song)) return { id: "", row: null };
+  const id = "apple:" + song, title = text(it.title), credit = text(it.artistName);
+  if (!title || !credit) return { id, row: null };
   // the credit reads "A, B & C": the artists' own links name each, so a "&" inside one name splits nothing
   const names = (Array.isArray(it.subtitleLinks) ? it.subtitleLinks : []).map((l: any) => text(l?.title)).filter(Boolean);
   const all = names.length > 1 && names.every((n: string) => credit.includes(n)) ? names : [credit];
-  return { id: "apple:" + id, title, user: all[0], pub_artist: all.join(", "), dur: Math.round((Number(it.duration) || 0) / 1000),
-    url: songUrl(store, id), art: coverOf(it.artwork) };
+  return { id, row: { id, title, user: all[0], pub_artist: all.join(", "), dur: Math.round((Number(it.duration) || 0) / 1000),
+    url: songUrl(store, song), art: coverOf(it.artwork) } };
 }
 
 /** what a playlist's page lists; throws unless it is that playlist's page and lists every track it counts */
-export function parsePage(html: string, want: { store: string; id: string }): { title: string; rows: (Row | null)[] } {
+export function parsePage(html: string, want: { store: string; id: string }): { title: string; rows: Entry[] } {
   const m = /<script\b[^>]*\bid="?serialized-server-data"?[^>]*>([\s\S]*?)<\/script>/i.exec(html);
   if (!m) throw unreadable("no data on the page");
   let doc: any;
@@ -123,7 +127,7 @@ export function parsePage(html: string, want: { store: string; id: string }): { 
   if (head.contentDescriptor?.identifiers?.storeAdamID !== want.id) throw unreadable("another playlist's page");
   const items = of("trackLockup");
   if (!Number.isInteger(count) || items.length !== count) throw unreadable(`${items.length} of ${count} tracks`);
-  return { title, rows: items.map((x: any) => rowOf(x, want.store)) };
+  return { title, rows: items.map((x: any) => entryOf(x, want.store)) };
 }
 
 async function list(url: string): Promise<AppleListed> {
@@ -137,17 +141,22 @@ function merge(l: Listed, prev: Playlist | null): PlaylistRead {
   const { title, rows, url } = l as AppleListed;
   // an empty list over a playlist that has rows here is not believed: it would take the files assigned to them with it
   if (!rows.length && prev?.tracks.length) throw unreadable("an empty list for a playlist that has tracks here");
-  if (rows.length && !rows.some(Boolean)) throw unreadable("no track could be read");
+  if (rows.length && !rows.some((x) => x.row)) throw unreadable("no track could be read");
   const before = new Map((prev?.tracks || []).map((p) => [p.id, p]));
   const tracks: PlTrack[] = [], ids: string[] = [], seen = new Set<string>(), now = Date.now();
   let unread = 0;
-  for (const row of rows) {
-    if (!row) { unread++; continue; }
-    if (seen.has(row.id)) continue;   // a song listed twice is one row, at its first place
-    seen.add(row.id); ids.push(row.id);
-    tracks.push({ ...row, added: !prev ? 0 : before.get(row.id)?.added || (before.has(row.id) ? 0 : now) });
+  for (const { id, row } of rows) {
+    if (id && seen.has(id)) continue;   // a song listed twice is one row, at its first place
+    const old = before.get(id);
+    if (!row) unread++;
+    if (!row && !old) continue;
+    seen.add(id); ids.push(id);
+    tracks.push(row ? { ...row, added: !prev ? 0 : old ? old.added || 0 : now } : old!);   // listed without a name: the row it had stays
   }
-  return { playlist: { title, url, tracks, ...(rows.length >= PAGE_MAX ? { cut: PAGE_MAX } : {}) }, unreadable: unread, ids };
+  const cut = rows.length >= PAGE_MAX;
+  // a new link may name another playlist: then nothing of the old one is carried over
+  if (cut && prev && recognise(prev.url)?.key === recognise(url)!.key) for (const p of prev.tracks) if (!seen.has(p.id)) tracks.push(p);
+  return { playlist: { title, url, tracks, ...(cut ? { cut: PAGE_MAX } : {}) }, unreadable: unread, ids };
 }
 
 export const apple: PlaylistSource = { id: "apple", recognise, isLink: (u) => apUrl(u) !== null, linkOk, list, merge,

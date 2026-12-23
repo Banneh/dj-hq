@@ -142,7 +142,69 @@ test("the mark of a cut playlist is in the view and survives a restart", async (
   const ahead = core.refreshAhead();
   assert.strictEqual((await core.refresh({ ...ahead, listed: await ahead.list() })).libraries[0].cut, 300);
   core.saveState(); core.shutdown(); core.init(tmp, false);
-  assert.deepStrictEqual([lib().playlist.cut, lib().playlist.tracks.length, sources.sourceOf(lib()).id], [300, 300, "apple"]);
+  assert.deepStrictEqual([lib().playlist.cut, lib().playlist.tracks.length, sources.sourceOf(lib()).id], [300, 303, "apple"], "the three rows from before it grew stay too");
+});
+
+// ---------------- what a read must not lose: files chosen by hand ----------------
+
+const refresh = async (rows) => { serve(html(rows)); const a = core.refreshAhead(); await core.refresh({ ...a, listed: await a.list() }); };
+const reopen = () => { core.saveState(); core.shutdown(); core.init(tmp, false); };
+const many = (from, n) => Array.from({ length: n }, (_, i) => song(from + i, "Number " + (from + i), "Mira Vale"));
+const ids = () => lib().playlist.tracks.map((t) => t.id);
+const pinned = (id) => [core.STATE.assigned[id], core.STATE.by_hand[id]];
+async function pin(id) {
+  const file = path.join(tmp, "music", id.replace(":", "-") + ".wav");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, Buffer.alloc(64));
+  if (!core.STATE.collection.roots.length) await core.collectionOp({ op: "add_root", dir: path.dirname(file) });
+  core.STATE.assigned[id] = file;
+  core.STATE.by_hand = { ...(core.STATE.by_hand || {}), [id]: true };
+  await core.buildView();
+  assert.deepStrictEqual(pinned(id), [file, true], "the pin is stored");
+  return file;
+}
+
+test("songs added on top of a playlist at the limit push none out here: their rows and chosen files stay", async () => {
+  await refresh(many(5000, 1));   // a whole read: nothing of the tests before is left
+  await refresh(many(5000, 300));
+  const file = await pin("apple:5299");
+  await refresh([...many(7000, 5), ...many(5000, 295)]);
+  reopen();
+  await core.buildView();
+  assert.deepStrictEqual(pinned("apple:5299"), [file, true]);
+  assert.deepStrictEqual([ids().length, ids()[0], ids()[299], ids().slice(300)], [305, "apple:7000", "apple:5294", [5295, 5296, 5297, 5298, 5299].map((n) => "apple:" + n)]);
+  // the same page again adds nothing twice
+  await refresh([...many(7000, 5), ...many(5000, 295)]);
+  assert.strictEqual(ids().length, 305);
+});
+
+test("a known song that lost its name on the page keeps its row, its place and its chosen file", async () => {
+  await refresh(many(5000, 20));
+  const file = await pin("apple:5003"), was = lib().playlist.tracks[3];
+  const rows = many(5000, 20);
+  rows[3].title = "";
+  await refresh(rows);
+  reopen();
+  await core.buildView();
+  assert.deepStrictEqual([ids().length, lib().playlist.tracks[3], pinned("apple:5003")], [20, was, [file, true]]);
+});
+
+test("a link to another long playlist carries none of the old rows over", async () => {
+  await refresh(many(5000, 1));
+  await refresh(many(5000, 300));
+  serve(html(many(9000, 300), { id: "pl.u-Other001" }));
+  const other = "https://music.apple.com/pl/playlist/pl.u-Other001";
+  assert.strictEqual((await core.libraryOp({ op: "set_url", url: other })).confirm.same, 0, "asked first");
+  await core.libraryOp({ op: "set_url", url: other, confirm: true });
+  assert.deepStrictEqual([ids().length, ids()[0]], [300, "apple:9000"]);
+  serve(html(many(5000, 300)));
+  await core.libraryOp({ op: "set_url", url: URL_, confirm: true });
+});
+
+test("a whole read below the limit is the playlist: what it doesn't list goes", async () => {
+  await refresh(many(5000, 300));
+  await refresh(many(5010, 200));
+  assert.deepStrictEqual([ids().length, ids()[0], lib().playlist.cut], [200, "apple:5010", undefined]);
 });
 
 (async () => {
