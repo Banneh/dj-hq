@@ -1020,6 +1020,137 @@ test("the picker's lists: the collection first, own playlists, then saved ones, 
   } finally { unwire(); }
 });
 
+// ---------------- names and the refresh ----------------
+
+/** a playlist of the two tracks the names are checked with */
+function namesModel(id) {
+  const m = synth(id, 2);
+  const inc = m.pages[0].doc.included;
+  inc[0].attributes = { title: "Blue Hour", version: "Extended Mix", duration: "PT2S" };
+  inc[1].attributes = { name: "Kora Lind" };
+  inc[2].attributes = { title: "Kick It - Reprise", duration: "PT2S" };
+  inc[3].attributes = { name: "Milo Park" };
+  return m;
+}
+
+test("TIDAL names are taken as they are: 'Kick It - Reprise' is one title, a version joins the title and finds its file", async () => {
+  const id = "nm1", m = namesModel(id);
+  wire({ [id]: m });
+  try {
+    await addTo(id);
+    const v = await core.buildView();
+    const [blue, kick] = v.tracks;
+    assert.deepStrictEqual([blue.artist, blue.title, blue.file], ["Kora Lind", "Blue Hour (Extended Mix)", F("Kora Lind - Blue Hour (Extended Mix)")]);
+    assert.deepStrictEqual([kick.artist, kick.title, kick.file], ["Milo Park", "Kick It - Reprise", F("Milo Park - Kick It - Reprise")]);
+    assert.ok([blue, kick].every((t) => t.name_conf === "high"));
+  } finally { unwire(); }
+});
+
+test("a playlist of a source with a slow read is read ahead of the queue, the others are not", async () => {
+  const id = "ah1", m = synth(id, 3);
+  wire({ [id]: m });
+  try {
+    await addTo(id);
+    const ahead = core.refreshAhead();
+    assert.deepStrictEqual([ahead.id, ahead.url, typeof ahead.list], [libOf(id).id, link(id), "function"]);
+    const listed = await ahead.list();
+    assert.strictEqual(listed.source, "tidal");
+    assert.strictEqual(listed.url, link(id));
+    // no open playlist, a SoundCloud playlist or a YouTube one: refreshed as before
+    const was = core.STATE.active;
+    core.STATE.libraries.push({ id: "scx", uid: "5555555555555555", dir: "", url: "https://soundcloud.com/a/sets/b", playlist: null });
+    core.STATE.libraries.push({ id: "ytx", uid: "6666666666666666", dir: "", url: "https://www.youtube.com/playlist?list=PLx", source: "youtube", playlist: null });
+    for (const x of ["scx", "ytx"]) { core.STATE.active = x; assert.strictEqual(core.refreshAhead(), null, x); }
+    core.STATE.libraries = core.STATE.libraries.filter((l) => l.id !== "scx" && l.id !== "ytx");
+    core.STATE.active = was;
+  } finally { unwire(); }
+});
+
+test("a refresh merges into the playlist as it is when the read is done: a manual file chosen meanwhile stays, the rows are the read's", async () => {
+  const id = "rf1", m = synth(id, 4);
+  wire({ [id]: m });
+  try {
+    await addTo(id);
+    const ahead = core.refreshAhead();
+    const listed = await ahead.list();
+    // while the read was on: the user picked a file for a track
+    const t = libOf(id).playlist.tracks[1];
+    core.STATE.assigned[t.id] = F("Manual Pick"); core.STATE.by_hand[t.id] = true;
+    core.saveState();
+    // and TIDAL had one more track by then
+    m.pages[0].doc.data.push({ id: "extra", type: "tracks", meta: { itemId: "it-extra" } });
+    m.pages[0].doc.included.push({ id: "extra", type: "tracks", attributes: { title: "Extra", duration: "PT1M" }, relationships: { artists: { data: [{ id: "arx", type: "artists" }] } } }, { id: "arx", type: "artists", attributes: { name: "Xa" } });
+    m.record.data.attributes.numberOfItems = 5;
+    const v = await core.refresh({ id: ahead.id, url: ahead.url, listed });
+    assert.strictEqual(libOf(id).playlist.tracks.length, 4, "the rows of the read that was done");
+    assert.strictEqual(core.STATE.assigned[t.id], F("Manual Pick"));
+    assert.deepStrictEqual(v.fetch_report, { unreadable: 0, gone: 0 });
+    // the next read has the new track
+    await core.refresh();
+    assert.strictEqual(libOf(id).playlist.tracks.length, 5);
+    assert.strictEqual(core.STATE.assigned[t.id], F("Manual Pick"));
+  } finally { unwire(); }
+});
+
+test("a refresh whose playlist was removed, relinked, replaced or is no longer the open one writes no stale rows", async () => {
+  const a = "rm1", b = "rm2", c = "rm3";
+  const ma = synth(a, 3), mb = synth(b, 5), mc = synth(c, 2);
+  wire({ [a]: ma, [b]: mb, [c]: mc });
+  try {
+    await addTo(a); await addTo(b);
+    const ahead = () => { core.STATE.active = libOf(a).id; return core.refreshAhead(); };
+    const grow = (m) => { m.pages[0].doc.data.push({ id: "extra", type: "tracks", meta: { itemId: "it-extra" } }); m.pages[0].doc.included.push({ id: "extra", type: "tracks", attributes: { title: "Extra", duration: "PT1M" }, relationships: { artists: { data: [{ id: "arx", type: "artists" }] } } }, { id: "arx", type: "artists", attributes: { name: "Xa" } }); m.record.data.attributes.numberOfItems++; };
+    grow(ma);
+    // 1. another playlist chosen: the playlist read is still refreshed, the open one stays open
+    let h = ahead(), listed = await h.list();
+    core.STATE.active = libOf(b).id;
+    await core.refresh({ id: h.id, url: h.url, listed });
+    assert.strictEqual(libOf(a).playlist.tracks.length, 4);
+    assert.strictEqual(core.STATE.active, libOf(b).id);
+    // 2. the link changed to another playlist
+    ma.pages[0].doc.data.pop(); ma.pages[0].doc.included.splice(-2); ma.record.data.attributes.numberOfItems--;
+    h = ahead(); listed = await h.list();
+    await core.libraryOp({ op: "set_url", id: libOf(a).id, url: link(c), confirm: true });
+    const afterRelink = JSON.stringify(libOf(c).playlist);
+    assert.strictEqual(libOf(c).playlist.tracks.length, 2);
+    await core.refresh({ id: h.id, url: h.url, listed });
+    assert.strictEqual(JSON.stringify(libOf(c).playlist), afterRelink, "the old link's rows are not written into the new one");
+    // 3. a configuration imported: the id is another library's now
+    h = (core.STATE.active = libOf(c).id, core.refreshAhead()); listed = await h.list();
+    const lib = libOf(c); const was = JSON.stringify(lib.playlist);
+    lib.url = link(b); lib.playlist = { ...lib.playlist, tracks: lib.playlist.tracks.slice(0, 1) };
+    const mid = JSON.stringify(lib.playlist);
+    await core.refresh({ id: h.id, url: h.url, listed });
+    assert.strictEqual(JSON.stringify(lib.playlist), mid, "another link: nothing written");
+    void was;
+    // 4. removed
+    core.STATE.active = libOf(b).id;
+    h = core.refreshAhead(); listed = await h.list();
+    const n = core.STATE.libraries.length;
+    await core.libraryOp({ op: "remove", id: h.id });
+    assert.strictEqual(core.STATE.libraries.length, n - 1);
+    const v = await core.refresh({ id: h.id, url: h.url, listed });
+    assert.ok(v && !v.fetch_report, "answers with the view");
+    assert.strictEqual(core.STATE.libraries.length, n - 1, "nothing came back");
+    assert.ok(!core.STATE.libraries.some((l) => l.id === h.id));
+  } finally { unwire(); }
+});
+
+test("a read of another login is not merged: the refresh throws and the playlist stays", async () => {
+  const id = "rl1", m = synth(id, 3);
+  const { auth } = wire({ [id]: m });
+  try {
+    await addTo(id);
+    const h = core.refreshAhead(), listed = await h.list();
+    const before = JSON.stringify(libOf(id).playlist);
+    auth.login({ id: "u-other", name: "O", country: "DE" });
+    assert.strictEqual(await code(core.refresh({ id: h.id, url: h.url, listed })), "td_changing");
+    auth.logout("expired");
+    assert.strictEqual(await code(core.refresh({ id: h.id, url: h.url, listed })), "td_expired");
+    assert.strictEqual(JSON.stringify(libOf(id).playlist), before);
+  } finally { unwire(); }
+});
+
 // ---------------- the end ----------------
 
 (async () => {

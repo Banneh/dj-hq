@@ -4328,6 +4328,71 @@ test("sources: a configuration export holds no YouTube playlist, and an import k
   assert.strictEqual(core.STATE.assigned[YT], path.join(music, "a.wav"));
 });
 
+// ---------------- a TIDAL playlist stays on this computer too ----------------
+
+const TD = "tidal:1234567890123456789012";
+const L4 = "4444444444444444";
+const TD_URL = "https://tidal.com/browse/playlist/9d1f0c6e-0a52-4b61-8c4e-2f2a1b0c0001";
+const withTidal = (m) => {
+  m.st.libraries.push({ id: "lib4", uid: L4, dir: "", url: TD_URL, source: "tidal", snap_at: 1000,
+    playlist: { title: "Made-up TIDAL list", url: TD_URL, tracks: [
+      { id: TD, title: "Made-up", user: "Kora Lind", pub_artist: "Kora Lind", dur: 200, url: "https://tidal.com/browse/track/1234567890123456789012", art: "https://resources.example.test/x/320x320.jpg", added: 5 }] } });
+  m.st.assigned[TD] = "/Users/a/Music/Techno/Artist - Track.wav";
+  m.st.by_hand[TD] = true;
+  return m;
+};
+const noTidal = (folder) => { for (const [doc, data] of folder) assert.ok(!/tidal/i.test(JSON.stringify(data)), doc + " names TIDAL: " + JSON.stringify(data).slice(0, 200)); };
+
+test("sources: no document of the sync folder names a TIDAL playlist, its tracks or the records of them", () => {
+  const A = withTidal(A0()), folder = new Map();
+  A.st.settings.cue_template_libs = { [L1]: "tpla", [L4]: "tpltd" };
+  const r = syncRound(A, folder);
+  assert.deepStrictEqual(r.conflicts, []);
+  assert.ok(!r.published.includes(D.playlistDoc(L4)));
+  assert.deepStrictEqual(Object.keys(folder.get(DOC.collection).playlists).sort(), [L1, L2]);
+  assert.deepStrictEqual(folder.get(DOC.settings).settings.cue_template_libs, { [L1]: "tpla" });
+  noTidal(folder);
+  const ctx = { platform: "darwin", roots: S.localRoots(A.st), aliases: A.aliases, includePrivateLinks: true, info: () => null };
+  noTidal(S.encodeAll(A.st, A.prefs, ctx).docs);
+});
+
+test("sources: a peer's documents are applied and this computer's TIDAL playlist stays with its rows and manual files", () => {
+  const first = A0(), folder = new Map();
+  syncRound(first, folder);
+  const A = withTidal(A0());
+  const before = JSON.stringify([A.st.libraries.find((l) => l.source === "tidal"), A.st.assigned[TD], A.st.by_hand[TD]]);
+  const r = syncRound(A, folder);
+  assert.deepStrictEqual(r.conflicts, []);
+  assert.strictEqual(JSON.stringify([A.st.libraries.find((l) => l.source === "tidal"), A.st.assigned[TD], A.st.by_hand[TD]]), before, "the TIDAL playlist is as it was");
+  assert.deepStrictEqual(A.st.libraries.map((l) => l.id), ["lib1", "lib2", "lib4"]);
+  noTidal(folder);
+  syncRound(A, folder);
+  assert.deepStrictEqual(A.st.libraries.map((l) => l.id), ["lib1", "lib2", "lib4"]);
+  noTidal(folder);
+});
+
+test("sources: a configuration export holds no TIDAL playlist, and an import keeps this computer's with its manual files", async () => {
+  const config = require("../dist/config");
+  core.shutdown();
+  core.init(tmpDir("td-export"), false);
+  const music = tmpDir("td-export-music");
+  core.STATE.libraries = [PL_LIB("lib1"), { id: "lib2", dir: "", url: TD_URL, source: "tidal",
+    playlist: { title: "td", url: TD_URL, tracks: [{ id: TD, title: "Made-up", user: "Kora Lind", pub_artist: "Kora Lind", dur: 200, url: "https://tidal.com/browse/track/1234567890123456789012", art: "" }] } }];
+  core.STATE.active = "lib1";
+  core.STATE.assigned[TD] = path.join(music, "a.wav");
+  core.ensureUids(core.STATE);
+  core.saveState();
+  const doc = config.buildExport({});
+  assert.ok(!/tidal/i.test(JSON.stringify(doc)), JSON.stringify(doc).slice(0, 300));
+  assert.deepStrictEqual(config.exportInfo().libraries.map((l) => l.id), ["lib1"]);
+  const plan = config.plan(JSON.stringify(doc));
+  assert.ok(!/tidal/i.test(JSON.stringify(plan.replaces || [])), "the TIDAL playlist is not among those the import replaces");
+  await config.apply({ plan: plan.plan, roots: [music], confirm_replace: true });
+  const kept = core.STATE.libraries.find((l) => l.source === "tidal");
+  assert.ok(kept && kept.playlist.tracks[0].id === TD, "the TIDAL playlist is still here after the import");
+  assert.strictEqual(core.STATE.assigned[TD], path.join(music, "a.wav"));
+});
+
 (async () => {
   let passed = 0, failed = 0;
   for (const [name, fn] of tests) {

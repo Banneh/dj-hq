@@ -19,7 +19,7 @@ import * as store from "./store";
 import * as notices from "./notices";
 import { newUid, isUid } from "./uid";
 import { sourceOf, recogniseOther, otherLinkSource } from "./sources";
-import type { SourceId } from "./sources";
+import type { SourceId, Listed } from "./sources";
 import { ytTitle } from "./sources/youtube";
 import { TrackId, isTrackId, idIn, idOut, sourceOfId, scNumber, stateIn, syncsLibrary } from "./trackid";
 import type { ScToken } from "./sctoken";
@@ -2706,6 +2706,8 @@ const bracketOnly = (s: string) => /^[\[(][^\])]*[\])]$/.test(s);
  *  the artist is the left side of the dash. `known` holds names (compact) that
  *  other tracks of the same library confirmed as artists; see knownArtists. */
 function artistTitle(t: PlTrack, known?: Set<string>): Named {
+  // TIDAL names the artists and the title itself: no dash is split, nothing is cleaned up ("Kick It - Reprise" is one title)
+  if (sourceOfId(t.id) === "tidal") return { artist: (t.pub_artist || t.user || "").trim(), title: t.title, conf: "high", why: "pub" };
   const { s, dangling, sp } = prepName(sourceOfId(t.id) === "youtube" ? ytTitle(t.title) : t.title);
   const fallback = (t.pub_artist || t.user || "").trim();
   if (!sp) return { artist: fallback, title: s, conf: t.pub_artist ? "high" : "medium", why: t.pub_artist ? "pub" : "uploader" };
@@ -6901,10 +6903,37 @@ export function moveTargets(under?: string): { path: string; name: string; dirs:
   return collRoots().map((r) => ({ path: r.path, name: path.basename(r.path), dirs: list(r.path) }));
 }
 
-export async function refresh(): Promise<any> {
-  const report = await fetchPlaylist(requireLib());
+/** What a refresh of the open playlist asks the source before it takes its turn in the file queue (`refresh`): for a
+ *  library whose source reads in two halves (`list`: the slow one that asks the service, `merge`: the quick one that
+ *  changes the playlist), the library's id and link and the slow half; null for every other (SoundCloud, YouTube,
+ *  no open playlist): they refresh as one piece, in the queue. */
+export function refreshAhead(): { id: string; url: string; list: () => Promise<Listed> } | null {
+  const lib = activeLib();
+  const src = lib && lib.url ? sourceOf(lib) : undefined;
+  if (!lib || !src || !src.list || !src.merge) return null;
+  const { id, url } = lib;
+  return { id, url, list: () => src.list!(url) };
+}
+
+/** POST /api/refresh: read the open playlist again. `ahead`: the slow half is done (`refreshAhead`, awaited outside the
+ *  queue): `listed` is merged into the playlist as it is now. A playlist that is gone, or has another link or source
+ *  by now (removed, link changed, a configuration imported), gets nothing, and the answer is the view as it is. */
+export async function refresh(ahead?: { id: string; url: string; listed: Listed }): Promise<any> {
+  if (!ahead) {
+    const report = await fetchPlaylist(requireLib());
+    const view = await buildView();
+    view.fetch_report = report;
+    return view;
+  }
+  const lib = STATE.libraries.find((l) => l.id === ahead.id);
+  const src = lib && sourceOf(lib);
+  if (!lib || !src || !src.merge || lib.url !== ahead.url || src.id !== ahead.listed.source) return buildView();
+  const r = src.merge(ahead.listed, lib.playlist);
+  if (JSON.stringify(r.playlist) !== JSON.stringify(lib.playlist)) lib.snap_at = Date.now();
+  lib.playlist = r.playlist;
+  saveState();
   const view = await buildView();
-  view.fetch_report = report;
+  view.fetch_report = { unreadable: r.unreadable, gone: 0 };
   return view;
 }
 

@@ -517,7 +517,16 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/sync/roots/map":        return syncRoute(async () => { const r = await sync.rootsMap(data); watch.sync(); return r; });
         }
         switch (req.url) {
-          case "/api/refresh":  return route(() => core.refresh());
+          case "/api/refresh": {
+            // a source whose read is slow (TIDAL's) asks the service outside the queue, so the file actions don't wait for
+            // it; only the merge into the playlist takes its turn
+            const ahead = core.refreshAhead();
+            if (!ahead) return route(() => core.refresh());
+            return direct(async () => {
+              const listed = await ahead.list();
+              return enqueue(() => core.refresh({ id: ahead.id, url: ahead.url, listed }));
+            });
+          }
           case "/api/rescan":   return route(() => core.buildView());
           case "/api/tag": {   // refused, not queued, while Write tags in every file runs (its progress: GET /api/tag/progress)
             try {
