@@ -578,7 +578,10 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             const apply = async (listed?: Listed) => { const v = await core.libraryOp(data, listed); if (data?.op === "add") watch.sync(); return v; };
             // a source with a slow read (TIDAL's) asks the service outside the queue, as /api/refresh does; only the check
             // and the saving take their turn
-            const ahead = core.libraryAhead(data);
+            // the recognising can refuse a link (a TIDAL album) before any wrapper runs: answer it as the wrappers answer an error
+            let ahead: ReturnType<typeof core.libraryAhead>;
+            try { ahead = core.libraryAhead(data); }
+            catch (e) { return json(errBody(e), errStatus(e)); }
             if (!ahead) return route(() => apply());
             return direct(async () => { const listed = await ahead(); return enqueue(() => apply(listed)); });
           }

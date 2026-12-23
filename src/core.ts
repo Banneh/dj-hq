@@ -6709,6 +6709,9 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
     if (other) other.source.ready?.(); else assertScOn();
     const url = other ? other.url : await expandScUrl(data.url);
     if (!url.startsWith("http")) throw appError("url_not_full", "please give a full SoundCloud playlist or likes URL");
+    // a read in hand (the slow half of a TIDAL one) is checked before the first change: one the source rejects
+    // (no track could be read) adds no folder, no library and leaves the active one as it is
+    if (other && listed) await readOf(other.source, url, null, listed);
     if (data.dir) addRoot(userDir(data.dir));   // the setup page brings the first folder along
     const key = other ? other.key : playlistKey(url);
     const source = other ? { source: other.source.id } : {};

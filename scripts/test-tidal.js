@@ -278,6 +278,30 @@ test("Cancel ends an attempt that is waiting for TIDAL's token or the account: n
   assert.strictEqual(r.auth.status().state, "connected");
 });
 
+test("a cancelled attempt's late answer does not close the window of the Connect after it", async () => {
+  let release; const hold = new Promise((res) => { release = res; });
+  let openSecond; const second = new Promise((res) => { openSecond = res; });
+  let n = 0;
+  const r = rig({
+    tidal: async (url) => { if (url.includes("/oauth2/token")) { if (!r.tokenHeld) { r.tokenHeld = true; await hold; } return tokenAnswer(); } return meAnswer(); },
+    window: async (u) => (++n === 1 ? goodWindow(u) : (await second, goodWindow(u))),
+  });
+  const first = r.auth.connect();
+  for (let i = 0; i < 50 && !r.tokenHeld; i++) await new Promise((res) => setTimeout(res, 5));
+  assert.ok(r.tokenHeld, "the first attempt waits for its token");
+  r.auth.cancel();
+  const again = r.auth.connect();   // a new window, waiting for the user
+  for (let i = 0; i < 50 && r.opened.length < 2; i++) await new Promise((res) => setTimeout(res, 5));
+  assert.strictEqual(r.opened.length, 2, "the second window is open");
+  const closedBefore = r.closed;
+  release();
+  assert.strictEqual((await first).state, "none");
+  assert.strictEqual(r.closed, closedBefore, "the first attempt's end left the second window alone");
+  openSecond();
+  assert.strictEqual((await again).state, "connected");
+  assert.ok(r.closed > closedBefore, "the second attempt closes its own window when it ends");
+});
+
 // ---------------- the token ----------------
 
 test("a token that is good is handed out with no request; no login is td_sign_in", async () => {
@@ -896,6 +920,8 @@ const BREAKS = [
   ["`next` repeats a cursor", (s, w, m) => { m.pages[2].doc.links.next = m.pages[1].doc.links.next; }, "td_unreadable"],
   ["`next` has no cursor", (s, w, m) => { m.pages[1].doc.links.next = `/playlists/${m.id}/relationships/items`; }, "td_unreadable"],
   // the pagination is part of the proof (a count that TIDAL may leave out must not be what saves a short list)
+  ["an empty pagination object on page 2 (no `links.self`) and TIDAL states no count", (s, w, m) => { delete m.record.data.attributes.numberOfItems; m.pages[1].doc.links = {}; }, "td_unreadable"],
+  ["`links.self` of page 3 is missing and TIDAL states no count", (s, w, m) => { delete m.record.data.attributes.numberOfItems; delete m.pages[2].doc.links.self; }, "td_unreadable"],
   ["`links` is missing on page 2 and TIDAL states no count", (s, w, m) => { delete m.record.data.attributes.numberOfItems; delete m.pages[1].doc.links; }, "td_unreadable"],
   ["`links` of page 2 is a list and TIDAL states no count", (s, w, m) => { delete m.record.data.attributes.numberOfItems; m.pages[1].doc.links = []; }, "td_unreadable"],
   ["`links` of page 1 is a text and TIDAL states no count", (s, w, m) => { delete m.record.data.attributes.numberOfItems; m.pages[0].doc.links = "next"; }, "td_unreadable"],
@@ -907,13 +933,13 @@ const BREAKS = [
   ["an `itemId` is on two pages", (s, w, m) => { m.pages[2].doc.data[0].meta.itemId = m.pages[0].doc.data[0].meta.itemId; }, "td_changing"],
   ["a `revision` changes between pages", (s, w, m) => { m.pages[1].doc.meta.revision = "r2"; }, "td_changing"],
   ["`numberOfItems` differs before and after the pages", (s, w, m) => { let i = 0; m.record = () => ({ data: { ...m.rec0.data, attributes: { ...m.rec0.data.attributes, numberOfItems: i++ % 2 ? 51 : 50 } } }); }, "td_changing"],
-  ["TIDAL answers `data: []` for a playlist with 40 rows and numberOfItems 40", (s, w, m) => { m.pages = [{ cursor: null, doc: { data: [], links: {}, meta: {} } }]; }, "td_incomplete"],
+  ["TIDAL answers `data: []` for a playlist with 40 rows and numberOfItems 40", (s, w, m) => { m.pages = [{ cursor: null, doc: { data: [], links: { self: "/x/relationships/items" }, meta: {} } }]; }, "td_incomplete"],
   ["the login ends between pages", (s, w) => s.hooks.push((r) => { if (r.cursor === "c2") w.auth.logout("expired"); }), "td_expired"],
   ["another account logs in between pages", (s, w) => s.hooks.push((r) => { if (r.cursor === "c2") w.auth.login({ id: "u-other", name: "Other", country: "DE" }); }), "td_changing"],
   ["a thousand pages", (s, w, m) => s.hooks.push((r) => {
     if (!r.items) return;
     const k = r.cursor ? Number(r.cursor.slice(1)) : 1;
-    return json(200, { data: [{ id: "x" + k, type: "tracks", meta: { itemId: "ix" + k } }], included: [], links: { next: `/playlists/${m.id}/relationships/items?page%5Bcursor%5D=c${k + 1}` }, meta: {} });
+    return json(200, { data: [{ id: "x" + k, type: "tracks", meta: { itemId: "ix" + k } }], included: [], links: { self: `/playlists/${m.id}/relationships/items`, next: `/playlists/${m.id}/relationships/items?page%5Bcursor%5D=c${k + 1}` }, meta: {} });
   }), "td_incomplete"],
 ];
 let breakN = 0;
@@ -956,7 +982,7 @@ test("an empty answer over a stored playlist is no proof when TIDAL states no co
     pin(id);
     const before = await keep(id);
     delete m.record.data.attributes.numberOfItems;
-    m.pages = [{ cursor: null, doc: { data: [], links: {}, meta: {} } }];
+    m.pages = [{ cursor: null, doc: { data: [], links: { self: "/x/relationships/items" }, meta: {} } }];
     const e = await failure(core.refresh());
     assert.deepStrictEqual([e.code, e.vars], ["td_incomplete", { n: 0, total: 4 }]);
     assert.strictEqual(await keep(id), before);
@@ -1012,6 +1038,28 @@ test("an unavailable track keeps its row, its place and its file; a track that w
     assert.deepStrictEqual(rows[2], pre[2], "the row it had, in its place");
     assert.strictEqual(core.STATE.assigned[pre[2].id], F("Manual Pick"), "and its file");
     assert.ok(!(pre[3].id in core.STATE.assigned), "the one taken out loses its pin with the view");
+  } finally { unwire(); }
+});
+
+test("a read that the merge rejects adds no folder, no library and does not change the active playlist", async () => {
+  const good = "rj0", bad = "rj1", mg = synth(good, 3), mb = synth(bad, 4);
+  wire({ [good]: mg, [bad]: mb });
+  try {
+    await addTo(good);
+    const activeBefore = core.STATE.active;
+    // listed, but not one track can be read: the merge refuses it
+    mb.pages[0].doc.included = [];
+    const other = path.join(tmp, "rejected-folder");
+    fs.mkdirSync(other, { recursive: true });
+    const snap = () => JSON.stringify([core.STATE.libraries.map((l) => l.id), core.STATE.collection.roots.map((r) => r.path), core.STATE.active]);
+    const before = snap();
+    const data = { op: "add", url: link(bad), dir: other };
+    const ahead = core.libraryAhead(data);
+    assert.ok(ahead, "a new TIDAL playlist is read ahead");
+    assert.strictEqual(await code(ahead().then((listed) => core.libraryOp(data, listed))), "td_unreadable");
+    assert.strictEqual(snap(), before, "no library, no collection folder, the same active playlist");
+    assert.strictEqual(core.STATE.active, activeBefore);
+    assert.ok(!libOf(bad), "no blank library for it");
   } finally { unwire(); }
 });
 
@@ -1284,6 +1332,14 @@ test("/api/tidal/* answer the login and the picker's lists; a long TIDAL read do
     const badAdd = await post("/api/library", { op: "add", url: link("sv5") });
     assert.deepStrictEqual([badAdd.status, badAdd.body.code], [500, "td_not_found"]);
     assert.strictEqual(core.STATE.libraries.length, libsBefore);
+    // a link the recognising refuses (an album) is answered as an error and the server lives on
+    for (const body of [{ op: "add", url: "https://tidal.com/browse/album/123" }, { op: "set_url", url: "https://tidal.com/browse/album/123" }]) {
+      const refused = await withTimeoutMs(post("/api/library", body), 5000, body.op + " with an album link");
+      assert.strictEqual(refused.status, 500, body.op);
+      assert.ok(refused.body.code || refused.body.error, body.op + ": a code in the answer");
+    }
+    assert.strictEqual(core.STATE.libraries.length, libsBefore);
+    assert.strictEqual((await post("/api/rescan")).status, 200, "the server is still there");
   } finally {
     await new Promise((res) => server.close(res)); unwire();
     core.shutdown();

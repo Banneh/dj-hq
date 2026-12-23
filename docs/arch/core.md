@@ -148,8 +148,8 @@ rows of one account never land in a playlist read for another. A read that can't
 cursor and `itemId` is checked, the playlist's own record (`lastModifiedAt`, `numberOfItems`) must be the same before and after
 the pages and the count it states must be there (one retry, then `td_changing` or `td_incomplete`). A track TIDAL no longer shows keeps
 its previous row; a track listed twice is one row. `refreshAhead()` and `refresh(ahead)` of `src/core.ts` let `/api/refresh` run `list`
-outside the file queue and only the merge inside it; `libraryAhead(data)` and `libraryOp(data, listed)` do the same for Add and Change link. A page of the list
-whose `links` is missing or malformed, whose `next` is no text, or that names a next cursor without a `next`, is a bad document (`td_unreadable`),
+outside the file queue and only the merge inside it; `libraryAhead(data)` and `libraryOp(data, listed)` do the same for Add and Change link (a read in hand is merged before the first change, so one the merge rejects adds no folder or playlist and keeps the active one). A page of the list
+whose `links` is missing or malformed (an empty one included: `links.self` must be there), whose `next` is no text, or that names a next cursor without a `next`, is a bad document (`td_unreadable`),
 never "the end of the list" (the count TIDAL may leave out is not what saves a short list). A TIDAL playlist is **local to this computer** like a YouTube one (left out of every
 sync document and of `buildExport`, kept on import) and read only: DJ HQ writes nothing to TIDAL. It is refreshed by the same poller
 (`refresh_min`); `MATCH_DOUBT` is unchanged; `artistTitle` takes the artist and title TIDAL names. Errors are `td_*` codes (`web/lang/*/err.js`).
