@@ -519,7 +519,9 @@ there too (`setSeen`). A source that refuses is paused for an hour while the oth
 by title and artist, keeps the ones that fit (`sameTitle`, `artistOk` of `bandcamp.ts`, length), then reads
 the web addresses of at most 2 recordings and 3 releases of each; a "purchase for download" address that
 `beatportUrl` accepts is the hit. `start` goes over `bandcampWanted` tracks without a file, at most 100 a
-run, one request per 1.1 s; any refusal, timeout or non-data answer pauses it for an hour. Switch and
+run, one request per 1.1 s. A 429, a 5xx, a timeout or a non-data answer is asked again after 3, 10 and 30 s
+(`call`); still nothing pauses the run for ten minutes, a 403 at once for an hour, and the page starts it
+again after the pause (`bpFollow` in `web/beatport.js`). Switch and
 interval are Bandcamp's (`bandcamp`, `bandcamp_days`). Results and rejected pages are in
 `<DATA_DIR>/beatport-lookups.json`. `buildView` puts the link first on the row of a missing track without a
 Buy link (`setBeatportLinks`, `src: "beatport"`); it is not one of `trackLinks`, so no part of a "not

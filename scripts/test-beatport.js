@@ -38,6 +38,7 @@ globalThis.fetch = async (input, opts = {}) => {
   asked.push({ what, query: u.searchParams.get("query"), url: u, agent: opts.headers && opts.headers["User-Agent"], at: performance.now() });
   if (MB.onAsk) MB.onAsk();
   if (MB.offline) throw new TypeError("fetch failed");
+  if (MB.trouble > 0) { MB.trouble--; return new Response("busy", { status: 503, headers: MB.after ? { "Retry-After": MB.after } : {} }); }
   if (MB.status) return new Response("slow down", { status: MB.status });
   if (MB.body !== undefined) return new Response(MB.body, { status: 200 });
   const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -73,7 +74,7 @@ function fresh() {
   MB = { recordings: [recording()], rels: { "release/rel-1": [RELEASE] } };
   asked = []; strays = []; later = 0;
   Object.assign(beatport.RUN, { running: false, done: 0, total: 0, found: 0, error: "", paused_until: 0 });
-  beatport.setBeatportGap(0);
+  beatport.setBeatportGap(0, [0, 0, 0]);
 }
 
 const run = async () => {
@@ -185,20 +186,50 @@ test("no request for a track without an artist or a title", async () => {
   assert.deepStrictEqual(asked, []);
 });
 
-for (const [what, answer] of [["a 503", { status: 503 }], ["a 429", { status: 429 }], ["a 403", { status: 403 }], ["a page instead of data", { body: "<html>" }], ["no connection", { offline: true }]]) {
-  test(`${what} ends the run, pauses it for an hour and records nothing`, async () => {
+for (const [what, answer, sent, mins] of [["a 503", { status: 503 }, 4, 10], ["a 429", { status: 429 }, 4, 10], ["a 403", { status: 403 }, 1, 60],
+  ["a page instead of data", { body: "<html>" }, 4, 10], ["no connection", { offline: true }, 4, 10]]) {
+  test(`${what} that stays is asked ${sent} time(s), ends the run, pauses it for ${mins} minutes and records nothing`, async () => {
     playlist(track(1, "Neon Harbor - Paper Tides"), track(2, "Neon Harbor - Salt Lines"));
     Object.assign(MB, answer);
     const r = await run();
     assert.ok(r.error);
-    assert.deepStrictEqual([r.done, r.found, asked.length], [0, 0, 1]);
-    assert.ok(r.paused_until - Date.now() > 59 * 60 * 1000);
+    assert.deepStrictEqual([r.done, r.found, asked.length], [0, 0, sent]);
+    const pause = (r.paused_until - Date.now()) / 60000;
+    assert.ok(pause > mins - 1 && pause <= mins, String(pause));
     assert.deepStrictEqual(saved(), {});
     asked = [];
     await beatport.start();
     assert.deepStrictEqual([beatport.RUN.running, asked.length], [false, 0], "paused");
   });
 }
+
+test("MusicBrainz busy for a moment: the request is sent again and the run goes on to the end", async () => {
+  playlist(track(1, "Neon Harbor - Paper Tides"), track(2, "Neon Harbor - Salt Lines"));
+  MB.trouble = 3;
+  const r = await run();
+  assert.deepStrictEqual([r.done, r.total, r.found, r.error, r.paused_until], [2, 2, 1, "", 0]);
+  assert.strictEqual(new Set(asked.slice(0, 4).map((a) => a.url.href)).size, 1, "the same request, four times");
+  assert.notStrictEqual(asked[4].url.href, asked[3].url.href);
+});
+
+test("a request waits before it is sent again, as long as Retry-After asks when that is longer", async () => {
+  beatport.setBeatportGap(0, [100, 100, 100]);
+  Object.assign(MB, { trouble: 1 });
+  await run();
+  apart(1);
+  fresh();
+  beatport.setBeatportGap(0, [0, 0, 0]);
+  Object.assign(MB, { trouble: 1, after: "1" });
+  await run();
+  assert.ok(asked[1].at - asked[0].at >= 900, String(asked[1].at - asked[0].at));
+});
+
+test("switched off while a request waits: the run ends with no error and no pause", async () => {
+  MB.status = 503;
+  MB.onAsk = () => { core.STATE.settings = { bandcamp: false }; };
+  const r = await run();
+  assert.deepStrictEqual([asked.length, r.error, r.paused_until, r.done], [1, "", 0, 0]);
+});
 
 test("not found: looked up again only after bandcamp_days, never with 0, and at once under another name", async () => {
   MB.recordings = [];

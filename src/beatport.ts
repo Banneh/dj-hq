@@ -5,9 +5,11 @@
  *  matching recordings and their releases: a "purchase for download" one on beatport.com is the hit.
  *  Title, artist and length have to fit, as for Bandcamp (bandcamp.ts).
  *
- *  MusicBrainz asks for at most one request a second and a User-Agent that names the app. A refusal
- *  (429, 403, 5xx), a timeout or an answer that is not JSON ends the run, nothing is recorded for
- *  that track, and a run an hour later or more goes on.
+ *  MusicBrainz asks for at most one request a second and a User-Agent that names the app. It is often
+ *  busy for some seconds (503, 504): a 429, a 5xx, a timeout, a lost connection or an answer that is
+ *  not JSON is asked again after a wait, three times. When that brings nothing the run ends, nothing
+ *  is recorded for that track, and a run ten minutes later or more goes on. A 403 is a refusal: it is
+ *  not asked again, and the pause is an hour.
  *
  *  What was found is a cache, <DATA_DIR>/beatport-lookups.json; core.buildView shows it as a Buy
  *  link on a missing track that has none. The switch and the interval are Bandcamp's. */
@@ -20,7 +22,10 @@ import { refresh } from "./linksearch";
 const API = "https://musicbrainz.org/ws/2/";
 const AGENT = "DJ-HQ (https://github.com/Banneh/dj-hq)";
 const TIMEOUT_MS = 20000;
-const PAUSE_MS = 60 * 60 * 1000;
+/** the pause after a run that MusicBrainz's trouble ended, and after a refusal */
+const PAUSE_MS = 10 * 60 * 1000, REFUSED_MS = 60 * 60 * 1000;
+/** the waits before a request is sent again; Retry-After makes one longer, up to RETRY_AFTER_MAX */
+const RETRIES = [3000, 10000, 30000], RETRY_AFTER_MAX = 60000;
 /** tracks per run; the rest wait for the next refresh */
 const MAX_RUN = 100;
 /** recordings of a search that are opened, and releases of each */
@@ -32,8 +37,10 @@ const MAX_NO = 20;
 let gap = 1100;
 /** when the last request was sent, by performance.now() (a clock that does not jump) */
 let last = -Infinity;
-/** tests: the pause between requests (no argument: the real one) */
-export function setBeatportGap(ms = 1100): void { gap = ms; last = -Infinity; }
+/** the waits before a request is sent again */
+let retries = RETRIES;
+/** tests: the pause between requests and the waits before one is sent again (no argument: the real ones) */
+export function setBeatportGap(ms = 1100, again = RETRIES): void { gap = ms; retries = again; last = -Infinity; }
 
 /** The canonical address of a Beatport track or release page; "" for anything else */
 export function beatportUrl(s: unknown): string {
@@ -44,16 +51,32 @@ export function beatportUrl(s: unknown): string {
   return m ? `https://www.beatport.com/${m[1].toLowerCase()}/${m[2]}/${m[3]}` : "";
 }
 
-/** One request to MusicBrainz, one at a time at its pace. null: it has nothing at that address;
- *  throws when it refuses, is down or sends something else than data. */
+/** MusicBrainz said no (403): asking again would not help */
+class Refused extends Error {}
+
+/** A request to MusicBrainz, sent again after a wait while it is in trouble. null: it has nothing at that
+ *  address; throws when it refuses, or is still down or sending something else than data at the end. */
 async function call(url: string): Promise<any> {
+  for (let n = 0; ; n++) {
+    try { return await ask(url); }
+    catch (e: any) {
+      if (e instanceof Refused || n >= retries.length || !core.getSettings().bandcamp) throw e;
+      await new Promise((r) => setTimeout(r, Math.max(retries[n], Math.min(RETRY_AFTER_MAX, Number(e?.after) || 0))));
+      if (!core.getSettings().bandcamp) throw e;   // switched off meanwhile
+    }
+  }
+}
+/** one request, one at a time at MusicBrainz's pace */
+async function ask(url: string): Promise<any> {
   // The gap counts from when a request is really sent: a timer fires late while the app is busy. No
   // await between the last check and the assignment, so two callers at once keep the gap too.
   for (let wait = last + gap - performance.now(); wait > 0; wait = last + gap - performance.now())
     await new Promise((r) => setTimeout(r, wait));
   last = performance.now();
   const r = await fetch(url, { headers: { "User-Agent": AGENT, Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (r.status === 429 || r.status === 403 || r.status >= 500) throw new Error("MusicBrainz answered " + r.status);
+  if (r.status === 403) throw new Refused("MusicBrainz answered 403");
+  if (r.status === 429 || r.status >= 500)
+    throw Object.assign(new Error("MusicBrainz answered " + r.status), { after: Number(r.headers.get("retry-after")) * 1000 });
   if (!r.ok) return null;
   return JSON.parse(await r.text());
 }
@@ -165,9 +188,10 @@ async function run(todo: Wanted[]): Promise<void> {
       // a track with a Buy link of its own keeps that one: nothing new to show
       if (h && !core.linksOf(w.id).some((l) => l.kind === "buy")) RUN.found++;
     } catch (e: any) {
+      if (!core.getSettings().bandcamp) return;   // switched off while a request waited
       console.error("[beatport]", e?.message || e);
       RUN.error = String(e?.message || e);
-      RUN.paused_until = Date.now() + PAUSE_MS;
+      RUN.paused_until = Date.now() + (e instanceof Refused ? REFUSED_MS : PAUSE_MS);
       return;
     }
     RUN.done++;
