@@ -878,14 +878,17 @@ function sbHintList() {
   const all = sbRank(list, prev, next, sbAlgoCtx(set, i, scale));
   if (!all.length) return { why: 'setbuilder.hints.none' };
   // each filter's counts are of what the other one lets through
-  const en = all.map(sbHintEnergy), key = all.map(sbHintKey), want = SB_HINT_EN[sbHintEnNow()];
-  const enOk = j => want === undefined || en[j] === want, keyOk = (j, v) => v === 'all' || SB_HINT_KEY[v].includes(key[j]);
+  const en = all.map(sbHintEnergy), key = all.map(sbHintKey), keyOk = (j, v) => v === 'all' || SB_HINT_KEY[v].includes(key[j]);
   const counts = { all: 0 }, kcounts = {};
   all.forEach((_, j) => { if (keyOk(j, sbKeyF())) counts.all++; });
   for (const [k, v] of Object.entries(SB_HINT_EN)) counts[k] = all.filter((_, j) => keyOk(j, sbKeyF()) && en[j] === v).length;
+  // the filter the plan set (not one clicked) gives way to Every when it would leave nothing
+  let mode = sbHintEnNow();
+  if (mode !== 'all' && !counts[mode] && !(SB.hintEn && SB.hintEnFor === SB.slot)) mode = 'all';
+  const want = SB_HINT_EN[mode], enOk = j => want === undefined || en[j] === want;
   for (const k of ['fit', 'joker', 'all']) kcounts[k] = all.filter((_, j) => enOk(j) && keyOk(j, k)).length;
   const ranked = all.filter((_, j) => enOk(j) && keyOk(j, sbKeyF())).slice(0, SB_ROWS);
-  return ranked.length ? { set, slot, prev, next, ranked, counts, kcounts } : { why: 'setbuilder.hints.noneFilter', counts, kcounts };
+  return ranked.length ? { set, slot, prev, next, ranked, counts, kcounts, en: mode } : { why: 'setbuilder.hints.noneFilter', counts, kcounts, en: mode };
 }
 /** the key filters: which traffic lights each lets through */
 const SB_HINT_KEY = { fit: ['fit'], joker: ['fit', 'joker'] };
@@ -903,7 +906,7 @@ function sbHintFilterHtml() {
   const h = sbHintList();
   if (!h.counts) return '';
   const b = (kind, v, label, n, on) => `<button type="button" data-sbk="${kind}:${v}" class="${on ? 'on' : ''}" aria-pressed="${on}" onclick="${kind === 'hen' ? 'sbHintEn' : 'sbHintKeyF'}('${v}')">${esc(label)}<span class="tnum faint">${I18N.num(n)}</span></button>`;
-  const now = sbHintEnNow();
+  const now = h.en || sbHintEnNow();
   const row = (tip, label, btns) => `<div class="sbl-filter" title="${esc(tip)}"><span class="sbl-filter-l">${esc(label)}</span><div class="seg" role="group" aria-label="${esc(label)}">${btns}</div></div>`;
   const en = [['all', t('setbuilder.hints.fAll')], ['up', t('setbuilder.hints.fUp')], ['same', t('setbuilder.hints.fSame')], ['down', t('setbuilder.hints.fDown')]]
     .map(([v, label]) => b('hen', v, label, h.counts[v], now === v)).join('');

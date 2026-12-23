@@ -4465,6 +4465,13 @@ test("page: with a set plan the energy filter follows the step to the slot's tar
   assert.strictEqual(p.run("sbHintEnNow()"), "all", "a repaint keeps the click");
   assert.strictEqual(await now(3), "down", "another slot goes by the plan");
   assert.strictEqual(await now(4), "up", "and coming back does too");
+  // the plan's filter gives way to Every where it would leave no hints; a click is kept even then
+  for (const i of [1, 2, 3, 4]) {
+    await p.chooseSlot(i);
+    const h = copy(p.run("sbHintList()")), m = p.run("sbHintEnNow()");
+    if (!h.counts) continue;
+    assert.strictEqual(h.en, h.counts[m] ? m : "all", "slot " + i + ": " + m + " " + JSON.stringify(h.counts));
+  }
 });
 
 test("page: a drag of a block's edge or of an end of its energy line writes the plan once on release; Escape drops it", async () => {
