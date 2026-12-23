@@ -21,7 +21,16 @@ import type { StoredLogin, TidalStore } from "./tidalauth";
 
 /** pages of the window: TIDAL's, and the sign-in providers it offers (Google's sign-in passes through youtube.com), with their subdomains */
 const HOSTS = /(^|\.)(tidal\.com|google\.com|youtube\.com|apple\.com|facebook\.com)$/i;
-export const loginHostOk = (url: string): boolean => { try { const u = new URL(url); return u.protocol === "https:" && HOSTS.test(u.hostname); } catch { return false; } };
+/** Google's sign-in ends by setting its cookies on the country domain too (accounts.google.pl/accounts/SetSID): sent to the
+ *  browser, that step answers 400 and the login stops. Only the accounts host, and only the domains Google lists as its own
+ *  (www.google.com/supported_domains): another country's google.xx may belong to anyone */
+const GOOGLE_ACCOUNTS = new RegExp("^accounts\\.google\\.(?:"
+  + "com\\.(?:af|ag|ar|au|bd|bh|bn|bo|br|bz|co|cu|cy|do|ec|eg|et|fj|gh|gi|gt|hk|jm|kh|kw|lb|ly|mm|mt|mx|my|na|ng|ni|np|om|pa|pe|pg|ph|pk|pr|py|qa|sa|sb|sg|sl|sv|tj|tr|tw|ua|uy|vc|vn)"
+  + "|co\\.(?:ao|bw|ck|cr|id|il|in|jp|ke|kr|ls|ma|mz|nz|th|tz|ug|uk|uz|ve|vi|za|zm|zw)"
+  + "|ad|ae|al|am|as|at|az|ba|be|bf|bg|bi|bj|bs|bt|by|ca|cat|cd|cf|cg|ch|ci|cl|cm|cn|cv|cz|de|dj|dk|dm|dz|ee|es|fi|fm|fr|ga|ge|gg|gl|gm|gr|gy|hn|hr|ht|hu|ie|im|iq|is|it|je|jo|kg|ki|kz|la|li|lk|lt|lu|lv|md|me|mg|mk|ml|mn|mu|mv|mw|ne|nl|no|nr|nu|pl|pn|ps|pt|ro|rs|ru|rw|sc|se|sh|si|sk|sm|sn|so|sr|st|td|tg|tl|tm|tn|to|tt|vu|ws)$", "i");
+export const loginHostOk = (url: string): boolean => {
+  try { const u = new URL(url); return u.protocol === "https:" && (HOSTS.test(u.hostname) || GOOGLE_ACCOUNTS.test(u.hostname)); } catch { return false; }
+};
 
 export interface TidalWindowDeps {
   /** the window the sign-in window belongs to (it closes with it and ends the attempt) */

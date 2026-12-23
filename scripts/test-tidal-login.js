@@ -24,7 +24,7 @@ process.noDeprecation = true;   // Electron 45 warns that safeStorage's synchron
 app.on("window-all-closed", () => {});   // the run ends by itself (a check closes the last window)
 const watchdog = setTimeout(() => { console.error("FAIL the run did not finish in 90 seconds"); app.exit(1); }, 90000);
 
-const { tidalWindow, tidalStore } = require("../dist/tidallogin");
+const { tidalWindow, tidalStore, loginHostOk } = require("../dist/tidallogin");
 const { TIDAL_PARTITION } = require("../dist/partitions");
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 let failed = 0;
@@ -58,10 +58,15 @@ app.whenReady().then(async () => {
         case "ipv6": return page(`<script>fetch("http://[::1]:${PORT}/").catch(()=>{}); setTimeout(()=>{location.href="http://127.0.0.2/?code=x&state=y"},200)</script>`);
         case "external": return page(`<script>location.href="https://example.test/offer"</script>`);
         case "popup-external": return page(`<script>window.open("https://example.test/popup")</script>`);
+        case "google": return page(`<script>location.href="https://accounts.google.com/hop"</script>`);
+        case "popup-google": return page(`<script>window.open("https://accounts.google.com/hop")</script>`);
         case "inspect": return page(`<script>document.title = "cookie=[" + document.cookie + "] storage=" + localStorage.length</script>`);
         default: return page("sign in");
       }
     }
+    // Google's sign-in: after the account it redirects to the country domain, which sets its cookies and goes on
+    if (u.href === "https://accounts.google.com/hop") return new Response(null, { status: 302, headers: { location: "https://accounts.google.pl/accounts/SetSID?x=1" } });
+    if (u.hostname === "accounts.google.pl") return page(`<script>location.href="http://127.0.0.1/?code=g&state=y"</script>`);
     reached.push(req.url);
     return new Response("reached", { status: 200 });
   };
@@ -80,6 +85,16 @@ app.whenReady().then(async () => {
     report(url === "http://127.0.0.1/?code=x&state=y", `the redirect is caught: ${label}`, String(url));
   }
   report(localReached().length === 0, "no request reached a server or a handler on this computer", JSON.stringify(localReached()));
+
+  // Google's sign-in passes through its country domain: in the window, not in the browser
+  for (const mode of ["google", "popup-google"]) {
+    const url = await withTimeout(win.open(login(mode)), 10000, mode).catch((e) => "ERR " + e.message);
+    report(url === "http://127.0.0.1/?code=g&state=y" && opened.length === 0, `Google's country domain stays in the window (${mode})`, `${url}; opened ${JSON.stringify(opened)}`);
+    win.close();
+  }
+  const may = ["https://accounts.google.pl/accounts/SetSID", "https://accounts.google.co.uk/", "https://accounts.google.com.br/", "https://accounts.youtube.com/", "https://login.tidal.com/"];
+  const mayNot = ["http://accounts.google.pl/", "https://www.google.pl/", "https://accounts.google.xyz/", "https://accounts.google.pl.example.test/", "https://x-accounts.google.pl/", "https://accounts.google.com.example.test/"];
+  report(may.every(loginHostOk) && !mayNot.some(loginHostOk), "the window's hosts: Google's own country domains, accounts only", JSON.stringify([may.filter((u) => !loginHostOk(u)), mayNot.filter(loginHostOk)]));
 
   // 4: the partition is empty afterwards (the nav page set a cookie and local storage)
   const cookies = await ses.cookies.get({});
