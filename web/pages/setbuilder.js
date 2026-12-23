@@ -12,6 +12,7 @@ const SB = {
   templates: [],       // the saved set plans, {name, plan}, of the same answers
   planSent: new Map(), // set id -> { plan }: the last plan_set sent for it, until its answer is back (sbPlanOf)
   planDrag: null,      // a drag on the set plan's chart (pages/setplan.js sbPlanDown)
+  planBase: null,      // the base level the set's column was last drawn with (sbPlanEnergyPaint)
   setId: '',           // the chosen set, kept as the preference setBuilderSet
   err: null,           // why the first read failed
   files: new Map(),    // the collection by path (/api/sets/library)
@@ -26,7 +27,7 @@ const SB = {
   tempoSent: new Map(),   // set id -> { bpm }: the last tempo_set sent for it, until its answer is back (sbTempoNow)
   slot: '',            // the chosen slot
   lim: null,           // how many rows the Bank and Add tracks lists draw, past SB_ROWS (sbLim): { bank, add }
-  hintEn: null,        // the hints' energy filter clicked for slot hintEnFor, 'all' | 'up' | 'same' | 'down'; null: by the set plan (sbHintEnNow)
+  hintEn: null,        // the hints' energy filter clicked for slot hintEnFor, 'all' | 'phase' | 'up' | 'same' | 'down'; null: by the set plan (sbHintEnNow)
   hintEnFor: '',       // the slot that click was for; another slot goes by the plan again
   enProg: null,        // how far the energy of the chosen set is measured: {done, total} (sbEnergyProg); null when it is done
   hintKey: null,       // the hints' key filter: 'fit' | 'joker' | 'all' (sbHintKey); null: the preference setBuilderHintKey
@@ -409,11 +410,15 @@ async function sbSaveM3u() {
   } catch (e) { toast(errText(e), true); }
 }
 /** the set as text, one tab-separated row per track: slot, role (main or alternative), artist, title, BPM, key,
- *  energy, the slot's target (its own, else the set plan's), length, the saved transition out of a main track into the next one (out, in,
+ *  energy, the slot's target (its own, else its phase's band, "5–7" or "7"), length, the saved transition out of a main track into the next one (out, in,
  *  note) and the file */
 function sbSetText(set) {
   const scale = sbScale(set), T = k => t('setbuilder.txt.' + k), cell = x => String(x ?? '').replace(/[\t\r\n]+/g, ' ');
   const st = sbSetTime(set), mains = set.slots.map(s => s.main).filter(Boolean), now = sbPlanNow(set);
+  const aim = i => {
+    const own = set.slots[i].aim, band = own != null ? [own, own] : now.slots[i].band;
+    return !band ? '' : band[0] === band[1] ? band[0] : band[0] + '–' + band[1];
+  };
   const out = [set.name, [tn('setbuilder.sub.slots', sbSlotCount(set)), st.len ? t('setbuilder.sub.len', { len: sbLen(st.len) }) : '',
     st.saved ? t('setbuilder.sub.trans', { n: st.saved, of: st.pairs }) : ''].filter(Boolean).join(' · '), '',
     ['slot', 'role', 'artist', 'title', 'bpm', 'key', 'energy', 'aim', 'len', 'out', 'in', 'note', 'file'].map(T).join('\t')];
@@ -423,7 +428,7 @@ function sbSetText(set) {
     const nx = mains[mains.indexOf(s.main) + 1], tr = nx ? sbPair(set, s.main, nx) : null;
     for (const p of [s.main, ...s.alts]) {
       const x = sbTrack(p, scale), main = p === s.main, f = sbFile(p);
-      out.push([i + 1, T(main ? 'main' : 'alt'), x.artist, x.title, x.bpm ? sbBpm(x.bpm) : '', x.key || x.shown || '', x.energy || '', s.aim ?? now.slots[i].target ?? '',
+      out.push([i + 1, T(main ? 'main' : 'alt'), x.artist, x.title, x.bpm ? sbBpm(x.bpm) : '', x.key || x.shown || '', x.energy || '', aim(i),
         f && f.dur ? sbLen(f.dur) : '', main && tr ? ms(tr.out_ms) : '', main && tr ? ms(tr.in_ms) : '', main && tr ? tr.note : '', p].map(cell).join('\t'));
     }
   });
@@ -450,7 +455,7 @@ function sbAlgoSet(v) {
   sbPaint();
 }
 /** what the rankings need besides the tracks: the algorithm, the set scale's range, the saved transitions and the
- *  energies (scale in use) of up to 3 main tracks beyond the slot's neighbours and the slot's target, for the set's
+ *  energies (scale in use) of up to 3 main tracks beyond the slot's neighbours and the slot's band, for the set's
  *  arc */
 function sbAlgoCtx(set, i, scale) {
   const mains = (_i, dir) => {
@@ -667,6 +672,7 @@ function sbLenFacts(set, text) {
 }
 function sbSlotsHtml() {
   const set = sbSet(), scale = sbScale(set), now = sbPlanNow(set), open = sbPlanShown();
+  SB.planBase = now.base;
   let phase = null;
   const list = set.slots.map((s, i) => {
     const next = set.slots[i + 1];
@@ -838,8 +844,14 @@ function sbWhyHtml(fit, after) {
     out.push(tag(t('setbuilder.algo.mixTag', { diff: sbSigned(d) }), Math.abs(d) <= 1.5 ? 'ok' : Math.abs(d) >= 3 ? 'warn' : '', '',
       t(Math.abs(d) < .5 ? 'setbuilder.explain.mixSame' : d > 0 ? 'setbuilder.explain.mixUp' : 'setbuilder.explain.mixDown', { n: n(d) })));
   }
-  if (fit.aim) out.push(tag(t({ plan: 'setbuilder.algo.aimTag_plan', filter: 'setbuilder.algo.aimTag_filter', guess: 'setbuilder.algo.aimTag_guess' }[fit.aim.from], { aim: I18N.num(fit.aim.aim) }), fit.aim.light, '',
-    t({ plan: 'setbuilder.explain.aimPlan', filter: 'setbuilder.explain.aimFilter', guess: 'setbuilder.explain.aimGuess' }[fit.aim.from], { aim: I18N.num(fit.aim.aim) })));
+  if (fit.aim) {
+    const a = fit.aim, aim = sbEnRange(a.lo, a.hi);
+    // a range names its phase, one level only where it comes from
+    const word = a.name && a.lo !== a.hi ? 'setbuilder.algo.aimTag_phase'
+      : { plan: 'setbuilder.algo.aimTag_plan', filter: 'setbuilder.algo.aimTag_filter', guess: 'setbuilder.algo.aimTag_guess' }[a.from];
+    out.push(tag(t(word, { aim, name: a.name }), a.light, '',
+      t({ plan: 'setbuilder.explain.aimPlan', filter: 'setbuilder.explain.aimFilter', guess: 'setbuilder.explain.aimGuess' }[a.from], { aim })));
+  }
   return out.join('');
 }
 /** a hint's energy against the track before the slot (without one: the track after it): 1 higher, 0 the same, -1
@@ -849,19 +861,16 @@ function sbHintEnergy(x) {
   return d == null ? null : Math.sign(d);
 }
 const SB_HINT_EN = { up: 1, same: 0, down: -1 };
-/** the energy filter a slot starts with: with a set plan the step from the track before to the slot's target
- *  (Higher, Same or Lower), Any without a plan, a track before or an energy to compare */
-function sbHintEnAuto(set, i) {
-  if (!sbPlanOf(set)) return 'all';
-  const b = sbNeighbour(set, i, -1), e = b ? sbScale(set)[b] : null, target = sbTargetOf(set, i);
-  if (!e || target == null) return 'all';
-  return target >= e + 1 ? 'up' : target <= e - 1 ? 'down' : 'same';
-}
+/** the energy filter a slot starts with: with a set plan "In the phase" (the slot's band), Any without a plan or a
+ *  band */
+const sbHintEnAuto = (set, i) => sbPlanOf(set) && sbTargetOf(set, i) ? 'phase' : 'all';
 /** the energy filter in use: the one clicked for the chosen slot, else by the plan */
 function sbHintEnNow() {
-  if (SB.hintEn && SB.hintEnFor === SB.slot) return SB.hintEn;
   const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === SB.slot) : -1;
-  return i < 0 ? 'all' : sbHintEnAuto(set, i);
+  if (i < 0) return SB.hintEn && SB.hintEnFor === SB.slot ? SB.hintEn : 'all';
+  const auto = sbHintEnAuto(set, i);
+  if (!SB.hintEn || SB.hintEnFor !== SB.slot) return auto;
+  return SB.hintEn === 'phase' && auto !== 'phase' ? 'all' : SB.hintEn;   // the plan may be gone since the click
 }
 /** the hints for the chosen slot, best first and through the energy filter: { set, slot, prev, next, ranked, counts }
  *  (at most SB_ROWS; counts: how many each filter lets through), or { why } (the dictionary key of the line shown
@@ -881,11 +890,15 @@ function sbHintList() {
   const en = all.map(sbHintEnergy), key = all.map(sbHintKey), keyOk = (j, v) => v === 'all' || SB_HINT_KEY[v].includes(key[j]);
   const counts = { all: 0 }, kcounts = {};
   all.forEach((_, j) => { if (keyOk(j, sbKeyF())) counts.all++; });
+  // with a set plan also "In the phase": the hints whose energy lies in the slot's band
+  const band = sbPlanOf(set) ? sbTargetOf(set, i) : null;
+  const inBand = j => !!all[j].track.energy && sbBandDist(all[j].track.energy, band.lo, band.hi) === 0;
+  if (band) counts.phase = all.filter((_, j) => keyOk(j, sbKeyF()) && inBand(j)).length;
   for (const [k, v] of Object.entries(SB_HINT_EN)) counts[k] = all.filter((_, j) => keyOk(j, sbKeyF()) && en[j] === v).length;
   // the filter the plan set (not one clicked) gives way to Every when it would leave nothing
   let mode = sbHintEnNow();
   if (mode !== 'all' && !counts[mode] && !(SB.hintEn && SB.hintEnFor === SB.slot)) mode = 'all';
-  const want = SB_HINT_EN[mode], enOk = j => want === undefined || en[j] === want;
+  const want = SB_HINT_EN[mode], enOk = j => mode === 'phase' ? inBand(j) : want === undefined || en[j] === want;
   for (const k of ['fit', 'joker', 'all']) kcounts[k] = all.filter((_, j) => enOk(j) && keyOk(j, k)).length;
   const ranked = all.filter((_, j) => enOk(j) && keyOk(j, sbKeyF())).slice(0, SB_ROWS);
   return ranked.length ? { set, slot, prev, next, ranked, counts, kcounts, en: mode } : { why: 'setbuilder.hints.noneFilter', counts, kcounts, en: mode };
@@ -900,19 +913,19 @@ function sbHintKey(x) {
   const lights = [x.prev && x.prev.key, x.next && x.next.key].filter(Boolean).map(k => SB_KEY_LIGHT[k.kind]);
   return !lights.length ? 'none' : lights.includes('far') ? 'far' : lights.includes('joker') ? 'joker' : 'fit';
 }
-/** the hints' filters above their list, each choice with how many it lets through: the energy (All, Higher, Same,
- *  Lower) and the key (Matching, With jokers, Any); none while there is nothing to filter */
+/** the hints' filters above their list, each choice with how many it lets through: the energy (All, with a set plan In
+ *  the phase, Higher, Same, Lower) and the key (Matching, With jokers, Any); none while there is nothing to filter */
 function sbHintFilterHtml() {
   const h = sbHintList();
   if (!h.counts) return '';
   const b = (kind, v, label, n, on) => `<button type="button" data-sbk="${kind}:${v}" class="${on ? 'on' : ''}" aria-pressed="${on}" onclick="${kind === 'hen' ? 'sbHintEn' : 'sbHintKeyF'}('${v}')">${esc(label)}<span class="tnum faint">${I18N.num(n)}</span></button>`;
   const now = h.en || sbHintEnNow();
-  const row = (tip, label, btns) => `<div class="sbl-filter" title="${esc(tip)}"><span class="sbl-filter-l">${esc(label)}</span><div class="seg" role="group" aria-label="${esc(label)}">${btns}</div></div>`;
-  const en = [['all', t('setbuilder.hints.fAll')], ['up', t('setbuilder.hints.fUp')], ['same', t('setbuilder.hints.fSame')], ['down', t('setbuilder.hints.fDown')]]
+  const row = (tip, label, btns, cls) => `<div class="sbl-filter" title="${esc(tip)}"><span class="sbl-filter-l">${esc(label)}</span><div class="seg${cls || ''}" role="group" aria-label="${esc(label)}">${btns}</div></div>`;
+  const en = [['all', t('setbuilder.hints.fAll')], ...(h.counts.phase != null ? [['phase', t('setbuilder.hints.fPhase')]] : []), ['up', t('setbuilder.hints.fUp')], ['same', t('setbuilder.hints.fSame')], ['down', t('setbuilder.hints.fDown')]]
     .map(([v, label]) => b('hen', v, label, h.counts[v], now === v)).join('');
   const key = [['fit', t('setbuilder.hints.kFit')], ['joker', t('setbuilder.hints.kJoker')], ['all', t('setbuilder.hints.kAll')]]
     .map(([v, label]) => b('hkey', v, label, h.kcounts[v], sbKeyF() === v)).join('');
-  return `<div class="sbl-filters">${row(t('setbuilder.hints.fTip'), t('setbuilder.hints.fEnergy'), en)}${row(t('setbuilder.hints.kTip'), t('setbuilder.hints.kKey'), key)}</div>`;
+  return `<div class="sbl-filters">${row(t('setbuilder.hints.fTip'), t('setbuilder.hints.fEnergy'), en, h.counts.phase != null ? ' five' : '')}${row(t('setbuilder.hints.kTip'), t('setbuilder.hints.kKey'), key)}</div>`;
 }
 /** another key filter: the hints are drawn again from the top */
 function sbHintKeyF(v) {
@@ -924,7 +937,7 @@ function sbHintKeyF(v) {
 }
 /** another energy filter: the hints are drawn again from the top */
 function sbHintEn(v) {
-  if (!(v === 'all' || v in SB_HINT_EN) || (SB.hintEn === v && SB.hintEnFor === SB.slot)) return;
+  if (!(v === 'all' || v === 'phase' || v in SB_HINT_EN) || (SB.hintEn === v && SB.hintEnFor === SB.slot)) return;
   SB.hintEn = v;
   SB.hintEnFor = SB.slot;
   SB.scroll.hints = 0;
@@ -955,20 +968,20 @@ function sbHintsHtml() {
   return `<div class="sbl-head"><h3>${esc(t('setbuilder.hints.title'))}</h3>${i >= 0 ? `<span class="sbl-meta">${esc(t('setbuilder.hints.forSlot', { n: i + 1 }))}</span>` : ''}<span class="spacer"></span>${sbFoldBtn('hints', false)}</div>
     ${sbEnergyProgHtml()}${sbAlgoLineHtml()}${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div>`;
 }
-/** the line over the hints: the ranking in use, what the set asks for at the slot (its own target or the set plan's,
+/** the line over the hints: the ranking in use, what the set asks for at the slot (its own target or its phase's band,
  *  with the phase; in the set arc without either also the filter's or a guess), and the legend of every mark ("?") */
 function sbAlgoLineHtml() {
   const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === SB.slot) : -1;
   let aim = '';
   if (i >= 0) {
-    const own = set.slots[i].aim, now = sbPlanNow(set), planned = now.slots[i].target;
-    if (own != null) aim = t('setbuilder.explain.lineSlot', { aim: own });
-    else if (planned != null) aim = t('setbuilder.explain.linePlan', { aim: planned, name: now.plan.phases[now.slots[i].phase].name });
+    const own = set.slots[i].aim, planned = sbTargetOf(set, i);
+    if (own != null) aim = t('setbuilder.explain.lineSlot', { aim: sbEnRange(own, own) });
+    else if (planned) aim = t('setbuilder.explain.linePlan', { aim: sbEnRange(planned.lo, planned.hi), name: planned.name });
     else if (sbAlgo() === 'arc') {
       const scale = sbScale(set), b = sbNeighbour(set, i, -1), a = sbNeighbour(set, i, 1);
       const target = sbArcAim(b ? sbTrack(b, scale) : null, a ? sbTrack(a, scale) : null, sbAlgoCtx(set, i, scale));
       const words = { filter: 'setbuilder.explain.lineFilter', guess: 'setbuilder.explain.lineGuess' };
-      if (target) aim = t(words[target.from], { aim: I18N.num(Math.round(target.aim * 10) / 10) });
+      if (target) aim = t(words[target.from], { aim: sbEnRange(Math.round(target.lo * 10) / 10, Math.round(target.hi * 10) / 10) });
     }
   }
   const label = t('setbuilder.algo.row'), btn = v => `<button type="button" data-sbk="halgo:${v}" class="${sbAlgo() === v ? 'on' : ''}" aria-pressed="${sbAlgo() === v}" title="${esc(t('setbuilder.algo.' + v + 'Tip'))}" onclick="sbAlgoSet('${v}')">${esc(t('setbuilder.algo.' + v + 'Short'))}</button>`;

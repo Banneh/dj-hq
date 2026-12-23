@@ -13,7 +13,7 @@ import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, co
 import { listEntries, extractEntry, ZipEntry } from "./zip";
 import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { applyTemplate, beatLevels, CueTemplate, DEFAULT_TEMPLATE, nearestBeat, phraseFixes, RuleSuggestion, templateProblem, TEMPLATES_MAX } from "./cuesuggest";
-import { applySetOp, applyTemplateOp, PlanTemplate, remapSets, REMOVALS as SET_REMOVALS, SetRec, trailSlot } from "./sets";
+import { applySetOp, applyTemplateOp, PlanTemplate, remapSets, REMOVALS as SET_REMOVALS, SetRec, trailSlot, upgradePlans } from "./sets";
 import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import * as notices from "./notices";
@@ -7187,6 +7187,8 @@ const planList = (): PlanTemplate[] => STATE.set_plans || [];
  *  collection folder is left out and counted in `skipped`. A removal is logged with Undo. */
 export function setsOp(data: any): any {
   const op = String(data?.op || "");
+  // plans stored by an earlier version are brought to the band shape before anything reads them
+  if (upgradePlans(STATE.sets || {}, planList())) saveState();
   if (op === "list") {
     // a set saved before the empty slot at its end was kept gets it now (no new rev: an Undo of a removal still applies)
     let added = false;

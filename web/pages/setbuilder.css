@@ -143,8 +143,17 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-pl-len { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); white-space: nowrap; }
 .sbl-pl-len span:first-child { font-weight: 600; margin-right: var(--sp-1); }
 .sbl-pl-len .input { width: 60px; height: var(--ctl-sm); padding: 0 var(--sp-1) 0 var(--sp-2); font: 600 var(--fs-meta) var(--mono); }
+/* over the chart, one row: the base level (its name, a joined minus, level and plus, then "(guessed)" or the way back
+   to the guess) and at its end what is left or over */
+.sbl-pl-sub { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); row-gap: var(--sp-1); min-width: 0; }
+.sbl-pl-sub .sbl-pl-status { margin-left: auto; }
+.sbl-pl-base { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); white-space: nowrap; }
+.sbl-pl-base-l { font-weight: 600; }
+.sbl-pl-base .kc-seg > .btn { width: var(--ctl-sm); padding: 0; font-size: var(--fs-control); }
+.sbl-pl-base-n { display: flex; align-items: center; justify-content: center; min-width: 36px; font: 600 var(--fs-meta) var(--mono); color: var(--text); }
+.sbl-pl-guessed { color: var(--text-3); }
 #sbl-pl-body { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.sbl-pl-chart { --pl-words: 48px; --pl-plot: 40px; position: relative; height: calc(var(--pl-words) + var(--pl-plot) + 32px); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.sbl-pl-chart { --pl-words: 48px; --pl-plot: 60px; position: relative; height: calc(var(--pl-words) + var(--pl-plot) + 32px); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .sbl-ph { position: absolute; top: 0; bottom: 16px; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; margin: 0; padding: 0; overflow: hidden;
   container-type: inline-size; border: 0; border-left: 1px solid var(--line-2); border-radius: 0; background: var(--surface-2); color: var(--text-2); text-align: left; font: inherit; cursor: pointer; }
 .sbl-ph.odd { background: var(--surface-3); }
@@ -164,8 +173,8 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-pl-past { position: absolute; top: 0; bottom: 16px; right: 0; border-left: 2px solid var(--amber); background: var(--amber-soft); pointer-events: none; }
 .sbl-pl-plot { position: absolute; left: 0; right: 0; top: var(--pl-words); height: var(--pl-plot); pointer-events: none; }
 .sbl-pl-scale { position: absolute; left: 0; right: 0; top: 5px; bottom: 5px; }
-.sbl-pl-scale svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.sbl-pl-scale line { stroke: var(--text-3); stroke-width: 2; stroke-dasharray: 5 3; }   /* dashed: what is planned, against the tracks' solid bars */
+/* a phase's energy band: shaded and edged in neutral, under the tracks' solid bars */
+.sbl-pl-band { position: absolute; box-sizing: content-box; margin-top: -2px; padding-block: 1px; border-block: 1px solid color-mix(in srgb, var(--text) 45%, transparent); background: color-mix(in srgb, var(--text) 18%, transparent); }
 /* a track: a bar at its energy over its stretch of time, with a wider place to click */
 .sbl-pl-tr { position: absolute; height: 10px; min-width: 3px; margin: -5px 0 0; padding: 0; border: 0; background: none; pointer-events: auto; cursor: pointer; }
 .sbl-pl-tr::after { content: ''; position: absolute; left: 1px; right: 1px; top: 3px; height: 4px; border-radius: var(--r-sm); background: var(--text); }
@@ -177,8 +186,8 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-pl-ends { position: absolute; top: 0; bottom: 0; z-index: 1; pointer-events: none; opacity: 0; }   /* over the tracks: an end can lie under a bar */
 .sbl-pl-chart:hover .sbl-pl-ends { opacity: 1; }
 .sbl-pl-dot { position: absolute; width: 9px; height: 9px; margin-top: -4.5px; box-sizing: border-box; border: 2px solid var(--text-3); border-radius: 50%; background: var(--surface); pointer-events: auto; cursor: ns-resize; touch-action: none; }
-.sbl-pl-dot.from { left: 2px; }
-.sbl-pl-dot.to { right: 2px; }
+.sbl-pl-dot.hi { left: 2px; }
+.sbl-pl-dot.lo { right: 2px; }
 .sbl-pl-dot:hover { border-color: var(--text); }
 .sbl-pl-edge { position: absolute; top: 0; bottom: 16px; width: 8px; margin-left: -4px; cursor: ew-resize; touch-action: none; }
 .sbl-pl-edge::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; }
@@ -203,6 +212,9 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-phf .field { align-self: stretch; margin: 0; }
 .sbl-phf-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-self: stretch; gap: var(--sp-2); }
 .sbl-phf-row .input { min-width: 0; width: 100%; }
+.sbl-phf .seg { display: flex; align-self: stretch; }
+.sbl-phf .seg button { flex: 1 1 auto; }
+.sbl-phf .sbl-phf-en { margin: calc(-1 * var(--sp-1)) 0 0; font: 500 var(--fs-meta) var(--mono); color: var(--text-2); }
 /* a slot's own target before its artist */
 .sbl-subline { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); min-width: 0; }   /* a narrow column: the artist goes under the tag */
 .sbl-subline .sbl-artist { flex: 1 1 6em; min-width: 0; }
@@ -365,7 +377,7 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 @media (max-height: 759px) {
   .sbl-cols { min-height: 200px; }
   .sbl-cols:has(.sbl-pl-head) { min-height: 480px; }
-  .sbl-pl-chart { --pl-plot: 34px; }
+  .sbl-pl-chart { --pl-plot: 50px; }
   .sbl-wave-over { display: none; }
   .sbl-deck { --sbl-zoom-h: 48px; }
   .sbl-wave-zoom canvas { height: var(--sbl-zoom-h); }
@@ -405,6 +417,11 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-filters { display: grid; gap: var(--sp-1); padding: 0 0 var(--sp-2); }
 .sbl-filters .sbl-filter { padding: 0; }
 .sbl-filters .sbl-filter-l { flex: none; width: 4.75em; }
+/* with a set plan the energy filter has five choices, which take two rows: Any and In the phase, then the three that
+   compare with the track before */
+.sbl-filter .seg.five { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.sbl-filter .seg.five button { grid-column: span 2; justify-content: center; }
+.sbl-filter .seg.five button:nth-child(-n + 2) { grid-column: span 3; }
 .sbl-filter { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-2); padding: 0 0 var(--sp-2); font-size: var(--fs-control); }
 .sbl-filter-l { color: var(--text-2); }
 .sbl-filter .seg { display: flex; flex: 1 1 auto; min-width: 0; max-width: 100%; }

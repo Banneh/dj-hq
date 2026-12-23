@@ -17,11 +17,14 @@ export interface SetTrans { a: string; b: string; out_ms: number; in_ms: number;
 /** `at`: when it was made; `rev`: raised by every change (Undo of a removal is refused past it); `bpm`: the set
  *  tempo typed by the user, null (or absent, in an older set) for the median of the main tracks */
 export interface SetRec { id: string; name: string; at: number; rev: number; bank: string[]; slots: SetSlot[]; trans: SetTrans[]; bpm?: number | null; plan?: SetPlan; }
-/** a stretch of a set plan: `min` whole minutes, the energy going from `from` to `to` (whole 1 to 10) along it */
-export interface PlanPhase { id: string; name: string; min: number; from: number; to: number; }
-/** a set plan: how long the set should be, minutes, and its phases back to back from the start (they may add up
- *  to more or less than `len`) */
-export interface SetPlan { len: number; phases: PlanPhase[]; }
+/** an energy band [low, high] */
+export type Band = [number, number];
+/** a stretch of a set plan: `min` whole minutes and the energy band its tracks stay in, either `rel`, against the
+ *  plan's base level (whole -9 to 9), or `abs` (whole 1 to 10); exactly one of the two, low first */
+export interface PlanPhase { id: string; name: string; min: number; rel?: Band; abs?: Band; }
+/** a set plan: how long the set should be, minutes, its phases back to back from the start (they may add up to more
+ *  or less than `len`) and its base level, whole 1 to 10 (absent: the page guesses it from the Bank) */
+export interface SetPlan { len: number; base?: number; phases: PlanPhase[]; }
 /** a set plan saved under a name, for any set (AppState.set_plans) */
 export interface PlanTemplate { name: string; plan: SetPlan; }
 export type Sets = Record<string, SetRec>;
@@ -49,6 +52,8 @@ export const PLAN_LEN_MAX = 600;
 export const PHASE_NAME_MAX = 40;
 export const PHASE_MIN_MAX = 600;
 export const PHASES_MAX = 20;
+/** how far a relative band reaches from the base level, either way */
+export const PHASE_REL_MAX = 9;
 export const TEMPLATES_MAX = 100;
 
 /** the operations that take something away: each has an Undo (core.setsOp) */
@@ -115,22 +120,54 @@ const wholeOf = (v: unknown, lo: number, hi: number, what: string): number => {
   if (typeof v !== "number" || !Number.isInteger(v) || v < lo || v > hi) throw fail("bad_request", `${what} is a whole ${lo} to ${hi}`);
   return v;
 };
+/** a band as stored: two whole numbers in `lo` to `hi`, the low one first */
+const pairOf = (v: unknown, lo: number, hi: number): Band => {
+  if (!Array.isArray(v) || v.length !== 2) throw fail("bad_request", "a phase's band is [low, high]");
+  const out: Band = [wholeOf(v[0], lo, hi, "a phase's energy"), wholeOf(v[1], lo, hi, "a phase's energy")];
+  if (out[0] > out[1]) throw fail("bad_request", "a phase's band has its low end first");
+  return out;
+};
+/** a phase's band as stored. One of an earlier version ({from, to}: the energy going along the phase) is read as the
+ *  fixed band between the two */
+const bandOf = (p: any): { rel: Band } | { abs: Band } => {
+  if (p?.rel !== undefined && p?.abs !== undefined) throw fail("bad_request", "a phase's band is relative or fixed, not both");
+  if (p?.rel !== undefined) return { rel: pairOf(p.rel, -PHASE_REL_MAX, PHASE_REL_MAX) };
+  if (p?.abs !== undefined) return { abs: pairOf(p.abs, 1, 10) };
+  const from = wholeOf(p?.from, 1, 10, "a phase's energy"), to = wholeOf(p?.to, 1, 10, "a phase's energy");
+  return { abs: [Math.min(from, to), Math.max(from, to)] };
+};
 /** a set plan as stored, every value checked: a wrong one is refused, nothing is clamped */
 const planOf = (v: unknown): SetPlan => {
   const o = v as any;
   if (!o || typeof o !== "object" || !Array.isArray(o.phases) || o.phases.length > PHASES_MAX)
     throw fail("bad_request", `a set plan is {len, phases: up to ${PHASES_MAX}}`);
   const len = wholeOf(o.len, PLAN_LEN_MIN, PLAN_LEN_MAX, "a plan's length in minutes");
+  const base = o.base === undefined || o.base === null ? {} : { base: wholeOf(o.base, 1, 10, "a plan's base level") };
   const ids = new Set<string>();
   const phases = o.phases.map((p: any): PlanPhase => {
     const id = typeof p?.id === "string" ? p.id : "", name = typeof p?.name === "string" ? p.name.trim() : "";
     if (!id || id.length > 64 || ids.has(id)) throw fail("bad_request", "every phase needs an id of its own");
     ids.add(id);
     if (!name || name.length > PHASE_NAME_MAX) throw fail("bad_request", `a phase's name has 1 to ${PHASE_NAME_MAX} characters`);
-    return { id, name, min: wholeOf(p.min, 1, PHASE_MIN_MAX, "a phase's minutes"), from: wholeOf(p.from, 1, 10, "a phase's energy"), to: wholeOf(p.to, 1, 10, "a phase's energy") };
+    return { id, name, min: wholeOf(p.min, 1, PHASE_MIN_MAX, "a phase's minutes"), ...bandOf(p) };
   });
-  return { len, phases };
+  return { len, ...base, phases };
 };
+/** The set plans and saved templates an earlier version stored (phases with `from` and `to`) brought to the band
+ *  shape, in place; answers whether one changed. No set gets a new `rev`: nothing the user sees was edited */
+export function upgradePlans(sets: Sets, templates: PlanTemplate[]): boolean {
+  let any = false;
+  for (const plan of [...Object.values(sets).map((s) => s.plan), ...templates.map((t) => t.plan)]) {
+    for (const p of (plan?.phases || []) as any[]) {
+      if (p.from === undefined && p.to === undefined) continue;
+      if (!p.rel && !p.abs) p.abs = [Math.min(p.from, p.to), Math.max(p.from, p.to)];
+      delete p.from;
+      delete p.to;
+      any = true;
+    }
+  }
+  return any;
+}
 const clampAt = (v: unknown, len: number): number => {
   const n = Math.round(Number(v));
   return v === undefined || v === null || !isFinite(n) ? len : Math.max(0, Math.min(len, n));
@@ -237,7 +274,7 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
       }
     }
   } else if (op === "plan_set") {
-    // {plan: {len, phases} | null}: the whole plan at once; null takes it away
+    // {plan: {len, base?, phases} | null}: the whole plan at once; null takes it away
     if (data.plan === undefined) throw fail("bad_request", "a set plan, or null for none");
     const plan = data.plan === null ? null : planOf(data.plan);
     if (JSON.stringify(plan) !== JSON.stringify(next.plan ? planOf(next.plan) : null)) {
@@ -295,7 +332,8 @@ export function applyTemplateOp(list: PlanTemplate[], data: any): { changed: boo
   const op = String(data?.op || ""), name = nameOf(data?.name);
   const i = list.findIndex((t) => t.name === name);
   if (op === "tpl_delete") return i < 0 ? { changed: false, list } : { changed: true, list: list.filter((_, k) => k !== i) };
-  const plan = planOf(data.plan);
+  // a saved plan is for any set: it holds no base level
+  const { base: _base, ...plan } = planOf(data.plan);
   if (i >= 0) return JSON.stringify(list[i].plan) === JSON.stringify(plan) ? { changed: false, list }
     : { changed: true, list: list.map((t, k) => k === i ? { name, plan } : t) };
   if (list.length >= TEMPLATES_MAX) throw fail("set_tpl_full", `there are ${TEMPLATES_MAX} saved plans already`);
