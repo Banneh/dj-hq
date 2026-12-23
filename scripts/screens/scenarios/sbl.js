@@ -4,8 +4,8 @@
  * overlap and a loop at each marker (SBL-03f, at the default zoom; SBL-03g zoomed out); its menus
  * and name dialogs (SBL-04); the export to rekordbox, its report and its errors (SBL-05); the panel under the
  * columns (above them) without a track, with the first slot's pair, on its tab Together and after Listen together (SBL-06), and with both decks nudged (SBL-06f); the Bank and the hints folded to their rails (SBL-01g, SBL-01h); a set plan (SBL-01i, with long data SBL-01j, without phases
- * SBL-01k; SBL-01b shows the strip without a plan), the choice of a slot's own target (SBL-04j), a phase's popover
- * (SBL-04k) and the plan's templates (SBL-04l to SBL-04n). Every state answers the routes itself with made-up JSON and
+ * SBL-01k, with a base level set by hand and a fixed phase SBL-01l; SBL-01b shows the strip without a plan), the
+ * choice of a slot's own target (SBL-04j), a phase's popover (SBL-04k against the base, SBL-04o fixed) and the plan's templates (SBL-04l to SBL-04n). Every state answers the routes itself with made-up JSON and
  * pictures (fixtures/sbl/data.js) and nothing plays (fixtures/sbl/prelude.js). */
 "use strict";
 const { closeAll, onPage, both, until, settled } = require("../scenario-lib");
@@ -45,6 +45,8 @@ const state = (id, kind, layers, extra) => ({ profile: "typical", fresh: true, b
 
 /** the small set with a set plan; its energies are read on the fixed scale, as the fixture gives them */
 const plan = D.planned(lib);
+/** the same with a base level set by hand and its last phase fixed */
+const based = D.planned(lib, { base: 8, phases: D.CLUB.phases.map((p, i) => i === 5 ? { id: p.id, name: p.name, min: p.min, abs: [5, 7] } : p) });
 /** the planned set with slot `id` chosen */
 const onPlan = (id, code) => `PREFS.setBuilderEnergyScale = 'fixed'; sbPaint(); ${slot(id)}${code || ""}`;
 /** a menu or popover of the plan's strip on the planned set */
@@ -137,18 +139,26 @@ module.exports = {
             holds("document.querySelectorAll('#sbl-bank .sbl-play .co-art img').length > 0 && !!document.querySelector('#sbl-bank .sbl-play .co-art.none')", "no cover, or no file without one, in the Bank"),
             inWindow("#sbl-bank", "#sbl-set", "#sbl-hints"))(win)
           : both(says("#sbl-left [role=tab]", "setbuilder.hints.tab", { n: 3 }), count("#sbl-bank", 0), inWindow("#sbl-left", "#sbl-set"))(win)) }),
-    // a set plan: the strip with its phases, planned energy and tracks over the slot list (one track far from the plan,
-    // two phases run past), the phase headers in the list, the tag of a slot's own target, and for the empty slot what
-    // the plan asks for and the energy filter it sets
+    // a set plan: the strip with its base level (guessed), phases, energy bands and tracks over the slot list (one track
+    // far from its band, two phases run past), the phase headers in the list, the tag of a slot's own target, and for
+    // the empty slot what the plan asks for and the energy filter In the phase
     state("SBL-01i", "page", [...CORE, "focus"], { routes: D.routes(plan), enter: opens(onPlan("l9", "sbAlgoSet('arc');"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0 || !!document.querySelector('#sbl-hints .sbl-line')"),
       assert: both(onPage("setbuilder"), count("#sbl-plan .sbl-ph", 6), count("#sbl-plan .sbl-pl-tr", 8), count("#sbl-plan .sbl-pl-tr.far", 1), count("#sbl-set .sbl-aim", 1),
         holds("document.querySelectorAll('#sbl-plan .sbl-ph.late').length > 0", "no phase runs over"), holds("document.querySelectorAll('#sbl-set .sbl-phase').length >= 4", "not the phase headers"),
-        says("#sbl-plan", "setbuilder.plan.len"), says(".sbl-algo", "setbuilder.explain.linePlan", { aim: 6, name: "Wyhamowanie" }),
-        holds("sbHintEnNow() === 'down'", "the energy filter is not taken from the plan"),
+        says("#sbl-plan", "setbuilder.plan.len"), says("#sbl-plan", "setbuilder.plan.baseGuessed"), says(".sbl-algo", "setbuilder.explain.linePlan", { aim: "E6", name: "Wyhamowanie" }),
+        count("#sbl-plan .sbl-pl-band", 6), says("#sbl-hints .sbl-filters", "setbuilder.hints.fPhase"),
+        holds("sbHintEnNow() === 'phase' && document.querySelector('[data-sbk=\"hen:phase\"]').getAttribute('aria-pressed') === 'true'", "the energy filter is not In the phase"),
+        holds("[...document.querySelectorAll('#sbl-plan .sbl-pl-band')].every((b) => b.getBoundingClientRect().height >= 2 && b.getBoundingClientRect().width > 4)", "a band is not drawn"),
         holds("document.getElementById('sbl-slots').clientHeight >= 200", "the plan leaves the slot list no room"),
         holds("document.querySelector('[data-sbk=\"plan:remove\"]').offsetTop === document.querySelector('[data-sbk=\"plan:tpl\"]').offsetTop", "the strip's buttons wrap")) }),
     state("SBL-01j", "page", ["stress", "min"], { profile: "stress", routes: D.routes(D.bigPlanned()), enter: opens(slot("l2"), "!!document.querySelector('#sbl-plan .sbl-ph')"),
       assert: both(onPage("setbuilder"), count("#sbl-plan .sbl-ph", 20), count("#sbl-set .sbl-slot", 60)) }),
+    // a base level set by hand (with the way back to the guess), a fixed phase, and a slot whose hints are those in its band
+    state("SBL-01l", "page", CORE, { routes: D.routes(based), enter: opens(onPlan("l8"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
+      assert: both(onPage("setbuilder"), says("#sbl-plan", "setbuilder.plan.base"), says("#sbl-plan", "setbuilder.plan.baseBack"), count("#sbl-plan .sbl-pl-guessed", 0),
+        holds("sbHintEnNow() === 'phase' && sbHintList().ranked.every((x) => x.track.energy >= sbTargetOf(sbSet(), 7).lo && x.track.energy <= sbTargetOf(sbSet(), 7).hi)", "the hints are not those in the band"),
+        holds("document.querySelector('[data-sbk=\"plan:remove\"]').offsetTop === document.querySelector('[data-sbk=\"plan:tpl\"]').offsetTop", "the strip's buttons wrap"),
+        holds("[...document.querySelectorAll('.sbl-filter .seg button')].every((b) => b.scrollWidth <= b.clientWidth + 1)", "a filter's button is cut")) }),
     // a new plan: no phases yet
     state("SBL-01k", "page", CORE, { routes: D.routes({ ...lib, sets: lib.sets.map((set, k) => k ? set : { ...set, plan: { len: 60, phases: [] } }) }), enter: opens(slot("l3")),
       assert: both(onPage("setbuilder"), count("#sbl-plan .sbl-ph", 0), says("#sbl-plan", "setbuilder.plan.noPhases")) }),
@@ -235,7 +245,10 @@ module.exports = {
       assert: both(onPage("setbuilder"), says(".menu", "setbuilder.plan.aim"), says(".menu", "setbuilder.plan.noAim"), says(".menu .menu-item.checked", "setbuilder.track.energy", { n: 6 })) }),
     // a phase's popover, from its block on the chart
     state("SBL-04k", "menu", CORE, { covers: ["sbPhasePop"], routes: D.routes(plan), enter: stripMenu(`sbPhasePop(document.querySelector('[data-sbk="plan:ph:ph4"]'), 'ph4')`, "!!document.querySelector('.sbl-phpop')"),
-      assert: both(onPage("setbuilder"), says(".sbl-phpop", "setbuilder.plan.delPhase"), says(".sbl-phpop", "setbuilder.plan.from"), inWindow(".sbl-phpop")) }),
+      assert: both(onPage("setbuilder"), says(".sbl-phpop", "setbuilder.plan.delPhase"), says(".sbl-phpop", "setbuilder.plan.fromRel"), says(".sbl-phpop", "setbuilder.plan.bandRel"),
+        says("#sbl-ph-en", "setbuilder.plan.relRange", { lo: "+1", hi: "+2" }), inWindow(".sbl-phpop")) }),
+    state("SBL-04o", "menu", CORE, { covers: ["sbPhasePop"], routes: D.routes(based), enter: stripMenu(`sbPhasePop(document.querySelector('[data-sbk="plan:ph:ph6"]'), 'ph6')`, "!!document.querySelector('.sbl-phpop')"),
+      assert: both(onPage("setbuilder"), says(".sbl-phpop", "setbuilder.plan.bandAbs"), says(".sbl-phpop", "setbuilder.plan.from"), holds("document.getElementById('sbl-ph-abs').getAttribute('aria-pressed') === 'true' && document.getElementById('sbl-ph-lo').value === '5'", "the phase is not shown as fixed"), inWindow(".sbl-phpop")) }),
     state("SBL-04l", "menu", CORE, { covers: ["sbPlanTplMenu"], routes: D.routes(plan), enter: stripMenu(`sbPlanTplMenu(document.querySelector('[data-sbk="plan:tpl"]'))`),
       assert: both(onPage("setbuilder"), says(".menu", "setbuilder.plan.tplClub"), says(".menu", "setbuilder.plan.saveTpl"), says(".menu", "setbuilder.plan.delTpl")) }),
     state("SBL-04m", "menu", CORE, { covers: ["sbPlanTplDelMenu"], routes: D.routes(plan), enter: stripMenu(`sbPlanTplDelMenu(document.querySelector('[data-sbk="plan:tpl"]'))`),

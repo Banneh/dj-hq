@@ -153,15 +153,17 @@ test("a planned energy stays with its slot through a move, a put and a rename of
   assert.deepStrictEqual(aims(only(op({ op: "list" }))), [[s2, 8], [s1, 3]]);
 });
 
-const PHASE = (id, min, from = 5, to = from, name = "P " + id) => ({ id, name, min, from, to });
+/** a phase with a fixed band, and one with a band against the base level */
+const PHASE = (id, min, lo = 5, hi = lo, name = "P " + id) => ({ id, name, min, abs: [lo, hi] });
+const REL = (id, min, lo, hi = lo, name = "P " + id) => ({ id, name, min, rel: [lo, hi] });
 
 test("plan_set: a set plan is stored whole or refused; a repeat changes nothing; null takes it away", async () => {
   await world();
   const id = op({ op: "create", name: "N" }).id;
   const at = () => only(op({ op: "list" }));
-  const plan = { len: 60, phases: [PHASE("a", 10, 3, 6, "  Warm up  "), PHASE("b", 90, 9)] };
+  const plan = { len: 60, base: 7, phases: [PHASE("a", 10, 3, 6, "  Warm up  "), REL("b", 90, -2, -1)] };
   op({ op: "plan_set", id, plan });
-  assert.deepStrictEqual(copy(at().plan), { len: 60, phases: [PHASE("a", 10, 3, 6, "Warm up"), PHASE("b", 90, 9)] }, "the name trimmed; phases may add up to more than the length");
+  assert.deepStrictEqual(copy(at().plan), { len: 60, base: 7, phases: [PHASE("a", 10, 3, 6, "Warm up"), REL("b", 90, -2, -1)] }, "the name trimmed; phases may add up to more than the length");
   const rev = at().rev;
   assert.strictEqual(op({ op: "plan_set", id, plan }).unchanged, true);
   assert.strictEqual(at().rev, rev);
@@ -171,10 +173,21 @@ test("plan_set: a set plan is stored whole or refused; a repeat changes nothing;
   bad(undefined); bad(7); bad({ len: 60 });
   for (const len of [9, 601, 60.5, "60", null]) bad({ len, phases: [] });
   const one = (more) => ({ len: 60, phases: [{ ...PHASE("a", 10), ...more }] });
-  for (const more of [{ id: "" }, { id: 3 }, { name: "  " }, { name: "x".repeat(41) }, { min: 0 }, { min: 601 }, { min: 1.5 }, { from: 0 }, { from: 11 }, { to: "5" }]) bad(one(more));
+  for (const more of [{ id: "" }, { id: 3 }, { name: "  " }, { name: "x".repeat(41) }, { min: 0 }, { min: 601 }, { min: 1.5 }]) bad(one(more));
+  for (const abs of [[0, 5], [5, 11], [6, 5], [5], [1, 2, 3], 5, [5.5, 6], ["5", 6], null]) bad(one({ abs }));
+  for (const rel of [[-10, 0], [0, 10], [1, 0], [0.5, 1], "0"]) bad(one({ abs: undefined, rel }));
+  bad(one({ rel: [0, 0] }));   // both
+  bad(one({ abs: undefined }));   // neither
+  bad(one({ abs: undefined, from: 5 }));
+  for (const base of [0, 11, 6.5, "7", true]) bad({ len: 60, base, phases: [] });
+  op({ op: "plan_set", id, plan: { len: 60, base: null, phases: [REL("a", 10, -9, 9)] } });
+  assert.deepStrictEqual(copy(at().plan), { len: 60, phases: [REL("a", 10, -9, 9)] }, "no base level: the page guesses it");
+  // a phase as an earlier version wrote it is read as the fixed band between its ends
+  op({ op: "plan_set", id, plan: { len: 60, phases: [{ id: "a", name: "P a", min: 10, from: 8, to: 6 }] } });
+  assert.deepStrictEqual(copy(at().plan), { len: 60, phases: [PHASE("a", 10, 6, 8)] });
   bad({ len: 60, phases: [PHASE("a", 1), PHASE("a", 1)] });
   bad({ len: 60, phases: Array.from({ length: 21 }, (_, i) => PHASE("p" + i, 1)) });
-  op({ op: "plan_set", id, plan: { len: 600, phases: Array.from({ length: 20 }, (_, i) => PHASE("p" + i, 600, 10, 1, "x".repeat(40))) } });
+  op({ op: "plan_set", id, plan: { len: 600, base: 10, phases: Array.from({ length: 20 }, (_, i) => PHASE("p" + i, 600, 1, 10, "x".repeat(40))) } });
   assert.strictEqual(at().plan.phases.length, 20);
   op({ op: "plan_set", id, plan: null });
   assert.strictEqual("plan" in at(), false);
@@ -187,7 +200,8 @@ test("saved set plans: the same name is written over, delete takes one, they out
   const a = { len: 60, phases: [PHASE("a", 10)] }, b = { len: 90, phases: [PHASE("b", 20, 8)] };
   const names = () => op({ op: "list" }).templates.map((x) => x.name);
   assert.deepStrictEqual(names(), []);
-  op({ op: "tpl_save", name: " Friday ", plan: a });
+  op({ op: "tpl_save", name: " Friday ", plan: { ...a, base: 8 } });
+  assert.deepStrictEqual(copy(op({ op: "list" }).templates[0].plan), a, "a saved plan is for any set: it holds no base level");
   op({ op: "tpl_save", name: "Closing", plan: b });
   assert.strictEqual(op({ op: "tpl_save", name: "Friday", plan: a }).unchanged, true);
   op({ op: "tpl_save", name: "Friday", plan: b });
@@ -210,6 +224,21 @@ test("saved set plans: the same name is written over, delete takes one, they out
   for (let i = 1; i < 100; i++) op({ op: "tpl_save", name: "t" + i, plan: a });
   fails({ op: "tpl_save", name: "one more", plan: a }, "set_tpl_full");
   op({ op: "tpl_save", name: "Closing", plan: a });
+});
+
+test("set plans an earlier version stored (from and to along a phase) become fixed bands, in sets and saved plans, with no new rev", async () => {
+  const w = await world();
+  const id = op({ op: "create", name: "N" }).id;
+  const rev = only(op({ op: "list" })).rev;
+  const old = () => ({ len: 60, phases: [{ id: "a", name: "Up", min: 10, from: 3, to: 6 }, { id: "b", name: "Down", min: 6, from: 8, to: 6 }] });
+  core.STATE.sets[id].plan = old();
+  core.STATE.set_plans = [{ name: "Old", plan: old() }];
+  const want = { len: 60, phases: [PHASE("a", 10, 3, 6, "Up"), PHASE("b", 6, 6, 8, "Down")] };
+  const r = op({ op: "list" });
+  assert.deepStrictEqual([copy(only(r).plan), copy(r.templates[0].plan), only(r).rev], [want, want, rev]);
+  core.shutdown();
+  core.init(w.data, false);
+  assert.deepStrictEqual([copy(core.STATE.sets[id].plan), copy(core.STATE.set_plans[0].plan)], [want, want], "stored in the new shape");
 });
 
 test("put: the old main becomes the first alternative, an alternative swaps, a repeat changes nothing", async () => {
@@ -609,37 +638,60 @@ test("the hint algorithms: strict multiplies, mix hears the seam, arc follows th
 test("the set arc asks for the slot's planned energy first, before the energy filter and the guess", () => {
   const prev = { key: "8A", bpm: 128, energy: 6, title: "prev" }, next = { key: "8A", bpm: 128, energy: 6, title: "next" };
   const ask = (ctx, p = prev, n = next) => copy(M.sbArcAim(p, n, ctx));
-  assert.deepStrictEqual(ask({ aim: 9, want: -1 }), { aim: 9, from: "plan" }, "the plan beats the filter");
-  assert.deepStrictEqual(ask({ aim: null, want: -1 }), { aim: 5, from: "filter" }, "no plan: the filter");
-  assert.deepStrictEqual(ask({ aim: null }), { aim: 6, from: "guess" }, "no plan, no filter: the guess");
-  assert.deepStrictEqual(ask({ aim: 2 }, null, null), { aim: 2, from: "plan" }, "a plan needs no neighbour");
+  assert.deepStrictEqual(ask({ aim: { lo: 8, hi: 9 }, want: -1 }), { lo: 8, hi: 9, from: "plan" }, "the plan beats the filter");
+  assert.deepStrictEqual(ask({ aim: null, want: -1 }), { lo: 5, hi: 5, from: "filter" }, "no plan: the filter");
+  assert.deepStrictEqual(ask({ aim: null }), { lo: 6, hi: 6, from: "guess" }, "no plan, no filter: the guess");
+  assert.deepStrictEqual(ask({ aim: { lo: 2, hi: 2 } }, null, null), { lo: 2, hi: 2, from: "plan" }, "a plan needs no neighbour");
   const c = [6, 9].map((energy) => ({ key: "8A", bpm: 128, energy, title: "E" + energy }));
-  const planned = copy(M.sbRank(c, prev, null, { algo: "arc", aim: 9, want: 0 }));
+  const aim = { lo: 9, hi: 9, name: "Bangers" };
+  const planned = copy(M.sbRank(c, prev, null, { algo: "arc", aim, want: 0 }));
   assert.deepStrictEqual(planned.map((x) => x.track.title), ["E9", "E6"]);
-  assert.deepStrictEqual(planned[0].prev.aim, { aim: 9, from: "plan", light: "ok" });
+  assert.deepStrictEqual(planned[0].prev.aim, { lo: 9, hi: 9, from: "plan", light: "ok", name: "Bangers" });
   for (const algo of ["weighted", "strict", "mix"])
-    assert.deepStrictEqual(copy(M.sbRank(c, prev, null, { algo, aim: 9 })), copy(M.sbRank(c, prev, null, { algo })), algo + " ignores the plan");
+    assert.deepStrictEqual(copy(M.sbRank(c, prev, null, { algo, aim })), copy(M.sbRank(c, prev, null, { algo })), algo + " ignores the plan");
 });
 
-const PLAN = { len: 30, phases: [PHASE("a", 10, 3, 7), PHASE("b", 5, 9), PHASE("c", 15, 8, 2)] };
+test("the set arc and a band: green inside it, yellow one step outside, red from two; inside it the smoother step goes first", () => {
+  const prev = (energy) => ({ key: "8A", bpm: 128, energy, title: "prev" });
+  const c = [3, 4, 5, 6, 7, 8, 9].map((energy) => ({ key: "8A", bpm: 128, energy, title: "E" + energy }));
+  const rank = (e) => copy(M.sbRank(c, prev(e), null, { algo: "arc", aim: { lo: 5, hi: 7 } }));
+  const lights = Object.fromEntries(rank(6).map((x) => [x.track.title, x.prev.aim.light]));
+  assert.deepStrictEqual(lights, { E3: "bad", E4: "warn", E5: "ok", E6: "ok", E7: "ok", E8: "warn", E9: "bad" });
+  assert.deepStrictEqual(rank(6).map((x) => x.track.title), ["E6", "E5", "E7", "E4", "E8", "E3", "E9"]);
+  assert.deepStrictEqual(rank(7).map((x) => x.track.title).slice(0, 3), ["E7", "E6", "E5"], "closest to the track before");
+  assert.deepStrictEqual(rank(3).map((x) => x.track.title).slice(0, 3), ["E5", "E6", "E7"]);
+  assert.strictEqual(new Set(rank(3).slice(0, 3).map((x) => x.score)).size, 1, "inside the band they match alike");
+  // a level guessed without a plan keeps a step of slack
+  assert.strictEqual(copy(M.sbRank([c[2]], prev(6), prev(6), { algo: "arc" }))[0].prev.aim.light, "ok");
+});
 
-test("the set plan over time: phases back to back, the energy straight from each phase's start to its end", () => {
+const PLAN = { len: 30, base: 6, phases: [REL("a", 10, -3, -2), PHASE("b", 5, 9), REL("c", 15, 1, 2)] };
+
+test("the set plan over time: phases back to back, each with a band against the base level or fixed", () => {
   assert.deepStrictEqual(copy(M.sbPlanPhases(PLAN)).map((p) => [p.id, p.start, p.end]), [["a", 0, 10], ["b", 10, 15], ["c", 15, 30]]);
-  const at = (t) => M.sbPlanAt(PLAN, t);
-  assert.deepStrictEqual([at(0), at(5), at(10), at(14.9), at(15), at(22.5), at(30), at(99)], [3, 5, 9, 9, 8, 5, 2, 2], "a boundary belongs to the next phase; past the last one its end");
-  assert.deepStrictEqual([M.sbPlanAt(null, 3), M.sbPlanAt({ len: 30, phases: [] }, 3)], [null, null]);
   assert.deepStrictEqual(copy(M.sbPlanPhases(null)), []);
+  const bands = (plan, guess) => copy(plan.phases.map((p) => M.sbPlanBand(plan, p, guess)));
+  assert.deepStrictEqual(bands(PLAN, 2), [[3, 4], [9, 9], [7, 8]], "the plan's own base level wins over the guess");
+  const free = { len: 30, phases: PLAN.phases };
+  assert.deepStrictEqual(bands(free, 9), [[6, 7], [9, 9], [10, 10]], "held to 10");
+  assert.deepStrictEqual(bands(free, 2), [[1, 1], [9, 9], [3, 4]], "and to 1");
+  assert.deepStrictEqual(bands(free), [[3, 4], [9, 9], [7, 8]], "nothing to go by: 6");
+  assert.deepStrictEqual([M.sbGuessBase([]), M.sbGuessBase([7]), M.sbGuessBase([8, 3]), M.sbGuessBase([9, 2, 4]), M.sbGuessBase([undefined, 5, null])], [6, 7, 6, 4, 5], "the median, whole");
+  assert.deepStrictEqual([3, 4, 5, 7, 8, 9].map((e) => M.sbBandDist(e, 5, 7)), [2, 1, 0, 0, 1, 2]);
+  assert.deepStrictEqual([3, 4, 8, 9, null].map((e) => M.sbAimFar(e, { lo: 5, hi: 7 })), [true, false, false, true, false], "2 steps or more outside");
+  assert.strictEqual(M.sbAimFar(3, null), false);
 });
 
 test("the slots on the set plan: a track on a boundary goes to the phase it plays longer in; what runs past is counted", () => {
   const r = copy(M.sbPlanSlots(PLAN, [[0, 6], [6, 12], [12, 19], [19, 19], [19, 34]]));
   assert.deepStrictEqual(r.slots.map((x) => x.phase), [0, 0, 2, 2, 2], "6 to 12 plays 4 min in a and 2 in b; 12 to 19 plays 3 in b and 4 in c");
-  assert.deepStrictEqual(r.slots.map((x) => x.target), [4, 7, 8, 5, 3], "the plan at each track's middle, whole; an empty slot is read as 5 min");
-  assert.deepStrictEqual(r.phases.map((p) => [p.n, p.over]), [[2, 2], [0, 0], [2, 4]], "an empty slot is not counted");
+  assert.deepStrictEqual(r.slots.map((x) => x.band), [[3, 4], [3, 4], [7, 8], [7, 8], [7, 8]], "its phase's band; an empty slot is read as 5 min");
+  assert.deepStrictEqual(r.phases.map((p) => [p.band, p.n, p.over]), [[[3, 4], 2, 2], [[9, 9], 0, 0], [[7, 8], 2, 4]], "an empty slot is not counted");
   assert.strictEqual(r.over, 4, "the set runs 4 min past its 30");
   assert.strictEqual(copy(M.sbPlanSlots(PLAN, [[8, 12]])).slots[0].phase, 0, "an even split stays in the earlier phase");
   assert.strictEqual(copy(M.sbPlanSlots(PLAN, [[31, 36]])).slots[0].phase, 2, "past the plan: the last phase");
-  assert.deepStrictEqual(copy(M.sbPlanSlots({ len: 20, phases: [] }, [[0, 25]])), { slots: [{ phase: null, target: null }], phases: [], over: 5 });
+  assert.deepStrictEqual(copy(M.sbPlanSlots({ len: 30, phases: PLAN.phases }, [[0, 6]], 8)).slots[0].band, [5, 6], "against the guessed base");
+  assert.deepStrictEqual(copy(M.sbPlanSlots({ len: 20, phases: [] }, [[0, 25]])), { slots: [{ phase: null, band: null }], phases: [], over: 5 });
 });
 
 test("a template on a set: its minutes scaled to the set's length, whole, the last phase taking the rest", () => {
@@ -653,7 +705,8 @@ test("a template on a set: its minutes scaled to the set's length, whole, the la
   const tpl = vm.runInContext("SB_PLAN_TPL", M);
   assert.deepStrictEqual(Object.keys(tpl), ["club", "peak", "closing"]);
   for (const k of Object.keys(tpl)) assert.strictEqual(tpl[k].phases.reduce((a, x) => a + x[1], 0), tpl[k].len, k + " adds up");
-  assert.deepStrictEqual(copy(tpl.club.phases).map((x) => x.slice(1)), [[10, 3, 6], [10, 6, 7], [8, 7, 7], [20, 9, 9], [6, 8, 6], [6, 7, 7]]);
+  assert.deepStrictEqual(copy(tpl.club.phases).map((x) => x.slice(1)), [[10, -3, -2], [10, -2, -1], [8, -1, -1], [20, 1, 2], [6, -1, -1], [6, 0, 1]]);
+  for (const k of Object.keys(tpl)) for (const [name, , lo, hi] of tpl[k].phases) assert.ok(lo <= hi && lo >= -9 && hi <= 9, k + " " + name);
 });
 
 test("a score is its parts with their weights, over the neighbours that exist", () => {
@@ -4298,6 +4351,8 @@ test("page A16: while the set is measured the hints say how far (X of Y) and the
   assert.strictEqual(line().textContent, "", "the line is gone");
 });
 
+/** strings shown with everything they were given, where a test reads more than a number out of them */
+const showVars = (p) => { p.ctx.t = (k, vars) => (vars ? [k, ...Object.values(vars)].join(" ") : k); };
 /** the set "Night" with four tracks a, b, c, d (energies 3, 8, 8, 2 on the fixed scale; 100 to 103 s long) and an empty
  *  slot at the end, the plan's menus caught */
 async function planWorld(more = {}) {
@@ -4316,7 +4371,8 @@ async function planWorld(more = {}) {
   const all = (sel) => p.ctx.document.querySelectorAll(sel);
   return { ...p, S, ids, set, menu, choose, chooseSlot, all };
 }
-const PLAN_MIN = { len: 10, phases: [{ id: "p1", name: "Low", min: 3, from: 3, to: 3 }, { id: "p2", name: "High", min: 2, from: 9, to: 9 }, { id: "p3", name: "Down", min: 5, from: 8, to: 3 }] };
+// with the energies of planWorld the guessed base level is 6 (3, 8, 8, 2), so "Down" comes to E5-E7
+const PLAN_MIN = { len: 10, phases: [PHASE("p1", 3, 3, 3, "Low"), PHASE("p2", 2, 9, 9, "High"), REL("p3", 5, -1, 1, "Down")] };
 
 test("page: the set plan's strip starts from a template, which keeps the set's length, and Undo takes it away", async () => {
   const p = await planWorld();
@@ -4327,7 +4383,8 @@ test("page: the set plan's strip starts from a template, which keeps the set's l
     ["setbuilder.plan.tplClosing", false], ["setbuilder.plan.saveTpl", true], ["setbuilder.plan.delTpl", true]]);
   await p.choose("setbuilder.plan.tplClub");
   assert.strictEqual(p.set().plan.len, 60);
-  assert.deepStrictEqual(p.set().plan.phases.map((x) => [x.name, x.min, x.from, x.to])[3], ["setbuilder.plan.ph.bangers", 20, 9, 9]);
+  assert.deepStrictEqual(copy(p.set().plan.phases.map((x) => [x.name, x.min, x.rel]))[3], ["setbuilder.plan.ph.bangers", 20, [1, 2]]);
+  assert.strictEqual("base" in p.set().plan, false, "the base level stays guessed");
   assert.strictEqual(new Set(p.set().plan.phases.map((x) => x.id)).size, 6);
   assert.strictEqual(p.all("#sbl-plan .sbl-ph").length, 6);
   assert.strictEqual(p.all("#sbl-plan .sbl-pl-tr").length, 4, "a bar for each track");
@@ -4336,11 +4393,11 @@ test("page: the set plan's strip starts from a template, which keeps the set's l
   await settle();
   assert.strictEqual(p.set().plan, undefined, "Undo: no plan again");
   // on a set with a plan of another length the template is scaled to it
-  await act(p, `sbPlanPut({ len: 90, phases: [] })`);
+  await act(p, `sbPlanPut({ len: 90, base: 8, phases: [] })`);
   p.run("sbPlanTplMenu(null)");
   await p.choose("setbuilder.plan.tplClub");
   assert.deepStrictEqual(p.set().plan.phases.map((x) => x.min), [15, 15, 12, 30, 9, 9]);
-  assert.strictEqual(p.set().plan.len, 90);
+  assert.deepStrictEqual([p.set().plan.len, p.set().plan.base], [90, 8], "the set keeps its length and its base level");
 });
 
 test("page: the strip opens and closes and is kept; the length field and Remove, with Undo", async () => {
@@ -4364,23 +4421,60 @@ test("page: the strip opens and closes and is kept; the length field and Remove,
   assert.deepStrictEqual(copy(p.set().plan), was);
 });
 
+test("page: the base level is guessed from the Bank; minus and plus make it the plan's own, and there is a way back", async () => {
+  const p = await planWorld();
+  await act(p, `sbPlanPut({ len: 10, phases: [${p.S(REL("x", 10, -1, 1))}] })`);
+  const shown = () => [p.$(".sbl-pl-base-n").textContent, !!p.$(".sbl-pl-guessed"), !!p.by("plan:base:guess")];
+  const head = () => p.all("#sbl-slots .sbl-phase")[0].textContent;
+  assert.deepStrictEqual(shown(), ["setbuilder.track.energy 6", true, false]);
+  assert.match(head(), /energy 5–setbuilder\.track\.energy 7/);
+  await act(p, "sbPlanBaseStep(1)");
+  assert.strictEqual(p.set().plan.base, 7);
+  assert.deepStrictEqual(shown(), ["setbuilder.track.energy 7", false, true]);
+  assert.match(head(), /energy 6–setbuilder\.track\.energy 8/);
+  await act(p, "(sbPlanBaseStep(-1), sbPlanBaseStep(-1))");
+  assert.strictEqual(p.set().plan.base, 5, "two presses before an answer");
+  await act(p, "sbPlanBaseGuess()");
+  assert.strictEqual("base" in p.set().plan, false);
+  assert.deepStrictEqual(shown(), ["setbuilder.track.energy 6", true, false]);
+  // the guess follows the energies of the Bank as they are measured, and the bands with it
+  p.run("for (const k of Object.keys(SB.energy)) SB.energy[k] = { ...SB.energy[k], e: 9 }; sbPaintEnergy();");
+  assert.strictEqual(p.$(".sbl-pl-base-n").textContent, "setbuilder.track.energy 9");
+  assert.match(head(), /energy 8–setbuilder\.track\.energy 10/);
+  p.run("SB.energy = {}; sbPaintEnergy();");
+  assert.strictEqual(p.$(".sbl-pl-base-n").textContent, "setbuilder.track.energy 6", "nothing measured: 6");
+});
+
 test("page: a phase is added and edited in its popover; Delete phase has Undo, at its place", async () => {
   const p = await planWorld();
+  showVars(p);
   await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
   p.toasts.length = 0;
   await act(p, "sbPlanAddPhase()");
   assert.strictEqual(p.set().plan.phases.length, 4);
   const added = p.set().plan.phases[3];
-  assert.deepStrictEqual([added.name, added.min, added.from, added.to], ["setbuilder.plan.phaseN 4", 10, 3, 3], "the phases are full: 10 min at the last energy");
+  assert.deepStrictEqual(copy([added.name, added.min, added.rel]), ["setbuilder.plan.phaseN 4", 10, [-1, 1]], "the phases are full: 10 min with the last one's band");
   assert.ok(p.$("#sbl-ph-name"), "its popover is open");
   const edit = async (fields) => { for (const [k, v] of Object.entries(fields)) p.$("#sbl-ph-" + k).value = v; await act(p, `sbPhaseEdit(${p.S(added.id)}, document.querySelector('.sbl-phf'))`); return p.set().plan.phases[3]; };
-  assert.deepStrictEqual(copy(await edit({ name: "  Anthems  ", min: "4", from: "7", to: "12" })), { id: added.id, name: "Anthems", min: 4, from: 7, to: 10 });
-  assert.deepStrictEqual(copy(await edit({ name: " ", min: "", from: "0" })), { id: added.id, name: "Anthems", min: 4, from: 1, to: 10 }, "a field without a usable value takes the phase's back");
-  assert.strictEqual(p.$("#sbl-ph-name").value, "Anthems");
+  const line = () => p.$("#sbl-ph-en").textContent, fields = () => [p.$("#sbl-ph-lo").value, p.$("#sbl-ph-hi").value];
+  assert.deepStrictEqual(copy(await edit({ name: "  Anthems  ", min: "4", lo: "0", hi: "12" })), { id: added.id, name: "Anthems", min: 4, rel: [0, 9] });
+  assert.match(line(), /energy 6–setbuilder\.track\.energy 10 · setbuilder\.plan\.relRange 0 \+9/);
+  assert.deepStrictEqual(copy(await edit({ name: " ", min: "", hi: "-2" })), { id: added.id, name: "Anthems", min: 4, rel: [-2, -2] }, "a field without a usable value takes the phase's back; a level moved past the other takes it along");
+  assert.deepStrictEqual([p.$("#sbl-ph-name").value, ...fields()], ["Anthems", "-2", "-2"]);
+  assert.match(line(), /energy 4 · setbuilder\.plan\.relOne -2/);
+  assert.deepStrictEqual((await edit({ lo: "1" })).rel.join(), "1,1");
+  // fixed: the energies it comes to now (base 6), and back against the base
+  await edit({ lo: "-2", hi: "1" });
+  const mode = async (v) => { await act(p, `sbPhaseMode(${p.S(added.id)}, document.querySelector('.sbl-phf'), '${v}')`); return copy(p.set().plan.phases[3]); };
+  assert.deepStrictEqual(await mode("abs"), { id: added.id, name: "Anthems", min: 4, abs: [4, 7] });
+  assert.deepStrictEqual([...fields(), p.$("#sbl-ph-abs").attrs["aria-pressed"], p.$("#sbl-ph-rel").attrs["aria-pressed"]], ["4", "7", "true", "false"]);
+  assert.deepStrictEqual((await edit({ lo: "0", hi: "12" })).abs.join(), "1,10", "a fixed level is 1 to 10");
+  await edit({ lo: "4", hi: "7" });
+  assert.deepStrictEqual(await mode("rel"), { id: added.id, name: "Anthems", min: 4, rel: [-2, 1] });
   p.run("closeMenu()");
   p.ctx.__a = p.by("plan:ph:p2");
   p.run("sbPhasePop(__a, 'p2')");
-  assert.deepStrictEqual([p.$("#sbl-ph-name").value, p.$("#sbl-ph-min").value, p.$("#sbl-ph-from").value, p.$("#sbl-ph-to").value], ["High", "2", "9", "9"]);
+  assert.deepStrictEqual([p.$("#sbl-ph-name").value, p.$("#sbl-ph-min").value, p.$("#sbl-ph-lo").value, p.$("#sbl-ph-hi").value], ["High", "2", "9", "9"]);
   p.toasts.length = 0;
   await act(p, "sbPhaseDelete('p2')");
   assert.ok(!p.$("#sbl-ph-name"), "the popover went");
@@ -4418,63 +4512,82 @@ test("page: a saved template is listed, applied and deleted with Undo", async ()
   assert.deepStrictEqual(op({ op: "list" }).templates.map((x) => [x.name, x.plan.len]), [["Mine", 10]]);
 });
 
-test("page: a slot's target is its own, else the plan's, else a guess; the list's phase headers, the line and TXT say it", async () => {
+test("page: a slot's band is its own target, else its phase's; the list's phase headers, the line and TXT say it", async () => {
   const p = await planWorld();
-  const aims = () => JSON.parse(p.run("JSON.stringify(sbSet().slots.map((_, i) => sbAlgoCtx(sbSet(), i, sbScale(sbSet())).aim))"));
+  showVars(p);
+  const aims = () => JSON.parse(p.run("JSON.stringify(sbSet().slots.map((_, i) => { const a = sbAlgoCtx(sbSet(), i, sbScale(sbSet())).aim; return a ? [a.lo, a.hi] : null; }))"));
   const txt = () => p.run("sbSetText(sbSet())").split("\n").slice(4).filter(Boolean).map((l) => l.split("\t")[7]);
   assert.deepStrictEqual(aims(), [null, null, null, null, null]);
   assert.strictEqual(p.all("#sbl-slots .sbl-phase").length, 0);
   await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
   // the tracks play 0-1.67, 1.67-3.35, 3.35-5.05, 5.05-6.77 min
-  assert.deepStrictEqual(aims(), [3, 3, 9, 7, 4]);
-  assert.deepStrictEqual(txt(), ["3", "3", "9", "7"]);
+  assert.deepStrictEqual(aims(), [[3, 3], [3, 3], [9, 9], [5, 7], [5, 7]]);
+  assert.deepStrictEqual(txt(), ["3", "3", "9", "5–7"]);
   assert.strictEqual(p.all("#sbl-slots .sbl-phase").length, 3);
   assert.match(p.all("#sbl-slots .sbl-phase")[0].textContent, /Low · 0–3 setbuilder\.plan\.min · setbuilder\.track\.energy 3/);
-  assert.deepStrictEqual(p.all("#sbl-plan .sbl-pl-tr").map((e) => e.classList.contains("far")), [false, true, false, true], "2 steps or more from the plan");
+  assert.match(p.all("#sbl-slots .sbl-phase")[2].textContent, /setbuilder\.track\.energy 5–setbuilder\.track\.energy 7/);
+  assert.deepStrictEqual(p.all("#sbl-plan .sbl-pl-tr").map((e) => e.classList.contains("far")), [false, true, false, true], "2 steps or more outside the band");
+  assert.deepStrictEqual(p.all("#sbl-plan .sbl-pl-band").map((e) => [e.dataset.lo, e.dataset.hi]), [["3", "3"], ["9", "9"], ["5", "7"]]);
   await act(p, `sbAimSet(${p.S(p.ids[1])}, 6)`);
-  assert.deepStrictEqual(aims(), [3, 6, 9, 7, 4], "its own target comes first");
+  assert.deepStrictEqual(aims(), [[3, 3], [6, 6], [9, 9], [5, 7], [5, 7]], "its own target comes first: one level");
   assert.strictEqual(txt()[1], "6");
   assert.deepStrictEqual(p.all("#sbl-slots .sbl-aim").length, 1, "only that one has a tag");
   await p.chooseSlot(1);
   assert.match(p.$("#sbl-hints").textContent, /setbuilder\.explain\.lineSlot/);
-  await p.chooseSlot(2);
-  assert.match(p.$("#sbl-hints").textContent, /setbuilder\.explain\.linePlan/, "in every ranking");
+  await p.chooseSlot(3);
+  assert.match(p.$("#sbl-hints").textContent, /setbuilder\.explain\.linePlan setbuilder\.track\.energy 5–setbuilder\.track\.energy 7 Down/, "in every ranking");
   await p.toasts.pop().action.onclick();
   await settle();
-  assert.deepStrictEqual(aims(), [3, 3, 9, 7, 4], "Undo of the slot's own target");
+  assert.deepStrictEqual(aims(), [[3, 3], [3, 3], [9, 9], [5, 7], [5, 7]], "Undo of the slot's own target");
+  // the set arc's tag: a range names its phase, one level says it is the plan's
+  const tags = (slot) => p.run(`sbWhyHtml(sbScoreArc(sbTrack(sbSet().slots[0].main, sbScale(sbSet())), sbTrack(sbSet().slots[1].main, sbScale(sbSet())), null, sbAlgoCtx(sbSet(), ${slot}, sbScale(sbSet()))).prev, true)`);
+  assert.match(tags(3), /setbuilder\.algo\.aimTag_phase setbuilder\.track\.energy 5–setbuilder\.track\.energy 7 Down/);
+  assert.match(tags(2), /setbuilder\.algo\.aimTag_plan setbuilder\.track\.energy 9/);
   p.run(`sbAimMenu(null, ${p.S(p.ids[1])})`);
   assert.deepStrictEqual(copy(p.menu.items.filter((x) => x.checked).map((x) => x.label)), ["setbuilder.plan.noAim"]);
   // d plays 5.05 to 6.77 min, mostly before the boundary at 6: it counts for the first phase, 1 min past it
-  await act(p, `sbPlanPut({ len: 10, phases: [{ id: "x", name: "One", min: 6, from: 5, to: 5 }, { id: "y", name: "Two", min: 4, from: 5, to: 5 }] })`);
+  await act(p, `sbPlanPut({ len: 10, phases: [${p.S(PHASE("x", 6))}, ${p.S(PHASE("y", 4))}] })`);
   assert.strictEqual(p.all("#sbl-slots .sbl-phase .sbl-pl-over").length, 1);
   assert.ok(p.all("#sbl-plan .sbl-ph")[0].classList.contains("late"));
   assert.match(p.$(".sbl-pl-status").textContent, /setbuilder\.plan\.left/, "6.77 of its 10 min");
 });
 
-test("page: with a set plan the energy filter follows the step to the slot's target; a click holds for that slot only", async () => {
+test("page: with a set plan every slot starts on In the phase, else Every; it gives way to Every when empty; a click holds for that slot only", async () => {
   const p = await planWorld();
   const now = async (i) => { await p.chooseSlot(i); return p.run("sbHintEnNow()"); };
+  const h = () => copy(p.run("sbHintList()"));
+  const names = () => h().ranked.map((x) => x.track.path.split("/").pop()[0]).sort();
   assert.strictEqual(await now(2), "all", "no plan");
+  assert.ok(!p.by("hen:phase") && !("phase" in h().counts), "no plan: the row is as before");
   await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
-  // targets 3, 3, 9, 7, 4; the tracks before: none, 3, 8, 8, 2
-  assert.deepStrictEqual([await now(0), await now(1), await now(2), await now(3), await now(4)], ["all", "same", "up", "down", "up"]);
-  assert.strictEqual(p.by("hen:up").attrs["aria-pressed"], "true");
+  assert.deepStrictEqual([await now(0), await now(1), await now(2), await now(3), await now(4)], ["phase", "phase", "phase", "phase", "phase"]);
+  // slot 5, after d: the Bank's a (3), b (8) and c (8) against E5-E7, none inside
+  assert.deepStrictEqual([h().counts.phase, h().en, names()], [0, "all", ["a", "b", "c"]], "nothing in the band: Every");
+  assert.strictEqual(p.by("hen:all").attrs["aria-pressed"], "true");
+  assert.ok(p.by("hen:phase"), "the button stands there with its count");
+  const order = () => p.$("#sbl-hints").textContent.match(/setbuilder\.hints\.f(All|Phase|Up|Same|Down)/g).map((x) => x.split(".f")[1]);
+  assert.deepStrictEqual(order(), ["All", "Phase", "Up", "Same", "Down"]);
+  // base 8: the band is E7-E9
+  await act(p, "sbPlanBaseStep(1)"); await act(p, "sbPlanBaseStep(1)");
+  assert.deepStrictEqual([h().counts.phase, h().en, names()], [2, "phase", ["b", "c"]]);
+  assert.strictEqual(p.by("hen:phase").attrs["aria-pressed"], "true");
   await act(p, "sbHintEn('all')");
-  assert.strictEqual(p.run("sbHintEnNow()"), "all");
+  assert.deepStrictEqual(names(), ["a", "b", "c"]);
   await act(p, "sbPaint()");
   assert.strictEqual(p.run("sbHintEnNow()"), "all", "a repaint keeps the click");
-  assert.strictEqual(await now(3), "down", "another slot goes by the plan");
-  assert.strictEqual(await now(4), "up", "and coming back does too");
-  // the plan's filter gives way to Every where it would leave no hints; a click is kept even then
-  for (const i of [1, 2, 3, 4]) {
-    await p.chooseSlot(i);
-    const h = copy(p.run("sbHintList()")), m = p.run("sbHintEnNow()");
-    if (!h.counts) continue;
-    assert.strictEqual(h.en, h.counts[m] ? m : "all", "slot " + i + ": " + m + " " + JSON.stringify(h.counts));
-  }
+  assert.strictEqual(await now(2), "phase", "another slot goes by the plan");
+  assert.strictEqual(await now(4), "phase", "and coming back does too");
+  // a click is kept even where it leaves nothing
+  await act(p, "sbPlanBaseGuess()");
+  await act(p, "sbHintEn('down')"); await act(p, "sbHintEn('phase')");
+  assert.deepStrictEqual([h().why, h().en], ["setbuilder.hints.noneFilter", "phase"]);
+  // the plan goes: In the phase with it
+  await act(p, "sbPlanRemove()");
+  assert.strictEqual(p.run("sbHintEnNow()"), "all");
+  assert.ok(!p.by("hen:phase"));
 });
 
-test("page: a drag of a block's edge or of an end of its energy line writes the plan once on release; Escape drops it", async () => {
+test("page: a drag of a block's edge or of an edge of its band writes the plan once on release; Escape drops it", async () => {
   const p = await planWorld();
   await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
   const box = () => {
@@ -4483,6 +4596,7 @@ test("page: a drag of a block's edge or of an end of its energy line writes the 
   };
   const sent = () => p.requests.filter((r) => r.body && r.body.op === "plan_set").length;
   const down = (kind, i, x = 0) => { box(); p.ctx.__e = { button: 0, clientX: x, preventDefault: () => {} }; p.run(`sbPlanDown(__e, '${kind}', ${i})`); };
+  const drag = async (kind, i, clientY) => { down(kind, i); p.fireWindow("pointermove", { clientY }); p.fireWindow("pointerup"); await settle(); };
   let n = sent();
   // the axis is 10 min over 600 px: a minute is 60 px
   down("edge", 0, 180);
@@ -4492,19 +4606,30 @@ test("page: a drag of a block's edge or of an end of its energy line writes the 
   p.fireWindow("pointerup");
   await settle();
   assert.deepStrictEqual([sent(), p.set().plan.phases[0].min], [n + 1, 5]);
-  // energy: the top of the scale is 10, its bottom 1
-  down("to", 2);
-  p.fireWindow("pointermove", { clientY: 120 });
-  p.fireWindow("pointerup");
-  await settle();
-  assert.strictEqual(p.set().plan.phases[2].to, 8);
+  // the band: ten levels over 90 px from 100, 10 on top. "Down" is rel -1 to 1 on the guessed 6: its top edge moves to
+  // level 8, then its bottom edge to level 2; it stays relative
+  await drag("hi", 2, 118);
+  assert.deepStrictEqual(copy(p.set().plan.phases[2].rel), [-1, 2]);
+  await drag("lo", 2, 181);
+  assert.deepStrictEqual(copy(p.set().plan.phases[2].rel), [-4, 2]);
+  // a fixed band stays fixed; an edge past the other one takes it along
+  await drag("hi", 0, 136);
+  assert.deepStrictEqual(copy(p.set().plan.phases[0].abs), [3, 6]);
+  await drag("lo", 1, 100);
+  assert.deepStrictEqual(copy(p.set().plan.phases[1].abs), [10, 10]);
+  await drag("hi", 1, 190);
+  assert.deepStrictEqual(copy(p.set().plan.phases[1].abs), [1, 1]);
+  // a relative band held to 1 keeps its own numbers while the pointer stays on the level
+  await act(p, `sbPlanPut({ len: 10, base: 2, phases: [${p.S(REL("z", 10, -3, -2))}] })`);
   n = sent();
-  down("from", 0);
-  p.fireWindow("pointermove", { clientY: 500 });
+  await drag("hi", 0, 181);
+  assert.deepStrictEqual([sent(), copy(p.set().plan.phases[0].rel)], [n, [-3, -2]]);
+  down("lo", 0);
+  p.fireWindow("pointermove", { clientY: 100 });
   p.fire("keydown", { key: "Escape", preventDefault: () => {}, stopPropagation: () => {} });
   p.fireWindow("pointerup");
   await settle();
-  assert.deepStrictEqual([sent(), p.set().plan.phases[0].from, p.run("SB.planDrag")], [n, 3, null]);
+  assert.deepStrictEqual([sent(), copy(p.set().plan.phases[0].rel), p.run("SB.planDrag")], [n, [-3, -2], null]);
   assert.deepStrictEqual(p.listening().window.pointermove, undefined, "no listener stays");
 });
 

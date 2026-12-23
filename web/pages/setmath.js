@@ -183,17 +183,18 @@ function sbScoreMix(c, prev, next, ctx) {
   if (!sides.length) return { score: null, prev: p, next: n };
   return { score: Math.round(100 * sides.reduce((s, x) => s + x.S, 0) / sides.length), prev: p, next: n, tie: [Math.min(...sides.map(x => x.lo))] };
 }
-/** the energy the set asks for at the slot, {aim, from}: the slot's planned energy when it has one (`ctx.aim`: from
- *  'plan'); else the energy filter's direction when one is chosen (`ctx.want` 1, 0 or -1, against the track before,
- *  else the one after: from 'filter'); else guessed ('guess'): between both neighbours their middle, else the
- *  neighbour's moved by the set's mean step over up to 3 more main tracks (held to one step either way); null without
- *  a plan and a known neighbour */
+/** the energy the set asks for at the slot, {lo, hi, from}: the slot's band when it has one (`ctx.aim` {lo, hi}: its own
+ *  target, else its phase of the set plan: from 'plan'); else one level (lo and hi the same), from the energy filter's
+ *  direction when one is chosen (`ctx.want` 1, 0 or -1, against the track before, else the one after: from 'filter'),
+ *  else guessed ('guess'): between both neighbours their middle, else the neighbour's moved by the set's mean step over
+ *  up to 3 more main tracks (held to one step either way); null without a band and a known neighbour */
 function sbArcAim(prev, next, ctx) {
-  if (ctx && ctx.aim != null) return { aim: sbClamp(ctx.aim, 1, 10), from: 'plan' };
+  const band = (lo, hi, from) => ({ lo: sbClamp(lo, 1, 10), hi: sbClamp(hi, 1, 10), from });
+  if (ctx && ctx.aim) return band(ctx.aim.lo, ctx.aim.hi, 'plan');
   const pe = prev && prev.energy, ne = next && next.energy, want = ctx && ctx.want;
-  if (want != null && (pe || ne)) return { aim: sbClamp((pe || ne) + want, 1, 10), from: 'filter' };
+  if (want != null && (pe || ne)) return band((pe || ne) + want, (pe || ne) + want, 'filter');
   const v = sbArcGuess(pe, ne, ctx && ctx.arc || {});
-  return v == null ? null : { aim: v, from: 'guess' };
+  return v == null ? null : band(v, v, 'guess');
 }
 function sbArcGuess(pe, ne, arc) {
   if (pe && ne) return (pe + ne) / 2;
@@ -206,21 +207,27 @@ function sbArcGuess(pe, ne, arc) {
   if (ne) return ne - drift([ne, ...(arc.after || [])]);   // the set goes on from `next` by the same step, so before it one step less
   return null;
 }
-/** arc: green key and energy first, then yellow, then red; within a band energy, key and tempo */
+/** arc: green key and energy first, then yellow, then red; within a light energy, key and tempo. A band of the set
+ *  plan is green inside, yellow one step outside and red from two; a filter's or a guessed level, which is less sure,
+ *  stays green within a step. Of equal candidates inside a band the one closer to the track before goes first */
 function sbScoreArc(c, prev, next, ctx) {
   const p = prev ? sbFit(prev, c) : null, n = next ? sbFit(c, next) : null, fits = [p, n].filter(Boolean);
   if (!fits.length) return { score: null, prev: p, next: n };
-  const target = sbArcAim(prev, next, ctx), aim = target ? target.aim : null, dist = aim != null && c.energy ? Math.abs(c.energy - aim) : null;
+  const target = sbArcAim(prev, next, ctx), dist = target && c.energy ? sbBandDist(c.energy, target.lo, target.hi) : null;
+  const planned = !!target && target.from === 'plan';
   const lights = fits.filter(f => f.key).map(f => SB_KEY_LIGHT[f.key.kind]);
   const rank = { fit: 0, joker: 1, far: 2 }, keyTier = lights.length ? Math.max(...lights.map(l => rank[l])) : 0;
-  const enTier = dist == null ? 0 : dist <= 1 ? 0 : dist <= 2 ? 1 : 2, tier = Math.max(keyTier, enTier);
+  const enTier = !dist ? 0 : planned ? (dist <= 1 ? 1 : 2) : dist <= 1 ? 0 : dist <= 2 ? 1 : 2, tier = Math.max(keyTier, enTier);
   const Ea = dist == null ? .5 : Math.max(0, 1 - dist / 3);
+  const smooth = planned && dist === 0 && prev && prev.energy ? -Math.abs(c.energy - prev.energy) : 0;
   const Ks = fits.map(sbK).filter(v => v != null), K = Ks.length ? Math.min(...Ks) : 1;
   const ts = sbTSet(c, ctx), Ts = fits.map(sbT).filter(v => v != null), T = ts ?? (Ts.length ? Math.min(...Ts) : 1);
   const q = .55 * Ea + .3 * K + .15 * T;
   const score = Math.round([70 + 30 * q, 40 + 29 * q, 39 * q][tier]);
-  if (aim != null) (p || n).aim = { aim: Math.round(aim * 10) / 10, from: target.from, light: ['ok', 'warn', 'bad'][enTier] };
-  return { score, prev: p, next: n, tie: [Ea, K, T], tier };
+  const round = v => Math.round(v * 10) / 10;
+  if (target) (p || n).aim = { lo: round(target.lo), hi: round(target.hi), from: target.from, light: ['ok', 'warn', 'bad'][enTier],
+    ...(planned && ctx.aim.name ? { name: ctx.aim.name } : {}) };
+  return { score, prev: p, next: n, tie: [Ea, smooth, K, T], tier };
 }
 /** a candidate's score by the algorithm `ctx.algo` (weighted without one) */
 function sbScoreBy(c, prev, next, ctx) {
@@ -240,39 +247,46 @@ function sbRank(list, prev, next, ctx) {
 // ---------------- the set plan ----------------
 
 /** the limits of a set plan (src/sets.ts checks the same) and `len`, the length a new one starts with. `empty`: the
- *  minutes a slot without a track is read as, so that the plan has a target for it too */
-const SB_PLAN = { lenMin: 10, lenMax: 600, len: 60, nameMax: 40, minMax: 600, phases: 20, empty: 5 };
-/** the built-in templates: the length and the phases as [name key, minutes, energy from, to] */
+ *  minutes a slot without a track is read as, so that the plan has a band for it too. `base`: the base level when
+ *  there is nothing to guess it from; `rel`: how far a band relative to it reaches either way */
+const SB_PLAN = { lenMin: 10, lenMax: 600, len: 60, nameMax: 40, minMax: 600, phases: 20, empty: 5, base: 6, rel: 9 };
+/** the built-in templates: the length and the phases as [name key, minutes, low, high], the band against the set's base level */
 const SB_PLAN_TPL = {
-  club: { len: 60, phases: [['runup', 10, 3, 6], ['warmup', 10, 6, 7], ['plateau', 8, 7, 7], ['bangers', 20, 9, 9], ['brake', 6, 8, 6], ['anthems', 6, 7, 7]] },
-  peak: { len: 60, phases: [['entry', 8, 6, 8], ['bangers', 18, 9, 9], ['breather', 6, 7, 7], ['peak', 20, 9, 10], ['anthems', 8, 8, 8]] },
-  closing: { len: 90, phases: [['takeover', 10, 8, 8], ['bangers', 20, 9, 9], ['breather', 10, 7, 7], ['finale', 25, 8, 9], ['brake', 15, 7, 5], ['anthems', 10, 6, 6]] },
+  club: { len: 60, phases: [['runup', 10, -3, -2], ['warmup', 10, -2, -1], ['plateau', 8, -1, -1], ['bangers', 20, 1, 2], ['brake', 6, -1, -1], ['anthems', 6, 0, 1]] },
+  peak: { len: 60, phases: [['entry', 8, -1, 0], ['bangers', 18, 1, 2], ['breather', 6, -1, -1], ['peak', 20, 2, 3], ['anthems', 8, 0, 1]] },
+  closing: { len: 90, phases: [['takeover', 10, 0, 1], ['bangers', 20, 1, 2], ['breather', 10, -1, -1], ['finale', 25, 0, 2], ['brake', 15, -2, -1], ['anthems', 10, -1, 0]] },
 };
 /** the phases of a plan with where each one starts and ends, minutes, back to back from 0 */
 function sbPlanPhases(plan) {
   let at = 0;
   return ((plan && plan.phases) || []).map(p => ({ ...p, start: at, end: at += p.min }));
 }
-/** the energy the plan asks for at `t` minutes, straight from a phase's `from` to its `to` (unrounded); past the last
- *  phase its `to`; null without a plan or phases */
-function sbPlanAt(plan, t) {
-  const phases = sbPlanPhases(plan);
-  if (!phases.length) return null;
-  const p = phases.find(x => t < x.end), last = phases[phases.length - 1];
-  return p ? p.from + (p.to - p.from) * Math.max(0, t - p.start) / p.min : last.to;
+/** the base level guessed from the energies (scale in use) of the Bank: their median, whole; SB_PLAN.base without any */
+function sbGuessBase(energies) {
+  const s = energies.filter(Number.isFinite).sort((a, b) => a - b), m = Math.floor(s.length / 2);
+  return !s.length ? SB_PLAN.base : Math.round(s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2);
 }
+/** the band [low, high] (1 to 10) of a phase: its fixed one (`abs`), else its `rel` against the base level: the
+ *  plan's own, else `base` (the guessed one) */
+function sbPlanBand(plan, phase, base) {
+  if (phase.abs) return [phase.abs[0], phase.abs[1]];
+  const b = plan && plan.base != null ? plan.base : base != null ? base : SB_PLAN.base;
+  return [sbClamp(b + phase.rel[0], 1, 10), sbClamp(b + phase.rel[1], 1, 10)];
+}
+/** how far the energy `e` lies outside the band `lo` to `hi`: 0 inside it */
+function sbBandDist(e, lo, hi) { return e < lo ? lo - e : e > hi ? e - hi : 0; }
 /** how the slots lie on the plan. `times`: per slot [start, end] of its main track in minutes of the set, both the
- *  same for a slot without one. Answers { slots: per slot {phase (the index of the one it plays longer in; past
- *  the last, the last), target (the plan at its middle, whole)}, both null without phases; phases: per phase {start,
- *  end, n (its tracks), over (minutes its tracks run past its end)}; over: minutes the set runs past the plan's
- *  length } */
-function sbPlanSlots(plan, times) {
-  const phases = sbPlanPhases(plan).map(p => ({ start: p.start, end: p.end, n: 0, over: 0 }));
+ *  same for a slot without one; `base`: the guessed base level (sbPlanBand). Answers { slots: per slot {phase (the
+ *  index of the one it plays longer in; past the last, the last), band (that phase's [low, high])}, both null without
+ *  phases; phases: per phase {start, end, band, n (its tracks), over (minutes its tracks run past its end)}; over:
+ *  minutes the set runs past the plan's length } */
+function sbPlanSlots(plan, times, base) {
+  const phases = sbPlanPhases(plan).map(p => ({ start: p.start, end: p.end, band: sbPlanBand(plan, p, base), n: 0, over: 0 }));
   let end = 0;
   const slots = times.map(([from, to]) => {
     const empty = !(to > from), middle = empty ? from + SB_PLAN.empty / 2 : (from + to) / 2;
     end = Math.max(end, to);
-    if (!phases.length) return { phase: null, target: null };
+    if (!phases.length) return { phase: null, band: null };
     let at = -1, most = 0;
     if (!empty) phases.forEach((p, i) => {
       const share = Math.min(to, p.end) - Math.max(from, p.start);
@@ -281,7 +295,7 @@ function sbPlanSlots(plan, times) {
     if (at < 0) at = phases.findIndex(p => middle < p.end);
     if (at < 0) at = phases.length - 1;
     if (!empty) { phases[at].n++; phases[at].over = Math.max(phases[at].over, to - phases[at].end); }
-    return { phase: at, target: Math.round(sbPlanAt(plan, middle)) };
+    return { phase: at, band: phases[at].band };
   });
   return { slots, phases, over: plan ? Math.max(0, end - plan.len) : 0 };
 }
@@ -297,8 +311,9 @@ function sbPlanFit(phases, len) {
     return { ...p, min };
   });
 }
-/** whether a track of energy `e` is far from the planned `aim`: 2 steps or more; false when either is unknown */
-const sbAimFar = (e, aim) => e != null && aim != null && Math.abs(e - aim) >= 2;
+/** whether a track of energy `e` is far from the band `aim` {lo, hi}: 2 steps or more outside; false when either is
+ *  unknown */
+function sbAimFar(e, aim) { return e != null && !!aim && sbBandDist(e, aim.lo, aim.hi) >= 2; }
 
 /** the percentile rank (0 to 1) of each value; equal values share their mean rank */
 function sbRanks(values) {

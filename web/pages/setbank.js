@@ -77,7 +77,7 @@ function sbPaintEnergy() {
   });
   const prog = document.getElementById('sbl-enprog');
   if (prog) prog.innerHTML = sbEnergyProgInner();
-  sbPlanChartPaint();   // the tracks on the plan's chart stand at their energies
+  sbPlanEnergyPaint();   // the tracks on the plan's chart stand at their energies
 }
 /** how far a track's tempo is from the set's: the change in percent, marked when it is more than 8 % */
 function sbPctHtml(bpm) {

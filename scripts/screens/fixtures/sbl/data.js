@@ -45,16 +45,17 @@ function typical() {
   return { files: all, sets: [set, other] };
 }
 /** the built-in club plan (web/pages/setmath.js) as a set holds it, names as the Polish app writes them */
-const CLUB = { len: 60, phases: [["Rozbieg", 10, 3, 6], ["Rozgrzewka", 10, 6, 7], ["Wypłaszczenie", 8, 7, 7], ["Bangery", 20, 9, 9], ["Wyhamowanie", 6, 8, 6], ["Hymny", 6, 7, 7]]
-  .map(([name, min, from, to], i) => ({ id: "ph" + (i + 1), name, min, from, to })) };
+const CLUB = { len: 60, phases: [["Rozbieg", 10, -3, -2], ["Rozgrzewka", 10, -2, -1], ["Wypłaszczenie", 8, -1, -1], ["Bangery", 20, 1, 2], ["Wyhamowanie", 6, -1, -1], ["Hymny", 6, 0, 1]]
+  .map(([name, min, lo, hi], i) => ({ id: "ph" + (i + 1), name, min, rel: [lo, hi] })) };
 /** `lib` with a set plan of 60 minutes on its first set: eight tracks and an empty slot, one track far from the plan
  *  (the fifth), phases that tracks run past, one slot with a target of its own, and two saved templates. `energy` is
- *  what the measurement answers for them (the fixed scale) */
-function planned(lib) {
+ *  what the measurement answers for them (the fixed scale; their median, the guessed base level, is 7). `more` goes
+ *  into the plan: a base level set by hand, other phases */
+function planned(lib, more = {}) {
   const p = (i) => lib.files[i].path;
   const at = [0, 1, 2, 3, 4, 6, 7, 8], heard = [3, 5, 6, 7, 4, 9, 9, 8];
   const slots = [...at.map((f, i) => ({ id: "l" + (i + 1), main: p(f), alts: i === 1 ? [p(9), p(11)] : [], ...(i === 2 ? { aim: 6 } : {}) })), { id: "l9", main: null, alts: [] }];
-  const sets = lib.sets.map((set, k) => k ? set : { ...set, bank: at.map(p), slots, trans: [], plan: CLUB });
+  const sets = lib.sets.map((set, k) => k ? set : { ...set, bank: at.map(p), slots, trans: [], plan: { ...CLUB, ...more } });
   const templates = [{ name: "Piątek w klubie", plan: CLUB }, { name: "Plener o świcie, długie wejście", plan: { len: 120, phases: CLUB.phases } }];
   return { ...lib, sets, templates, energy: Object.fromEntries(at.map((f, i) => [named(p(f)), heard[i]])) };
 }
@@ -62,7 +63,7 @@ function planned(lib) {
 function bigPlanned() {
   const lib = big();
   const phases = Array.from({ length: 20 }, (_, i) => ({ id: "ph" + (i + 1), name: ("Faza " + (i + 1) + ": długi rozbieg przed szczytem nocy").slice(0, 40),
-    min: i % 4 === 3 ? 6 : 22, from: 1 + (i * 3) % 10, to: 1 + (i * 7 + 4) % 10 }));
+    min: i % 4 === 3 ? 6 : 22, ...(i % 3 ? { rel: [-4 + (i * 3) % 7, -3 + (i * 3) % 7 + i % 2] } : { abs: [1 + (i * 7) % 8, 3 + (i * 7) % 8] }) }));
   return { ...lib, sets: [{ ...lib.sets[0], plan: { len: 360, phases } }], templates: [] };
 }
 /** 400 tracks in the Bank, 60 slots, long names */
@@ -145,4 +146,4 @@ function routes(lib, o = {}) {
   };
 }
 
-module.exports = { files, typical, big, planned, bigPlanned, mix, routes };
+module.exports = { files, typical, big, planned, bigPlanned, mix, routes, CLUB };
