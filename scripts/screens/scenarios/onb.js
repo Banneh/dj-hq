@@ -475,9 +475,30 @@ module.exports = {
     { id: "ONB-10f", kind: "dialog", profile: "typical", layers: ["core", "min"], boot: "tidal", covers: ["tdPicker"],
       async enter(win) { await openPicker(win, () => ({ status: 502, json: { error: "could not reach TIDAL (timeout)", code: "td_offline", vars: { error: "timeout" } } })); },
       assert: both(shows(".overlay #td-list .wl-err"), async (win) => {
+        // typing a name changes nothing of the failure's message
+        await win.js(`const q = document.getElementById('td-q'); q.value = 'warm'; q.dispatchEvent(new Event('input', { bubbles: true })); return true;`);
+        await win.idle();
         const r = await win.js(`return { said: document.querySelector('#td-list .wl-err').textContent.trim(), want: errText({ code: 'td_offline', vars: { error: 'timeout' } }), rows: document.querySelectorAll('#td-list .opt').length }`);
         if (r.rows) return "rows are shown beside the failure";
         return r.said === r.want || `the picker says "${r.said}", not "${r.want}"`;
+      }),
+      async leave(win) { await closeAll(win); await win.js(TD_OUT); } },
+    // Esc in the picker gives the keyboard back to the button that opened it, enabled, with the Add dialog still open
+    { id: "ONB-10i", kind: "dialog", profile: "typical", layers: ["core", "min"], boot: "tidal", covers: ["tdPicker"],
+      async enter(win) {
+        win.route("POST /api/tidal/lists", () => ({ json: TD_LISTS }));
+        await win.js(`${TD_IN} uiAddLibrary(); return true;`); await win.waitFor("#al-form");
+        await win.js(`document.getElementById('al-td').focus(); return true;`);
+        await win.press("Enter");
+        await win.waitFor("#td-list .opt");
+        await win.press("Escape");
+        await win.idle(); await win.tick(300);
+      },
+      assert: both(shows(".overlay #al-form"), async (win) => {
+        const r = await win.js(`const b = document.getElementById('al-td'); return { focus: document.activeElement && document.activeElement.id, disabled: !!b && b.disabled, overlays: document.querySelectorAll('.overlay').length }`);
+        if (r.overlays !== 1) return `${r.overlays} dialogs are open, not the Add dialog alone`;
+        if (r.disabled) return "the TIDAL button is still disabled";
+        return r.focus === "al-td" || `the focus is on "${r.focus}", not on the TIDAL button`;
       }),
       async leave(win) { await closeAll(win); await win.js(TD_OUT); } },
     // a TIDAL link with no login: said under the field, not in a toast

@@ -27,6 +27,7 @@ import * as syncfiles from "./syncfiles";
 import * as notices from "./notices";
 import type { ScToken } from "./sctoken";
 import type { TidalAuth } from "./tidalauth";
+import type { Listed } from "./sources";
 import { setTidalAuth, lists as tidalLists } from "./sources/tidal";
 
 export interface ServerOpts {
@@ -574,7 +575,12 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
               try { core.tagIdle(); }
               catch (e) { return json(errBody(e), 500); }
             }
-            return route(async () => { const v = await core.libraryOp(data); if (data?.op === "add") watch.sync(); return v; });
+            const apply = async (listed?: Listed) => { const v = await core.libraryOp(data, listed); if (data?.op === "add") watch.sync(); return v; };
+            // a source with a slow read (TIDAL's) asks the service outside the queue, as /api/refresh does; only the check
+            // and the saving take their turn
+            const ahead = core.libraryAhead(data);
+            if (!ahead) return route(() => apply());
+            return direct(async () => { const listed = await ahead(); return enqueue(() => apply(listed)); });
           }
           case "/api/aiff": {   // Convert WAV files to AIFF: {preview} or the run (an every-file run: GET /api/tag/progress)
             try {

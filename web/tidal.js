@@ -5,8 +5,8 @@
    (pages/settings.js), tdChooseHtml(p) / tdChooseWire(root, p) / tdNeedsLogin(url) (pages/welcome.js). */
 
 /** st: the last answer of /api/tidal/status ({state: none | connecting | connected | expired | unreadable, name?, kept});
- *  wait: a sign-in is open (one at a time) */
-const TD = { st: null, wait: false };
+ *  wait: a sign-in is open (one at a time); run: counts the sign-ins, so a Cancelled one is not waited for */
+const TD = { st: null, wait: false, run: 0 };
 const tdOn = () => !!APP.tidal;
 const tdState = () => TD.wait ? 'connecting' : (TD.st && TD.st.state) || 'none';
 const tdConnected = () => tdState() === 'connected';
@@ -30,10 +30,13 @@ const tdExpired = () => { tdLoad(); };
 /** the sign-in window; true when the account is connected after it. Errors are told in a toast. */
 async function tdConnect() {
   if (!tdOn() || TD.wait) return false;
+  const mine = ++TD.run;
   TD.wait = true; tdRedraw();
-  let st = null;
+  let st = null, err = null;
   try { st = await api('/api/tidal/connect', {}); }
-  catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+  catch (e) { err = e; }
+  if (mine !== TD.run) return false;   // Cancel ended this one: the card was drawn then, nothing more to say
+  if (err) toast(t('common.error', { msg: errText(err) }), true);
   TD.wait = false;
   if (st && st.available !== false) TD.st = st; else await tdLoad();
   tdRedraw();
@@ -43,9 +46,11 @@ async function tdConnect() {
   if (DATA && DATA.active && libSource() === 'tidal') { const f = freshOf(DATA.active); if (f.err) { f.tried = 0; refreshPlaylist(); } }
   return true;
 }
-/** the window is closed from here (the sign-in's own answer then comes back to tdConnect) */
+/** Cancel: the sign-in ends wherever it is (the window, or TIDAL's answers after it) and the card is as it was */
 async function tdCancel() {
-  try { await api('/api/tidal/cancel', {}); } catch { /* the window is gone either way */ }
+  TD.run++; TD.wait = false;   // the sign-in's own answer, when it comes, is no longer waited for
+  try { const st = await api('/api/tidal/cancel', {}); if (st && st.available !== false) TD.st = st; } catch { /* the window is gone either way */ }
+  tdRedraw();
 }
 async function tdDisconnect() {
   const ok = await uiConfirm({
@@ -93,16 +98,25 @@ function tdChooseWire(root, p) {
   if (!b) return;
   // typing in the field is a new choice: the name of the earlier one no longer stands
   url.addEventListener('input', () => { picked.hidden = true; });
+  let busy = false;
   b.onclick = async () => {
-    b.disabled = true;
+    if (busy) return;
+    busy = true;
     try {
-      if (!tdConnected() && !(await tdConnect())) return;   // sign in first, then go on
+      if (!tdConnected()) {   // sign in first, then go on; the button waits, disabled, only while the sign-in window is open
+        b.disabled = true;
+        const ok = await tdConnect();
+        b.disabled = false;
+        if (!ok) { if (b.isConnected) b.focus(); return; }
+      }
+      // the picker is opened from an enabled, focused button: the dialog gives the focus back to it when it is cancelled
+      b.focus();
       const r = await tdPicker();
       if (!r) return;
       url.value = r.url; wlClear(root, p, 'url');
       picked.textContent = t('welcome.tidal.picked', { name: r.name }); picked.hidden = false;
       url.focus();
-    } finally { b.disabled = false; }
+    } finally { busy = false; b.disabled = false; }
   };
 }
 /** a TIDAL link can't be read without a login: the text for under the field, or '' when it can (or isn't TIDAL's) */
@@ -121,7 +135,9 @@ function tdPicker() {
     open(dlg, done) {
       const list = dlg.querySelector('#td-list'), q = dlg.querySelector('#td-q');
       let rows = [];
+      let ready = false;   // the list is there: only then does typing filter it (while it loads or after it failed, the message stays)
       const paint = () => {
+        if (!ready) return;
         const f = q.value.trim().toLowerCase();
         const shown = rows.filter(r => !f || r.name.toLowerCase().includes(f));
         list.innerHTML = shown.map(r => `<button type="button" class="opt${r.known ? ' taken' : ''}" data-i="${r.i}">${icon('listMusic', 'lead')}
@@ -141,6 +157,7 @@ function tdPicker() {
           { name: t('welcome.tidal.collection'), url: r.collection.url, count: r.collection.count, known: r.collection.known, kind: '' },
           ...own.map(x => ({ ...x, kind: 'own' })), ...saved.map(x => ({ ...x, kind: 'saved' })),
         ].map((x, i) => ({ ...x, i }));
+        ready = true;
         paint();
       }).catch(e => {
         list.innerHTML = `<div class="wl-err">${wlErrHtml(errText(e))}</div>`;

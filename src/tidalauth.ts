@@ -238,8 +238,11 @@ export function tidalAuth(d: TidalAuthDeps): TidalAuth {
 
   // ---------------- the login ----------------
 
+  /** the attempt a Cancel ended: whatever it still gets from TIDAL is dropped, as if its window had been closed */
+  let cancelledRun = 0, runs = 0;
   async function run(): Promise<TidalStatus> {
-    const mine = ++epoch;
+    const mine = ++epoch, me = ++runs;
+    const over = () => mine !== epoch || me === cancelledRun;
     const verifier = b64url(crypto.randomBytes(32));
     const state = b64url(crypto.randomBytes(32));
     const challenge = b64url(crypto.createHash("sha256").update(verifier).digest());
@@ -249,7 +252,7 @@ export function tidalAuth(d: TidalAuthDeps): TidalAuth {
     try {
       let back: string | null;
       try { back = await d.openLogin(url); } catch { back = null; }
-      if (back === null || mine !== epoch) return shown(stateOf());
+      if (back === null || over()) return shown(stateOf());
       let params: URLSearchParams;
       try { params = new URL(back).searchParams; } catch { throw fail("td_login_mismatch", "the answer from TIDAL doesn't belong to this login"); }
       const states = params.getAll("state");
@@ -264,8 +267,8 @@ export function tidalAuth(d: TidalAuthDeps): TidalAuth {
       let a: Awaited<ReturnType<typeof call>>;
       try {
         a = await call(TOKEN_URL, form({ grant_type: "authorization_code", client_id: TIDAL_CLIENT_ID, code: codes[0], redirect_uri: TIDAL_REDIRECT_URI, code_verifier: verifier }));
-      } catch (e) { throw fail("td_offline", "couldn't reach TIDAL", { error: (e as NetError).kind === "timeout" ? "timeout" : "network" }); }
-      if (mine !== epoch) return shown(stateOf());
+      } catch (e) { if (over()) return shown(stateOf()); throw fail("td_offline", "couldn't reach TIDAL", { error: (e as NetError).kind === "timeout" ? "timeout" : "network" }); }
+      if (over()) return shown(stateOf());
       const j = jsonOf(a.text);
       if (a.status === 429) throw fail("td_busy", "TIDAL asked DJ HQ to wait");
       if (a.status < 200 || a.status >= 300) throw fail("td_login_failed", "TIDAL did not connect", { error: a.status >= 500 ? "server" : codeOf(j?.error, "refused") });
@@ -283,8 +286,8 @@ export function tidalAuth(d: TidalAuthDeps): TidalAuth {
       // who this is: the account's id (its collection), name and country
       let me: { status: number; text: string } | null = null;
       try { me = await call(ME_URL, { method: "GET", headers: { accept: "application/vnd.api+json", authorization: "Bearer " + access } }); }
-      catch (e) { throw fail("td_offline", "couldn't reach TIDAL", { error: (e as NetError).kind === "timeout" ? "timeout" : "network" }); }
-      if (mine !== epoch) return shown(stateOf());
+      catch (e) { if (over()) return shown(stateOf()); throw fail("td_offline", "couldn't reach TIDAL", { error: (e as NetError).kind === "timeout" ? "timeout" : "network" }); }
+      if (over()) return shown(stateOf());
       const m = jsonOf(me.text)?.data;
       const id = m && typeof m.id === "string" ? m.id : typeof m?.id === "number" ? String(m.id) : "";
       if (me.status < 200 || me.status >= 300 || !ID.test(id)) throw fail("td_login_failed", "TIDAL did not connect", { error: "account" });
@@ -318,7 +321,12 @@ export function tidalAuth(d: TidalAuthDeps): TidalAuth {
 
   return {
     status, connect, disconnect, token, epoch: () => epoch,
-    cancel: () => { try { d.closeLogin(); } catch {} },
+    // Cancel ends the attempt wherever it is (the window, the token, the account): its late answers are dropped and a new
+    // Connect starts at once. It does not touch a login that is there.
+    cancel: () => {
+      if (connecting) { cancelledRun = runs; connecting = null; }
+      try { d.closeLogin(); } catch {}
+    },
     account: () => { load(); return login ? { id: login.user.id, name: login.user.name || "", country: login.user.country || "" } : null; },
   };
 }

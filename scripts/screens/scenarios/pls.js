@@ -378,6 +378,22 @@ module.exports = {
         async (win) => (await win.js(`libraryMenu(document.getElementById('btn-addlib') || document.body);
           const items = [...document.querySelectorAll('.menu [role=menuitem], .menu button')].map((e) => e.textContent);
           closeMenu && closeMenu(); return items.some((x) => x.includes(t('common.openOnTidal'))) && items.some((x) => x.includes(t('common.copyTidalLink'))) && !items.some((x) => x.includes(t('common.openPlaylistSc')))`)) || "the library menu offers SoundCloud for a TIDAL playlist",
+        // Copy TIDAL link copies the whole link, also a collection's, whose part after # is what DJ HQ reads when it is pasted back;
+        // Open uses the address without it
+        async (win) => (await win.js(`const url = 'https://tidal.com/my-collection/tracks#u-1', was = DATA.playlist_url, copy = window.copyText, open = window.open, got = [], opened = [];
+          const lib = DATA.libraries.find((l) => l.id === DATA.active), wasUrl = lib.url;
+          window.copyText = (x) => got.push(x); window.open = (x) => opened.push(x);
+          try {
+            DATA.playlist_url = url; lib.url = url;
+            const press = (root, label) => [...root.querySelectorAll('button')].find((b) => b.textContent.includes(label)).click();
+            const card = document.createElement('div'); card.innerHTML = stPlaylistControls(lib, false);
+            press(card, t('common.copyTidalLink')); press(card, t('common.openOnTidal'));
+            plmCopy(lib.id);
+            libraryMenu(document.getElementById('btn-addlib') || document.body);
+            [...document.querySelectorAll('.menu [role=menuitem], .menu button')].find((e) => e.textContent.includes(t('common.copyTidalLink'))).click();
+            closeMenu && closeMenu();
+            return got.length === 3 && got.every((x) => x === url) && opened.length === 1 && opened[0] === 'https://tidal.com/my-collection/tracks';
+          } finally { window.copyText = copy; window.open = open; DATA.playlist_url = was; lib.url = wasUrl; }`)) || "a copied TIDAL collection link lost its part after #, or Open kept it",
         // the row's menu: Open on TIDAL and Copy TIDAL link, nothing of SoundCloud's
         async (win) => (await win.js(`rowMenu(document.querySelector('#page-body .tr .more'), DATA.tracks[0].id);
           const items = [...document.querySelectorAll('.menu [role=menuitem], .menu button')].map((e) => e.textContent);

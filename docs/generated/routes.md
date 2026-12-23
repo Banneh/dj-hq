@@ -84,7 +84,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/inbox/hide` | route | `core.setInboxHidden` |
 | `/api/keys` | direct | `rekordbox.analysis`, `core.keysList` |
 | `/api/keys/set` | idle | `core.setFileKey` |
-| `/api/library` | route | `core.libraryOp`, `watch.sync` |
+| `/api/library` | route / direct | `core.libraryOp`, `watch.sync`, `core.libraryAhead` |
 | `/api/menu/keys` | inline (not queued) |  |
 | `/api/move-targets` | direct | `core.moveTargets` |
 | `/api/no-sc` | route | `core.setNoSc` |

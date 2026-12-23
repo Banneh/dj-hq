@@ -496,7 +496,7 @@ function stPlaylistControls(lib, isLikes) {
   const ext = extSource(lib);   // a YouTube or TIDAL playlist opens on its service in the browser, never through SoundCloud
   return `${plLinkHtml(lib.url)}
      ${ext ? (DATA.playlist_url ? `<button class="btn btn-sm" onclick="window.open(${idArg(extLink(DATA.playlist_url))}, '_blank', 'noopener')">${icon('external')}${esc(t(ext.open))}</button>
-     <button class="btn btn-sm" onclick="copyText(${idArg(extLink(DATA.playlist_url))}, t('common.linkCopied'))">${icon('copy')}${esc(t(ext.copy))}</button>` : '')
+     <button class="btn btn-sm" onclick="copyText(${idArg(DATA.playlist_url)}, t('common.linkCopied'))">${icon('copy')}${esc(t(ext.copy))}</button>` : '')
      : DATA.playlist_url ? `<button class="btn btn-sm" onclick="scOpen(DATA.playlist_url)">${icon(scInApp() ? 'cloud' : 'external')}${esc(t(isLikes ? 'common.openLikesSc' : 'common.openPlaylistSc'))}</button>` : ''}
      <button class="btn btn-sm" onclick="stChangeLink()" title="${esc(t(ext ? extKey(ext, 'welcome.noData.changeLinkHint') : 'settings.lib.changeLinkHint'))}">${icon('link')}${esc(t('common.changeLink'))}</button>
      <button class="btn btn-sm" onclick="uiAddLibrary()">${icon('plus')}${esc(t('common.addAnotherLibrary'))}</button>
