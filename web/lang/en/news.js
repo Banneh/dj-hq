@@ -6,6 +6,14 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '4_1_0': {
+      i1: '<b>Playlists from YouTube, TIDAL and Apple Music</b>: paste a playlist link and DJ HQ compares it with your collection and keeps checking it for changes. YouTube and Apple Music playlists have to be public; for TIDAL you sign in to your account. DJ HQ only reads them, and they stay on this computer. Apple Music shows no more than the first 300 tracks of a playlist.',
+      i2: '<b>Set plan (beta)</b>: in Set builder, split a set into phases with a length and an energy range, and the hints show tracks that fit the phase.',
+      i3: '<b>Better hints</b>: key and energy count the most, and you choose one of four rankings. Energy is measured from how the track sounds.',
+      i4: '<b>Transitions with overlap and loops</b>: set how many bars the tracks play together and add loops at the way in and out.',
+      i5: '<b>Saving a set</b>: as an M3U8 playlist or a text file, with transition points as memory cues in rekordbox.',
+      i6: '<b>Beatport links</b>: when MusicBrainz is busy, DJ HQ goes back to searching by itself.',
+    },
     '4_0_0': {
       i1: '<b>Works without SoundCloud</b>: DJ HQ now organises your music collection and your rekordbox library on its own. SoundCloud is an integration you turn on or off in Settings › Integrations; while it is off, DJ HQ doesn’t connect to it at all.',
       i2: '<b>Whole collection</b>: a switch at the top of the sidebar shows the whole collection or one playlist. Collection, Downloads, Track analysis, rekordbox, Set builder and Prepare work without any playlist.',

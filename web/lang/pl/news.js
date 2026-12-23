@@ -6,6 +6,14 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '4_1_0': {
+      i1: '<b>Playlisty z YouTube, TIDAL i Apple Music</b>: wklej link do playlisty, a DJ HQ porówna ją z twoją kolekcją i będzie sprawdzać zmiany. Playlisty z YouTube i Apple Music muszą być publiczne, a w TIDAL logujesz się na swoje konto. DJ HQ tylko je czyta i trzyma na tym komputerze. Apple Music pokazuje najwyżej 300 pierwszych utworów playlisty.',
+      i2: '<b>Plan seta (beta)</b>: w Kreatorze setów podziel set na fazy z długością i zakresem energii, a podpowiedzi pokażą utwory pasujące do fazy.',
+      i3: '<b>Lepsze podpowiedzi</b>: tonacja i energia liczą się najbardziej, a kolejność wybierasz z czterech. Energia jest mierzona z tego, jak utwór brzmi.',
+      i4: '<b>Przejścia z nakładaniem i pętlami</b>: ustaw, ile taktów utwory grają razem, i dodaj pętle na wejściu i wyjściu.',
+      i5: '<b>Zapis seta</b>: do pliku playlisty M3U8 albo tekstowego, a punkty przejść jako memory cue w rekordboxie.',
+      i6: '<b>Linki do Beatport</b>: gdy baza MusicBrainz jest zajęta, DJ HQ samo wraca do szukania.',
+    },
     '4_0_0': {
       i1: '<b>Działa bez SoundCloud</b>: DJ HQ porządkuje teraz twoją kolekcję muzyki i bibliotekę rekordboxa bez żadnego serwisu. SoundCloud to integracja, którą włączasz i wyłączasz w Ustawieniach, w Integracjach; gdy jest wyłączony, DJ HQ w ogóle się z nim nie łączy.',
       i2: '<b>Cała kolekcja</b>: przełącznik na górze paska bocznego pokazuje całą kolekcję albo jedną playlistę. Kolekcja, Pobrane, Analiza utworu, rekordbox, Kreator setów i Przygotuj działają bez żadnej playlisty.',

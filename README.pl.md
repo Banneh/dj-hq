@@ -68,6 +68,8 @@ odtwarzacz** działają tam bez żadnej playlisty.
   je rekordbox, konwertuje pliki, których twój odtwarzacz Pioneer nie odtworzy
   (w tym samym miejscu, więc punkty cue przetrwają), i eksportuje playlistę
   rekordbox. W całej kolekcji zmienia tylko pliki albo folder, który wybierzesz.
+- **Kreator setów** (beta) planuje set w fazach z zakresem energii, pokazuje, co
+  pasuje dalej po tonacji, BPM i energii, i gra przejścia na dwóch deckach.
 - Każdy plik można **odsłuchać** w aplikacji.
 - **Synchronizacja między komputerami** sprawia, że twoje ustawienia, playlisty
   i to, co DJ HQ wie o twoich plikach, są takie same na każdym komputerze,
@@ -75,7 +77,7 @@ odtwarzacz** działają tam bez żadnej playlisty.
 
 ### Integracje
 
-SoundCloud to jedna z integracji, na razie jedyna. Wybierasz ją przy pierwszym
+SoundCloud to główna integracja. Wybierasz ją przy pierwszym
 uruchomieniu i możesz to zmienić w **Ustawienia > Integracje**. Gdy jest
 wyłączona, DJ HQ w ogóle nie łączy się z SoundCloud, a twoje playlisty zostają
 w stanie z ostatniego wczytania. Przełącznik jest taki sam na wszystkich
@@ -109,7 +111,14 @@ trzech playlistach, to nadal jeden plik.
 Playlista jest sprawdzana ponownie co 15 minut, gdy okno jest otwarte, i za
 każdym razem, gdy klikniesz **Odśwież**. DJ HQ zapisuje coś na SoundCloud tylko
 wtedy, gdy poprosisz o to na stronie Discover, gdzie logujesz się na własne konto;
-cała reszta czyta tylko to, co widzi każdy z linkiem, i nie wymaga logowania.
+pozostałe odczyty z SoundCloud biorą tylko to, co widzi każdy z linkiem, i nie wymagają
+logowania.
+
+**Playlisty z YouTube, TIDAL i Apple Music** działają tak samo: wklej link
+w **Dodaj playlistę**. Playlisty z YouTube i Apple Music muszą być publiczne,
+a w TIDAL logujesz się na swoje konto. DJ HQ tylko je czyta, sprawdza zmiany
+i trzyma na tym komputerze, poza synchronizacją. Apple Music pokazuje najwyżej
+300 pierwszych utworów playlisty, a DJ HQ mówi o tym, gdy tak się stanie.
 
 ## Instalacja
 

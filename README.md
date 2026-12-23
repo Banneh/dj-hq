@@ -74,6 +74,8 @@ work there without any playlist.
   them, converts files your Pioneer player can't play (in place, so your cues
   survive), and exports a rekordbox playlist. In the whole collection it changes
   only the files or the folder you pick.
+- **Set builder** (beta) plans a set in phases with an energy range, shows what
+  fits next by key, BPM and energy, and plays transitions on two decks.
 - Every file can be **previewed** in the app.
 - **Sync between computers** keeps your settings, playlists and what DJ HQ
   knows about your files the same on every computer you use, through a folder
@@ -81,7 +83,7 @@ work there without any playlist.
 
 ### Integrations
 
-SoundCloud is one integration, for now the only one. You choose it on the first
+SoundCloud is the main integration. You choose it on the first
 start and can change it in **Settings > Integrations**. While it is off, DJ HQ
 never connects to SoundCloud, and the playlists you have stay as they were last
 read. The switch is the same on all computers you sync.
@@ -111,8 +113,14 @@ three playlists is still one file.
 
 The playlist is checked again every 15 minutes while the window is open, and
 whenever you press **Refresh**. DJ HQ writes to SoundCloud only when you ask it
-to on Discover, signed in there as yourself; everything else reads what anyone
+to on Discover, signed in there as yourself; everything else on SoundCloud reads what anyone
 with the link can see and needs no login.
+
+**Playlists from YouTube, TIDAL and Apple Music** work the same way: paste the
+link in **Add playlist**. YouTube and Apple Music playlists have to be public;
+for TIDAL you sign in to your account. DJ HQ only reads them, checks them for
+changes and keeps them on this computer, outside sync. Apple Music shows no more
+than the first 300 tracks of a playlist, and DJ HQ says so when that happens.
 
 ## Install
 
