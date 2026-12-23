@@ -111,13 +111,15 @@ function rawText(v: any): string {
 const hasKey = (v: any, keys: Set<string>): boolean => Array.isArray(v) ? v.some((x) => hasKey(x, keys))
   : isObj(v) && Object.entries(v).some(([k, x]) => keys.has(k) || hasKey(x, keys));
 
-/** the entries of a playlist's list: rows (a video lockup of today's layout, a classic row of the older one) and the
- *  continuation that ends a page when there is more */
-const ROW_KEYS = ["lockupViewModel", "playlistVideoRenderer"];
+/** the entries of a playlist's list: rows (a video lockup of today's layout, a classic row of the older one, a Short in
+ *  either of its two forms) and the continuation that ends a page when there is more */
+const ROW_KEYS = ["lockupViewModel", "playlistVideoRenderer", "reelItemRenderer", "shortsLockupViewModel"];
 const MORE_KEYS = ["continuationItemViewModel", "continuationItemRenderer"];
-/** raw keys that say a part of an answer holds a video: a page with any of them is no empty playlist (a continuation is
- *  none: the section list ends with one of its own on every page) */
-const VIDEO_KEYS = new Set([...ROW_KEYS, "videoId", "contentId", "reelItemRenderer", "shortsLockupViewModel", "videoRenderer", "gridVideoRenderer"]);
+/** raw keys that say a part of a list holds a video or more to read: a playlist with any of them is no empty one */
+const VIDEO_KEYS = new Set([...ROW_KEYS, ...MORE_KEYS, "videoId", "contentId", "videoRenderer", "gridVideoRenderer"]);
+/** the lockups that are known to be no video: no track, counted as unreadable. A lockup of any other type, or of none,
+ *  fails the read. */
+const OTHER_LOCKUPS = new Set(["LOCKUP_CONTENT_TYPE_PLAYLIST", "LOCKUP_CONTENT_TYPE_CHANNEL", "LOCKUP_CONTENT_TYPE_ALBUM", "LOCKUP_CONTENT_TYPE_PODCAST"]);
 
 /** "3:47", "1:02:03" in seconds, else null */
 function clock(s: string): number | null {
@@ -152,7 +154,8 @@ function entryOf(e: any, fail: (why: string) => Error): Entry {
     return { kind: "more", token: t[0] };
   }
   if (key === "lockupViewModel") {
-    if (x.contentType !== "LOCKUP_CONTENT_TYPE_VIDEO") return { kind: "other" };   // a playlist, a channel …
+    if (OTHER_LOCKUPS.has(x.contentType)) return { kind: "other" };   // a playlist, a channel …
+    if (x.contentType !== "LOCKUP_CONTENT_TYPE_VIDEO") throw fail(`a lockup of an unknown type ${String(x.contentType ?? "(none)")}`);
     const video = String(x.contentId ?? "");
     if (!VIDEO.test(video)) throw fail("a video row without its id");
     const meta = isObj(x.metadata?.lockupMetadataViewModel) ? x.metadata.lockupMetadataViewModel : {};
@@ -174,6 +177,15 @@ function entryOf(e: any, fail: (why: string) => Error): Entry {
       }
     }
     return { kind: "row", video, title, author: rawText(firstRow[0]?.text).trim(), seconds, playable: true };
+  }
+  // a Short: no channel and no length in the row
+  if (key === "reelItemRenderer" || key === "shortsLockupViewModel") {
+    const video = String(key === "reelItemRenderer" ? x.videoId ?? ""
+      : x.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId ?? /^shorts-shelf-item-(.+)$/.exec(String(x.entityId ?? ""))?.[1] ?? "");
+    if (!VIDEO.test(video)) throw fail("a video row without its id");
+    const title = rawText(key === "reelItemRenderer" ? x.headline : x.overlayMetadata?.primaryText).trim();
+    if (!title) throw fail("a video row without its title");
+    return { kind: "row", video, title, author: "", seconds: 0, playable: true };
   }
   // the classic row of the older layout
   if (x.style === "PLAYLIST_VIDEO_RENDERER_STYLE_RECOMMENDED_VIDEO") return { kind: "other" };
@@ -220,25 +232,44 @@ function nextEntries(data: any, fail: (why: string) => Error): any[] {
   return items;
 }
 
-/** the number of videos the playlist's header or side bar states ("62 videos", "1,560 videos", "No videos"; a playlist
- *  of a podcast says "87 episodes"), the largest one when more than one is stated, else null */
+const arr = (v: any): any[] => (Array.isArray(v) ? v : []);
+/** the number of videos the playlist states ("62 videos", "1,560 videos", "No videos"; a playlist of a podcast says
+ *  "87 episodes"), read only from the count fields: the header's metadata rows (the older header's video count and
+ *  stats) and the side bar's stats, never a title. The largest one when more than one is stated, else null. */
 function statedTotal(data: any): number | null {
   let total: number | null = null;
-  const take = (s: string) => {
+  const take = (v: any) => {
+    const s = rawText(v);
     const m = /^\s*(\d[\d,.\u00a0\u202f ]*)\s+(?:videos?|episodes?)\s*$/i.exec(s);
     const n = m ? Number(m[1].replace(/[^\d]/g, "")) : /^\s*no (?:videos|episodes)\s*$/i.test(s) ? 0 : null;
     if (n !== null && Number.isFinite(n) && (total === null || n > total)) total = n;
   };
-  const walk = (v: any) => {
-    if (typeof v === "string") take(v);
-    else if (Array.isArray(v)) v.forEach(walk);
-    else if (isObj(v)) {
-      if (Array.isArray(v.runs)) take(rawText(v));
-      for (const x of Object.values(v)) walk(x);
-    }
-  };
-  walk([data?.header, data?.sidebar]);
+  const head = data?.header;
+  for (const row of arr(head?.pageHeaderRenderer?.content?.pageHeaderViewModel?.metadata?.contentMetadataViewModel?.metadataRows))
+    for (const part of arr(row?.metadataParts)) take(part?.text);
+  take(head?.playlistHeaderRenderer?.numVideosText);
+  for (const st of arr(head?.playlistHeaderRenderer?.stats)) take(st);
+  for (const it of arr(data?.sidebar?.playlistSidebarRenderer?.items))
+    for (const st of arr(it?.playlistSidebarPrimaryInfoRenderer?.stats)) take(st);
   return total;
+}
+
+/** An empty playlist says so itself: a stated zero, nothing of a video or of a continuation in its list (the section
+ *  list's own trailing continuation aside), and no notice that videos are hidden. */
+function emptyPlaylist(data: any, total: number | null): boolean {
+  if (total !== 0) return false;
+  const tabs = data?.contents?.twoColumnBrowseResultsRenderer?.tabs;
+  const sections = Array.isArray(tabs) && tabs.length === 1 ? tabs[0]?.tabRenderer?.content?.sectionListRenderer?.contents : null;
+  const inner = Array.isArray(sections) ? sections.filter((s: any) => !(isObj(s) && MORE_KEYS.some((k) => k in s))) : data?.contents;
+  if (hasKey(inner, VIDEO_KEYS)) return false;
+  let hidden = false;
+  const walk = (v: any) => {
+    if (typeof v === "string") { if (/\bhidden\b|\bunavailable\b/i.test(v)) hidden = true; }
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (isObj(v)) { if (Array.isArray(v.runs)) walk(rawText(v)); Object.values(v).forEach(walk); }
+  };
+  walk([data?.contents, data?.alerts]);
+  return !hidden;
 }
 
 /** an answer for a playlist YouTube doesn't have (or doesn't show): no contents and an error alert */
@@ -260,18 +291,19 @@ async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead
   // everything below belongs to this read alone: two reads at the same time share nothing
   // a request that failed (no connection, no answer in time) is told apart from an answer that can't be read
   let netError: unknown = null;
-  // one deadline per request that runs until the body is read too (the client reads it after the headers came);
-  // the requests are one after the other, so the next one (or the end of the read) ends the last one's
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const endDeadline = () => { if (timer) clearTimeout(timer); timer = null; };
+  // one deadline per request, headers and body together: the body is read here, so a connection that stalls or drops
+  // half way through an answer is a failed request too, never an answer that can't be read
   const fetch = async (input: any, init?: any) => {
-    endDeadline();
     const ctl = new AbortController();
-    timer = setTimeout(() => { netError = netError || new Error("no answer in time"); ctl.abort(); }, timeoutMs);
+    const timer = setTimeout(() => { netError = netError || new Error("no answer in time"); ctl.abort(); }, timeoutMs);
     const caller: AbortSignal | undefined = init?.signal;
     if (caller) { if (caller.aborted) ctl.abort(); else caller.addEventListener("abort", () => ctl.abort(), { once: true }); }
-    try { return await netFetch(input, { ...(init || {}), signal: ctl.signal }); }
-    catch (e) { netError = netError || e; throw e; }
+    try {
+      const res = await netFetch(input, { ...(init || {}), signal: ctl.signal });
+      const body = await res.arrayBuffer();
+      return new Response([101, 204, 205, 304].includes(res.status) ? null : body, { status: res.status, statusText: res.statusText, headers: res.headers });
+    } catch (e) { netError = netError || e; throw e; }
+    finally { clearTimeout(timer); }
   };
   const offline = () => core.appError("yt_offline", String((netError as any)?.message || netError), { error: String((netError as any)?.cause?.code || (netError as any)?.message || netError) });
 
@@ -285,8 +317,7 @@ async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead
     if (!isObj(first)) throw unreadablePage(1, "answer missing");
     title = playlistTitle(first);
     const total = statedTotal(first);
-    // an empty playlist says so itself, and nothing of a video stands in its contents
-    if (total === 0 && !hasKey(first.contents, VIDEO_KEYS)) empty = true;
+    if (emptyPlaylist(first, total)) empty = true;
     else {
       const seenTokens = new Set<string>();
       let rowsListed = 0;
@@ -295,17 +326,20 @@ async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead
         const fail = (why: string) => unreadablePage(n, why);
         if (!isObj(data)) throw fail("answer missing");
         const raw = n === 1 ? firstEntries(data, fail) : nextEntries(data, fail);
-        let token: string | null = null;
+        let token: string | null = null, rowsHere = 0;
         raw.forEach((e: any, i: number) => {
           const x = entryOf(e, fail);
           if (x.kind === "more") {
             if (i !== raw.length - 1) throw fail("a continuation before the end of the list");
             token = x.token;
           } else {
-            rowsListed++;
+            rowsHere++;
             entries.push(x);
           }
         });
+        rowsListed += rowsHere;
+        // a page with nothing on it is no end of a list: only an empty playlist (above) lists no rows
+        if (!rowsHere && token === null) throw fail("no rows");
         if (token === null) {
           if (total !== null && rowsListed < total) throw fail(`${rowsListed} of ${total} rows`);
           if (!rowsListed) throw fail("no rows");
@@ -319,7 +353,6 @@ async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead
       }
     }
   } catch (e: any) {
-    endDeadline();
     if (e?.code && /^yt_/.test(String(e.code))) throw e;
     if (netError) throw offline();
     // an answer that wasn't 2xx: the client throws with the body as `info`
@@ -328,7 +361,6 @@ async function read(rawUrl: string, prev: Playlist | null): Promise<PlaylistRead
     if (notShown(body) || /does not exist|not exist|not found|no longer|couldn.t find/i.test(String(e?.message || e))) throw notFound();
     throw core.appError("yt_unreadable", "YouTube answered in a way DJ HQ can't read: " + String(e?.message || e));
   }
-  endDeadline();
   if (!title && !entries.length && !empty) throw notFound();
 
   const prevRows = new Map<string, PlTrack>();

@@ -113,18 +113,20 @@ else with `url_not_full`; `set_url` refuses a link of the other service (`link_o
 npm package `youtubei.js` (pinned exactly; the package is ESM only, so it is loaded when first needed). Only the
 library's client and its `actions.execute("/browse", …)` are used: the rows come from YouTube's raw JSON, never from
 the library's parser, so nothing depends on which nodes the parser knows. The network is touched in one place, the
-fetch the client gets (`setFetch` replaces it in tests and in the probe); each request has a deadline that runs until
-its body is read (`setTimeoutMs` in tests; a stall is `yt_offline`). Page 1 asks for `VL<list>` with the params that
+fetch the client gets (`setFetch` replaces it in tests and in the probe); each request has its own deadline, and the
+wrapper reads the body under it (`setTimeoutMs` in tests), so a connection that stalls or drops mid-answer is `yt_offline`. Page 1 asks for `VL<list>` with the params that
 list hidden (unavailable) videos too; later pages follow the continuation token. A page's one list (`firstEntries`:
 today the playlist tab's item section, the older layout a `playlistVideoListRenderer` in it; `nextEntries`: the one
-append or reload action of a later page) holds video lockups or classic rows (`entryOf`) and at most one
-continuation, as its last entry; the section list's own trailing continuation is no page of rows and is not followed.
-A read is complete only when every page has exactly one such list, every entry is a known row or a continuation,
+append or reload action of a later page) holds video lockups, classic rows or Shorts (`entryOf`) and at most one
+continuation, as its last entry; a lockup with no content type or an unknown one fails, a playlist, channel, album or
+podcast lockup is no track (`OTHER_LOCKUPS`); the section list's own trailing continuation is no page of rows and is not followed.
+A read is complete only when every page has exactly one such list with a row or a continuation on it, every entry is a known row or a continuation,
 every continuation is followed to the end with no token seen twice and under the page limit, and, when the header or
-side bar states a total (`statedTotal`: "62 videos", "1,560 videos", "87 episodes"), at least that many row entries
+side bar states a total in its count fields, never a title (`statedTotal`: "62 videos", "1,560 videos", "87 episodes"), at least that many row entries
 were listed (duplicates count, as YouTube counts them). Anything else fails with `yt_unreadable` and leaves the stored
-playlist and the files pinned to its rows as they were. An empty playlist is one that states zero videos and holds
-nothing of a video; any other page without rows (a notice about hidden videos alone) fails. Rows keep the playlist's
+playlist and the files pinned to its rows as they were. An empty playlist is one that states zero videos, holds
+nothing of a video or of a continuation in its list and no notice that videos are hidden (`emptyPlaylist`); any other
+page without rows fails. Rows keep the playlist's
 order, one row per video (its first place); the length is the badge's text ("3:47", "1:02:03"), 0 without one; a
 private or deleted video (no title, "No views") counts as unreadable and keeps the row it had; a lockup of a playlist
 or a channel counts as unreadable. A missing playlist (an error alert, no contents) is `yt_not_found`, a failed

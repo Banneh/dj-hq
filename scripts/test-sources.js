@@ -106,6 +106,10 @@ const gone = (id) => ({ lockupViewModel: { contentId: id, contentType: "LOCKUP_C
 /** a row of the older layout */
 const classic = (id, title, channel, seconds, playable = true) => ({ playlistVideoRenderer: { videoId: id, title: { runs: [{ text: title }] },
   shortBylineText: { runs: [{ text: channel }] }, lengthSeconds: String(seconds), lengthText: { simpleText: "3:00" }, isPlayable: playable, index: { simpleText: "1" } } });
+/** a Short, in its two forms */
+const reel = (id, title) => ({ reelItemRenderer: { videoId: id, headline: { simpleText: title }, viewCountText: { simpleText: "1K views" } } });
+const shortLockup = (id, title) => ({ shortsLockupViewModel: { entityId: "shorts-shelf-item-" + id,
+  onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: id } } }, overlayMetadata: { primaryText: { content: title }, secondaryText: { content: "1K views" } } } });
 /** the continuation that ends a page when there is more: today's and the older one */
 const more = (token) => ({ continuationItemViewModel: { trigger: "CONTINUATION_TRIGGER_ON_ITEM_SHOWN",
   continuationCommand: { innertubeCommand: { continuationCommand: { token, request: "CONTINUATION_REQUEST_TYPE_BROWSE" } } } } });
@@ -236,17 +240,18 @@ test("a page with no stated total is read by its structure alone", async () => {
   finally { yt.setFetch(null); }
 });
 
-test("the older layout: classic rows in a playlistVideoListRenderer, its continuation, append and reload", async () => {
+test("the older layout: classic rows and Shorts in a playlistVideoListRenderer, its continuation, append and reload", async () => {
   for (const cont of [next, nextReload]) {
     serveBy({
       VLPLold00001: page1([classic(v("g", 1), "Classic - One", "Classic Channel", 190), lockup(v("g", 2), "Lockup - Two", "Chan", "3:00"),
-        classic(v("g", 3), "Private", "", 0, false), moreOld("tok-g")], { total: 5, old: true }),
-      "tok-g": cont([classic(v("g", 4), "Classic - Four", "Chan", 200), classic(v("g", 1), "Classic - One Again", "Chan", 999)]),
+        classic(v("g", 3), "Private", "", 0, false), reel(v("g", 5), "Short - Five"), moreOld("tok-g")], { total: 7, old: true }),
+      "tok-g": cont([classic(v("g", 4), "Classic - Four", "Chan", 200), shortLockup(v("g", 6), "Short - Six"), classic(v("g", 1), "Classic - One Again", "Chan", 999)]),
     });
     try {
       const r = await readList("PLold00001");
-      assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.title, t.dur]), [["Classic - One", 190], ["Lockup - Two", 180], ["Classic - Four", 200]]);
-      assert.deepStrictEqual([r.unreadable, r.ids.length], [1, 4]);
+      assert.deepStrictEqual(r.playlist.tracks.map((t) => [t.id, t.title, t.dur]), [["youtube:" + v("g", 1), "Classic - One", 190], ["youtube:" + v("g", 2), "Lockup - Two", 180],
+        ["youtube:" + v("g", 5), "Short - Five", 0], ["youtube:" + v("g", 4), "Classic - Four", 200], ["youtube:" + v("g", 6), "Short - Six", 0]]);
+      assert.deepStrictEqual([r.unreadable, r.ids.length], [1, 6]);
     } finally { yt.setFetch(null); }
   }
 });
@@ -262,6 +267,22 @@ test("an empty playlist: no rows and the answer itself states no videos", async 
   } finally { yt.setFetch(null); }
 });
 
+test("a stated zero beside a continuation of the list is no empty playlist: the continuation is followed", async () => {
+  for (const old of [true, false]) {
+    serveBy({ VLPLzero0001: page1([old ? moreOld("tok-z") : more("tok-z")], { total: 0, old }), "tok-z": next([lockup(v("z", 1), "Behind The Continuation", "Chan", "3:00")]) });
+    try { assert.deepStrictEqual((await readList("PLzero0001")).playlist.tracks.map((t) => t.title), ["Behind The Continuation"], old ? "old" : "new"); }
+    finally { yt.setFetch(null); }
+  }
+});
+
+test("a title that reads like a count is no stated total", async () => {
+  const body = page1([lockup(v("t", 1), "One", "Chan", "3:00"), lockup(v("t", 2), "Two", "Chan", "3:00")], { title: "100 videos", total: 2 });
+  body.sidebar.playlistSidebarRenderer.items[0].playlistSidebarPrimaryInfoRenderer.title = { runs: [{ text: "100 videos" }] };
+  serveBy({ VLPLtitle001: body });
+  try { assert.deepStrictEqual((await readList("PLtitle001")).playlist.tracks.map((t) => t.title), ["One", "Two"]); }
+  finally { yt.setFetch(null); }
+});
+
 test("the errors say what went wrong: offline, missing, unreadable, not a link of YouTube", async () => {
   const netError = Object.assign(new Error("getaddrinfo ENOTFOUND"), { cause: { code: "ENOTFOUND" } });
   yt.setFetch(async () => { throw netError; });
@@ -275,18 +296,50 @@ test("the errors say what went wrong: offline, missing, unreadable, not a link o
   assert.strictEqual(await code(yt.youtube.read("https://soundcloud.com/a/sets/b", null)), "url_not_full");
 });
 
-test("a connection that stalls after the headers ends at the deadline as offline", async () => {
+/** a server on this computer that answers the client's own requests, method, path and body as sent: /config gets {},
+ *  a browse request gets the headers and the start of a body, then `how` ("stall": nothing more; "drop": the connection
+ *  is cut). `seen` collects the browse requests that reached it. */
+async function loopback(how) {
   const http = require("http");
-  const server = http.createServer((req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.write('{"contents":'); /* and never ends */ });
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => {
+      if (!/\/youtubei\/v1\/browse$/.test(req.url.split("?")[0])) { res.writeHead(200, { "content-type": "application/json" }); res.end("{}"); return; }
+      seen.push({ method: req.method, path: req.url.split("?")[0], body: JSON.parse(body || "{}") });
+      res.writeHead(200, { "content-type": "application/json", "content-length": "100000" });
+      res.write('{"contents":', () => { if (how === "drop") setTimeout(() => res.socket.destroy(), 20); });
+    });
+  });
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   const port = server.address().port;
-  yt.setFetch((input, init) => realFetch(`http://127.0.0.1:${port}/`, init));   // only this computer is reached
-  yt.setTimeoutMs(150);
+  // only this computer is reached, with the request the client made
+  yt.setFetch(async (input, init) => {
+    const req = new Request(input, init);
+    const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.text();
+    return realFetch(`http://127.0.0.1:${port}${new URL(req.url).pathname}`, { method: req.method, headers: req.headers, body, signal: init?.signal });
+  });
+  return { seen, close: () => { server.closeAllConnections?.(); server.close(); } };
+}
+
+test("a connection that stalls after the headers ends at the deadline as offline", async () => {
+  const srv = await loopback("stall");
+  yt.setTimeoutMs(300);
   const t0 = Date.now();
   try {
     assert.strictEqual(await code(readList("PLstall0001")), "yt_offline");
     assert.ok(Date.now() - t0 < 3000, "ended in " + (Date.now() - t0) + " ms");
-  } finally { yt.setTimeoutMs(null); yt.setFetch(null); server.closeAllConnections?.(); server.close(); }
+    assert.deepStrictEqual(srv.seen.map((x) => [x.method, x.path, x.body.browseId]), [["POST", "/youtubei/v1/browse", "VLPLstall0001"]], "the request reached the server");
+  } finally { yt.setTimeoutMs(null); yt.setFetch(null); srv.close(); }
+});
+
+test("a connection cut in the middle of an answer is offline, not an answer DJ HQ can't read", async () => {
+  const srv = await loopback("drop");
+  try {
+    assert.strictEqual(await code(readList("PLdrop00001")), "yt_offline");
+    assert.strictEqual(srv.seen.length, 1, "the request reached the server");
+  } finally { yt.setFetch(null); srv.close(); }
 });
 
 test("two reads at the same time share nothing: a failing one does not touch the other", async () => {
@@ -483,6 +536,19 @@ const unproven = {
     body.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents.unshift({ itemSectionRenderer: { contents: [lockup(s(3), "Three - Row", "Chan", "3:30")] } });
     return body; })() } },
   "the playlist is missing": { code: "yt_not_found", pages: { ["VL" + SAFE]: missing } },
+  "a stated zero with only the notice about hidden videos": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
+    const body = page1([], { total: 0 });
+    body.contents.twoColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents[0].itemSectionRenderer.contents =
+      [{ messageRenderer: { text: { simpleText: "3 unavailable videos are hidden" } } }];
+    return body; })() } },
+  "a stated zero, an empty list and an alert that videos are hidden": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([], { total: 0, notice: "3 unavailable videos are hidden" }) } },
+  "an empty later page and no total": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([lockup(s(1), "One - Row", "Chan", "3:00"), more("tok-s")]), "tok-s": next([]) } },
+  "a lockup without its content type": { code: "yt_unreadable", pages: { ["VL" + SAFE]: (() => {
+    const two = lockup(s(2), "Two - Row", "Chan", "3:20");
+    delete two.lockupViewModel.contentType;
+    return page1([lockup(s(1), "One - Row", "Chan", "3:00"), two, lockup(s(3), "Three - Row", "Chan", "3:30")], { total: 3 }); })() } },
+  "a lockup of an unknown content type": { code: "yt_unreadable", pages: { ["VL" + SAFE]: page1([lockup(s(1), "One - Row", "Chan", "3:00"),
+    lockup(s(2), "Two - Row", "Chan", "3:20", "SOMETHING_NEW"), lockup(s(3), "Three - Row", "Chan", "3:30")], { total: 3 }) } },
 };
 for (const [name, { code: want, pages, timeout }] of Object.entries(unproven))
   test(`${name}: the read fails (${want}) and the stored playlist and its pins stay byte-identical, after a reload too`, async () => {
