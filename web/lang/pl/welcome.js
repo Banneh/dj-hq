@@ -75,21 +75,37 @@ I18N.add('pl', 'welcome', {
     urlExample: 'https://soundcloud.com/ty/sets/twoja-playlista',
     url: 'Link do playlisty',
     urlSc: 'Link do playlisty SoundCloud',
-    urlHintAll: 'Playlista albo strona polubień na SoundCloud albo publiczna playlista z YouTube. Prywatna playlista SoundCloud działa z linkiem z przycisku Share (udostępnianie).',
-    urlHintYt: 'Publiczna playlista z YouTube: https://www.youtube.com/playlist?list=…',
+    urlHintAll: 'Playlista albo strona polubień na SoundCloud, publiczna playlista z YouTube albo playlista z TIDAL. Prywatna playlista SoundCloud działa z linkiem z przycisku Share (udostępnianie).',
+    urlHintNoSc: 'Publiczna playlista z YouTube albo playlista z TIDAL',
     urlHint: 'Publiczna playlista, link prywatnej playlisty z przycisku Share (udostępnianie) na SoundCloud albo twoja strona polubień: https://soundcloud.com/ty/likes',
     errDir: 'Wybierz lub wpisz folder, w którym jest twoja muzyka.',
     errUrl: 'Wklej link do swojej playlisty SoundCloud.',
     errUrlAny: 'Wklej link do swojej playlisty.',
-    errNotLink: 'To nie wygląda na link do playlisty. Powinien zaczynać się od https://soundcloud.com/ albo https://www.youtube.com/',
+    errNotLink: 'To nie wygląda na link do playlisty. Powinien zaczynać się od https://soundcloud.com/, https://www.youtube.com/ albo https://tidal.com/',
     errNotYt: 'To nie wygląda na link do playlisty z YouTube. Powinien zaczynać się od https://www.youtube.com/ i wskazywać playlistę (list=…).',
+    errNoSc: 'To nie wygląda na link do playlisty z YouTube ani z TIDAL. Powinien zaczynać się od https://www.youtube.com/ albo https://tidal.com/',
+    errNotTd: 'To nie wygląda na link do playlisty z TIDAL. Powinien zaczynać się od https://tidal.com/browse/playlist/',
     errNotSc: 'To nie wygląda na link SoundCloud. Powinien zaczynać się od https://soundcloud.com/',
   },
 
   // the Add a library dialog
   add: {
     title: 'Dodaj playlistę',
-    sub: 'Połącz kolejną playlistę z SoundCloud albo YouTube z kolekcją. Jeśli wybranego folderu nie ma jeszcze w kolekcji, zostanie dodany. Między playlistami przełączasz się na pasku bocznym.',
+    sub: 'Połącz kolejną playlistę z SoundCloud, YouTube albo TIDAL z kolekcją. Jeśli wybranego folderu nie ma jeszcze w kolekcji, zostanie dodany. Między playlistami przełączasz się na pasku bocznym.',
+  },
+
+  // choosing a TIDAL playlist in the Add a playlist dialog
+  tidal: {
+    choose: 'Wybierz z TIDAL…',
+    title: 'Wybierz playlistę z TIDAL',
+    filter: 'Szukaj playlist',
+    collection: 'Utwory z twojej kolekcji',
+    own: 'Twoja',
+    saved: 'Zapisana',
+    known: 'Już w DJ HQ',
+    loading: 'Wczytywanie playlist z TIDAL',
+    none: 'Nie znaleziono playlist',
+    picked: 'Wybrano: {name}',
   },
 
   // a library whose playlist was never fetched
@@ -100,6 +116,10 @@ I18N.add('pl', 'welcome', {
     textYt: 'Playlista nie została jeszcze wczytana z YouTube. Wczytaj ją teraz, aby zobaczyć, które utwory są już w twoim folderze, a których wciąż brakuje.',
     hintPublicYt: 'Playlista musi być <b>publiczna</b> na YouTube. <b>Zmień link…</b> pozwala go podmienić.',
     changeLinkHintYt: 'Ustaw dla tej playlisty inny link do playlisty z YouTube',
+    textLibTd: 'Playlista <b>{name}</b> nie została jeszcze wczytana z TIDAL. Wczytaj ją teraz, aby zobaczyć, które utwory są już w twoim folderze, a których wciąż brakuje.',
+    textTd: 'Playlista nie została jeszcze wczytana z TIDAL. Wczytaj ją teraz, aby zobaczyć, które utwory są już w twoim folderze, a których wciąż brakuje.',
+    hintTd: 'Playlista musi być widoczna dla połączonego konta TIDAL. <b>Zmień link…</b> pozwala ją podmienić.',
+    changeLinkHintTd: 'Ustaw dla tej playlisty inny link do playlisty z TIDAL',
     fetch: 'Wczytaj playlistę',
     changeLinkHint: 'Ustaw dla tej playlisty inny link SoundCloud, np. link udostępniania, jeśli jest prywatna',
     hintPublic: 'Playlista musi być <b>publiczna</b> albo, jeśli jest prywatna, połączona linkiem z przycisku <b>Share</b> (udostępnianie) na SoundCloud. <b>Zmień link…</b> pozwala go podmienić.',

@@ -75,21 +75,37 @@ I18N.add('en', 'welcome', {
     urlExample: 'https://soundcloud.com/you/sets/your-playlist',
     url: 'Playlist link',
     urlSc: 'SoundCloud playlist link',
-    urlHintAll: 'A SoundCloud playlist or Likes page, or a public YouTube playlist. A private SoundCloud playlist works with the link from Share.',
-    urlHintYt: 'A public YouTube playlist: https://www.youtube.com/playlist?list=…',
+    urlHintAll: 'A SoundCloud playlist or Likes page, a public YouTube playlist or a TIDAL playlist. A private SoundCloud playlist works with the link from Share.',
+    urlHintNoSc: 'A public YouTube playlist or a TIDAL playlist',
     urlHint: 'A public playlist, a private one’s link from Share on SoundCloud, or your Likes page: https://soundcloud.com/you/likes',
     errDir: 'Choose or type the folder that holds your music.',
     errUrl: 'Paste the link to your SoundCloud playlist.',
     errUrlAny: 'Paste the link to your playlist.',
-    errNotLink: 'That doesn’t look like a playlist link. It should start with https://soundcloud.com/ or https://www.youtube.com/',
+    errNotLink: 'That doesn’t look like a playlist link. It should start with https://soundcloud.com/, https://www.youtube.com/ or https://tidal.com/',
     errNotYt: 'That doesn’t look like a YouTube playlist link. It should start with https://www.youtube.com/ and name a playlist (list=…).',
+    errNoSc: 'That doesn’t look like a YouTube or TIDAL playlist link. It should start with https://www.youtube.com/ or https://tidal.com/',
+    errNotTd: 'That doesn’t look like a TIDAL playlist link. It should start with https://tidal.com/browse/playlist/',
     errNotSc: 'That doesn’t look like a SoundCloud link. It should start with https://soundcloud.com/',
   },
 
   // the Add a library dialog
   add: {
     title: 'Add a playlist',
-    sub: 'Link another SoundCloud or YouTube playlist to the collection. If the folder you pick isn’t in the collection yet, it is added. Switch between playlists from the sidebar.',
+    sub: 'Link another SoundCloud, YouTube or TIDAL playlist to the collection. If the folder you pick isn’t in the collection yet, it is added. Switch between playlists from the sidebar.',
+  },
+
+  // choosing a TIDAL playlist in the Add a playlist dialog
+  tidal: {
+    choose: 'Choose from TIDAL…',
+    title: 'Choose a TIDAL playlist',
+    filter: 'Search playlists',
+    collection: 'Tracks in your collection',
+    own: 'Yours',
+    saved: 'Saved',
+    known: 'Already in DJ HQ',
+    loading: 'Reading your TIDAL playlists',
+    none: 'No playlists found',
+    picked: 'Chosen: {name}',
   },
 
   // a library whose playlist was never fetched
@@ -100,6 +116,10 @@ I18N.add('en', 'welcome', {
     textYt: 'DJ HQ hasn’t loaded the playlist from YouTube yet. Fetch it now to see which tracks are in your folder and which are still missing.',
     hintPublicYt: 'The playlist must be <b>public</b> on YouTube. <b>Change link…</b> swaps it.',
     changeLinkHintYt: 'Point this playlist at another YouTube playlist link',
+    textLibTd: 'DJ HQ hasn’t loaded the playlist <b>{name}</b> from TIDAL yet. Fetch it now to see which tracks are in your folder and which are still missing.',
+    textTd: 'DJ HQ hasn’t loaded the playlist from TIDAL yet. Fetch it now to see which tracks are in your folder and which are still missing.',
+    hintTd: 'The playlist must be visible to your connected TIDAL account. <b>Change link…</b> swaps it.',
+    changeLinkHintTd: 'Point this playlist at another TIDAL playlist link',
     fetch: 'Fetch playlist',
     changeLinkHint: 'Point this playlist at another SoundCloud link, e.g. its share link if it is private',
     hintPublic: 'The playlist must be <b>public</b>, or linked with the link from <b>Share</b> on SoundCloud if it is private. <b>Change link…</b> swaps it.',

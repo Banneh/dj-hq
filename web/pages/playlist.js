@@ -273,7 +273,7 @@ function trackRow(r, opts = {}) {
       ${artHtml(r)}
       <div class="t-meta">
         <div class="t-title"><span title="${esc(r.title)}">${esc(r.title)}</span>${r.gone ? tag(t('tags.gone'), 'warn', 'cloudOff', t('tags.goneTip', { date: fmtDate(r.gone) }))
-          : typeof titleLink === 'function' && !isYtTrack(r) ? titleLink(r.url) : ''}${
+          : typeof titleLink === 'function' && !extSource(r) ? titleLink(r.url) : ''}${
           r.is_new ? tag(t('tags.isNew'), 'new', '', t('tags.isNewTip', { date: fmtDate(r.added) })) : ''}${
           r.is_new_file ? tag(t('tags.newFile'), 'newfile', '', t('tags.newFileTip', { date: fmtDate(r.acquired) })) : ''}${
           r.edited ? tag(t('tags.edited'), 'outline', 'pencil', t('tags.editedTip')) : ''}${
@@ -290,7 +290,8 @@ function trackRow(r, opts = {}) {
 function artHtml(r) {
   const pic = () => r.art ? `<img src="${esc(r.art)}" loading="lazy" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music');
   if (r.gone) return `<span class="art${r.art ? '' : ' none'}">${pic()}</span>`;   // nothing on SoundCloud to open
-  if (isYtTrack(r)) return `<button class="art${r.art ? '' : ' none'}" onclick="window.open(${idArg(r.url)}, '_blank', 'noopener')" title="${esc(t('common.openOnYouTube'))}">${
+  const ext = extSource(r);
+  if (ext) return `<button class="art${r.art ? '' : ' none'}" onclick="window.open(${idArg(r.url)}, '_blank', 'noopener')" title="${esc(t(ext.open))}">${
     pic()}<span class="ov">${icon('external')}</span></button>`;
   const inApp = typeof scInApp === 'function' && scInApp();   // plays on SoundCloud inside DJ HQ, here on the list; otherwise the browser
   return `<button class="art${r.art ? '' : ' none'}" data-url="${esc(r.url)}" data-title="${esc(r.title)}" data-artist="${esc(r.artist)}" data-art="${esc(r.art || '')}" onclick="scOpenArt(this)" title="${esc(t(inApp ? 'common.play' : 'common.openOnSoundCloud'))}">${
@@ -360,8 +361,8 @@ function rowMenu(anchor, id, withStatus) {
     // a track gone from SoundCloud: its link to keep, and the way off the list
     ...(r.gone ? [{ label: t('common.copyScLink'), icon: 'copy', onclick: () => copyText(r.url, t('common.linkCopied')) },
                   { label: t('playlist.menu.forget'), icon: 'x', hint: t('playlist.menu.forgetHint'), onclick: () => forgetGone(id) }]
-      : isYtTrack(r) ? [{ label: t('common.openOnYouTube'), icon: 'external', onclick: () => window.open(r.url, '_blank', 'noopener') },
-                        { label: t('common.copyYtLink'), icon: 'copy', onclick: () => copyText(r.url, t('common.linkCopied')) }]
+      : extSource(r) ? [{ label: t(extSource(r).open), icon: 'external', onclick: () => window.open(r.url, '_blank', 'noopener') },
+                        { label: t(extSource(r).copy), icon: 'copy', onclick: () => copyText(r.url, t('common.linkCopied')) }]
       : scMenuItems(r.url, { title: r.title, artist: r.artist, art: r.art }, true)),
   ];
   for (const l of r.links || []) items.push({ label: t(l.kind === 'free' ? 'tags.menu.copyFree' : 'tags.menu.copyBuy', { host: l.host }), icon: 'copy', onclick: () => copyText(l.url, t('common.linkCopied')) });
@@ -380,7 +381,7 @@ function rowMenu(anchor, id, withStatus) {
   const rv = r.file && revealItem(r.path);
   if (rv) items.push('-', rv);
   items.push('-', { label: t('common.history.menu'), icon: 'history', onclick: () => openHistory(id, r.file, [r.artist, r.title].filter(Boolean).join(' - ')) });
-  if (scCan() && r.url && r.gone === undefined && !isYtTrack(r)) {   // (SoundCloud knows nothing of a gone one: Forget this track takes it off)
+  if (scCan() && r.url && r.gone === undefined && !extSource(r)) {   // (SoundCloud knows nothing of a gone one: Forget this track takes it off)
     const meant = dcTarget();   // the playlist this menu was opened on
     items.push('-', { label: t(dcLikes() ? 'discover.bar.removeHintLikes' : 'discover.bar.removeHintPlaylist'), icon: 'xCircle', danger: true, onclick: () => scRemoveUrl(r.url, meant) });
   }

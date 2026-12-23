@@ -376,7 +376,7 @@ module.exports = {
     { id: "ONB-10b", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["uiAddLibrary"],
       async enter(win) {
         await win.js(`uiAddLibrary(); return true;`); await win.waitFor("#al-form");
-        await win.js(validate("#al-form", "al", "~/Music/House", "https://example.com/house", { youtube: true }));
+        await win.js(validate("#al-form", "al", "~/Music/House", "https://example.com/house", { other: true }));
       },
       assert: both(shows(".overlay #al-form"), fieldError("al-url", "welcome.field.errNotLink")),
       leave: closeAll },
@@ -384,7 +384,7 @@ module.exports = {
     { id: "ONB-10c", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["uiAddLibrary"],
       async enter(win) {
         await win.js(`window.__data = DATA; DATA = { ...DATA, settings: { ...DATA.settings, sc_enabled: false, sc_choice: true } }; uiAddLibrary(); return true;`); await win.waitFor("#al-form");
-        await win.js(validate("#al-form", "al", "~/Music/House", "https://soundcloud.com/you/sets/house", { youtube: true }));
+        await win.js(validate("#al-form", "al", "~/Music/House", "https://soundcloud.com/you/sets/house", { other: true }));
       },
       assert: both(shows(".overlay #al-form"), fieldError("al-url", "welcome.field.errNotYt")),
       async leave(win) { await closeAll(win); await win.js(`DATA = window.__data; window.__data = null; render(); return true;`); } },

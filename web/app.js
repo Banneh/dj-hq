@@ -44,7 +44,7 @@ const scopeAll = () => !!DATA && (DATA.scope ? DATA.scope === 'all' : !DATA.acti
 const scOn = () => !!APP.sc && !(DATA && DATA.settings && DATA.settings.sc_enabled === false);
 /** the user turned SoundCloud off: playlists keep their last snapshot */
 const scOff = () => !!(DATA && DATA.settings && DATA.settings.sc_enabled === false);
-/** where the open playlist comes from: 'soundcloud', or another source's (a public YouTube playlist stays readable with SoundCloud off) */
+/** where the open playlist comes from: 'soundcloud', or another source's (a YouTube or TIDAL playlist stays readable with SoundCloud off) */
 const libSource = () => (DATA && DATA.source) || 'soundcloud';
 /** nothing to fetch for the open playlist: SoundCloud is off and the playlist is SoundCloud's */
 const fetchOff = () => scOff() && libSource() === 'soundcloud';
@@ -60,10 +60,24 @@ const pageOffered = id => !(scopeAll() && PLAYLIST_PAGES.includes(id)) && !(scOf
 /* ---------- tiny helpers ---------- */
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-/** a track id as an argument of an inline handler: its text, quoted (ids are text: "12345" or "youtube:<id>") */
+/** a track id as an argument of an inline handler: its text, quoted (ids are text: "12345", "youtube:<id>" or "tidal:<id>") */
 const idArg = id => esc(JSON.stringify(String(id)));
-/** a track of a YouTube playlist: it opens on YouTube in the browser, never in the SoundCloud player */
-const isYtTrack = x => String(x && x.id != null ? x.id : x).startsWith('youtube:');
+/** the playlist sources outside SoundCloud (src/sources/): their playlists open on the service in the browser, never
+ *  in the SoundCloud player. `sfx` ends the text keys that differ per service (settings.link.titleYt, welcome.noData.textTd) */
+const EXT_SOURCES = {
+  youtube: { id: 'youtube', tag: 'YouTube', sfx: 'Yt', open: 'common.openOnYouTube', copy: 'common.copyYtLink', hint: 'welcome.noData.hintPublicYt', errNot: 'welcome.field.errNotYt' },
+  tidal: { id: 'tidal', tag: 'TIDAL', sfx: 'Td', open: 'common.openOnTidal', copy: 'common.copyTidalLink', hint: 'welcome.noData.hintTd', errNot: 'welcome.field.errNotTd' },
+};
+/** the EXT_SOURCES entry of a track (its id), a track id ("tidal:<id>"), a library (its `source`) or a source id; null for SoundCloud's */
+function extSource(x) {
+  const v = x && typeof x === 'object' ? (x.source !== undefined ? x.source : x.id) : x;
+  const id = String(v == null ? '' : v).split(':')[0];
+  return Object.prototype.hasOwnProperty.call(EXT_SOURCES, id) ? EXT_SOURCES[id] : null;
+}
+/** a library's address as the service shows it: without the part after `#` (DJ HQ's own mark for a TIDAL collection) */
+const extLink = url => String(url || '').split('#')[0];
+/** the text key of a source's own wording: `base` for SoundCloud, `base` + the source's suffix otherwise */
+const extKey = (src, base) => base + (src ? src.sfx : '');
 const scSearch = q => 'https://soundcloud.com/search?q=' + encodeURIComponent(String(q || '').trim());
 const fmtTime = ms => I18N.time(ms);   // in the app's language (i18n.js)
 const fmtDate = ms => I18N.date(ms);
@@ -1090,6 +1104,7 @@ async function refreshRun(id, f) {
   const here = !!DATA && DATA.active === id;
   if (err) {
     f.err = err;
+    if (err.code === 'td_expired' && typeof tdExpired === 'function') tdExpired();   // the login ended: ask what it is now, redraw its card
     if (!here) return;
     if (manual) toast(t('app.status.fetchFailed', { msg: errText(err) }), true);
     if (!DATA.ready) keepFocus(render);   // the no-data state shows the reason
@@ -1805,7 +1820,7 @@ function renderSidebar() {
   $('.lib-progress').hidden = all;   // nothing to be a share of
   $('#lib-bar').style.width = pct + '%';
   $('#lib-pct').textContent = DATA.ready ? pct + '%' : '';
-  $('#btn-addlib').hidden = false;   // a YouTube playlist can be added with SoundCloud turned off too
+  $('#btn-addlib').hidden = false;   // a YouTube or TIDAL playlist can be added with SoundCloud turned off too
   // without a playlist to fetch the header's refresh button rescans the folders
   const refresh = $('#btn-refresh'), hint = all || fetchOff() ? 'app.libMenu.rescan' : 'app.head.refreshHint';
   refresh.setAttribute('data-i18n-title', hint); refresh.title = t(hint);
@@ -1938,8 +1953,9 @@ function libraryMenu(anchor) {
     { label: APP.version ? 'DJ HQ ' + APP.version : 'DJ HQ', header: true },
     // the icon rail hides the switcher (#lib): this is the only way there to the whole collection from a playlist
     ...(scopeAll() ? [] : [{ label: t('app.lib.all'), icon: 'folder', onclick: () => selectLibrary('_all') }, '-']),
-    ...(scopeAll() ? [] : libSource() === 'youtube'
-      ? [{ label: t('common.openOnYouTube'), icon: 'external', disabled: !DATA.playlist_url, onclick: () => window.open(DATA.playlist_url, '_blank', 'noopener') }]
+    ...(scopeAll() ? [] : extSource(libSource())
+      ? [{ label: t(extSource(libSource()).open), icon: 'external', disabled: !DATA.playlist_url, onclick: () => window.open(extLink(DATA.playlist_url), '_blank', 'noopener') },
+         { label: t(extSource(libSource()).copy), icon: 'copy', disabled: !DATA.playlist_url, onclick: () => copyText(extLink(DATA.playlist_url), t('common.linkCopied')) }]
       : [{ label: t('common.openPlaylistSc'), icon: typeof scInApp === 'function' && scInApp() ? 'cloud' : 'external', disabled: !DATA.playlist_url, onclick: () => scOpen(DATA.playlist_url) }]),
     ...(scOn() ? [{ label: t('app.libMenu.discover'), icon: 'cloud', onclick: () => go('discover') }] : []),
     { label: t('app.libMenu.rescan'), icon: 'folder', onclick: rescanFolder },
@@ -2244,7 +2260,14 @@ async function boot() {
   await bootLoad();
 }
 /** a refresh is due: the active playlist was not checked for the interval of Settings (or never, this session) */
-const refreshDue = () => !!DATA && !!DATA.active && Date.now() - freshOf(DATA.active).ok >= refreshMs();
+/** a playlist is due when its last good check is older than the interval; a TIDAL one whose last try failed waits the interval
+ *  from that try too (a failed try never records a check, so it would be tried again every minute) */
+const refreshDue = () => {
+  if (!DATA || !DATA.active) return false;
+  const f = freshOf(DATA.active), now = Date.now();
+  if (f.err && libSource() === 'tidal' && now - f.tried < refreshMs()) return false;
+  return now - f.ok >= refreshMs();
+};
 /** the rest of the start, once the data is there */
 async function bootStart() {
   render();
@@ -2253,6 +2276,7 @@ async function bootStart() {
   if (typeof syncBoot === 'function') syncBoot();   // sync between computers: its status, polled (sync.js)
   if (typeof loadInbox === 'function' && ((DATA.libraries || []).length || scopeAll())) loadInbox();
   if (scOn() && typeof dcPoll === 'function') dcPoll();
+  if (typeof tdLoad === 'function') tdLoad();   // TIDAL's login state (web/tidal.js)
   if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 600);
   if (typeof maybeShowNews === 'function') setTimeout(maybeShowNews, 900);   // after an update; waits for the tour
   setTimeout(() => checkForUpdates(), 4000);   // always once at start-up

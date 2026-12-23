@@ -171,6 +171,26 @@ I18N.add('en', 'settings', {
     likeOnAddHint: 'Adding from the Discover bar (or the Collection page) likes the track on SoundCloud as well, so your Likes keep a record of everything you picked.',
   },
 
+  // the TIDAL account card
+  tidal: {
+    title: 'TIDAL account',
+    text: 'Connect your account to add your TIDAL playlists and collection. DJ HQ only reads them and changes nothing on TIDAL.',
+    textOn: 'TIDAL playlists are read with this account. The login and the playlists stay on this computer only.',
+    connect: 'Connect TIDAL…',
+    disconnect: 'Disconnect…',
+    connecting: 'Continue in the TIDAL window',
+    expired: 'TIDAL ended the login. Connect again to check your playlists for changes. They stay as they are until then.',
+    unreadable: 'The saved login can’t be read on this computer. Connect again.',
+    session: 'This computer has no safe place to keep the login, so it lasts until you close DJ HQ.',
+    ask: {
+      title: 'Disconnect TIDAL?',
+      ok: 'Disconnect',
+      body: 'The login is removed from this computer. Your TIDAL playlists and matches stay, but changes are not checked until you connect again.',
+    },
+    on: 'TIDAL connected',
+    off: 'TIDAL disconnected',
+  },
+
   // the Opening tracks card
   links: {
     title: 'Opening tracks',
@@ -257,6 +277,10 @@ I18N.add('en', 'settings', {
     subYt: 'Paste another public YouTube playlist link. Matches, edits and everything else stay as they are. If the new link misses tracks the playlist has now, you are asked first.',
     labelYt: 'YouTube link',
     hintYt: 'A public YouTube playlist: https://www.youtube.com/playlist?list=…',
+    titleTd: 'Change the TIDAL link',
+    subTd: 'Paste another TIDAL playlist link. Matches, edits and everything else stay as they are. If the new link misses tracks the playlist has now, you are asked first.',
+    labelTd: 'TIDAL link',
+    hintTd: 'A TIDAL playlist: https://tidal.com/browse/playlist/…',
     use: 'Use this link',
     empty: 'Paste the link to your SoundCloud playlist.',
     notSoundCloud: 'That doesn’t look like a SoundCloud link. It should start with https://soundcloud.com/',

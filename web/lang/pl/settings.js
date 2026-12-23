@@ -172,6 +172,26 @@ I18N.add('pl', 'settings', {
     likeOnAddHint: 'Dodanie utworu z paska Discover (albo ze strony Kolekcja) polubi go też na SoundCloud, więc w twoich polubieniach zostaje ślad wszystkiego, co wybierasz.',
   },
 
+  // the TIDAL account card
+  tidal: {
+    title: 'Konto TIDAL',
+    text: 'Połącz konto, aby dodawać swoje playlisty i kolekcję z TIDAL. DJ HQ tylko je odczytuje i niczego nie zmienia na TIDAL.',
+    textOn: 'Playlisty z TIDAL są czytane z tego konta. Logowanie i playlisty zostają tylko na tym komputerze.',
+    connect: 'Połącz z TIDAL…',
+    disconnect: 'Rozłącz…',
+    connecting: 'Dokończ logowanie w oknie TIDAL',
+    expired: 'TIDAL zakończył logowanie. Połącz konto ponownie, aby sprawdzać zmiany na playlistach. Do tego czasu zostają bez zmian.',
+    unreadable: 'Nie da się odczytać zapisanego logowania na tym komputerze. Połącz konto ponownie.',
+    session: 'Ten komputer nie ma bezpiecznego miejsca na logowanie, więc działa ono do zamknięcia DJ HQ.',
+    ask: {
+      title: 'Rozłączyć TIDAL?',
+      ok: 'Rozłącz',
+      body: 'Logowanie zniknie z tego komputera. Playlisty z TIDAL i dopasowania zostaną, ale zmiany nie będą sprawdzane do ponownego połączenia.',
+    },
+    on: 'Połączono z TIDAL',
+    off: 'Rozłączono TIDAL',
+  },
+
   // the Opening tracks card
   links: {
     title: 'Otwieranie utworów',
@@ -259,6 +279,10 @@ I18N.add('pl', 'settings', {
     subYt: 'Wklej link do innej publicznej playlisty z YouTube. Dopasowania, zmienione nazwy i cała reszta zostają bez zmian. Jeśli pod nowym linkiem brakuje utworów, które są teraz na playliście, najpierw pojawi się pytanie.',
     labelYt: 'Link YouTube',
     hintYt: 'Publiczna playlista z YouTube: https://www.youtube.com/playlist?list=…',
+    titleTd: 'Zmiana linku TIDAL',
+    subTd: 'Wklej link do innej playlisty z TIDAL. Dopasowania, zmienione nazwy i cała reszta zostają bez zmian. Jeśli pod nowym linkiem brakuje utworów, które są teraz na playliście, najpierw pojawi się pytanie.',
+    labelTd: 'Link TIDAL',
+    hintTd: 'Playlista z TIDAL: https://tidal.com/browse/playlist/…',
     use: 'Użyj tego linku',
     empty: 'Wklej link do swojej playlisty na SoundCloud.',
     notSoundCloud: 'To nie wygląda na link SoundCloud. Powinien zaczynać się od https://soundcloud.com/',
