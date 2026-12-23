@@ -413,25 +413,24 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 }
 /* under a list cut short: how many it shows, Show more and Show all */
 .sbl-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-/* the hints' energy filter, between the column's head and its list */
-.sbl-filters { display: grid; gap: var(--sp-1); padding: 0 0 var(--sp-2); }
-.sbl-filters .sbl-filter { padding: 0; }
-.sbl-filters .sbl-filter-l { flex: none; width: 4.75em; }
-/* with a set plan the energy filter has five choices, which take two rows: Any and In the phase, then the three that
-   compare with the track before */
-.sbl-filter .seg.five { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.sbl-filter .seg.five button { grid-column: span 2; justify-content: center; }
-.sbl-filter .seg.five button:nth-child(-n + 2) { grid-column: span 3; }
-.sbl-filter { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-2); padding: 0 0 var(--sp-2); font-size: var(--fs-control); }
-.sbl-filter-l { color: var(--text-2); }
-.sbl-filter .seg { display: flex; flex: 1 1 auto; min-width: 0; max-width: 100%; }
-.sbl-filter .seg button { flex: 1 1 auto; gap: var(--sp-1); padding: 0 var(--sp-1); white-space: nowrap; min-width: 0; }
+/* the rows over the hints: the ranking, the energy filter with what the set asks for, the key filter. Each is a label and
+   its choices side by side on the plain ground; only the choice in use is filled, and what does not fit goes to the next
+   line, still under the first choice */
+.sbl-filters { --sbl-fl: 3.75rem; display: grid; gap: var(--sp-1); padding: 0 0 var(--sp-2); font-size: var(--fs-control); }
+.sbl-filters:has(+ .sbl-filters) { padding-bottom: var(--sp-1); }
+.sbl-filter { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.sbl-filter-l { flex: none; width: var(--sbl-fl); line-height: var(--ctl-sm); color: var(--text-2); }
+.sbl-filter .seg { display: flex; flex: 1 1 0; flex-wrap: wrap; min-width: 0; padding: 0; gap: 0 2px; border-radius: 0; background: none; }
+.sbl-filter .seg button { flex: none; gap: var(--sp-1); min-width: 0; height: var(--ctl-sm); padding: 0 6px; font-size: var(--fs-control); white-space: nowrap; }
+.sbl-filter .seg button:hover { background: var(--surface-2); }
+.sbl-filter .seg button.on { background: var(--surface-3); box-shadow: none; font-weight: 600; }
+.sbl-filter .seg .n { color: var(--text-3); font-family: var(--mono); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; font-weight: 500; }
+.sbl-filter .seg button.on .n { color: var(--text-2); }
 .sbl-enprog:empty { display: none; }
 .sbl-enprog { display: flex; align-items: center; gap: var(--sp-2); padding: 0 0 var(--sp-2); font-size: var(--fs-meta); color: var(--text-2); }
 .sbl-enprog .bar { min-width: 0; }
 
-/* the line over the hints (the ranking, what the set asks for, the legend) and a slot track's score line */
-.sbl-algo{display:flex;align-items:center;gap:var(--sp-2);padding:0 0 var(--sp-2);font-size:var(--fs-meta);color:var(--text-2);min-width:0}
-.sbl-algo .trunc{flex:1;min-width:0}
+/* what the set asks for, under the energy filter's choices, and a slot track's score line */
+.sbl-algo { margin: 0; padding: 0 0 var(--sp-1) calc(var(--sbl-fl, 0px) + var(--sp-2) + 6px); font-size: var(--fs-meta); line-height: var(--lh-meta, 1.4); color: var(--text-2); min-width: 0; }
 .sbl-fit{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;font-size:var(--fs-meta)}
 .sbl-fitbox{display:flex;flex-direction:column;gap:var(--sp-1);padding:0 0 var(--sp-2) var(--sp-6);min-width:0}

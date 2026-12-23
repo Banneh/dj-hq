@@ -916,16 +916,16 @@ function sbHintKey(x) {
 /** the hints' filters above their list, each choice with how many it lets through: the energy (All, with a set plan In
  *  the phase, Higher, Same, Lower) and the key (Matching, With jokers, Any); none while there is nothing to filter */
 function sbHintFilterHtml() {
-  const h = sbHintList();
-  if (!h.counts) return '';
-  const b = (kind, v, label, n, on) => `<button type="button" data-sbk="${kind}:${v}" class="${on ? 'on' : ''}" aria-pressed="${on}" onclick="${kind === 'hen' ? 'sbHintEn' : 'sbHintKeyF'}('${v}')">${esc(label)}<span class="tnum faint">${I18N.num(n)}</span></button>`;
+  const h = sbHintList(), aim = sbAimLineHtml();
+  if (!h.counts) return aim;
+  const b = (kind, v, label, n, on) => `<button type="button" data-sbk="${kind}:${v}" class="${on ? 'on' : ''}" aria-pressed="${on}" onclick="${kind === 'hen' ? 'sbHintEn' : 'sbHintKeyF'}('${v}')">${esc(label)}<span class="n">${I18N.num(n)}</span></button>`;
   const now = h.en || sbHintEnNow();
-  const row = (tip, label, btns, cls) => `<div class="sbl-filter" title="${esc(tip)}"><span class="sbl-filter-l">${esc(label)}</span><div class="seg${cls || ''}" role="group" aria-label="${esc(label)}">${btns}</div></div>`;
+  const row = (tip, label, btns) => `<div class="sbl-filter" title="${esc(tip)}"><span class="sbl-filter-l">${esc(label)}</span><div class="seg" role="group" aria-label="${esc(label)}">${btns}</div></div>`;
   const en = [['all', t('setbuilder.hints.fAll')], ...(h.counts.phase != null ? [['phase', t('setbuilder.hints.fPhase')]] : []), ['up', t('setbuilder.hints.fUp')], ['same', t('setbuilder.hints.fSame')], ['down', t('setbuilder.hints.fDown')]]
     .map(([v, label]) => b('hen', v, label, h.counts[v], now === v)).join('');
   const key = [['fit', t('setbuilder.hints.kFit')], ['joker', t('setbuilder.hints.kJoker')], ['all', t('setbuilder.hints.kAll')]]
     .map(([v, label]) => b('hkey', v, label, h.kcounts[v], sbKeyF() === v)).join('');
-  return `<div class="sbl-filters">${row(t('setbuilder.hints.fTip'), t('setbuilder.hints.fEnergy'), en, h.counts.phase != null ? ' five' : '')}${row(t('setbuilder.hints.kTip'), t('setbuilder.hints.kKey'), key)}</div>`;
+  return `<div class="sbl-filters">${row(t('setbuilder.hints.fTip'), t('setbuilder.hints.fEnergy'), en)}${aim}${row(t('setbuilder.hints.kTip'), t('setbuilder.hints.kKey'), key)}</div>`;
 }
 /** another key filter: the hints are drawn again from the top */
 function sbHintKeyF(v) {
@@ -968,9 +968,9 @@ function sbHintsHtml() {
   return `<div class="sbl-head"><h3>${esc(t('setbuilder.hints.title'))}</h3>${i >= 0 ? `<span class="sbl-meta">${esc(t('setbuilder.hints.forSlot', { n: i + 1 }))}</span>` : ''}<span class="spacer"></span>${sbFoldBtn('hints', false)}</div>
     ${sbEnergyProgHtml()}${sbAlgoLineHtml()}${sbHintFilterHtml()}<div class="sbl-scroll" data-sbscroll="hints">${sbHintsBody()}</div>`;
 }
-/** the line over the hints: the ranking in use, what the set asks for at the slot (its own target or its phase's band,
- *  with the phase; in the set arc without either also the filter's or a guess), and the legend of every mark ("?") */
-function sbAlgoLineHtml() {
+/** what the set asks for at the slot, under the energy filter: its own target or its phase's band, with the phase; in
+ *  the set arc without either also the filter's or a guess */
+function sbAimLineHtml() {
   const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === SB.slot) : -1;
   let aim = '';
   if (i >= 0) {
@@ -984,10 +984,13 @@ function sbAlgoLineHtml() {
       if (target) aim = t(words[target.from], { aim: sbEnRange(Math.round(target.lo * 10) / 10, Math.round(target.hi * 10) / 10) });
     }
   }
+  return aim ? `<p class="sbl-algo">${esc(aim)}</p>` : '';
+}
+/** the first row over the hints: the ranking in use and the legend of every mark */
+function sbAlgoLineHtml() {
   const label = t('setbuilder.algo.row'), btn = v => `<button type="button" data-sbk="halgo:${v}" class="${sbAlgo() === v ? 'on' : ''}" aria-pressed="${sbAlgo() === v}" title="${esc(t('setbuilder.algo.' + v + 'Tip'))}" onclick="sbAlgoSet('${v}')">${esc(t('setbuilder.algo.' + v + 'Short'))}</button>`;
   return `<div class="sbl-filters"><div class="sbl-filter"><span class="sbl-filter-l">${esc(label)}</span><div class="seg" role="group" aria-label="${esc(label)}">${SB_ALGOS.map(btn).join('')}</div>
-    <button class="btn btn-icon btn-sm" data-sbk="hints:legend" title="${esc(t('setbuilder.explain.legend'))}" aria-label="${esc(t('setbuilder.explain.legend'))}" aria-haspopup="dialog" onclick="sbLegend(this)">${icon('info')}</button></div></div>
-    ${aim ? `<div class="sbl-algo"><span class="trunc" title="${esc(aim)}">${esc(aim)}</span></div>` : ''}`;
+    <button class="btn btn-icon btn-sm btn-ghost" data-sbk="hints:legend" title="${esc(t('setbuilder.explain.legend'))}" aria-label="${esc(t('setbuilder.explain.legend'))}" aria-haspopup="dialog" onclick="sbLegend(this)">${icon('info')}</button></div></div>`;
 }
 /** the legend: the ranking in use, then what every mark of a hint means */
 function sbLegend(anchor) {
