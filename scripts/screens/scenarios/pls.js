@@ -351,7 +351,13 @@ module.exports = {
       assert: shows(".pop-notes .pop-note"), leave: reset },
     // a YouTube playlist's page: rows with a text id, the cover and the ⋯ menu open YouTube
     st("MIS-09a", "page", LIST_EMPTY, ["page:missing"], YOUTUBE_LIST,
-      both(onPage("missing"), async (win) => (await win.js(`const b = document.querySelector('#page-body .tr .art'); return !!b && b.getAttribute('title') === t('common.openOnYouTube')`)) || "the cover does not open YouTube"),
+      both(onPage("missing"), async (win) => (await win.js(`const b = document.querySelector('#page-body .tr .art'); return !!b && b.getAttribute('title') === t('common.openOnYouTube')`)) || "the cover does not open YouTube",
+        // Settings' playlist card and the library menu open YouTube in the browser, never through SoundCloud
+        async (win) => (await win.js(`const h = stPlaylistControls(DATA.libraries.find((l) => l.id === DATA.active), false);
+          return h.includes(t('common.openOnYouTube')) && !h.includes('scOpen(') && !h.includes(t('common.openPlaylistSc'))`)) || "the playlist card offers SoundCloud for a YouTube playlist",
+        async (win) => (await win.js(`libraryMenu(document.getElementById('btn-addlib') || document.body);
+          const items = [...document.querySelectorAll('.menu [role=menuitem], .menu button')].map((e) => e.textContent);
+          closeMenu && closeMenu(); return items.some((x) => x.includes(t('common.openOnYouTube'))) && !items.some((x) => x.includes(t('common.openPlaylistSc')))`)) || "the library menu offers SoundCloud for a YouTube playlist"),
       { async leave(win) { await win.js(`DATA.libraries = window.__ytlibs; return true;`); await reset(win); } }),
     st("MIS-08a", "page", LIST, ["page:missing"], BUTTONS_A,
       both(onPage("missing"), shows("#page-body .tr .btn-get.wait"), shows("#page-body .nolink"))),
