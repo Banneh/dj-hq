@@ -33,6 +33,15 @@ const code = async (p) => { try { await p; } catch (e) { return e.code || e.body
 
 // ---------------- the links ----------------
 
+test("a playlist link copied without its https:// is the same link", () => {
+  const { recogniseOther } = require("../dist/sources");
+  for (const u of ["www.youtube.com/playlist?list=PLabcdefghijklmnop", "music.apple.com/pl/playlist/x/pl.u-abc123", "tidal.com/browse/playlist/11111111-2222-3333-4444-555555555555"]) {
+    assert.ok(recogniseOther("https://" + u), u);
+    assert.deepStrictEqual(recogniseOther(" " + u + " "), recogniseOther("https://" + u), u);
+  }
+  assert.strictEqual(recogniseOther("ftp://www.youtube.com/playlist?list=PLabcdefghijklmnop"), null);
+});
+
 test("a playlist link is recognised in every spelling of the host", () => {
   const key = "youtube:PLabc_123-x";
   const url = "https://www.youtube.com/playlist?list=PLabc_123-x";

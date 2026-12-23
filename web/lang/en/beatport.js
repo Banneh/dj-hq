@@ -3,7 +3,7 @@
 I18N.add('en', 'beatport', {
   task: 'Looking for tracks on Beatport',
   found: { one: '{n} track found', other: '{n} tracks found' },
-  stopped: 'MusicBrainz is busy now, DJ HQ goes on by itself later',
+  stopped: 'MusicBrainz isn’t answering now, DJ HQ goes on by itself later',
   menu: 'Search on Beatport',
   menuHint: 'Opens Beatport’s search in your browser',
   menuNo: 'Wrong Beatport link',

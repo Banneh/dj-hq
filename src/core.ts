@@ -4826,7 +4826,8 @@ function withFormer(tracks: PlTrack[], prev: PlTrack[] = []): PlTrack[] {
   }
   const alive = new Set(tracks.filter((t) => t.gone === undefined).map((t) => t.id));
   return tracks.map((t) => {
-    const list = [...(was.get(t.id)?.values() || [])].filter((f) => f.id !== t.id && !alive.has(f.id)).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    const list = [...(was.get(t.id)?.values() || [])].filter((f) => f.id !== t.id && !alive.has(f.id))
+      .sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));   // SoundCloud's ids by number, as 4.0 wrote them: two versions in one sync don't rewrite each other's list
     if (list.length) return { ...t, was: list };
     if (!t.was) return t;
     const { was: _, ...row } = t;
@@ -8410,8 +8411,9 @@ export async function suggestCues(data: any): Promise<{ suggestions: RuleSuggest
            template: { id: template.id, name: template.name, rules: template.rules, lib } };
 }
 /** Write a file's cues into rekordbox's database (rekordbox closed, master.db backed up first);
- *  logged with Undo, which writes the cues rekordbox had back. Nothing to change: no Undo. */
-export async function rbWriteCues(data: any): Promise<any> {
+ *  logged with Undo, which writes the cues rekordbox had back. Nothing to change: no Undo. `draft`: the file's draft
+ *  holds changes this write does not send: it becomes `after`, and Undo puts `before` back. */
+export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after: TrackCue[] }): Promise<any> {
   if (!RB_TRACK) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   const p = trackFile(data);
   const cues = cleanCues(data.cues);
@@ -8432,19 +8434,24 @@ export async function rbWriteCues(data: any): Promise<any> {
     const mine = cues.find((x) => x.kind === c.kind && (x.slot ?? -1) === (c.slot ?? -1) && x.ms === c.ms);
     return mine && mine.color && rbColorIndex(mine.color) === (c.rb_color ? c.rb_color[1] : -1) ? { ...c, color: mine.color } : c;
   });
-  cueMap()[p] = after;
+  cueMap()[p] = draft ? draft.after : after;
   if (!r.undo) { saveState(); return { unchanged: true }; }
-  const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) }, { type: "rbcues", file: p, before: r.before, after, rows: r.undo });
+  const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) }, { type: "rbcues", file: p, before: r.before, after, rows: r.undo, ...(draft ? { draft: draft.before } : {}) });
   saveState();
   return { written: cues.length, backup: r.backup ? path.basename(r.backup) : null, undo: [ref] };
 }
+/** what `RB_TRACK.info` answers when there is no rekordbox to read here (not: one that can't be read now) */
+const NO_RB = new Set(["rb_driver_missing", "rb_db_missing", "rb_off"]);
 /** The memory cues of a transition (Set builder): at `out_ms` of `a`, where it is left, and at `in_ms` of `b`, where it
  *  comes in, each with its `comment`; a loop cue (rekordbox's memory loop, ending at `out_loop_ms` / `in_loop_ms`) when
  *  the marker has a loop; with an overlap also one at `enter_ms` of `a`, where `b` comes in (`enter_comment`). A cue
  *  whose time a memory cue of the file already holds within 50 ms is left out; a file left with none to add keeps its
- *  cues (`had`). The cues are added to the file's own (DJ HQ's draft, else rekordbox's) and written into rekordbox as
- *  `rbWriteCues` does (rekordbox closed, backed up, one Undo per file); a file not in rekordbox's collection, or with
- *  the connection off, keeps them as DJ HQ's draft (Track analysis sends it later). */
+ *  cues (`had`). The cues are added to the ones rekordbox has now and written there as `rbWriteCues` does (rekordbox
+ *  closed, backed up, one Undo per file), so nothing made in rekordbox since goes; a draft of DJ HQ that differs gets
+ *  them too and stays a draft. A file not in rekordbox's collection, with the
+ *  connection off or with no rekordbox here, keeps them as DJ HQ's
+ *  draft (Track analysis sends it later). A database that can't be read right now changes nothing: a draft of these
+ *  cues alone would later stand for all the cues of the file. */
 export async function setMemoryCues(data: any): Promise<any> {
   const time = (v: any) => Math.round(Number(v));
   const loopEnd = (v: any, ms: number): number | null => {
@@ -8459,15 +8466,23 @@ export async function setMemoryCues(data: any): Promise<any> {
   const sides = [{ p: trackFile({ path: data?.a }), want: [...(enterMs == null ? [] : [cue(enterMs, data?.enter_comment, null)]), cue(outMs, data?.out_comment, data?.out_loop_ms)] },
     { p: trackFile({ path: data?.b }), want: [cue(inMs, data?.in_comment, data?.in_loop_ms)] }];
   const out = { written: 0, drafts: 0, had: 0, undo: [] as string[] };
+  const rbOn = !!(STATE.settings as any)?.rekordbox?.on;   // off: nothing is written there
   for (const s of sides) {
     const info = RB_TRACK ? RB_TRACK.info(s.p) : { error: "rb_driver_missing" };
-    const own = cueMap()[s.p], base: TrackCue[] = own || (!info.error && Array.isArray(info.cues) ? info.cues : []);
-    const add = s.want.filter((w) => !base.some((c) => c.kind === "memory" && Math.abs(c.ms - w.ms) <= 50));
+    if (info.error && !NO_RB.has(info.error)) {
+      if (!out.undo.length) throw appError(info.error, "the rekordbox database could not be read");
+      return { ...out, failed: info.error };
+    }
+    const own: TrackCue[] | undefined = cueMap()[s.p], read: TrackCue[] | null = !info.error && info.in_rb && Array.isArray(info.cues) ? info.cues : null;
+    const held = rbOn ? read : null, base = held || own || read || [];
+    const missing = (list: TrackCue[]) => s.want.filter((w) => !list.some((c) => c.kind === "memory" && Math.abs(c.ms - w.ms) <= 50));
+    const plus = (list: TrackCue[]) => cleanCues([...list, ...missing(list).map((w) => ({ kind: "memory", ms: w.ms, comment: w.comment, out: w.out }))]);
+    const add = missing(base);
     if (!add.length) { out.had++; continue; }
-    const cues = cleanCues([...base, ...add.map((w) => ({ kind: "memory", ms: w.ms, comment: w.comment, out: w.out }))]);
-    if (!info.error && info.in_rb) {
+    const cues = plus(base);
+    if (held) {
       let r: any;
-      try { r = await rbWriteCues({ path: s.p, cues }); }
+      try { r = await rbWriteCues({ path: s.p, cues }, own && !sameCues(own, held) ? { before: own, after: plus(own) } : undefined); }
       catch (e) { if (!out.undo.length) throw e; return { ...out, failed: (e as any)?.code || String((e as any)?.message || e) }; }   // the first one written keeps its Undo
       out.written += add.length;   // the cues written, as the toast counts them
       if (r.undo) out.undo.push(...r.undo);
@@ -8516,7 +8531,7 @@ async function undoRbCues(u: any): Promise<void> {
   // the row-level record brings back exactly what was there; an older record writes the cues back
   if (u.rows) await RB_TRACK.undo(String(u.file), u.rows);
   else await RB_TRACK.write(String(u.file), u.before || []);
-  cueMap()[String(u.file)] = cleanCues(u.before || []);
+  cueMap()[String(u.file)] = cleanCues(u.draft || u.before || []);
 }
 
 /** rekordbox's cue colour palette: djmdCue.ColorTableIndex 1–62 → RGB (0 = no colour). From the public

@@ -2,7 +2,7 @@
 I18N.add('pl', 'beatport', {
   task: 'Szukanie utworów na Beatport',
   found: { one: 'znaleziono {n} utwór', few: 'znaleziono {n} utwory', many: 'znaleziono {n} utworów' },
-  stopped: 'MusicBrainz jest teraz zajęty, DJ HQ sam dokończy później',
+  stopped: 'MusicBrainz teraz nie odpowiada, DJ HQ sam dokończy później',
   menu: 'Szukaj na Beatport',
   menuHint: 'Otwiera wyszukiwarkę Beatport w przeglądarce',
   menuNo: 'Zły link do Beatport',

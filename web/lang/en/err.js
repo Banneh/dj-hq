@@ -15,7 +15,7 @@ I18N.add('en', 'err', {
   sc_disabled: 'SoundCloud is turned off in Settings',
   scope_files: 'pick files or a folder first',
   scope_playlist: 'this works on a playlist: pick one in the sidebar',
-  url_not_full: 'please give a full SoundCloud playlist or likes link',
+  url_not_full: 'please give a full link to a SoundCloud, YouTube, TIDAL or Apple Music playlist, or to your SoundCloud likes',
   folder_is_library: 'this folder is already in the collection',
   link_is_likes: 'a playlist link can’t replace a Likes page; add it as a new playlist',
   link_is_playlist: 'a Likes page can’t replace a playlist link; add it as a new playlist',

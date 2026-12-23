@@ -12,6 +12,7 @@
 import * as core from "../core";
 import type { Playlist, PlTrack } from "../core";
 import type { Listed, PlaylistRead, PlaylistSource, Recognised } from "./types";
+import { withScheme } from "./types";
 
 const HOSTS = new Set(["music.apple.com", "geo.music.apple.com", "embed.music.apple.com"]);
 const AGENT = "DJ-HQ (https://github.com/Banneh/dj-hq)";
@@ -29,7 +30,7 @@ const unreadable = (why: string) => core.appError("ap_unreadable", "Apple Music 
 /** the URL of a link of Apple Music's own hosts (any path, no port, no user), else null */
 function apUrl(raw: string): URL | null {
   let u: URL;
-  try { u = new URL(String(raw || "").trim()); } catch { return null; }
+  try { u = new URL(withScheme(raw)); } catch { return null; }
   if (u.protocol !== "https:" && u.protocol !== "http:") return null;
   if (u.username || u.password || u.port) return null;
   return HOSTS.has(u.hostname.toLowerCase()) ? u : null;

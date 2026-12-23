@@ -3647,6 +3647,54 @@ function makeAltSet(w) {
   return id;
 }
 
+rbTest("memory cues of a transition go next to the cues rekordbox has now, never over them", async () => {
+  const w = await setWorld("set-cues"), a = w.file("a.wav"), b = w.file("b.wav");
+  withDb((db) => {
+    if (!db.prepare("PRAGMA table_info(djmdContent)").all().some((c) => c.name === "AnalysisDataPath")) db.exec("ALTER TABLE djmdContent ADD COLUMN AnalysisDataPath");
+    db.exec(`DROP TABLE IF EXISTS djmdCue; CREATE TABLE djmdCue (${CUE_COLS.map((c) => `"${c}"`).join(", ")})`);
+  });
+  const press = async (out_ms) => { closed(); try { return await core.setMemoryCues({ a, b, out_ms, in_ms: 5000, out_comment: "out", in_comment: "in" }); } finally { opened(); } };
+  const inRb = () => rb.trackInfo(a).cues.map((c) => c.kind + c.ms);
+  const draft = () => (core.STATE.cues[a] || []).map((c) => c.kind + c.ms);
+  assert.strictEqual((await press(1000)).written, 2);
+  // a hot cue made in rekordbox since: DJ HQ's stored cues of the file are older
+  const now = rb.trackInfo(a).cues;
+  closed(); try { await rb.writeCues(a, [...now, { kind: "hot", slot: 0, ms: 2000, out: null, comment: "mine" }], []); } finally { opened(); }
+  await press(3000);
+  assert.deepStrictEqual(inRb(), ["memory1000", "hot2000", "memory3000"]);
+  // changes in DJ HQ not sent yet stay a draft, and are not sent along
+  core.STATE.cues[a] = [{ kind: "hot", slot: 1, ms: 700, out: null, comment: "draft" }];
+  const r = await press(4000);
+  assert.deepStrictEqual(inRb(), ["memory1000", "hot2000", "memory3000", "memory4000"]);
+  assert.deepStrictEqual(draft(), ["hot700", "memory4000"]);
+  closed(); try { await core.historyUndo({ refs: r.undo }); } finally { opened(); }
+  assert.deepStrictEqual([inRb(), draft()], [["memory1000", "hot2000", "memory3000"], ["hot700"]], "Undo: both as they were");
+  // the database can't be read now: refused, no draft of the new cue alone
+  delete core.STATE.cues[a];
+  core.setRbTrack({ info: () => ({ in_rb: false, cues: [], grid: null, error: "rb_db_unreadable" }), write: rb.writeCues, undo: rb.undoCues });
+  try { await assert.rejects(press(4500), (e) => e.code === "rb_db_unreadable"); }
+  finally { core.setRbTrack({ info: rb.trackInfo, write: rb.writeCues, undo: rb.undoCues, phrases: rb.writePhrases, phrasesUndo: rb.undoPhrases }); }
+  assert.strictEqual(core.STATE.cues[a], undefined);
+  // the connection off: nothing written, the draft holds rekordbox's cues too
+  core.STATE.settings.rekordbox.on = false;
+  try { assert.deepStrictEqual([(await press(4500)).written, inRb().length, draft()], [0, 3, ["memory1000", "hot2000", "memory3000", "memory4500"]]); }
+  finally { core.STATE.settings.rekordbox.on = true; }
+});
+
+rbTest("ALT goes on the live row of a file, not a deleted one, and ALTO is no mark", async () => {
+  const w = await setWorld("set-mark-live"), e = w.file("e.wav");
+  withDb((db) => {
+    if (!db.prepare("PRAGMA table_info(djmdContent)").all().some((c) => c.name === "Commnt")) db.exec("ALTER TABLE djmdContent ADD COLUMN Commnt VARCHAR(255)");
+    if (!db.prepare("PRAGMA table_info(djmdContent)").all().some((c) => c.name === "AnalysisDataPath")) db.exec("ALTER TABLE djmdContent ADD COLUMN AnalysisDataPath");
+    const r = db.prepare("SELECT * FROM djmdContent WHERE ID = '1004'").get(), cols = Object.keys(r);
+    db.prepare("DELETE FROM djmdContent WHERE ID = '1004'").run();
+    const add = db.prepare(`INSERT INTO djmdContent (${cols.map((c) => `"${c}"`).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`);
+    for (const x of [{ ...r, ID: "900", rb_local_deleted: 1, Commnt: "old" }, { ...r, Commnt: "ALTO sax" }]) add.run(...cols.map((c) => x[c]));
+  });
+  closed();
+  try { assert.deepStrictEqual((await rb.markComments([e], "ALT")).rows.map((x) => [String(x.id), x.after]), [["1004", "ALT ALTO sax"]]); } finally { opened(); }
+});
+
 rbTest("an export can mark the alternatives: ALT in front of their rekordbox comment, once, and Undo takes it out", async () => {
   const w = await setWorld("set-mark");
   const id = makeAltSet(w);

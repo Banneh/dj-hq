@@ -18,6 +18,7 @@ import * as core from "../core";
 import type { Playlist, PlTrack } from "../core";
 import type { TidalAuth } from "../tidalauth";
 import type { Listed, PlaylistRead, PlaylistSource, Recognised } from "./types";
+import { withScheme } from "./types";
 
 const BASE = "https://openapi.tidal.com/v2";
 const HOSTS = new Set(["tidal.com", "www.tidal.com", "listen.tidal.com"]);
@@ -41,7 +42,7 @@ const fail = (code: string, text: string, vars?: Record<string, unknown>) => cor
 /** the URL of a link of TIDAL's own hosts (any path, no port, no user), else null */
 function tdUrl(raw: string): URL | null {
   let u: URL;
-  try { u = new URL(String(raw || "").trim()); } catch { return null; }
+  try { u = new URL(withScheme(raw)); } catch { return null; }
   if (u.protocol !== "https:" && u.protocol !== "http:") return null;
   if (u.username || u.password || u.port) return null;
   return HOSTS.has(u.hostname.toLowerCase()) ? u : null;

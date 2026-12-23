@@ -6,6 +6,7 @@
 import * as core from "../core";
 import type { Playlist, PlTrack } from "../core";
 import type { PlaylistRead, PlaylistSource, Recognised } from "./types";
+import { withScheme } from "./types";
 
 const HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"]);
 const LIST = /^[A-Za-z0-9_-]{2,64}$/;
@@ -19,7 +20,7 @@ export const watchUrl = (video: string) => `https://www.youtube.com/watch?v=${vi
 /** the URL of a link of YouTube's own hosts (any path), else null */
 function ytUrl(raw: string): URL | null {
   let u: URL;
-  try { u = new URL(String(raw || "").trim()); } catch { return null; }
+  try { u = new URL(withScheme(raw)); } catch { return null; }
   if (u.protocol !== "https:" && u.protocol !== "http:") return null;
   if (u.username || u.password || u.port) return null;
   return HOSTS.has(u.hostname.toLowerCase()) ? u : null;

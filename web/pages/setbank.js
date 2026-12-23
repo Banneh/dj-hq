@@ -431,6 +431,7 @@ function sbListDrop(e) {
   const from = set.slots.findIndex(s => s.id === D.slot);
   if (from < 0) return;
   if (at > from) at--;   // the server counts the place in the list without the moved slot
+  if (!sbIsTrail(set, set.slots[from])) at = Math.min(at, sbSlotCount(set) - 1);   // the empty slot at the end stays last
   if (at !== from) sbOp('slot_move', { slot: D.slot, at });
 }
 function sbDragLeave(e) {

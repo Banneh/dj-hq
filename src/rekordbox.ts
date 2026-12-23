@@ -1887,13 +1887,13 @@ export async function markComments(paths: string[], mark: string): Promise<Comme
       const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
       const usn = usnRow ? Number(usnRow.int_1) + 1 : null, now = rbNow(), seen = new Set<string>();
       for (const p of paths) {
-        const found = rowPath(db, p);
-        const c = found === null ? null : db.prepare("SELECT ID FROM djmdContent WHERE FolderPath = ? LIMIT 1").get(found) as any;
+        // never a deleted row of the same path
+        const c = pathForms(p).map((f) => db.prepare("SELECT ID FROM djmdContent WHERE FolderPath = ? AND rb_local_deleted = 0 LIMIT 1").get(f) as any).find(Boolean);
         if (!c || seen.has(String(c.ID))) continue;
         seen.add(String(c.ID));
         const row = db.prepare("SELECT Commnt FROM djmdContent WHERE ID = ?").get(String(c.ID)) as any;
         const before: string | null = row ? row.Commnt ?? null : null, was = String(before || "");
-        if (was.startsWith(mark)) continue;
+        if (was === mark || was.startsWith(mark + " ")) continue;   // ("ALTO sax" is no mark)
         const after = (was ? mark + " " + was : mark).slice(0, 255);
         db.prepare("UPDATE djmdContent SET Commnt = ?, updated_at = ?, rb_local_usn = COALESCE(?, rb_local_usn) WHERE ID = ?").run(after, now, usn, String(c.ID));
         out.rows.push({ id: String(c.ID), before, after });

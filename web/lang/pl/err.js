@@ -13,7 +13,7 @@ I18N.add('pl', 'err', {
   sc_disabled: 'SoundCloud jest wyłączony w Ustawieniach',
   scope_files: 'najpierw zaznacz pliki albo folder',
   scope_playlist: 'to działa na playliście: wybierz ją w pasku bocznym',
-  url_not_full: 'podaj pełny link do playlisty albo polubień na SoundCloud',
+  url_not_full: 'podaj pełny link do playlisty z SoundCloud, YouTube, TIDAL albo Apple Music, albo do twoich polubień na SoundCloud',
   folder_is_library: 'ten folder jest już w kolekcji',
   link_is_likes: 'link do playlisty nie może zastąpić strony polubień; dodaj go jako nową playlistę',
   link_is_playlist: 'strona polubień nie może zastąpić linku do playlisty; dodaj ją jako nową playlistę',

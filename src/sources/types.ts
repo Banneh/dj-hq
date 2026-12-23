@@ -51,3 +51,9 @@ export interface PlaylistSource {
   list?(url: string): Promise<Listed>;
   merge?(listed: Listed, prev: Playlist | null): PlaylistRead;
 }
+
+/** a pasted link as a full one: an address copied without its https:// gets it */
+export const withScheme = (raw: string): string => {
+  const s = String(raw || "").trim();
+  return !s || /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : "https://" + s;
+};

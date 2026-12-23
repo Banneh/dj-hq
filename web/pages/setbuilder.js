@@ -414,7 +414,7 @@ async function sbSaveM3u() {
  *  note) and the file */
 function sbSetText(set) {
   const scale = sbScale(set), T = k => t('setbuilder.txt.' + k), cell = x => String(x ?? '').replace(/[\t\r\n]+/g, ' ');
-  const st = sbSetTime(set), mains = set.slots.map(s => s.main).filter(Boolean), now = sbPlanNow(set);
+  const st = sbSetTime(set), now = sbPlanNow(set);
   const aim = i => {
     const own = set.slots[i].aim, band = own != null ? [own, own] : now.slots[i].band;
     return !band ? '' : band[0] === band[1] ? band[0] : band[0] + '–' + band[1];
@@ -425,7 +425,7 @@ function sbSetText(set) {
   const ms = v => v == null ? '' : sbLen(v / 1000);
   set.slots.forEach((s, i) => {
     if (!s.main) return;
-    const nx = mains[mains.indexOf(s.main) + 1], tr = nx ? sbPair(set, s.main, nx) : null;
+    const nx = set.slots.slice(i + 1).find(x => x.main), tr = nx ? sbPair(set, s.main, nx.main) : null;
     for (const p of [s.main, ...s.alts]) {
       const x = sbTrack(p, scale), main = p === s.main, f = sbFile(p);
       out.push([i + 1, T(main ? 'main' : 'alt'), x.artist, x.title, x.bpm ? sbBpm(x.bpm) : '', x.key || x.shown || '', x.energy || '', aim(i),
@@ -725,7 +725,7 @@ function sbSlotMenu(anchor, id) {
   if (i < 0) return;
   showMenu(anchor, [
     { label: t('setbuilder.slots.up'), icon: 'arrowUp', disabled: i === 0, onclick: () => sbOp('slot_move', { slot: id, at: i - 1 }) },
-    { label: t('setbuilder.slots.down'), icon: 'arrowDown', disabled: i === set.slots.length - 1, onclick: () => sbOp('slot_move', { slot: id, at: i + 1 }) },
+    { label: t('setbuilder.slots.down'), icon: 'arrowDown', disabled: i >= sbSlotCount(set) - 1, onclick: () => sbOp('slot_move', { slot: id, at: i + 1 }) },
     '-',
     { label: t('setbuilder.plan.aim'), icon: 'sliders', onclick: () => sbAimMenu(anchor, id) },
     '-',
