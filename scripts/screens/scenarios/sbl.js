@@ -1,6 +1,7 @@
 /* The Set builder page (group sbl): no set yet; a set with its Bank, slots, alternatives, hints and a saved
  * transition (SBL-01); adding tracks from the collection and a playlist (SBL-02); the transition preview with
- * cues, with suggestions only and without a beat grid, and with an alternative picked on a deck (SBL-03); its menus
+ * cues, with suggestions only and without a beat grid, with an alternative picked on a deck, and as a stretch with an
+ * overlap and a loop at each marker (SBL-03f, at the default zoom; SBL-03g zoomed out); its menus
  * and name dialogs (SBL-04); the export to rekordbox, its report and its errors (SBL-05); the panel under the
  * columns (above them) without a track, with the first slot's pair, on its tab Together and after Listen together (SBL-06), and with both decks nudged (SBL-06f); the Bank and the hints folded to their rails (SBL-01g, SBL-01h). Every state answers the routes itself with made-up JSON and
  * pictures (fixtures/sbl/data.js) and nothing plays (fixtures/sbl/prelude.js). */
@@ -81,6 +82,14 @@ const picked = async (win) => {
   await opens("sbDeckShow(true); " + slot("l2"), "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4")(win);
   await win.js(`const s = document.querySelector('#sbl-deck [data-sbk="dk:pick:a"]'); s.value = ${JSON.stringify(P(3))}; s.dispatchEvent(new Event('change', { bubbles: true })); sbDeckReveal(); return true;`);
   await until(win, ready);
+  await win.idle();
+};
+/** the saved pair of slot 1 as a stretch: B comes in 16 bars before A's exit, A loops 4 bars twice at its exit, B 2 bars
+ *  three times at its entry (a draft); `zoom` the close-ups' set beats */
+const stretched = (zoom) => async (win) => {
+  await deck(P(0), P(1))(win);
+  await win.js(`sbDeckLap(16); sbDeckMarkLoop('a', 4); sbDeckMarkLoopN('a', 2); sbDeckMarkLoop('b', 2); sbDeckMarkLoopN('b', 3); SB.zoom = ${zoom}; sbDeckLook(SB.deck); sbDeckPaint(); sbDeckReveal(); return true;`);
+  await until(win, "SB.deck.lap === 16 && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4");
   await win.idle();
 };
 /** what every preview state shows: both decks drawn, nothing playing */
@@ -173,6 +182,13 @@ module.exports = {
       assert: both(onPage("setbuilder"), inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-dk-state", "setbuilder.mix.stDirty"),
         holds("document.getElementById('sbl-note').value === 'Cut the bass, then the highs' && SB.deck.out !== 222608", "the draft is not there")) }),
 
+    // a transition as a stretch: the overlap's buttons (16 on), the B comes in marker and the band, a loop at each marker
+    // with its count, Use as loop next to a rekordbox loop cue; at the default zoom and zoomed out to show it whole
+    ...[["SBL-03f", 64], ["SBL-03g", 128]].map(([id, zoom]) => state(id, "page", CORE, { routes: D.routes(lib), enter: stretched(zoom),
+      assert: both(decks, barFits, inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-dk-state", "setbuilder.mix.stDirty"), count('#sbl-deck [data-sbk^="dk:lap:"]', 6),
+        holds("document.querySelector('#sbl-deck [data-sbk=\"dk:lap:16\"]').getAttribute('aria-pressed') === 'true' && document.getElementById('sbl-lap').textContent === tn('setbuilder.lap.now', 16)", "the overlap of 16 bars is not shown"),
+        holds("document.querySelector('[data-sbk=\"mloop:a\"]').value === '4' && document.querySelector('[data-sbk=\"mloopn:a\"]').value === '2' && document.querySelector('[data-sbk=\"mloop:b\"]').value === '2' && document.querySelector('[data-sbk=\"mloopn:b\"]').value === '3'", "the loops at the markers are not shown"),
+        count('#sbl-deck [data-sbk^="cueloop:"]', 2), inWindow('#sbl-deck [data-sbk="mloopn:a"]', '#sbl-deck [data-sbk="mloopn:b"]')) })),
     // a deck whose slot has alternatives: the picker in its head, and Make main once an alternative is on the deck
     state("SBL-03e", "page", CORE, { routes: D.routes(lib), enter: picked,
       assert: both(decks, count('#sbl-deck [data-sbk^="dk:pick:"]', 1), count('#sbl-deck [data-sbk^="dk:main:"]', 1), says('#sbl-deck [data-sbk="dk:main:a"]', "setbuilder.deck.makeMain"),

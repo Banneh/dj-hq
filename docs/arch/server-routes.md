@@ -94,10 +94,13 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **`/api/sets/txt`** `{id, text}` (`enqueue`) saves the text the page wrote of a set (`sbSetText`: one tab-separated
   row per track, slot, main or alternative, artist, title, BPM, key, energy, length, the saved transition, file) through
   the save dialog (kind `"txt"`, named by `setbuilder.setFileName`). `{path}`, `{canceled}` or `{unsupported}` headless.
-- **`/api/sets/cues`** `{a, b, out_ms, in_ms, out_comment, in_comment}` (`idle`) puts a memory cue at A's out point and
-  B's in point (`core.setMemoryCues`): added to the file's cues and written into rekordbox as `rbWriteCues` does (one
-  Undo per file), or kept as DJ HQ's draft of a file rekordbox does not have; a memory cue within 50 ms already there
-  is kept. `{written, drafts, had, undo, failed?}`.
+- **`/api/sets/cues`** `{a, b, out_ms, in_ms, out_comment, in_comment, enter_ms?, enter_comment?, out_loop_ms?,
+  in_loop_ms?}` (`idle`) puts a memory cue at A's out point and B's in point (`core.setMemoryCues`), with `enter_ms`
+  one more on A where B comes in, and with `out_loop_ms` / `in_loop_ms` the out or in cue as a loop memory cue ending
+  there (an end not after its start is `bad_request`): added to the file's cues and written into rekordbox as
+  `rbWriteCues` does (one Undo per file), or kept as DJ HQ's draft of a file rekordbox does not have; a memory cue
+  within 50 ms already there is kept. `{written, drafts, had, undo, failed?}`: `written` counts cues, `drafts` and
+  `had` files.
 - **`/api/sets/export`** `{id, mode}` (`idle`) makes a rekordbox playlist of a set (`setbuilder.exportSet`; rekordbox
   closed): `mode` `"alts"` (each main track with its alternatives under it), `"end"` (all main tracks, then the
   alternatives slot by slot), else the main tracks only (`exportOrder`). `{name, added, missing, repeated, empty,

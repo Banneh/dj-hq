@@ -597,15 +597,17 @@ const sbIsTrail = (set, s) => !!s && set.slots[set.slots.length - 1] === s && !s
 const sbSlotCount = set => set.slots.length - (sbIsTrail(set, set.slots[set.slots.length - 1]) ? 1 : 0);
 /** the length of the set's main tracks, s */
 /** how long the set plays, s, and how many of its transitions are saved: each main track from where the saved
- *  transition into it enters it (else its start) to where the saved one out of it leaves it (else its end), at the
- *  tracks' own speed. { len, saved, pairs } */
+ *  transition into it enters it (else its start, and its entry loop's passes after the first) to where the next track
+ *  comes in (the saved transition's exit less its overlap; else its end), at the tracks' own speed. { len, saved, pairs } */
 function sbSetTime(set) {
   const mains = set.slots.map(x => x.main).filter(p => p && sbFile(p));
+  const bpm = p => (typeof sbMainBpm === 'function' ? sbMainBpm(p) : sbFile(p).bpm) || null;
   let ms = 0, saved = 0;
   mains.forEach((p, i) => {
     const into = i > 0 ? sbPair(set, mains[i - 1], p) : null, out = i < mains.length - 1 ? sbPair(set, p, mains[i + 1]) : null;
     if (out) saved++;
-    ms += Math.max(0, (out ? out.out_ms : sbFile(p).dur * 1000) - (into ? into.in_ms : 0));
+    const leave = out ? sbTransOwn(out, bpm(p), bpm(mains[i + 1])).enter : sbFile(p).dur * 1000;
+    ms += Math.max(0, leave - (into ? into.in_ms : 0)) + (into ? sbTransOwn(into, bpm(mains[i - 1]), bpm(p)).hold : 0);
   });
   return { len: ms / 1000, saved, pairs: Math.max(0, mains.length - 1) };
 }

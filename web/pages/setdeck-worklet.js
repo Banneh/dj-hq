@@ -35,11 +35,17 @@
 //   first, never one of `keep`: the pair's; answered by {type: 'held', paths}), {type: 'ask', ask, paths} (which tracks
 //   are there now, those of `paths` counting as used; answered by {type: 'held', paths, ask}),
 //   {type: 'plan', id, decks: [{path, src0, beats | null, tbpf | rate, nudge} | null, …], gate: {deck: 1, from} | null,
-//   loop: {from, len} | null, play}, {type: 'pause'}, {type: 'play'}, {type: 'drop'},
+//   loop: {from, len} | null, loops: [{deck, at, len, n}] | absent, close: {deck: 0, at} | null | absent, play},
+//   {type: 'pause'}, {type: 'play'}, {type: 'drop'},
 //   {type: 'levels', gains: [a, b]} (each deck's volume times the crossfader), {type: 'lock', on} (key lock),
 //   {type: 'nudge', k: 0 | 1, ms} (the deck's new total nudge).
 //   Frames are those of the tracks (the context's sample rate); `tbpf` is beats of the track per output frame, `from`
-//   a frame of deck A, `len` output frames. `nudge` (ms, 0 when absent): how much later the deck sounds than its
+//   a frame of deck A, `len` output frames. `loops`: a deck's own loop (a transition's loop at a marker): `at` output
+//   frames after the plan's first one the deck reaches the loop's start (negative: it is inside its first pass, never
+//   more than one pass back), each of the `n` passes `len` frames long, the next pass crossing in on the deck's second
+//   reader across SBW.fade, sample-accurate on the deck's own clock (the nudge moves it with the deck); after the last
+//   pass the deck plays on. `close`: deck A has faded out at `at` frames (a transition's end; its own clock too).
+//   The plan-wide `loop` is the Loop buttons' and goes round both decks with their own loops. `nudge` (ms, 0 when absent): how much later the deck sounds than its
 //   plan's clock says; `src0` is where the deck is heard at the plan's first frame, the nudge already in it, so a plan
 //   never shifts a deck. A later `nudge` message moves the deck from there: while sounding the deck's place is bent
 //   to the new nudge (below), when nothing sounds it simply stands where it is.
@@ -75,10 +81,19 @@ function sbwBeatAt(beats, pos) {
   const i = Math.floor(pos);
   return beats[i] + (pos - i) * (beats[i + 1] - beats[i]);
 }
-/** the source frame a deck plays at a frame of its clock, and the reverse; `shift`: how far (frames of the clock) the
- *  deck is nudged beyond what its plan already holds */
+/** how many passes of a deck's loop {at, len, n} are behind it at frame `u` of its own clock */
+function sbwTurns(l, u) {
+  return u < l.at + l.len ? 0 : Math.min(l.n - 1, Math.floor((u - l.at) / l.len));
+}
+/** the source frame a deck plays at frame `u` of its own clock as if it had no loop */
+function sbwLin(d, u) {
+  return d.beats ? sbwBeatAt(d.beats, d.pos0 + u * d.tbpf) : d.src0 + u * d.rate;
+}
+/** the source frame a deck plays at a frame of its clock, its own loop gone round, and the reverse (no loop); `shift`:
+ *  how far (frames of the clock) the deck is nudged beyond what its plan already holds */
 function sbwSrcAt(d, clock, shift = 0) {
-  return d.beats ? sbwBeatAt(d.beats, d.pos0 + (clock - shift) * d.tbpf) : d.src0 + (clock - shift) * d.rate;
+  const u = clock - shift;
+  return sbwLin(d, d.loop ? u - sbwTurns(d.loop, u) * d.loop.len : u);
 }
 function sbwClockAt(d, frame) {
   return d.beats ? (sbwBeatPos(d.beats, frame) - d.pos0) / d.tbpf : (frame - d.src0) / d.rate;
@@ -204,10 +219,14 @@ class SbwLimiter {
 /* ---------- the engine ---------- */
 /** one plan as it plays: its own clock and a reader per deck */
 class SbwLine {
-  constructor() { this.readers = [null, null]; this.at = new Float64Array(2); this.clear(); }
+  constructor() {
+    this.readers = [null, null]; this.spare = [null, null]; this.at = new Float64Array(2);
+    this.turn = [0, 0]; this.fading = [0, 0];   // per deck: the passes of its loop its reader stands past; the pass crossing in on `spare` (0: none)
+    this.clear();
+  }
   clear() {
-    this.id = 0; this.decks = null; this.loop = null; this.gate = null; this.lock = true;
-    this.clock = 0; this.fadeAt = 0; this.readers[0] = this.readers[1] = null; this.cold = false; this.used = false;
+    this.id = 0; this.decks = null; this.loop = null; this.gate = null; this.close = null; this.lock = true;
+    this.clock = 0; this.fadeAt = 0; this.readers[0] = this.readers[1] = this.spare[0] = this.spare[1] = null; this.cold = false; this.used = false;
   }
 }
 
@@ -218,12 +237,14 @@ class SbDecks {
     this.tracks = new Map();   // path -> {ch: [L, R], len}, the last used last
     this.F = Math.round(SBW.fade * sr);
     this.step = 1 / this.F;
-    // two readers of each kind per deck: what is heard and what comes next
-    this.pool = [0, 1].map(() => ({ off: [new SbwVari(sr), new SbwVari(sr)], on: [sbwKeyLockReader(sr), sbwKeyLockReader(sr)] }));
+    // four readers of each kind per deck: what is heard and what comes next, and for each of them the next pass of the
+    // deck's own loop
+    this.pool = [0, 1].map(() => ({ off: [0, 1, 2, 3].map(() => new SbwVari(sr)), on: [0, 1, 2, 3].map(() => sbwKeyLockReader(sr)) }));
     this.busy = new Map();   // reader -> in a timeline
     this.lines = [new SbwLine(), new SbwLine(), new SbwLine()];
     this.mix = [0, 1].map(() => [new Float32Array(128), new Float32Array(128)]);   // each deck before its level
     this.tmp = [new Float32Array(128), new Float32Array(128)];
+    this.tmp2 = [new Float32Array(128), new Float32Array(128)];   // a loop's next pass while it crosses in
     this.fades = new Float32Array(128);
     this.limiter = new SbwLimiter(sr);
     this.gains = [1, 1]; this.levels = [1, 1]; this.toward = [1, 1];
@@ -296,10 +317,17 @@ class SbDecks {
     const decks = [0, 1].map(i => {
       const p = m.decks[i];
       if (!p) return null;
-      const d = { track: this.touch(p.path), src0: p.src0, beats: p.beats || null, tbpf: p.tbpf, rate: p.rate == null ? 1 : p.rate, pos0: 0, off0: this.frames(p.nudge) };
+      const d = { track: this.touch(p.path), src0: p.src0, beats: p.beats || null, tbpf: p.tbpf, rate: p.rate == null ? 1 : p.rate, pos0: 0, off0: this.frames(p.nudge), loop: null };
       if (d.beats) d.pos0 = sbwBeatPos(d.beats, d.src0);
       return d;
     });
+    for (const l of Array.isArray(m.loops) ? m.loops : []) {
+      const d = decks[l && l.deck === 1 ? 1 : 0], len = Number(l && l.len), n = Math.round(Number(l && l.n));
+      let at = Number(l && l.at);
+      if (!d || !(len >= 2 * this.F) || !(n >= 1) || !isFinite(at)) continue;
+      if (at <= -len) continue;   // more than a pass back: the page has not told where in it the deck is
+      d.loop = { at, len, n };
+    }
     // the plan says what the deck's nudge is: with nothing sounding it is that at once, else the deck bends to it
     decks.forEach((d, k) => { if (d) this.nudge(k, d.off0 * 1000 / this.sr); });
     const a = decks[0];
@@ -308,7 +336,8 @@ class SbDecks {
       const from = sbwClockAt(a, m.loop.from);
       loop = { from, len: m.loop.len, end: from + m.loop.len };
     }
-    return { id: m.id, decks, loop, gate: m.gate && a ? { at: sbwClockAt(a, m.gate.from) } : null };
+    const close = m.close && a && isFinite(Number(m.close.at)) ? { at: Number(m.close.at) } : null;
+    return { id: m.id, decks, loop, gate: m.gate && a ? { at: sbwClockAt(a, m.gate.from) } : null, close };
   }
   /** both decks from a new place: faded in when nothing sounds, else across a crossfade */
   plan(m) {
@@ -377,26 +406,34 @@ class SbDecks {
     let t = this.lines[0];
     for (let i = 1; t.used && i < this.lines.length; i++) t = this.lines[i];
     t.used = true;
-    t.id = spec.id; t.decks = spec.decks; t.loop = spec.loop; t.gate = spec.gate;
+    t.id = spec.id; t.decks = spec.decks; t.loop = spec.loop; t.gate = spec.gate; t.close = spec.close || null;
     t.lock = this.lock; t.clock = clock; t.fadeAt = fadeAt; t.cold = !warm;
     for (let k = 0; k < 2; k++) {
       const d = t.decks[k];
-      t.readers[k] = null;
+      t.readers[k] = t.spare[k] = null;
+      t.fading[k] = 0;
       if (!d) continue;
-      t.at[k] = sbwSrcAt(d, clock, this.nz[k].off - d.off0);
+      const shift = this.nz[k].off - d.off0;
+      t.at[k] = sbwSrcAt(d, clock, shift);
+      t.turn[k] = d.loop ? sbwTurns(d.loop, clock - shift) : 0;
       if (!warm || !d.track) continue;
-      const pool = this.pool[k], kind = t.lock ? pool.on : pool.off;
-      const r = this.busy.get(kind[0]) ? kind[1] : kind[0];
-      this.busy.set(r, true);
-      r.setTrack(d.track.ch);
-      r.reset(t.at[k]);
-      t.readers[k] = r;
+      t.readers[k] = this.reader(k, t.lock, d.track, t.at[k]);
+      if (d.loop) t.spare[k] = this.reader(k, t.lock, d.track, t.at[k]);
     }
     return t;
   }
+  /** a free reader of deck `k` of the kind key lock asks for, on `track` from `at` */
+  reader(k, lock, track, at) {
+    const pool = this.pool[k], kind = lock ? pool.on : pool.off;
+    const r = kind.find(x => !this.busy.get(x)) || kind[kind.length - 1];
+    this.busy.set(r, true);
+    r.setTrack(track.ch);
+    r.reset(at);
+    return r;
+  }
   free(t) {
     if (!t || !t.used) return;
-    for (let k = 0; k < 2; k++) if (t.readers[k]) this.busy.set(t.readers[k], false);
+    for (let k = 0; k < 2; k++) for (const r of [t.readers[k], t.spare[k]]) if (r) this.busy.set(r, false);
     t.clear();
   }
 
@@ -526,28 +563,75 @@ class SbDecks {
       for (let k = 0; k < 2; k++) {
         const r = t.readers[k], d = t.decks[k];
         if (!r) continue;
+        if (d.loop) { this.renderLoop(t, k, off, m, coming); continue; }
         // the run of frames as a straight line through the deck's places, ending where the next run starts
         const from = sbwSrcAt(d, t.clock, this.sh[k][0] - d.off0), rate = (sbwSrcAt(d, t.clock + m, this.sh[k][1] - d.off0) - from) / m;
         r.read(tl, tr, m, from, rate);
         t.at[k] = from + (m - 1) * rate;
-        const ml = this.mix[k][0], mr = this.mix[k][1], gate = k === 1 ? t.gate : null;
+        const ml = this.mix[k][0], mr = this.mix[k][1], gate = k === 1 ? t.gate : null, close = k === 0 ? t.close : null;
+        const u0 = t.clock - (this.sh[k][0] - d.off0), du = (m - (this.sh[k][1] - this.sh[k][0])) / m;
         for (let j = 0; j < m; j++) {
           const c = t.clock + j;
           let g = coming ? sbwIn(c, t.fadeAt, F) : next && !next.cold ? sbwOut(next.clock + j, next.fadeAt, F) : 1;
           if (gate) g *= sbwIn(c, gate.at, F);
+          if (close) g *= sbwOut(u0 + j * du, close.at, F);
           ml[off + j] += tl[j] * g; mr[off + j] += tr[j] * g;
         }
       }
     }
     t.clock += m;
   }
-  /** both decks are past the end of their tracks */
+  /** deck `k` of a timeline for `m` frames from `off`, with its own loop. The deck's own clock runs from u0 by du a frame
+   *  (its nudge bending it); the frames are cut into runs where a pass ends: in the SBW.fade before the end of a pass
+   *  the next one (the loop's start, pre-rolled) comes in on the spare reader with equal power, full exactly at the turn,
+   *  where the two readers change places. A timeline that starts inside such a fade brings the next pass in from there */
+  renderLoop(t, k, off, m, coming) {
+    const d = t.decks[k], L = d.loop, F = this.F, next = this.next;
+    const s0 = this.sh[k][0] - d.off0, s1 = this.sh[k][1] - d.off0, u0 = t.clock - s0, du = (m - (s1 - s0)) / m;
+    const ml = this.mix[k][0], mr = this.mix[k][1], gate = k === 1 ? t.gate : null, close = k === 0 ? t.close : null;
+    const al = this.tmp[0], ar = this.tmp[1], bl = this.tmp2[0], br = this.tmp2[1];
+    let j = 0;
+    while (j < m) {
+      const u = u0 + j * du, i = sbwTurns(L, u);
+      const turn = i < L.n - 1 ? L.at + (i + 1) * L.len : Infinity, fade = u >= turn - F;
+      const edge = fade ? turn : turn - F;
+      const e = Math.min(m, Math.max(j + 1, Math.ceil((edge - u0) / du - 1e-9)));
+      if (t.turn[k] !== i) {   // a pass ended: the reader that brought the next one in goes on, else one starts there
+        if (t.fading[k] === i && t.spare[k]) { const r = t.readers[k]; t.readers[k] = t.spare[k]; t.spare[k] = r; }
+        else t.readers[k].reset(sbwLin(d, u - i * L.len));
+        t.turn[k] = i; t.fading[k] = 0;
+      }
+      const n = e - j, ue = u0 + e * du, pa = sbwLin(d, u - i * L.len), pr = (sbwLin(d, ue - i * L.len) - pa) / n;
+      t.readers[k].read(al, ar, n, pa, pr);
+      t.at[k] = pa + (n - 1) * pr;
+      let qa = 0, qr = 0;
+      if (fade) {
+        qa = sbwLin(d, u - (i + 1) * L.len); qr = (sbwLin(d, ue - (i + 1) * L.len) - qa) / n;
+        if (t.fading[k] !== i + 1) { t.spare[k].reset(qa); t.fading[k] = i + 1; }
+        t.spare[k].read(bl, br, n, qa, qr);
+      }
+      for (let x = 0; x < n; x++) {
+        const jj = j + x, c = t.clock + jj, uj = u0 + jj * du;
+        let g = coming ? sbwIn(c, t.fadeAt, F) : next && !next.cold ? sbwOut(next.clock + jj, next.fadeAt, F) : 1;
+        if (gate) g *= sbwIn(c, gate.at, F);
+        if (close) g *= sbwOut(uj, close.at, F);
+        let l = al[x], r = ar[x];
+        if (fade) { const go = sbwOut(uj, turn, F), come = sbwIn(uj, turn, F); l = l * go + bl[x] * come; r = r * go + br[x] * come; }
+        ml[off + jj] += l * g; mr[off + jj] += r * g;
+      }
+      j = e;
+    }
+  }
+  /** both decks are past the end of their tracks (deck A also once it has closed) */
   over() {
     const t = this.cur;
     if (!t || this.next || t.loop) return false;
     for (let k = 0; k < 2; k++) {
       const d = t.decks[k];
-      if (d && d.track && sbwSrcAt(d, t.clock, this.nz[k].off - d.off0) < d.track.len + 4096) return false;
+      if (!d || !d.track) continue;
+      const shift = this.nz[k].off - d.off0;
+      if (k === 0 && t.close && t.clock - shift >= t.close.at) continue;
+      if (sbwSrcAt(d, t.clock, shift) < d.track.len + 4096) return false;
     }
     return true;
   }
@@ -583,7 +667,9 @@ class SbDecks {
       const d = t.decks[k];
       const z = this.nz[k], shift = d ? z.off - d.off0 : 0;
       m.src[k] = d ? sbwSrcAt(d, clock, shift) / this.sr * 1000 : null;
-      m.rate[k] = d ? (moving ? sbwSrcAt(d, clock + 1, shift + z.v) - sbwSrcAt(d, clock, shift) : 0) : null;
+      // the rate is that of the deck's line, not a turn of its loop
+      const u = clock - shift, u1 = clock + 1 - shift - z.v, back = d && d.loop ? sbwTurns(d.loop, u) * d.loop.len : 0;
+      m.rate[k] = d ? (moving ? sbwLin(d, u1 - back) - sbwLin(d, u - back) : 0) : null;
     }
     this.post(m);
   }
