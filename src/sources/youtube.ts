@@ -83,6 +83,8 @@ export function setFetch(f: ((input: any, init?: any) => Promise<any>) | null): 
 export interface YtPage {
   info?: { title?: string };
   items?: any[];
+  /** every video node the parser found on the page, wherever it sits */
+  videos?: any[];
   memo?: { get(type: string): any[] | undefined };
   /** the parser's result of the answer (`on_response_received_actions` on a continuation) */
   page?: any;
@@ -139,8 +141,10 @@ function rawLists(v: any, out: any[] = []): any[] {
   else if (isObj(v)) for (const [k, x] of Object.entries(v)) { if (k === "playlistVideoListRenderer") out.push(x); else rawLists(x, out); }
   return out;
 }
-const hasKey = (v: any, key: string): boolean =>
-  Array.isArray(v) ? v.some((x) => hasKey(x, key)) : isObj(v) && Object.entries(v).some(([k, x]) => k === key || hasKey(x, key));
+const hasKey = (v: any, key: string | Set<string>): boolean => Array.isArray(v) ? v.some((x) => hasKey(x, key))
+  : isObj(v) && Object.entries(v).some(([k, x]) => (typeof key === "string" ? k === key : key.has(k)) || hasKey(x, key));
+/** raw keys that say a part of an answer holds a video or more to read: a page with any of them is no empty playlist */
+const TRACK_KEYS = new Set(["videoId", "contentId", "continuationCommand", "nextContinuationData", ...Object.keys(ENTRY_KINDS)]);
 
 /** The rows of one page in the playlist's own order. The parser drops an entry it can't make a node of and goes on,
  *  and its `items` lists its node kinds one after the other (classic rows, then lockups …), so a page is proven
@@ -159,7 +163,11 @@ function pageRows(page: YtPage, raw: any, first: boolean, n: number): any[] {
     const parsed = page.memo?.get("PlaylistVideoList") || [];
     if (lists.length === 1 && parsed.length === 1 && Array.isArray(lists[0]?.contents) && Array.isArray(parsed[0]?.videos))
       pairs.push([lists[0].contents, parsed[0].videos]);
-    else if (lists.length === 0 && hasKey(raw.contents, "messageRenderer")) return [];   // an empty playlist says so
+    // an empty playlist says so: a message and nothing of a video anywhere, raw or parsed (a notice beside videos in
+    // another layout is no empty playlist: the read fails below)
+    else if (lists.length === 0 && hasKey(raw.contents, "messageRenderer")
+      && !hasKey([raw.contents, raw.onResponseReceivedActions], TRACK_KEYS)
+      && !items.length && !(Array.isArray(page.videos) && page.videos.length) && !page.has_continuation) return [];
     else throw fail("no list");
   } else {
     const KINDS = ["reloadContinuationItemsCommand", "AppendContinuationItemsAction"];

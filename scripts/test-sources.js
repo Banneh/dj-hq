@@ -387,6 +387,14 @@ const unproven = {
   "(f) a continuation answer with no list": safePages(
     playlistPage([classic(g(1), "One - Row", "Chan", 180), classic(g(2), "Two - Row", "Chan", 200), more("tokgood")]),
     { responseContext: {}, onResponseReceivedActions: [] }),
+  "(g) a notice beside videos in another layout than the playlist's list": { ["VL" + SAFE]: { responseContext: {},
+    metadata: { playlistMetadataRenderer: { title: "Made-up parser list" } },
+    contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [
+      { itemSectionRenderer: { contents: [{ messageRenderer: { text: { simpleText: "Unavailable videos are hidden" } } }] } },
+      { itemSectionRenderer: { contents: [{ gridRenderer: { items: [
+        { gridVideoRenderer: { videoId: g(1), title: { simpleText: "One - Row" } } },
+        { gridVideoRenderer: { videoId: g(2), title: { simpleText: "Two - Row" } } },
+        lockup(g(3), "Three - Row", "Chan", "3:30")] } }] } }] } } } }] } } } },
 };
 for (const [name, pages] of Object.entries(unproven))
   test(`${name}: the read fails and the stored playlist and its assigned file stay as they were, on disk too`, async () => {
