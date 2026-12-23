@@ -1151,6 +1151,76 @@ test("a read of another login is not merged: the refresh throws and the playlist
   } finally { unwire(); }
 });
 
+// ---------------- the server: the routes and the queue ----------------
+
+test("/api/tidal/* answer the login and the picker's lists; a long TIDAL read does not hold the file queue, and its merge comes last", async () => {
+  const { startServer } = require("../dist/server");
+  const http = require("http");
+  const dataDir = fs.mkdtempSync(path.join(tmp, "server-"));
+  const id = "sv1", own2 = "own-2";
+  const r = rig({ stored: goodLogin({ user: { id: "u-777", name: "Kora", country: "DE" } }), tidal: goodTidal(), window: goodWindow });
+  const server = await startServer({ dataDir, port: 0, tidal: r.auth });
+  const port = server.address().port;
+  const post = (url, body = {}) => new Promise((resolve, reject) => {
+    const data = JSON.stringify(body);
+    const req = http.request({ host: "127.0.0.1", port, path: url, method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(data) } }, (res) => {
+      const chunks = []; res.on("data", (c) => chunks.push(c));
+      res.on("end", () => { let j; try { j = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { j = null; } resolve({ status: res.statusCode, body: j, at: Date.now() }); });
+    });
+    req.on("error", reject); req.end(data);
+  });
+  const get = (url) => new Promise((resolve, reject) => http.get({ host: "127.0.0.1", port, path: url }, (res) => { const c = []; res.on("data", (x) => c.push(x)); res.on("end", () => resolve(JSON.parse(Buffer.concat(c).toString("utf8")))); }).on("error", reject));
+  const clock = fakeClock();
+  const m = synth(id, 40), m2 = synth(own2, 3);
+  const srv = tidalServer(clock, { [id]: m, [own2]: m2 }, { record: { data: fx("lists-basic").collection.data }, pages: [] });
+  td.setClock(clock); td.setFetch(srv.fetch);
+  try {
+    assert.strictEqual((await get("/api/app")).tidal, true);
+    assert.deepStrictEqual((await post("/api/tidal/status")).body, { available: true, state: "connected", name: "Kora", kept: true });
+    assert.deepStrictEqual((await post("/api/tidal/disconnect")).body, { available: true, state: "none", kept: true });
+    assert.strictEqual(r.stored, null);
+    assert.strictEqual((await post("/api/tidal/lists")).status, 500, "no login: an error, not a list");
+    assert.strictEqual((await post("/api/tidal/lists")).body.code, "td_sign_in");
+    assert.deepStrictEqual((await post("/api/tidal/connect")).body, { available: true, state: "connected", name: "Kora", kept: true });
+    assert.deepStrictEqual((await post("/api/tidal/cancel")).body, { available: true, state: "connected", name: "Kora", kept: true });
+    // the add dialog's picker: what is in DJ HQ already is known
+    const L = fx("lists-basic");
+    srv.hooks.push((rec) => {
+      if (rec.rel === "/playlists") { const p = L.own.find((x) => x.cursor === rec.cursor); return p ? json(200, p.doc) : json(404, {}); }
+      if (rec.rel === "/userCollectionPlaylists/me/relationships/items") { const p = L.saved.find((x) => x.cursor === rec.cursor); return p ? json(200, p.doc) : json(404, {}); }
+    });
+    assert.strictEqual((await post("/api/library", { op: "add", url: link(own2) })).status, 200);
+    const lists = (await post("/api/tidal/lists")).body;
+    assert.strictEqual(lists.available, true);
+    assert.deepStrictEqual(lists.playlists.map((p) => [p.name, p.own, p.known]), [["My house", true, false], ["Warm-up house", true, true], ["Peak time", true, false], ["Saved by someone", false, false]]);
+    assert.deepStrictEqual(lists.collection, { url: "https://tidal.com/my-collection/tracks#u-1", count: 321, known: false });
+    srv.hooks.length = 0;
+
+    // a long read: page 2 waits; the file queue must stay free
+    assert.strictEqual((await post("/api/library", { op: "add", url: link(id) })).status, 200);
+    let held, release; const came = new Promise((res) => { held = res; }), gate = new Promise((res) => { release = res; });
+    srv.hooks.push(async (rec) => { if (rec.cursor === "c2") { held(); await gate; } });
+    const refresh = post("/api/refresh");
+    await withTimeoutMs(came, 5000, "the read reached page 2");
+    const rescan = await withTimeoutMs(post("/api/rescan"), 5000, "a file action while the read waits");
+    assert.strictEqual(rescan.status, 200, "the queue is not held by the read");
+    // a refresh of a playlist added meanwhile in the queue also goes through
+    release();
+    const done = await refresh;
+    assert.strictEqual(done.status, 200);
+    assert.ok(done.at >= rescan.at, "the file action finished before the read did");
+    assert.deepStrictEqual(done.body.fetch_report, { unreadable: 0, gone: 0 });
+    // an error of the slow half is the answer, as for every route
+    srv.hooks.length = 0; srv.hooks.push((rec) => rec.cursor === "c2" ? json(404, {}) : undefined);
+    const bad = await post("/api/refresh");
+    assert.deepStrictEqual([bad.status, bad.body.code], [500, "td_not_found"]);
+  } finally {
+    await new Promise((res) => server.close(res)); unwire();
+    core.shutdown();
+  }
+});
+const withTimeoutMs = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("no answer in time: " + what)), ms))]);
+
 // ---------------- the end ----------------
 
 (async () => {

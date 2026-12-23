@@ -11,6 +11,7 @@ prefs.json
 # the data folder when run from source (the project folder)
 djhq.db
 djhq.db-journal
+tidal-login.json
 *.imported-*
 *.unreadable-*
 backups/

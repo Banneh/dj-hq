@@ -19,6 +19,7 @@ const RB = "writes to rekordbox, reads its database or files outside the run's s
 const APPS = "looks for other applications on the computer";
 const KEYS = "talks to the key service";
 const SC = "the SoundCloud view and account (Electron only, signed in)";
+const TIDAL = "the TIDAL login (a window of the desktop app, a real account)";
 const SANDBOX = "reads or writes inside the sandbox";
 
 /** "METHOD path" exactly as docs/generated/routes.md writes the path */
@@ -140,6 +141,11 @@ const TABLE = {
   "POST /api/sync/roots/map": P(SANDBOX),
   "POST /api/sync/status": P(SANDBOX),
   "POST /api/tag": P("writes tags into sandbox files"),
+  "POST /api/tidal/cancel": F(TIDAL),
+  "POST /api/tidal/connect": F(TIDAL),
+  "POST /api/tidal/disconnect": F(TIDAL),
+  "POST /api/tidal/lists": F(TIDAL + " and reads the account's playlists"),
+  "POST /api/tidal/status": F(TIDAL),
   "POST /api/track": P(SANDBOX + "; rekordbox's database path points into the sandbox, where no file exists"),
   "POST /api/track/cues": P(SANDBOX),
   "POST /api/track/grid": P(SANDBOX),

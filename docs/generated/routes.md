@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (106)
+## POST (111)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/proposals` | route | `lookups.answer`, `linksearch.refresh` |
 | `/api/rblib` | direct | `rblibrary.op` |
 | `/api/rblib/edit` | idle | `rblibrary.edit` |
-| `/api/refresh` | route | `core.refresh` |
+| `/api/refresh` | route / direct | `core.refreshAhead`, `core.refresh` |
 | `/api/rekordbox` | direct | `rekordbox.op` |
 | `/api/rename` | route / idle | `core.renameFiles` |
 | `/api/rescan` | route | `core.buildView` |
@@ -132,6 +132,11 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/sync/roots/map` | syncRoute | `sync.rootsMap`, `watch.sync` |
 | `/api/sync/status` | syncRoute | `sync.status` |
 | `/api/tag` | route | `core.claimTagRun`, `core.tagAll` |
+| `/api/tidal/cancel` | direct |  |
+| `/api/tidal/connect` | direct |  |
+| `/api/tidal/disconnect` | direct |  |
+| `/api/tidal/lists` | direct | `core.libraryKey`, `core.playlistKey` |
+| `/api/tidal/status` | direct |  |
 | `/api/track` | direct | `core.trackOf` |
 | `/api/track/cues` | route | `core.setTrackCues` |
 | `/api/track/grid` | route | `core.setTrackGrid` |

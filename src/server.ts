@@ -26,6 +26,8 @@ import * as syncmusic from "./syncmusic";
 import * as syncfiles from "./syncfiles";
 import * as notices from "./notices";
 import type { ScToken } from "./sctoken";
+import type { TidalAuth } from "./tidalauth";
+import { setTidalAuth, lists as tidalLists } from "./sources/tidal";
 
 export interface ServerOpts {
   dataDir: string;
@@ -44,6 +46,8 @@ export interface ServerOpts {
   packaged?: boolean;
   /** the embedded SoundCloud view behind the Discover page (Electron only) */
   sc?: ScView;
+  /** the TIDAL login (the desktop app only: src/tidalauth.ts with Electron's window and safeStorage); none headless */
+  tidal?: TidalAuth;
   /** the app's own updates (packaged desktop app only, see updater.ts) */
   updater?: Updater;
   /** called after the page saved its prefs (Electron: the menu follows Settings → Language) */
@@ -144,6 +148,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
   syncmusic.init({ dataDir: opts.dataDir, packaged: !!opts.packaged });
   core.setTrash(opts.trash || null);
   core.setScTransport(opts.sc ? opts.sc.api : null);
+  setTidalAuth(opts.tidal || null);
   watch.start();
   rekordbox.init();
 
@@ -450,7 +455,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       if (req.url === "/api/app") {
         let version = "";
         try { version = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).version || ""; } catch {}
-        return json({ version, platform: process.platform, arch: process.arch, packaged: !!opts.packaged, sc: !!opts.sc, updater: !!opts.updater, dev_mode: core.DEV_MODE, addons: addons.list(), access: addons.accessState() });
+        return json({ version, platform: process.platform, arch: process.arch, packaged: !!opts.packaged, sc: !!opts.sc, tidal: !!opts.tidal, updater: !!opts.updater, dev_mode: core.DEV_MODE, addons: addons.list(), access: addons.accessState() });
       }
       // the addon's routes take a JSON POST only
       if (/^\/api\/addon\//.test(req.url || "")) return send(405, "text/plain", "method not allowed");
@@ -517,6 +522,18 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/sync/roots/map":        return syncRoute(async () => { const r = await sync.rootsMap(data); watch.sync(); return r; });
         }
         switch (req.url) {
+          // the TIDAL login and the lists of the picker; a headless server has no login, so none of it is there
+          case "/api/tidal/status":     return direct(async () => opts.tidal ? { available: true, ...opts.tidal.status() } : { available: false });
+          case "/api/tidal/connect":    return direct(async () => opts.tidal ? { available: true, ...await opts.tidal.connect() } : { available: false });
+          case "/api/tidal/cancel":     return direct(async () => { opts.tidal?.cancel(); return opts.tidal ? { available: true, ...opts.tidal.status() } : { available: false }; });
+          case "/api/tidal/disconnect": return direct(async () => opts.tidal ? { available: true, ...opts.tidal.disconnect() } : { available: false });
+          case "/api/tidal/lists":      return direct(async () => {
+            if (!opts.tidal) return { available: false };
+            const r = await tidalLists();
+            const have = new Set(core.STATE.libraries.map((l) => core.libraryKey(l)).filter(Boolean));
+            const known = (url: string) => have.has(core.playlistKey(url));
+            return { available: true, collection: { ...r.collection, known: known(r.collection.url) }, playlists: r.playlists.map((p) => ({ ...p, known: known(p.url) })) };
+          });
           case "/api/refresh": {
             // a source whose read is slow (TIDAL's) asks the service outside the queue, so the file actions don't wait for
             // it; only the merge into the playlist takes its turn

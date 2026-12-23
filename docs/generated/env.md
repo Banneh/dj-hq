@@ -17,7 +17,7 @@ headless runs: `docs/runbooks/headless-testing.md`.
 | `DJHQ_CLOUD_ROOTS` | `src/cloudroots.ts`, `src/sync.ts` |
 | `DJHQ_DATA_DIR` | `src/main.ts`, `src/server.ts` |
 | `DJHQ_MACHINE_HW` | `src/store.ts` |
-| `DJHQ_NET_LOG` | `src/main.ts` |
+| `DJHQ_NET_LOG` | `src/main.ts`, `src/tidallogin.ts` |
 | `DJHQ_PORT` | `src/main.ts`, `src/server.ts` |
 | `DJHQ_RB_DB` | `src/rekordbox.ts` |
 | `DJHQ_SYNC_BACKUP_EVERY_MS` | `src/sync.ts` |
