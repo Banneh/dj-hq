@@ -2061,24 +2061,31 @@ export async function markComments(paths: string[], mark: string): Promise<Comme
   } finally { try { db.close(); } catch { /* ignore */ } }
   return out;
 }
-/** the comments back as they were; a row whose comment changed since stays */
+/** The comments back as they were. A comment changed in rekordbox since stays; the rest go back, and the Undo then
+ *  answers `undo_comments_left` with the files named, so its line is not marked undone. Done again, a comment that is
+ *  already as before counts as put back. A track no longer in the collection has nothing to put back. */
 export async function undoComments(u: CommentUndo): Promise<void> {
   await assertWritable();
   if (!u || !Array.isArray(u.rows)) throw core.appError("undo_gone", "this change can no longer be undone");
   if (!sessionBackedUp()) { backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
   const db = openDb(false);
+  const left: string[] = [];
   try {
     underLock(db, () => {
       const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
       const usn = usnRow ? Number(usnRow.int_1) + 1 : null, now = rbNow();
+      let wrote = 0;
       for (const x of u.rows) {
-        const row = db.prepare("SELECT Commnt FROM djmdContent WHERE ID = ?").get(String(x.id)) as any;
-        if (!row || String(row.Commnt ?? "") !== x.after) continue;
+        const row = db.prepare("SELECT Commnt, FolderPath, rb_local_deleted FROM djmdContent WHERE ID = ?").get(String(x.id)) as any;
+        if (!row || Number(row.rb_local_deleted) || String(row.Commnt ?? "") === String(x.before ?? "")) continue;
+        if (String(row.Commnt ?? "") !== x.after) { left.push(path.basename(String(row.FolderPath))); continue; }
         db.prepare("UPDATE djmdContent SET Commnt = ?, updated_at = ?, rb_local_usn = COALESCE(?, rb_local_usn) WHERE ID = ?").run(x.before, now, usn, String(x.id));
+        wrote++;
       }
-      if (usn !== null) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
+      if (usn !== null && wrote) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
     });
   } finally { try { db.close(); } catch { /* ignore */ } }
+  if (left.length) throw core.appError("undo_comments_left", "comments changed in rekordbox since stay as they are: {names}", { n: left.length, names: left.join(", ") });
 }
 /** Undo a write exactly: the inserted rows go, the deleted rows come back with every column, the
  *  colours go back. Refused, all of it, when the track's cues were changed in rekordbox since. */

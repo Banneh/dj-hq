@@ -3971,6 +3971,37 @@ rbTest("an export can mark the alternatives: ALT in front of their rekordbox com
   assert.deepStrictEqual(quickCheck(), ["ok"]);
 });
 
+rbTest("Undo of a marked export names the comments changed in rekordbox since, and its line stays until they are all back", async () => {
+  const w = await setWorld("set-mark-left");
+  const id = makeAltSet(w);
+  if (!withDb((db) => db.prepare("PRAGMA table_info(djmdContent)").all().some((c) => c.name === "Commnt"))) withDb((db) => db.exec("ALTER TABLE djmdContent ADD COLUMN Commnt VARCHAR(255)"));
+  withDb((db) => db.prepare("UPDATE djmdContent SET Commnt = 'warm' WHERE ID = '1004'").run());   // e
+  const comment = (cid) => withDb((db) => db.prepare("SELECT Commnt FROM djmdContent WHERE ID = ?").get(cid).Commnt);
+  delete require.cache[require.resolve("../dist/setbuilder")];
+  const setbuilder = require("../dist/setbuilder");
+  closed();
+  try {
+    const before = (await tree()).nodes.length;
+    const r = await setbuilder.exportSet({ id, mode: "alts", mark_alts: true });
+    const line = (ref) => core.STATE.history[ref.key].find((e) => e.at === ref.at);
+    const mark = r.undo[r.undo.length - 1];
+    assert.strictEqual(line(mark).undo.type, "rbcomment");
+    sql("UPDATE djmdContent SET Commnt = 'ALT warm, opener' WHERE ID = '1004'");   // typed in rekordbox since
+    const first = (await core.historyUndo({ refs: r.undo })).undo_report;
+    assert.deepStrictEqual([first.done, first.error_items[0].code, first.error_items[0].vars], [0, "undo_comments_left", { n: 1, names: "e.wav" }]);
+    assert.ok(!line(mark).undone, "not marked as undone");
+    assert.deepStrictEqual([comment("1003"), comment("1005"), comment("1004")], [null, null, "ALT warm, opener"], "the others are back, the changed one stays");
+    assert.ok((await tree()).nodes.length > before, "the playlist of the export is still there");
+    // the comment as DJ HQ wrote it again: the Undo goes through, the rows already back are no obstacle
+    sql("UPDATE djmdContent SET Commnt = 'ALT warm' WHERE ID = '1004'");
+    const second = (await core.historyUndo({ refs: r.undo })).undo_report;
+    assert.deepStrictEqual([second.errors, second.done], [[], r.undo.length]);
+    assert.deepStrictEqual([comment("1004"), (await tree()).nodes.length], ["warm", before]);
+    assert.ok(line(mark).undone);
+  } finally { opened(); }
+  assert.deepStrictEqual(quickCheck(), ["ok"]);
+});
+
 // ---------------- the header's Undo on the rekordbox page: the tree's last_undo ----------------
 
 /** an edit as the page's route sends it (POST /api/rblib/edit) */
