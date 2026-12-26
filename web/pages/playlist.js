@@ -154,14 +154,14 @@ function issueTag({ kind, label, fact = '', tip = '', size = 'full', click = '',
 function fileIssues(r, opts = {}) {
   const out = [];
   // an uncertain auto-match first: everything else on the line is about a file that may be the wrong one
-  if (r.check_match && r.id != null) out.push({ kind: 'match', label: t('tags.issue.match'), tip: cfWhy(r) ? t('tags.checkMatchWhyTip', { why: cfWhy(r) }) : t('tags.checkMatchTip'), click: `openCheckMatch(${idArg(r.id)})` });
+  if (r.check_match && r.id != null) out.push({ kind: 'match', label: t('tags.issue.match'), tip: cfWhy(r) ? t('tags.checkMatchWhyTip', { why: cfWhy(r) }) : t('tags.checkMatchTip'), click: `openCheckMatch(${idJs(r.id)})` });
   // a file its cloud drive keeps only online: not read (unprobed: its tags and format unknown), left out of every run
   if (r.cloud_only) out.push({ kind: 'cloud', label: t('common.cloud.label'), tip: t(r.unprobed ? 'common.cloud.tipUnread' : 'common.cloud.tip') });
   if (opts.convert && r.incompat) out.push({ kind: 'convert', label: t('tags.issue.convert'), fact: incompatFact(r.incompat),
     tip: r.incompat === 'WAV header' ? t('tags.wavHeaderTip') : `${opts.convertTip || t('tags.convertTip')} (${incompatText(r.incompat)})` });
   // "Needs tags" opens its menu (write them now, or Prepare) where the row knows its file
   if (r.tagged === false) out.push({ kind: 'tags', label: t('tags.issue.tags'), tip: t('tags.needsTagsTip'),
-    click: opts.tagClick || (r.id != null && r.file ? `tagMenuRow(this, ${idArg(r.id)})` : '') });
+    click: opts.tagClick || (r.id != null && r.file ? `tagMenuRow(this, ${idJs(r.id)})` : '') });
   if (opts.name && r.check_name) out.push({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), click: opts.name });
   if (r.upgrade) out.push({ kind: 'lossless', label: t('tags.issue.lossless'), tip: t('tags.losslessTip') });
   if (r.key) out.push({ html: keyTag(r), tip: t('tags.keyTip'), label: r.key });
@@ -202,7 +202,7 @@ function fileIssueTags(r, convertTip) {
   const items = fileIssues({ incompat: r.incompat, tagged: r.tagged, lossy: r.lossy, upgrade: r.upgrade, cloud_only: r.cloud_only, unprobed: r.unprobed }, { convert: true, convertTip });
   const steps = [];
   if (r.check_name) steps.push({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), aria: `${t('tags.issue.name')}: ${r.disp || r.name}`,
-    click: `openCheckNames('check', ${esc(JSON.stringify(r.id != null ? { id: r.id } : { name: r.name }))}, { files: true })` });
+    click: `openCheckNames('check', ${JSON.stringify(r.id != null ? { id: r.id } : { name: r.name })}, { files: true })` });
   steps.push(...items.filter(it => it.kind === 'tags'));
   if (r.rename) steps.push({ kind: 'file', label: t('tags.issue.file'), tip: t('tags.issueFileTip') });
   steps.push(...items.filter(it => it.kind === 'convert'));
@@ -224,7 +224,7 @@ function fileLine(r) {
   const full = issueLine(items, 'full'), compact = issueLine(items, 'compact');
   // the name in parts (fileNameHtml in app.js), the labels right behind it
   return `<span class="t-file">${playBtn(filePath(r, r.file), r.title, r.artist) || `<span class="ic">${icon('music')}</span>`}${
-    fileNameHtml(r.file_disp || r.file, { click: `openAssign(${idArg(r.id)})`, title: t('tags.fileTip', { file: r.file }),
+    fileNameHtml(r.file_disp || r.file, { click: `openAssign(${idJs(r.id)})`, title: t('tags.fileTip', { file: r.file }),
       tail: full ? `<span class="tags tags-full">${full}</span><span class="tags tags-compact">${compact}</span>` : '' })}</span>`;
 }
 /** line 2 of a row: the artist (whole, up to half the line), then the file, which gives way */
@@ -277,7 +277,7 @@ function trackRow(r, opts = {}) {
           r.is_new ? tag(t('tags.isNew'), 'new', '', t('tags.isNewTip', { date: fmtDate(r.added) })) : ''}${
           r.is_new_file ? tag(t('tags.newFile'), 'newfile', '', t('tags.newFileTip', { date: fmtDate(r.acquired) })) : ''}${
           r.edited ? tag(t('tags.edited'), 'outline', 'pencil', t('tags.editedTip')) : ''}${
-          r.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), click: `openCheckNames('check', { id: ${idArg(r.id)} })` }) : ''}${
+          r.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), click: `openCheckNames('check', { id: ${idJs(r.id)} })` }) : ''}${
           !status && (r.override || r.na) ? statusPill(r) : ''}${undoChip(r.last_undo)}</div>
         ${subLine(r)}
       </div>

@@ -675,7 +675,7 @@ function playlistPage(scripts = ["pages/playlist.js"], lang = "en") {
   vm.createContext(ctx);
   const index = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
   const langs = [...index.matchAll(/<script src="(lang\/[^"]+)"><\/script>/g)].map((m) => m[1]);
-  for (const f of ["i18n.js", ...langs, "app.js", ...scripts]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
+  for (const f of ["i18n.js", ...langs, "app.js", "listkit.js", ...scripts]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
   vm.runInContext(`I18N.init('${lang}')`, ctx);
   return (code) => vm.runInContext(code, ctx);
 }
@@ -758,6 +758,51 @@ test("the page: SoundCloud playing takes Bandcamp's card away, not while it is s
   assert.strictEqual(web("t('app.queue.bandcampStopped', { name: I18N.list(['SoundCloud', 'Bandcamp']) })"),
     "SoundCloud i Bandcamp: przerwa w szukaniu. DJ HQ dokończy później.");
   assert.strictEqual(web("t('proposals.linkRemoved')"), "Usunięto link");
+});
+
+test("the page: a running search puts what it found into rows whose ids are text", () => {
+  const web = playlistPage();
+  web(`var RENDERS = 0; render = () => { RENDERS++; };
+    DATA = { tracks: [{ id: '101', links: [] }, { id: 'youtube:abc', links: [] }], settings: {} };
+    BC = { running: true, pending: [], now_id: null, links: {}, checked: {}, proposals: {} };
+    for (const id of ['101', 'youtube:abc']) {
+      BC.links[id] = [{ kind: 'free', url: 'https://hypeddit.com/' + id, host: 'hypeddit.com' }];
+      BC.checked[id] = { sc_at: 7, bc_at: 8 };
+      BC.proposals[id] = [{ url: 'https://soundcloud.com/a/' + id }];
+    }
+    bcRows(null);`);
+  const rows = JSON.parse(web("JSON.stringify(DATA.tracks)"));
+  for (const r of rows) {
+    assert.deepStrictEqual(r.links.map((l) => l.url), ["https://hypeddit.com/" + r.id], r.id);
+    assert.deepStrictEqual([r.sc_at, r.bc_at], [7, 8], r.id);
+    assert.deepStrictEqual(r.proposals.map((x) => x.url), ["https://soundcloud.com/a/" + r.id], r.id);
+  }
+  assert.strictEqual(web("RENDERS"), 1);
+});
+
+test("the page: every label of a row with a text id has a handler that runs", () => {
+  const web = playlistPage(["player.js", "pages/playlist.js"]);
+  web(`var CALLS = [];
+    for (const f of ['tagMenuRow', 'openCheckMatch', 'openCheckNames', 'openAssign']) globalThis[f] = (...a) => { CALLS.push([f, a]); };
+    cfWhy = () => ''; ncTip = () => 'tip';
+    DATA = { tracks: [], settings: {} };`);
+  const r = { id: "youtube:abc", n: 1, title: "Glass Lanterns", artist: "Velour", user: "Velour", dur: "5:00", url: "https://youtube.com/watch?v=abc",
+    art: "", have: true, na: false, links: [], file: "Velour - Glass Lanterns.wav", tagged: false, check_match: true, check_name: true };
+  const html = web(`trackRow(${JSON.stringify(r)}, { status: false })`) + web(`fileIssueTags(${JSON.stringify(r)}).join('')`);
+  const handlers = [...html.matchAll(/ onclick="([^"]*)"/g)].map((m) => m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+  for (const code of handlers) assert.doesNotThrow(() => new Function("event", code), code);
+  const stop = "({ stopPropagation() {} })";
+  for (const code of handlers.filter((c) => /tagMenuRow|openCheckMatch|openCheckNames|openAssign/.test(c)))
+    web(`(function (event) { ${code} }).call({}, ${stop})`);
+  const calls = JSON.parse(web("JSON.stringify(CALLS)"));
+  const got = (name) => calls.filter((c) => c[0] === name).map((c) => c[1]);
+  // the file line draws its labels twice (full and compact), so a handler may run more than once
+  const ids = (name, arg) => [...new Set(got(name).map(arg))];
+  assert.deepStrictEqual(ids("tagMenuRow", (a) => a[1]), ["youtube:abc"]);
+  assert.deepStrictEqual(ids("openCheckMatch", (a) => a[0]), ["youtube:abc"]);
+  assert.deepStrictEqual(ids("openAssign", (a) => a[0]), ["youtube:abc"]);
+  assert.deepStrictEqual(ids("openCheckNames", (a) => a[1].id), ["youtube:abc"]);
+  assert.strictEqual(got("openCheckNames").length, 2, "the row's label and Prepare's button");
 });
 
 test("the app's window hands only web addresses to the system", () => {
