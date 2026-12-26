@@ -81,6 +81,13 @@ keeps a draft instead and answers `off: true`), /api/track/phrases (`writePhrase
 (a refused line stays, to be undone once the switch is on). Reading is never refused. The XML files DJ HQ exports
 or rewrites are not the database and don't ask. Tested by `npm run test:rb-off`.
 
+**The switch off: rekordbox's files are only copied, never opened.** Even a read-only open of a WAL database makes
+or changes `master.db-wal` and `-shm`, so `openDb` answers a read of the database in use with `ownCopy()`, DJ HQ's
+copy in `<data>/rekordbox-sync/` (`copyMaster`: plain file copies of master.db and its WAL, folded in on the copy;
+a clone where the drive allows it). With sync off the copy is made again whenever master.db or its WAL changed, so
+reads are as current as the database and the page says "live"; with sync on it follows the chosen interval. While
+rekordbox is in the middle of writing, the last copy stays; with none yet, the read fails with what stood in the way.
+
 Queue, wired in `init()`: `queueAdd(p, from, replaced)` (`core.setRbHook`: a file moved in; `from` = where it was in
 Downloads, queued as a rename too; `replaced` = the move took another file away from `p`), `queueRename` (`setRbRenameHook`; also conversions and their undo via
 `core.rbFollow`), `queueChanged` (`setRbChangeHook`: rewritten under its own name), `queueBack`
@@ -147,7 +154,7 @@ djmdContent ⨝ djmdKey for the Keys page (key ScaleName, BPM/100 and `cues`, th
 master.db size+mtime. Periodic sync (`settings.rekordbox.sync_min` 1|5|15|30): `syncNow` copies master.db
 with master.db-wal to `<data>/rekordbox-sync/master.db` (checkpoint on the copy; skipped while a -journal
 has data or either file changed during the copy); every read (`analysis`, `trackInfo`) goes through
-`readPath()`, which uses the copy only when its sidecar `<data>/rekordbox-sync/master.db.src` names the database
+`readPath()`, which (the switch on; off: above) uses the copy only when its sidecar `<data>/rekordbox-sync/master.db.src` names the database
 in use (else master.db itself; a copy without a sidecar is never read, and `syncNow` copies again when the sidecar is missing or the source path
 changed; `syncNow` removes the old sidecar before it puts the new copy in place and writes the new one after); `afterWrite()` refreshes the copy. `trackInfo(p, hint)` also lists `others`: the same
 recording under other paths, with their cues ("Take these cues"). Keys page polls status (`kRbWatch`) and

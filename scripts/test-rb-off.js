@@ -103,6 +103,7 @@ function makeRekordbox() {
   fs.writeFileSync(extFile, anlz(phraseSection()));
   fs.writeFileSync(xmlFile, XML);
   withDb((db) => {
+    db.pragma("journal_mode = WAL");   // as rekordbox keeps it
     db.exec(`CREATE TABLE djmdContent (${COLS.map((c) => `"${c}"`).join(", ")});
       CREATE TABLE djmdDevice (ID, MasterDBID);
       CREATE TABLE djmdMenuItems (Name, rb_local_usn);
@@ -123,12 +124,13 @@ function makeRekordbox() {
 }
 const contents = () => withDb((db) => db.prepare("SELECT FolderPath, FileSize, Commnt FROM djmdContent ORDER BY ID").all());
 
-/** all that a row must leave as it was: the three files' bytes, the names in the database's folder and in the backups */
+/** all that a row must leave as it was: the three files' bytes, the names in the database's folder and the bytes of
+ *  master.db-wal and -shm there, and the names in the backups */
 function state() {
   const backups = path.join(DATA, "rekordbox-backups");
   const list = (dir) => fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map(String).sort() : [];
   return { db: hashOf("sha256", dbFile), xml: hashOf("sha256", xmlFile), ext: hashOf("sha256", extFile),
-    folder: list(RB).filter((n) => !/-(shm|wal)$/.test(n)), backups: list(backups) };
+    folder: list(RB), side: ["-wal", "-shm"].map((x) => fs.existsSync(dbFile + x) ? hashOf("sha256", dbFile + x) : null), backups: list(backups) };
 }
 const queue = () => {
   const r = core.STATE.settings.rekordbox;
@@ -365,6 +367,52 @@ row("reading answers while off: status, detect, plan, sync, the tree, a list, ke
   assert.strictEqual((await ok("/api/rblib", { op: "list", id: "101" })).rows.length, 1);
   await ok("/api/keys", {});
   assert.strictEqual((await ok("/api/track", { path: made.a })).rb.in_rb, true);
+});
+
+/** every way DJ HQ reads rekordbox's database; the file of the made history lines is in it */
+async function readAll() {
+  assert.strictEqual((await ok("/api/track", { path: made.a })).rb.in_rb, true);
+  await ok("/api/keys", {});
+  await rbx({ op: "status" });
+  await rbx({ op: "plan" });
+  await rbx({ op: "new_files", paths: [file("new.wav")] });
+  await ok("/api/rblib", { op: "list", id: "101" });
+  await ok("/api/rblib", { op: "collection" });
+  assert.strictEqual(rb.analysis().error, null);
+  assert.strictEqual(rb.cuesOf([made.a]).error, null);
+  assert.strictEqual(rb.readCollection().error, null);
+  await rbx({ op: "detect" });
+}
+const playlists = async () => (await ok("/api/rblib", { op: "tree" })).nodes.map((n) => n.name);
+
+test("reading with rekordbox closed creates no file next to the database, -wal and -shm neither", async () => {
+  closed();
+  setOn(false);
+  withDb((db) => db.prepare("SELECT 1").get());   // the last connection to close folds the WAL in and removes both
+  assert.ok(!fs.existsSync(dbFile + "-wal") && !fs.existsSync(dbFile + "-shm"));
+  const before = state();
+  await readAll();
+  assert.deepStrictEqual(state(), before);
+});
+
+test("reading while rekordbox has the database open leaves its files as they are, and shows what it wrote since", async () => {
+  setOn(false);
+  const theirs = new Driver(dbFile);   // stands for the running rekordbox
+  try {
+    rb.applyKey(theirs);
+    opened();
+    const had = await playlists();
+    theirs.prepare("INSERT INTO djmdPlaylist (ID, Seq, Name, Attribute, ParentID, rb_local_deleted) VALUES ('900', 9, 'Fresh', 0, 'root', 0)").run();
+    assert.ok(fs.statSync(dbFile + "-wal").size > 0, "the new row is in the WAL");
+    const before = state();
+    assert.deepStrictEqual(await playlists(), [...had, "Fresh"]);
+    await readAll();
+    assert.strictEqual((await ok("/api/rblib", { op: "tree" })).source, "live", "as current as the database itself");
+    assert.deepStrictEqual(state(), before);
+    theirs.prepare("UPDATE djmdPlaylist SET Name = 'Renamed there' WHERE ID = '900'").run();
+    assert.deepStrictEqual(await playlists(), [...had, "Renamed there"], "a later change shows at the next read");
+    theirs.prepare("DELETE FROM djmdPlaylist WHERE ID = '900'").run();
+  } finally { theirs.close(); closed(); }
 });
 
 test("switched on again, the same Undos work and what waits is written", async () => {

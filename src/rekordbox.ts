@@ -414,13 +414,16 @@ export function applyKey(db: any): void {
   db.pragma("busy_timeout = 5000");
 }
 
-/** open master.db; throws rb_db_missing / rb_driver_missing / rb_db_unreadable, and rb_off for a writable open of the
- *  database in use while the connection is off (DJ HQ's own copy of it, syncNow's, is not that database) */
+/** open master.db; throws rb_db_missing / rb_driver_missing / rb_db_unreadable. While the connection is off a writable
+ *  open of the database in use throws rb_off, and a read of it opens DJ HQ's copy instead (ownCopy): even a read-only
+ *  open makes or changes master.db-wal and -shm next to the file it opens. */
 function openDb(readonly: boolean, file?: string): any {
-  if (!readonly && (!file || samePath(file, masterDbPath()))) mustBeOn();
+  let p = file || masterDbPath();
+  const theirs = samePath(p, masterDbPath());
+  if (!readonly && theirs) mustBeOn();
   const Driver = loadDriver();
   if (!Driver) throw core.appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
-  const p = file || masterDbPath();
+  if (theirs && !isOn()) p = ownCopy();
   if (!fs.existsSync(p)) throw core.appError("rb_db_missing", "no rekordbox database on this computer (is rekordbox 6 or 7 installed?)", { path: p });
   const db = new Driver(p, { readonly });
   try {
@@ -1269,12 +1272,29 @@ const SYNC_STEPS = [0, 1, 5, 15, 30];
 const SYNC: { at: number | null; n: number; error: string | null; stamp: string; timer: NodeJS.Timeout | null } = { at: null, n: 0, error: null, stamp: "", timer: null };
 const syncMin = (): number => { const m = Number(rbSettings().sync_min); return SYNC_STEPS.includes(m) ? m : 0; };
 const syncPath = () => path.join(core.dataDir(), "rekordbox-sync", "master.db");
-/** where reads go: the copy while sync is on and one exists, else master.db itself */
+/** whether there is a copy, and it was made from the database in use */
+function copyIsOfMaster(): boolean {
+  const from = fs.existsSync(syncPath()) ? sourceOf(syncPath()) : null;
+  return from !== null && samePath(from, masterDbPath());
+}
+/** DJ HQ's copy of the database for a read while the connection is off: rekordbox's files are then only copied, never
+ *  opened by the driver. With sync on the copy is as old as the chosen interval; with sync off it is made again
+ *  whenever master.db or its WAL changed, so a read shows what a read of the database would. While rekordbox is in the
+ *  middle of writing, the last copy stays. Throws what stands in the way of a copy. */
+function ownCopy(): string {
+  if (syncMin()) { if (!copyIsOfMaster()) syncNow(false); }
+  else if (!copyIsOfMaster() || masterStamp() !== SYNC.stamp) {
+    try { copyMaster(); }
+    catch (e: any) { if (e?.code !== "rb_sync_busy" || !copyIsOfMaster()) throw e; }
+  }
+  if (!copyIsOfMaster()) throw core.appError(SYNC.error || "rb_db_unreadable", "the rekordbox database could not be copied for reading");
+  return syncPath();
+}
+/** where reads go: with the connection off, DJ HQ's copy; on, the copy while sync is on and one exists, else master.db
+ *  itself. With no copy to be had it answers master.db too, and openDb then says why it can't be read. */
 function readPath(): string {
-  if (!syncMin() || !fs.existsSync(syncPath())) return masterDbPath();
-  const from = sourceOf(syncPath());
-  if (from !== null && samePath(from, masterDbPath())) return syncPath();
-  return masterDbPath();
+  if (!isOn()) { try { return ownCopy(); } catch { return masterDbPath(); } }
+  return syncMin() && copyIsOfMaster() ? syncPath() : masterDbPath();
 }
 function syncSchedule(): void {
   if (SYNC.timer) { clearInterval(SYNC.timer); SYNC.timer = null; }
@@ -1288,9 +1308,9 @@ function masterStamp(): string {
   const st = (p: string) => { try { const s = fs.statSync(p); return s.size + ":" + s.mtimeMs; } catch { return "-"; } };
   return st(masterDbPath()) + "|" + st(masterDbPath() + "-wal");
 }
-/** copy master.db now when it changed since the last copy (`force`: even if it didn't) */
-export function syncNow(force: boolean): void {
-  if (!syncMin()) return;
+/** copy master.db (with its WAL) to DJ HQ's own file; nothing of rekordbox's is opened by the driver or written.
+ *  Throws rb_sync_busy while rekordbox is writing, and the last copy then stays. */
+function copyMaster(): void {
   const src = masterDbPath(), dst = syncPath(), tmp = dst + ".tmp";
   try {
     if (!loadDriver()) throw core.appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
@@ -1300,16 +1320,14 @@ export function syncNow(force: boolean): void {
     const wal = src + "-wal";
     const busy = () => core.appError("rb_sync_busy", "rekordbox is writing its database; the next round tries again");
     const before = masterStamp();
-    const from = sourceOf(dst);
-    if (!force && before === SYNC.stamp && fs.existsSync(dst) && from !== null && samePath(from, src)) return;
     // a rollback journal with data is a write half done: wait for the next round
     try { if (fs.statSync(src + "-journal").size > 0) throw busy(); } catch (e: any) { if (e?.code === "rb_sync_busy") throw e; }
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     const drop = (base: string) => { for (const x of ["-wal", "-shm", "-journal"]) { try { fs.unlinkSync(base + x); } catch { /* none */ } } };
     drop(tmp);
-    fs.copyFileSync(src, tmp);
-    try { if (fs.statSync(wal).size > 0) fs.copyFileSync(wal, tmp + "-wal"); } catch { /* no WAL */ }
-    if (masterStamp() !== before) { try { fs.unlinkSync(tmp); } catch { /* ignore */ } drop(tmp); throw busy(); }
+    fs.copyFileSync(src, tmp, fs.constants.COPYFILE_FICLONE);
+    try { if (fs.statSync(wal).size > 0) fs.copyFileSync(wal, tmp + "-wal", fs.constants.COPYFILE_FICLONE); } catch { /* no WAL */ }
+    if (masterStamp() !== before) throw busy();
     // our own copy: open it writable once to fold the WAL into the file, so it stands alone
     const db = openDb(false, tmp);
     try { db.pragma("wal_checkpoint(TRUNCATE)"); db.prepare("SELECT count(*) FROM djmdContent").get(); } finally { try { db.close(); } catch { /* ignore */ } }
@@ -1320,12 +1338,17 @@ export function syncNow(force: boolean): void {
     fs.writeFileSync(sourceFileOf(dst), src, "utf8");
     SYNC.stamp = before; SYNC.at = Date.now(); SYNC.n++; SYNC.error = null;
     ANALYSIS = null;
-    recheck();
-  } catch (e: any) {
-    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
-    for (const x of ["-wal", "-shm", "-journal"]) { try { fs.unlinkSync(tmp + x); } catch { /* none */ } }
-    SYNC.error = String(e?.code || "rb_db_unreadable");
+  } catch (e) {
+    for (const x of ["", "-wal", "-shm", "-journal"]) { try { fs.unlinkSync(tmp + x); } catch { /* none */ } }
+    throw e;
   }
+}
+/** the sync's round: copy master.db now when it changed since the last copy (`force`: even if it didn't) */
+export function syncNow(force: boolean): void {
+  if (!syncMin()) return;
+  if (!force && masterStamp() === SYNC.stamp && copyIsOfMaster()) return;
+  try { copyMaster(); recheck(); }
+  catch (e: any) { SYNC.error = String(e?.code || "rb_db_unreadable"); }
 }
 /** after DJ HQ wrote to master.db: the copy follows at once, so reads see the write */
 function afterWrite(): void { if (syncMin()) syncNow(true); }
@@ -1458,7 +1481,8 @@ function playlistSchemaOk(db: any): boolean {
 export function readLibrary(): { lib: RbLibraryRead | null; error: string | null } {
   const src = readPath();
   const stamp = readStamp(src);
-  const copy = src !== masterDbPath();
+  // a copy made just now, for a read with the connection off and no sync, is the database as it is
+  const copy = src !== masterDbPath() && (syncMin() > 0 || masterStamp() !== SYNC.stamp);
   if (!fs.existsSync(src)) return { lib: null, error: "rb_db_missing" };
   const from = () => copy ? { source: "copy" as const, at: SYNC.at ?? (() => { try { return fs.statSync(src).mtimeMs; } catch { return Date.now(); } })() }
     : { source: "live" as const, at: Date.now() };

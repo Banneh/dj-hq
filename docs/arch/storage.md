@@ -19,7 +19,7 @@ What is synced between computers: [sync/core.md](sync/core.md).
 | `sc-buy-lookups.json`, `beatport-lookups.json` | core.ts, beatport.ts | caches of look-ups: which tracks were asked about and, for Beatport, the page found and the ones rejected. A file that does not parse counts as empty. Not synced |
 | `rekordbox.xml`, `rekordbox-cues.xml` | core.ts | XML exports (`exportRekordboxXml`, `exportCuesXml`) |
 | `rekordbox-backups/` | rekordbox.ts | master.db backups before the first write per session (keep 5) |
-| `rekordbox-sync/master.db` | rekordbox.ts | periodic read copy of master.db (+WAL folded in); every read goes through `readPath()` |
+| `rekordbox-sync/master.db` | rekordbox.ts | read copy of master.db (+WAL folded in): periodic with sync on, and on every read after a change while the rekordbox switch is off; every read goes through `readPath()` |
 | `sync-base/`, `sync-conflicts/`, `sync-music.json` | sync.ts, syncmusic.ts | per-computer sync bookkeeping (bases, aliases, moves, queue; `own-links.json`: the private links this computer shared and those it took back, kept when sync is switched off, emptied when the computer gets a new id; `joined.json`: the playlists it joined lately) |
 | `addons/` (packaged) / `addons-dev/<id>/` (unpackaged, `DJHQ_DATA_DIR`) | access.ts, main.ts | access key card: key, device key, stored build; the extension's own `settings.json` + `shared.json` |
 
