@@ -12,7 +12,6 @@ I18N.add('en', 'coll', {
   },
   search: 'Search the collection…',
   rescanTip: 'Read the collection folders again',
-  chip: { unmatched: 'In no playlist' },
   state: { unmatched: 'In no playlist', decide: 'SoundCloud results', tags: 'Tags and names', dups: 'Duplicates' },
   bar: { tags: 'Write tags ({n})', rename: 'Rename', convert: 'Convert', del: 'Delete…' },
   ask: {
@@ -119,7 +118,6 @@ I18N.add('en', 'inbox', {
     failedSub: 'Couldn’t load subfolders.',
     moving: 'Moving file…',
     moved: 'Moved {file} to {dest}.',
-    moveFailed: 'Couldn’t move the file. Check access to the folder.',
   },
 });
 I18N.add('en', 'settings', {

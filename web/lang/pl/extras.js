@@ -86,16 +86,4 @@ I18N.add('pl', 'extras', {
     stopped: 'Zatrzymano po {done} z {total}.',
     offline: 'SoundCloud nie odpowiada. Wyszukano {done} z {total}.',
   },
-  sub: {
-    allIn: 'Każdy plik z twojego folderu z muzyką jest na playliście',
-    some: {
-      one: '{n} plik lokalny nie jest na playliście. Znajdź go na SoundCloud i dodaj tam do playlisty. Plik zostanie potem dopasowany automatycznie.',
-      few: '{n} pliki lokalne nie są na playliście. Znajdź każdy z nich na SoundCloud i dodaj tam do playlisty. Każdy plik zostanie potem dopasowany automatycznie.',
-      many: '{n} plików lokalnych nie jest na playliście. Znajdź każdy z nich na SoundCloud i dodaj tam do playlisty. Każdy plik zostanie potem dopasowany automatycznie.',
-    },
-    found: 'Znalezione, czekają na dodanie: <b>{n}</b>.',
-  },
-  search: 'Szukaj plików…',
-  emptyTitle: 'Wszystko jest na playliście',
-  emptyText: 'Każdy plik z twojego folderu z muzyką pasuje do utworu z playlisty. Pliki, które nie pasują, pojawią się tutaj.',
 });

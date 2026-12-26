@@ -206,6 +206,9 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   `rekordbox.queueAdd`); many at once: `core.inboxMoveMany`. In the whole collection
   nothing is matched to a playlist: every download goes to the collection's move target, and a Free DL keeps
   its track (`STATE.found`).
+- **Out of the collection:** a delete (`/api/collection/delete` → `core.deleteFiles`) and a replaced file go to
+  `originals/<lib>/replaced/` with a record (`notePutAway`), so Restore originals lists them until the backups are
+  emptied; Undo puts them back. A delete or a move of many runs one at a time (`GET /api/run/progress`).
 - **Tagging / converting:** `core.tagAll`, `core.convertAll`, `core.aiffAll`: temp file → verify → rename,
   originals kept; runs claim `TAG_RUN` so `idle` routes are refused meanwhile.
 - **History / Undo:** `logSnap` → change → `answerWith(ref)`; the page's Undo → `POST /api/undo` →
@@ -289,7 +292,8 @@ The app can load one signed extension module; the app's side names nothing about
 | TIDAL playlists, the TIDAL login | `src/sources/tidal.ts` `list`, `merge`; `src/tidalauth.ts` `tidalAuth`; `src/tidallogin.ts`; `src/core.ts` `refreshAhead`, `refresh`; `src/server.ts` `/api/tidal/*`; `web/tidal.js`; `scripts/test-tidal.js`, `scripts/test-tidal-login.js` |
 | YouTube playlists, another source | `src/sources/youtube.ts` `recognise`, `read`; `src/sources/index.ts`; `src/core.ts` `libraryOp`, `fetchOther`; `src/trackid.ts`; `web/pages/welcome.js` `uiAddLibrary`; `scripts/test-sources.js`, `scripts/probe-youtube.js` |
 | SoundCloud API | `src/core.ts` `readPlaylist`, `withClientId`, `scApi`, `scMe`, `scSetInPlaylist` |
-| Inbox / auto-move | `src/core.ts` `inboxView`, `inboxMoveOne`, `inboxMatcher`; `web/pages/inbox.js` |
+| Inbox / auto-move | `src/core.ts` `inboxView`, `inboxMoveOne`, `inboxMoveMany`, `inboxMatcher`, `inboxExact`; `web/pages/inbox.js` |
+| Collection page (list, filter, delete, Find all) | `src/core.ts` `collectionView`, `deleteFiles`, `findAll`; `web/pages/extras.js`, `web/pages/filekit.js` |
 | Notifications | `src/notices.ts` `add`, `op`; `GET` / `POST /api/notices`; panel `web/notices.js` `ntToggle`, `noticeAct`; `scripts/test-notices.js` |
 | A track gone from SoundCloud | `src/core.ts` `lostRows`, `goneDoubles`, `withFormer`, `standIns`, `freePins`, `noteRead`, `goneForget`, `undoForget`; `src/doccheck.ts` `checkPlaylist`; `web/pages/playlist.js` `trackRow`, `forgetGone`; `scripts/test-notices.js` |
 | Duplicates | `src/core.ts` `fingerprintFile`, `dupGroups` |

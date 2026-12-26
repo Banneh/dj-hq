@@ -287,7 +287,7 @@ module.exports = {
       assert: both(onPage("collection"), rows, pageIs("CO_SHOW.has('decide') && !!document.querySelector('#show-collection.on')", "Show is not on decide"),
         pageIs("[...document.querySelectorAll('#page-body .tr')].length === COLL.files.filter(coDecide).length", "the list is not the files to decide"),
         pageIs("COLL.files.some(f => f.look && f.look.kind === 'pick') && COLL.files.some(f => f.look && f.look.kind === 'playlist')", "no pick and no playlist look"),
-        shows("#page-body .co-pls .btn"), pageIs("!document.querySelector('#page-body .tr .btn-accent')", "a row has an accent button"), pageIs("!!document.querySelector('#btn-findall.btn-primary') && !document.querySelector('#btn-findall .badge')", "Find all is not the main button, or still counts files to look up")), leave: reset },
+        shows("#page-body .co-pls .btn"), pageIs("!document.querySelector('#page-body .tr .btn-accent')", "a row has an accent button"), pageIs("(document.querySelector('#btn-findall.btn-primary .badge') || {}).textContent === I18N.num(coFindCount()) && coFindCount() > 0", "Find all is not the main button, or its badge is not the number of files it looks up")), leave: reset },
     { id: "COL-02g", kind: "page", profile: "typical", layers: [...PAGE_LAYERS, "palettes", "focus"], covers: [],
       routes: { "POST /api/collection/view": collectionView({ looks: true }) },
       async enter(win) {

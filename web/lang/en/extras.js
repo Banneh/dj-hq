@@ -81,15 +81,4 @@ I18N.add('en', 'extras', {
     stopped: 'Stopped after {done} of {total}.',
     offline: 'SoundCloud does not answer. Searched {done} of {total}.',
   },
-  sub: {
-    allIn: 'Every file in your music folder is in the playlist',
-    some: {
-      one: '{n} local file isn’t in the playlist. Find it on SoundCloud and add it to the playlist there. It’s matched automatically afterwards.',
-      other: '{n} local files aren’t in the playlist. Find each one on SoundCloud and add it to the playlist there. It’s matched automatically afterwards.',
-    },
-    found: '<b>{n}</b> found, waiting to be added.',
-  },
-  search: 'Search files…',
-  emptyTitle: 'Everything is in the playlist',
-  emptyText: 'Every file in your music folder matches a track in the playlist. Files that don’t will show up here.',
 });

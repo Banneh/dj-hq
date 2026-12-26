@@ -11,7 +11,6 @@ I18N.add('pl', 'coll', {
   },
   search: 'Szukaj w kolekcji…',
   rescanTip: 'Przeczytaj foldery kolekcji jeszcze raz',
-  chip: { unmatched: 'Poza playlistami' },
   state: { unmatched: 'Bez playlisty', decide: 'Wyniki z SoundCloud', tags: 'Tagi i nazwy', dups: 'Duplikaty' },
   bar: { tags: 'Zapisz tagi ({n})', rename: 'Zmień nazwy', convert: 'Konwertuj', del: 'Usuń…' },
   ask: {
@@ -118,7 +117,6 @@ I18N.add('pl', 'inbox', {
     failedSub: 'Nie udało się wczytać podfolderów.',
     moving: 'Przenoszenie pliku…',
     moved: 'Przeniesiono {file} do {dest}.',
-    moveFailed: 'Nie udało się przenieść pliku. Sprawdź dostęp do folderu.',
   },
 });
 I18N.add('pl', 'settings', {

@@ -103,7 +103,7 @@ I18N.add('pl', 'guide', {
       i2: { name: 'Przenieś do kolekcji', text: 'Przenosi plik do kolekcji, do folderu na nowe utwory, bez zmiany nazwy, i łączy go z utworem. Utwór znika ze strony Brakujące i pojawia się na stronie Mam.' },
       i3: { name: 'Podmień na bezstratny', text: 'Bezstratny plik do utworu, który był tylko w MP3. Stary plik MP3 trafia do folderu kopii zapasowych, nie do kosza.' },
       i4: { name: 'Archiwa zip', text: 'Zakupy z Bandcamp przychodzą jako archiwa zip. DJ HQ zagląda do środka, wypisuje utwory z playlisty (z oznaczeniem „z Album.zip”) i rozpakowuje tylko je. Archiwum zostaje na swoim miejscu.' },
-      i5: { name: 'Przenieś wszystkie', text: 'Cała lista naraz, po informacji, ile z tych plików to podmiany na bezstratne.' },
+      i5: { name: 'Przenieś dokładne', text: 'Wszystkie dokładne dopasowania naraz. Pytanie podaje folder, wypisuje każde bliskie dopasowanie z tym, czym się różni, i każdy twój plik, który zostałby zastąpiony. Bliskie też można przenieść.' },
     },
     s2: {
       h: 'Spoza playlisty',
@@ -121,10 +121,10 @@ I18N.add('pl', 'guide', {
 
   extras: {
     title: 'Kolekcja',
-    lead: 'Każdy plik w twojej kolekcji razem z playlistami, na których jest. Filtr <b>Bez playlisty</b> pokazuje pliki, których nie ma jeszcze na żadnej playliście. Znajdź je na SoundCloud i dodaj do aktywnej playlisty, tak aby playlisty obejmowały wszystkie twoje utwory.',
+    lead: 'Każdy plik w twojej kolekcji razem z playlistami, na których jest. W menu <b>Pokaż</b> opcja <b>Bez playlisty</b> zostawia pliki, których nie ma jeszcze na żadnej playliście. Znajdź je na SoundCloud i dodaj do aktywnej playlisty, tak aby playlisty obejmowały wszystkie twoje utwory.',
     s1: {
       h: 'Szukanie na SoundCloud',
-      i1: { name: 'Znajdź wszystkie', text: 'Szuka na SoundCloud naraz wszystkich plików, których nie ma na żadnej playliście. Pewne dopasowania są od razu przyjmowane, reszta czeka na twój wybór.' },
+      i1: { name: 'Znajdź wszystkie', text: 'Szuka na SoundCloud wszystkich plików z listy, których nie ma na żadnej playliście. Pewne dopasowania są od razu przyjmowane, reszta czeka na twój wybór. Wyszukiwanie można zatrzymać.' },
       i2: { name: 'Znajdź na SoundCloud', text: 'Wyniki z długością i stopniem dopasowania. Wynik, który już jest na aktywnej playliście, jest oznaczony, a jego wybór łączy plik z tym utworem. Nic nie pasuje? Skróć wyszukiwany tekst, na przykład usuń część z remiksem.' },
       i3: { name: 'Dodaj do playlisty', text: 'Gdy utwór zostanie znaleziony, ten przycisk po zalogowaniu na Discover dodaje go jednym kliknięciem do aktywnej playlisty na SoundCloud. Bez logowania otwiera go tam, żeby dodać go ręcznie. Potem plik zostanie dopasowany do utworu, a w jego wierszu pojawi się nazwa playlisty.' },
       i4: { name: 'Edytuj wykonawcę / tytuł', text: 'Gdy pliku nie ma na żadnej playliście, DJ HQ odczytuje je z jego nazwy, a ta nie zawsze się zgadza. Najpierw popraw je w menu ⋯ albo zamień miejscami dla pliku nazwanego „Tytuł - Wykonawca”; wyszukiwanie bierze twoje wartości.' },

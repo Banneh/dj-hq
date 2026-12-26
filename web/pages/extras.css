@@ -28,8 +28,8 @@
 .co-fn { flex: 1 1 auto; min-width: 60px; font-size: var(--fs-meta); color: var(--text-3); }
 .co-fn .fn-dir { opacity: .75; }
 .co-narrow { display: none; align-items: center; gap: var(--sp-1); flex: none; }
-.co-added { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ex-row .co-added { color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-control); }
+/* the row's cell only: a clipping header cell would cut its sort button's focus ring */
+.ex-row .co-added { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-control); }
 .co-key { display: flex; align-items: center; min-width: 0; }
 .ex-row .dur { font-family: var(--mono); font-size: var(--fs-meta); }
 .co-todo { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
