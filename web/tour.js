@@ -22,7 +22,7 @@ const TOUR_STEPS = () => {
   const sc = scOn();
   return [
     // a step whose words or sample rows speak of SoundCloud has a `key` for its text when SoundCloud is off (tour.s.<key>)
-    { id: 'extras', ...(sc ? {} : { key: 'extrasOff' }), page: 'collection', target: '#page-body .tr .cell .btn', fallback: '.nav-item[data-page="collection"]', place: 'left' },
+    { id: 'extras', ...(sc ? {} : { key: 'extrasOff' }), page: 'collection', target: '#page-body .tr .co-pls .btn', fallback: '.nav-item[data-page="collection"]', place: 'left' },
     { id: 'prepare', page: 'prepare', target: '#page-body .pp-steps', fallback: '.nav-item[data-page="prepare"]', place: 'bottom' },
     { id: 'inbox', ...(sc ? {} : { key: 'inboxOff' }), page: 'inbox', target: '#page-body .tr .ib-act', fallback: '.nav-item[data-page="inbox"]', place: 'left' },
     // the playlist steps, only with SoundCloud on

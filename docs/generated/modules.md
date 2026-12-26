@@ -61,7 +61,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/winsize.ts` | `Area`, `Bounds`, `fitBounds`, `windowSize` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (47 files)
+## web/ scripts (48 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -89,6 +89,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/deckloop.js` | yes |  |
 | `web/pages/discover.js` | yes | `discover` |
 | `web/pages/extras.js` | yes | `collection` |
+| `web/pages/filekit.js` | yes |  |
 | `web/pages/inbox.js` | yes | `inbox` |
 | `web/pages/keys.js` | yes | `keys` |
 | `web/pages/keysrb.js` | yes |  |
@@ -113,7 +114,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/pages/welcome.js` | yes | `welcome` |
 | `web/pages/workthrough.js` | yes |  |
 
-## web/lang/ string areas (34)
+## web/lang/ string areas (35)
 
 | Area | en | pl |
 | --- | --- | --- |
@@ -127,6 +128,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `discover` | yes | yes |
 | `err` | yes | yes |
 | `extras` | yes | yes |
+| `filekit` | yes | yes |
 | `guide` | yes | yes |
 | `inbox` | yes | yes |
 | `keys` | yes | yes |

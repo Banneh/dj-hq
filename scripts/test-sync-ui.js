@@ -631,7 +631,7 @@ test('a cover tile asks for a picture only of a file that has one', () => {
 
 /** a page with the page scripts the cloud-only labels and reports live in */
 function withPages(P) {
-  for (const f of ['pages/playlist.js', 'pages/extras.js', 'pages/prepare.js', 'pages/keys.js', 'pages/settings.js']) P.run(read(f));
+  for (const f of ['listkit.js', 'pages/filekit.js', 'pages/playlist.js', 'pages/extras.js', 'pages/prepare.js', 'pages/keys.js', 'pages/settings.js']) P.run(read(f));
   return P;
 }
 
@@ -766,7 +766,7 @@ test('the edit form of a Collection file stays on its file, with what is typed, 
       : s === '#e-artist' || s === '#e-title' ? { focus() {}, value: TYPED && TYPED[s] != null ? TYPED[s] : new RegExp('id="' + s.slice(1) + '" value="([^"]*)"').exec(HTML)[1] } : null;
     render = () => { const h = PAGES.collection.body(''); HTML = h; TYPED = null; };
     dialog = async () => true; inboxChanged = () => {};
-    COLL = __coll; PAGE = 'collection'; CSTATE = 'all'; CIN = '';
+    COLL = __coll; PAGE = 'collection'; CO_SHOW.set([]); CIN = '';
     exEdit(1); TYPED = { '#e-artist': 'Typed, not saved' };`);
   assert.strictEqual(P.run('formName()'), '/m/Second.wav');
   await P.run('coDelete([COLL.files[0]])');

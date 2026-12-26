@@ -153,7 +153,10 @@ function demoCollection() {
   }
   for (const f of v.loose || [])
     files.push({ ...f, root: 'r1', unmatched: true });
-  files.forEach((f, i) => { f.n = i + 1; });
+  files.forEach((f, i) => {
+    const [m, s] = String(f.dur || '').split(':');
+    Object.assign(f, { n: i + 1, secs: Number(m) * 60 + Number(s) || 0, added: Date.now() - i * 86400000 });
+  });
   return { roots: [{ id: 'r1', path: root, subfolders: false }], folders_away: [], files,
     total: files.length, unmatched: files.filter(f => f.unmatched).length,
     untagged: files.filter(f => f.tagged === false).length, incompatible: files.filter(f => f.incompat).length, error: null };

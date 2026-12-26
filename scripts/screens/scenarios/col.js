@@ -112,7 +112,7 @@ async function collection(win, { empty = false } = {}) {
 /** leave the page and the data as they were found: no overlay, no filter, no search, no edit, no toast */
 async function reset(win) {
   await closeAll(win);
-  await win.js(`CSTATE = 'all'; CIN = ''; Q = ''; EDIT_ID = null; const q = document.getElementById('q'); if (q) q.value = '';
+  await win.js(`CO_SHOW.set([]); CO_SORT.set(''); CO_PICK.clear(); CO_REP.close(); CIN = ''; Q = ''; EDIT_ID = null; const q = document.getElementById('q'); if (q) q.value = '';
     clearTimeout(COLL_DUPS_T); go('all'); COLL = null; return true;`);
   await win.tick(8000);
 }
@@ -253,19 +253,19 @@ module.exports = {
     // ---- COL-02: the list and its state rail
     { id: "COL-02a", kind: "page", profile: "typical", layers: [...PAGE_LAYERS, "palettes", "focus", "plain-titlebar"], covers: ["page:collection"],
       async enter(win) { await collection(win); },
-      assert: both(onPage("collection"), shows("#page-body .tr"), pageIs("CSTATE === 'all'", "the rail is not on All")), leave: reset },
+      assert: both(onPage("collection"), shows("#page-body .tr"), pageIs("!CO_SHOW.on() && CO_SORT.col === 'added' && document.querySelector('#show-collection')", "the list is not all files, newest first")), leave: reset },
     { id: "COL-02b", kind: "page", profile: "typical", layers: PAGE_LAYERS, covers: [],
-      async enter(win) { await collection(win); await win.js(`CSTATE = 'unmatched'; renderTop(); return true;`); },
-      assert: both(onPage("collection"), rows, showsText(".co-rail .chip.on", "t('coll.state.unmatched')"),
+      async enter(win) { await collection(win); await win.js(`CO_SHOW.set(['unmatched']); renderTop(); return true;`); },
+      assert: both(onPage("collection"), rows, pageIs("CO_SHOW.has('unmatched') && !!document.querySelector('#show-collection.on')", "Show is not on unmatched"),
         pageIs("[...document.querySelectorAll('#page-body .tr')].length === COLL.files.filter(f => f.unmatched).length", "the list is not the unmatched files")), leave: reset },
     { id: "COL-02c", kind: "page", profile: "typical", layers: [...PAGE_LAYERS, "palettes"], covers: [],
-      async enter(win) { await collection(win); await win.js(`CSTATE = 'tags'; renderTop(); return true;`); },
-      assert: both(onPage("collection"), rows, showsText(".co-rail .chip.on", "t('coll.state.tags')"),
-        pageIs("[...document.querySelectorAll('#page-body .tr')].length === COLL.files.filter(f => f.tagged === false).length", "the list is not the files that need tags")), leave: reset },
+      async enter(win) { await collection(win); await win.js(`CO_SHOW.set(['tags']); renderTop(); return true;`); },
+      assert: both(onPage("collection"), rows, pageIs("CO_SHOW.has('tags') && !!document.querySelector('#show-collection.on')", "Show is not on tags"),
+        pageIs("[...document.querySelectorAll('#page-body .tr')].length === COLL.files.filter(coTags).length", "the list is not the files whose tags or names need work")), leave: reset },
     { id: "COL-02d", kind: "page", profile: "typical", layers: [...PAGE_LAYERS, "palettes", "plain-titlebar"], covers: [],
       routes: { "POST /api/collection/view": collectionView({ dups: true }) },
-      async enter(win) { await collection(win); await win.js(`CSTATE = 'dups'; renderTop(); return true;`); },
-      assert: both(onPage("collection"), rows, showsText(".co-rail .chip.on", "t('coll.state.dups')"), showsText("#ph-actions .btn-danger", "t('coll.del.spares')"),
+      async enter(win) { await collection(win); await win.js(`CO_SHOW.set(['dups']); renderTop(); return true;`); },
+      assert: both(onPage("collection"), rows, pageIs("CO_SHOW.has('dups') && !!document.querySelector('#show-collection.on')", "Show is not on dups"), showsText("#ph-actions .btn-danger", "t('coll.del.spares')"),
         pageIs("document.querySelector('#page-body .tr .itag, #page-body .tr .tag') && COLL.files.some(f => f.dup && !f.dup.keep)", "no copies are listed")), leave: reset },
     { id: "COL-02e", kind: "page", profile: "typical", layers: PAGE_LAYERS, covers: [],
       routes: { "POST /api/collection/view": collectionView({ pending: 4 }) },
@@ -276,18 +276,18 @@ module.exports = {
     // To decide lists the first three, No playlist all of them
     { id: "COL-02f", kind: "page", profile: "typical", layers: [...PAGE_LAYERS, "palettes"], covers: [],
       routes: { "POST /api/collection/view": collectionView({ looks: true }) },
-      async enter(win) { await collection(win); await win.js(`CSTATE = 'decide'; renderTop(); return true;`); },
-      assert: both(onPage("collection"), rows, showsText(".co-rail .chip.on", "t('coll.state.decide')"),
+      async enter(win) { await collection(win); await win.js(`CO_SHOW.set(['decide']); renderTop(); return true;`); },
+      assert: both(onPage("collection"), rows, pageIs("CO_SHOW.has('decide') && !!document.querySelector('#show-collection.on')", "Show is not on decide"),
         pageIs("[...document.querySelectorAll('#page-body .tr')].length === COLL.files.filter(coDecide).length", "the list is not the files to decide"),
         pageIs("COLL.files.some(f => f.look && f.look.kind === 'pick') && COLL.files.some(f => f.look && f.look.kind === 'playlist')", "no pick and no playlist look"),
-        shows("#page-body .co-pls .btn-accent"), pageIs("!document.querySelector('#btn-findall.btn-primary') && !document.querySelector('#btn-findall .badge')", "Find all still counts files to look up")), leave: reset },
+        shows("#page-body .co-pls .btn"), pageIs("!document.querySelector('#page-body .tr .btn-accent')", "a row has an accent button"), pageIs("!!document.querySelector('#btn-findall.btn-primary') && !document.querySelector('#btn-findall .badge')", "Find all is not the main button, or still counts files to look up")), leave: reset },
     { id: "COL-02g", kind: "page", profile: "typical", layers: [...PAGE_LAYERS, "palettes", "focus"], covers: [],
       routes: { "POST /api/collection/view": collectionView({ looks: true }) },
       async enter(win) {
         await collection(win);
-        await win.js(`CSTATE = 'unmatched'; renderTop(); const b = document.querySelector('#page-body .co-link'); if (b) b.scrollIntoView({ block: 'center' }); return true;`);
+        await win.js(`CO_SHOW.set(['unmatched']); renderTop(); const b = document.querySelector('#page-body .co-link'); if (b) b.scrollIntoView({ block: 'center' }); return true;`);
       },
-      assert: both(onPage("collection"), rows, showsText(".co-rail .chip.on", "t('coll.state.unmatched')"),
+      assert: both(onPage("collection"), rows, pageIs("CO_SHOW.has('unmatched') && !!document.querySelector('#show-collection.on')", "Show is not on unmatched"),
         pageIs(`(() => { const say = s => String(s).replace(/[\\u2060-\\u2064]/g, ''), has = (sel, want) => [...document.querySelectorAll(sel)].some(e => say(e.textContent).includes(say(want)));
           return has('#page-body .co-pls .btn', t('extras.look.again')) && has('#page-body .co-pls .co-link', t('extras.look.notOnSc'))
             && has('#page-body .co-pls .btn', t('extras.look.confirm')) && has('#page-body .co-pls .btn', t('extras.look.pick', { n: '' }).replace(')', '')); })()`,
@@ -316,8 +316,8 @@ module.exports = {
       assert: both(onPage("collection"), showsText("#page-body .empty", "t('tags.empty.noFiles')"), showsText("#page-body .empty", "t('common.tryOtherSearch')"),
         pageIs("!document.querySelector('#page-body .tr')", "rows are listed")), leave: reset },
     { id: "COL-03b", kind: "page", profile: "typical", layers: ["core", "min", "large"], covers: [],
-      async enter(win) { await collection(win); await win.js(`CSTATE = 'dups'; renderTop(); return true;`); },
-      assert: both(onPage("collection"), showsText(".co-rail .chip.on", "t('coll.state.dups')"), showsText("#page-body .empty", "t('tags.empty.noFiles')"),
+      async enter(win) { await collection(win); await win.js(`CO_SHOW.set(['dups']); renderTop(); return true;`); },
+      assert: both(onPage("collection"), pageIs("CO_SHOW.has('dups') && !!document.querySelector('#show-collection.on')", "Show is not on dups"), showsText("#page-body .empty", "t('tags.empty.noFiles')"),
         showsText("#page-body .empty", "t('tags.empty.filter')"), pageIs("!document.querySelector('#page-body .tr')", "rows are listed")), leave: reset },
 
     // ---- COL-04: the "In" filter
@@ -468,7 +468,7 @@ module.exports = {
       routes: { "POST /api/collection/view": collectionView({ dups: true }) },
       async enter(win) {
         await collection(win);
-        await win.js(`CSTATE = 'dups'; renderTop(); return true;`);
+        await win.js(`CO_SHOW.set(['dups']); renderTop(); return true;`);
         await win.click("#ph-actions .btn-danger");
       },
       assert: both(shows(".dialog .co-del-list .opt"), showsText(".dialog", "tn('coll.del.title', coSpares().length)"),
@@ -480,7 +480,7 @@ module.exports = {
         win.route("POST /api/collection/delete", deleteDone(deleted));
         win.route("POST /api/collection/view", collectionView({ dups: true }, { deleted }));
         await collection(win);
-        await win.js(`CSTATE = 'dups'; renderTop(); window.coDeleting = coSpares().length; return true;`);
+        await win.js(`CO_SHOW.set(['dups']); renderTop(); window.coDeleting = coSpares().length; return true;`);
         await win.click("#ph-actions .btn-danger");
         await confirmDelete(win);
       },
@@ -501,7 +501,7 @@ module.exports = {
       routes: { "POST /api/collection/delete": deletePartly, "POST /api/collection/view": collectionView({ dups: true }) },
       async enter(win) {
         await collection(win);
-        await win.js(`CSTATE = 'dups'; renderTop(); window.coDeleting = coSpares().length; return true;`);
+        await win.js(`CO_SHOW.set(['dups']); renderTop(); window.coDeleting = coSpares().length; return true;`);
         await win.click("#ph-actions .btn-danger");
         await confirmDelete(win);
       },
@@ -523,7 +523,7 @@ module.exports = {
       routes: { "POST /api/collection/view": collectionView({ dups: true }) },
       async enter(win) {
         await collection(win);
-        await win.js(`CSTATE = 'dups'; renderTop(); window.coDeleting = coSpares().length; exEdit(COLL.files.indexOf(coSpares()[0])); return true;`);
+        await win.js(`CO_SHOW.set(['dups']); renderTop(); window.coDeleting = coSpares().length; exEdit(COLL.files.indexOf(coSpares()[0])); return true;`);
         const hold = win.hold("POST /api/collection/delete");
         await win.click("#ph-actions .btn-danger");
         await win.waitFor(".dialog [data-a=go]");
@@ -562,6 +562,53 @@ module.exports = {
         await win.js(`if (window.__colData) { DATA = window.__colData; window.__colData = null; } return true;`);
         await reset(win);
       } },
+
+    // ---- COL-11: the Show menu, picked files and their questions, the first read
+    { id: "COL-11a", kind: "popover", profile: "typical", layers: OVER_LAYERS, covers: ["kitShowOpen"],
+      async enter(win) {
+        await collection(win);
+        await win.js(`CO_SHOW.set(['unmatched', 'tags']); renderTop(); return true;`);
+        await win.click("#show-collection");
+      },
+      assert: both(shows(".show-pop .show-it"), pageIs("document.querySelectorAll('.show-pop .show-it').length === 4 && document.querySelectorAll('.show-pop .show-it.checked').length === 2", "not two of four on")),
+      leave: reset },
+    { id: "COL-11b", kind: "page", profile: "typical", layers: PAGE_LAYERS, covers: [],
+      async enter(win) { await collection(win); await win.js(`CO_PICK.set(CO_KEYS.slice(0, 3)); return true;`); },
+      assert: both(onPage("collection"), rows, shows(".sel-bar"),
+        pageIs("document.querySelectorAll('#page-body .tr.picked').length === 3 && CO_PICK.size === 3", "not three rows picked")),
+      leave: reset },
+    { id: "COL-11c", kind: "page", profile: "typical", layers: ["core", "min", "stress"], covers: [],
+      routes: { "POST /api/scan/progress": () => ({ json: { busy: true, found: 1240, probed: 1100 } }) },
+      async enter(win) {
+        const hold = win.hold("POST /api/collection/view");
+        await win.js(`COLL = null; if (PAGE === 'collection') go('all'); go('collection'); return true;`);
+        await hold.waitFor(1);
+        await win.tick(600);
+        await until(win, "/1.?240/.test(document.querySelector('#ph-title .sub').textContent)");
+      },
+      assert: both(onPage("collection"), pageIs("!COLL", "the collection is read already")),
+      async leave(win) {
+        win.held("POST /api/collection/view").releaseAll();
+        await win.waitFor("COLL && !COLL_BUSY", 60000);
+        await win.idle();
+        await reset(win);
+      } },
+    { id: "COL-11f", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["coBulkTags#uiConfirm"],
+      async enter(win) {
+        await collection(win);
+        await win.js(`const fs = COLL.files.filter(coCanTag).slice(0, 3); if (!fs.length) throw new Error('no file needs tags');
+          CO_PICK.set(fs.map(f => f.name)); coBulkTags(); return true;`);
+        await win.waitFor(".dialog [data-a=ok]");
+      },
+      assert: both(shows(".dialog [data-a=ok]")), leave: reset },
+    { id: "COL-11g", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["coBulkConvert"],
+      async enter(win) {
+        await collection(win);
+        await win.js(`const fs = COLL.files.slice(0, 2); for (const f of fs) f.can_convert = true; CO_PICK.set(fs.map(f => f.name)); coBulkConvert(); return true;`);
+        await win.waitFor(".dialog [data-a=ok]");
+      },
+      assert: both(shows(".dialog [data-a=ok]"), showsText(".dialog", "tn('coll.ask.convert', 2, { player: ((DATA.devices || []).find(d => d.id === DATA.device) || {}).label || '' })")),
+      leave: reset },
   ],
   missing: [],
 };

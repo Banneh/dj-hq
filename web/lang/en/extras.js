@@ -5,6 +5,7 @@ I18N.add('en', 'extras', {
   noArtistTip: 'Add the artist so the search and the tags are right',
   foundTip: 'Found on SoundCloud. Click to pick a different track',
   addToPlaylist: 'Add to playlist',
+  openOnSc: 'Open on SoundCloud',
   addTip: 'Add the track to the playlist on SoundCloud. The file is matched right away',
   addOpenTip: 'Open the track on SoundCloud and add it to the playlist there. The file is matched automatically afterwards',
   findTip: 'Search SoundCloud for this file',

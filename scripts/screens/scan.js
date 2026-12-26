@@ -25,6 +25,7 @@ const EXTRA_BRANCHES = [
 ];
 /** openers with parameters and two or more callers: a wrapper (its callers are the entry points) or not */
 const WRAPPERS = {
+  openBackups: { wrapper: false, why: "the run only chooses which entries the list shows first" },
   kitShowOpen: { wrapper: false, why: "the filter only chooses whose options its menu lists (listkit.js)" },
   newsDialog: { wrapper: true, why: "its list, title and sub come from its two callers, openNews and maybeShowNews" },
   sbAskName: { wrapper: true, why: "its title, button and starting name come from its callers, sbNewSet and sbRenameSet" },

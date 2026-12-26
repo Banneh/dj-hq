@@ -516,9 +516,10 @@ const collPage = (on) => {
 test('Find all: offered in the whole collection with SoundCloud on, the server takes it without a playlist', () => {
   const P = collPage(true);
   assert.ok(/id="btn-findall"/.test(P.run('PAGES.collection.actions()')), 'the button');
-  assert.ok(/Find on SoundCloud/.test(P.run('coPlaylists(COLL.files[0], 0)')), 'and the row search');
+  assert.ok(/co-nopl" onclick="openFind\(0\)" title="Search SoundCloud for this file"/.test(P.run('coPlaylists(COLL.files[0], 0)')), 'and the row search');
   const core = fs.readFileSync(path.join(ROOT, 'src', 'core.ts'), 'utf8');
-  assert.ok(/export async function findAll\(\)[^{]*\{\s*const lib = workLib\(\);/.test(core), 'findAll works on the open playlist or the whole collection (test:find runs it)');
+  const body = core.slice(core.indexOf('export async function findAll('), core.indexOf('export async function findAll(') + 2000);
+  assert.ok(/const lib = workLib\(\);/.test(body), 'findAll works on the open playlist or the whole collection (test:find runs it)');
 });
 test('Find all: with SoundCloud off the page offers no SoundCloud search', () => {
   const P = collPage(false);

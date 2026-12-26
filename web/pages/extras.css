@@ -1,7 +1,7 @@
 /* page-specific styles for pages/extras.js (tokens and components come from app.css) */
 
-/* row: 60 px, one fact per column. art · track + file · key · length · to do · playlists · more */
-.thead.ex-head, .tr.ex-row { grid-template-columns: 40px minmax(0, 1fr) 40px 48px 148px 184px 28px; gap: var(--sp-3); }
+/* row: 60 px, one fact per column. pick · art · track + file · added · key · length · to do · playlists · more */
+.thead.ex-head, .tr.ex-row { grid-template-columns: 28px 40px minmax(0, 1fr) 96px 48px 48px 148px 184px 28px; gap: var(--sp-3); }
 .tr.ex-row { height: 60px; min-height: 0; padding-top: 0; padding-bottom: 0; }
 .tr.ex-row.tr-edit { height: auto; min-height: 60px; padding-top: 8px; padding-bottom: 8px; }
 .ex-row .more { color: var(--text-3); opacity: 1; }
@@ -28,6 +28,8 @@
 .co-fn { flex: 1 1 auto; min-width: 60px; font-size: var(--fs-meta); color: var(--text-3); }
 .co-fn .fn-dir { opacity: .75; }
 .co-narrow { display: none; align-items: center; gap: var(--sp-1); flex: none; }
+.co-added { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-row .co-added { color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-control); }
 .co-key { display: flex; align-items: center; min-width: 0; }
 .ex-row .dur { font-family: var(--mono); font-size: var(--fs-meta); }
 .co-todo { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
@@ -35,6 +37,8 @@
 /* Playlists: where the file is used, or the action that puts it in one */
 .co-pls { display: flex; flex-direction: column; justify-content: center; gap: var(--sp-1); min-width: 0; }
 .co-pls .btn { width: 100%; }
+/* a file in no playlist that nobody looked up yet: a quiet way to search for it */
+.co-pls .btn.co-nopl { align-self: flex-start; width: auto; max-width: 100%; color: var(--text-2); }
 .co-pl { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; height: 28px; padding: 0 8px; margin-left: -8px;
   border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); font-size: var(--fs-control); font-weight: 500; cursor: pointer; }
 .co-pl:hover { background: var(--surface-2); }
@@ -52,9 +56,7 @@
   text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .co-link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 
-/* the filters: the state rail (five) and "In" */
-.co-rail { flex-wrap: nowrap; }
-.co-rail .chip:disabled { opacity: .4; pointer-events: none; }
+/* "In", next to the Show menu */
 .co-in { display: inline-flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 9px 0 10px; border-radius: var(--r-sm); border: 1px solid var(--line-2);
   background: var(--surface-2); color: var(--text); font-size: var(--fs-meta); font-weight: 600; white-space: nowrap; cursor: pointer; }
 button.co-in:hover { background: var(--surface); }
@@ -83,9 +85,13 @@ button.co-in:hover { background: var(--surface); }
 .co-grp .n { font-weight: 500; }
 .co-grp i { flex: 1; height: 1px; background: var(--line); }
 
-/* narrow windows: key and to do fold into line 2 as compact labels; the row stays 60 px */
+/* narrower windows: the date goes first; then key and to do fold into line 2 as compact labels; the row stays 60 px */
+@media (max-width: 1200px) {
+  .thead.ex-head, .tr.ex-row { grid-template-columns: 28px 40px minmax(0, 1fr) 48px 48px 148px 184px 28px; }
+  .ex-head .co-added, .ex-row .co-added { display: none; }
+}
 @media (max-width: 1100px) {
-  .thead.ex-head, .tr.ex-row { grid-template-columns: 40px minmax(0, 1fr) 48px 172px 28px; gap: var(--sp-3); }
+  .thead.ex-head, .tr.ex-row { grid-template-columns: 28px 40px minmax(0, 1fr) 48px 172px 28px; gap: var(--sp-3); }
   .ex-head .co-key, .ex-head .co-todo, .ex-row .co-key, .ex-row .co-todo { display: none; }
   .co-narrow { display: inline-flex; }
 }

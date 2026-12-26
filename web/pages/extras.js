@@ -1,18 +1,19 @@
 /* Page: Collection — every audio file of the collection's folders, with what the playlists
-   make of each one (matched to a track, found on SoundCloud, or unmatched). Two filters a file
-   must pass both of: the state rail (CSTATE: all, in no playlist, needs tags; converting is
-   Prepare's business, where the player is picked)
-   and "In" (CIN: everything, one playlist, one collection folder or one of its subfolders). A file can be looked up on SoundCloud
-   (Find dialog / Find all); once the user adds the track to the playlist there, the next
-   refresh matches the file.
+   make of each one (matched to a track, found on SoundCloud, or unmatched). A file must be in the
+   "In" scope (CIN: everything, one playlist, one collection folder or one of its subfolders), pass the
+   "Show" menu (CO_SHOW: in no playlist, SoundCloud results, tags and names, duplicates) and match the
+   search; the headers sort (CO_SORT, newest first). Picked files (CO_PICK) get their tags written,
+   are renamed, converted or deleted together, and the report above the list (CO_REP) says how it went.
+   A file can be looked up on SoundCloud (Find dialog / Find all); once the user adds the track to the
+   playlist there, the next refresh matches the file.
    Globals used by other code: COLL, loadCollection(), PAGES.collection, openFind(i),
    saveExtra(), resetExtra() (the file of the open edit form), findBoxHtml, exCandidate (the Downloads page's find). */
 
 let COLL = null;      // last /api/collection/view
 let COLL_BUSY = false;
 let COLL_SEQ = 0, COLL_READ = null;   // the newest read, the only one that writes COLL
-let CSTATE = 'all';   // 'all' | 'unmatched' | 'decide' | 'tags' | 'dups'
 let CIN = '';         // '' | 'lib:<id>' | 'root:<id>' | 'dir:<root id>/<subfolder>'
+let CO_KEYS = [], CO_PICKABLE = [];   // the names of the files in the order on screen; without those being deleted
 
 function loadCollection({ quiet = false } = {}) {
   if (typeof TOUR !== 'undefined' && TOUR && TOUR.demo) return Promise.resolve();   // the tour shows sample data
@@ -20,6 +21,7 @@ function loadCollection({ quiet = false } = {}) {
 }
 async function readCollection(seq, quiet) {
   COLL_BUSY = true;
+  if (!COLL) coWatchScan();
   if (PAGE === 'collection' && !quiet) render();
   let got;
   try { got = await api('/api/collection/view', {}); got.error = null; }
@@ -27,20 +29,38 @@ async function readCollection(seq, quiet) {
   if (seq !== COLL_SEQ) return COLL_READ;   // a newer read started meanwhile: its answer counts, and this caller waits for it
   COLL = got;
   COLL_BUSY = false;
+  coStopScan();
+  if (!got.error) CO_PICK.prune(got.files.map(f => f.name));   // the picks of files that are gone
   if (PAGE === 'collection') render();
   // duplicates are found by the files' audio, fingerprinted in the background: ask again until that is done
   clearTimeout(COLL_DUPS_T);
   if (COLL && COLL.dups_pending && PAGE === 'collection') COLL_DUPS_T = setTimeout(() => { if (PAGE === 'collection' && !COLL_BUSY) loadCollection({ quiet: true }); }, 3000);
 }
 let COLL_DUPS_T = null;
+/* the first read of a large collection takes long: the subtitle counts the files read so far */
+let CO_SCAN = 0, CO_SCAN_T = null;
+function coWatchScan() {
+  if (CO_SCAN_T) return;
+  CO_SCAN = 0;
+  let asking = false;
+  CO_SCAN_T = setInterval(async () => {
+    if (asking) return;
+    asking = true;
+    try {
+      const p = await api('/api/scan/progress', {});
+      if (CO_SCAN_T && !COLL && p && p.busy) {
+        CO_SCAN = p.found || 0;
+        const sub = PAGE === 'collection' && document.querySelector('#ph-title .sub');
+        if (sub && CO_SCAN) sub.textContent = tn('coll.sub.read', CO_SCAN);
+      }
+    } catch { /* no count */ }
+    asking = false;
+  }, 500);
+}
+function coStopScan() { if (CO_SCAN_T) clearInterval(CO_SCAN_T); CO_SCAN_T = null; CO_SCAN = 0; }
 
 const coMatches = (f, q) => !q || (f.artist + ' ' + f.title + ' ' + f.disp + ' ' + (f.found ? f.found.user + ' ' + f.found.title : '')
   + ' ' + (f.in || []).map(u => u.track + ' ' + u.name).join(' ')).toLowerCase().includes(q);
-const coState = (f, st = CSTATE) => st === 'all' ? true
-  : st === 'unmatched' ? f.unmatched
-  : st === 'decide' ? coDecide(f)
-  : st === 'dups' ? !!f.dup
-  : f.tagged === false || !!f.no_name;   // no_name: it needs its artist before it can have tags
 /** a file in no playlist that Find all leaves to the user: a found track waiting to be added, or something to pick or confirm */
 const coDecide = f => !!f.unmatched && (!!f.found || (!!f.look && f.look.kind !== 'none'));
 /** a file in no playlist that nothing has settled: no found track, not marked as not on SoundCloud (what Find all looks up) */
@@ -58,13 +78,14 @@ const coIn = (f, cin = CIN) => !cin ? true
   : cin.startsWith('lib:') ? (f.in || []).some(u => u.lib === cin.slice(4))
   : cin.startsWith('dir:') ? coInDir(f, cin.slice(4))
   : f.root === cin.slice(5);
-const coFilter = f => coState(f) && coIn(f);
 /** the libraries and folders "In" can pick; a pick whose playlist or folder is gone goes back to All */
 const coLibs = () => (DATA && DATA.libraries || []).map(l => ({ id: 'lib:' + l.id, name: l.name, ico: 'listMusic' }));
 const coRoots = () => (COLL && COLL.roots || []).map(r => ({ id: 'root:' + r.id, name: r.path.split(/[\\/]/).filter(Boolean).pop() || r.path, path: r.path, ico: 'folder' }));
 /** the folders "In" lists: each collection folder (when there are several) followed by every subfolder
  *  that holds files, at any depth, named by its path ("Vinyl rips/Deep/2024" with several folders, else "Deep/2024") */
+let CO_FOLDERS = null, CO_FOLDERS_OF = null;
 function coFolders() {
+  if (CO_FOLDERS_OF === COLL) return CO_FOLDERS;
   const out = [], many = COLL.roots.length > 1;
   for (const r of coRoots()) {
     const rid = r.id.slice(5), subs = new Set();
@@ -76,11 +97,74 @@ function coFolders() {
     for (const s of [...subs].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })))
       out.push({ id: 'dir:' + rid + '/' + s, name: (many ? r.name + '/' : '') + s, path: r.path + '/' + s, ico: 'folder', sub: true });
   }
-  return out;
+  CO_FOLDERS_OF = COLL;
+  return CO_FOLDERS = out;
 }
 function coInCheck() {
   if (CIN && ![...coLibs(), ...coFolders()].some(x => x.id === CIN)) CIN = '';
 }
+/** the files of the "In" scope */
+const coScope = () => !COLL || COLL.error ? [] : CIN ? COLL.files.filter(f => coIn(f)) : COLL.files;
+const coScopeName = () => {
+  const x = CIN && [...coLibs(), ...coFolders()].find(e => e.id === CIN);
+  return x ? x.name : t('coll.in.allLong');
+};
+
+/* ---------- the "Show" menu and the sort ---------- */
+/** a file whose tags or name ask for something */
+const coTags = f => f.tagged === false || !!f.no_name || !!f.check_name;
+const CO_SHOW = showFilter({
+  id: 'collection',
+  groups: [{ id: 'state', options: [
+    { id: 'unmatched', label: 'coll.state.unmatched', test: f => !!f.unmatched },
+    { id: 'decide', label: 'coll.state.decide', name: 'coll.state.decide', test: f => coDecide(f) },
+    { id: 'tags', label: 'coll.state.tags', test: coTags },
+    { id: 'dups', label: 'coll.state.dups', test: f => !!f.dup },
+  ] }],
+  rows: () => coScope(),
+  changed: () => renderTop(),
+});
+/** a key's place around the Camelot wheel: 1A, 1B, 2A … 12B */
+function coCamelot(f) {
+  const k = f.key && kParse(f.key);
+  if (!k) return null;
+  const c = kCam(k.pc, k.minor ? 'moll' : 'dur');
+  return parseInt(c, 10) * 2 + (c.endsWith('B') ? 1 : 0);
+}
+const CO_SORT = listSort({
+  id: 'collection',
+  cols: {
+    title: { label: 'coll.head.track', get: f => f.title },
+    added: { label: 'coll.head.added', get: f => f.added || null, type: 'num', first: 'desc', cls: 'co-added' },
+    key: { label: 'coll.head.key', get: coCamelot, type: 'num', cls: 'co-key' },
+    length: { label: 'common.length', get: f => f.secs || null, type: 'num', cls: 'r' },
+    playlists: { label: 'coll.head.playlists', get: f => (f.in || []).length, type: 'num', first: 'desc' },
+  },
+  base: { col: 'added', dir: 'desc' },
+  changed: () => renderTop(),
+});
+/** the files the list shows for the search `q`, in its order */
+function coRows(q) {
+  let rows = CO_SORT.apply(CO_SHOW.apply(coScope()).filter(f => coMatches(f, q)));
+  if (CO_SHOW.has('dups')) {
+    // the copies of one recording next to each other, the groups in the order the sort meets them, the ones that stay first
+    const first = new Map();
+    rows.forEach((f, k) => { const g = f.dup ? f.dup.group : ' ' + k; if (!first.has(g)) first.set(g, k); });
+    rows = rows.map((f, k) => ({ f, k, at: first.get(f.dup ? f.dup.group : ' ' + k) }))
+      .sort((a, b) => a.at - b.at || Number(!!(b.f.dup && b.f.dup.keep)) - Number(!!(a.f.dup && a.f.dup.keep)) || a.k - b.k).map(x => x.f);
+  }
+  return rows;
+}
+
+/* ---------- selection and keys ---------- */
+const CO_PICK = listPick({ id: 'collection', unit: 'files', keys: () => CO_PICKABLE });
+const CO_NAV = listNav({ id: 'collection', root: '#co-list', keys: () => CO_KEYS, reveal: (key, i) => coReveal(i), pick: CO_PICK });
+let CO_NAMES = null, CO_NAMES_OF = null;
+function coByName(name) {
+  if (CO_NAMES_OF !== COLL) { CO_NAMES = new Map((COLL && COLL.files || []).map(f => [f.name, f])); CO_NAMES_OF = COLL; }
+  return CO_NAMES.get(name) || null;
+}
+const coPicked = () => CO_PICK.list().map(coByName).filter(Boolean);
 
 /* ---------- row: 60 px, one fact per column ----------
    cover (play on hover) · title + artist · file · key · length · to do · playlists · more.
@@ -88,7 +172,13 @@ function coInCheck() {
 const coIssues = (f, i) => fileIssues({ incompat: f.incompat, tagged: f.tagged, cloud_only: f.cloud_only, unprobed: f.unprobed }, { tagClick: `tagMenuColl(this, ${i})` });
 /** Check names at this file: its track when a playlist has it (the active one's first), else the file */
 async function coCheckName(i) {
-  const f = COLL && COLL.files[i]; if (!f) return;
+  let f = COLL && COLL.files[i]; if (!f) return;
+  if (!coOwn(f)) {
+    const note = coOpened(f);
+    f = await coOpenFor(f);
+    if (!f) return;
+    coNote(note);
+  }
   const used = f.in || [], u = used.find(x => x.lib === DATA.active) || used[0];
   // Check names goes by the page's view, and Collection reads the folders on its own: a file that came or
   // changed since that view was made is not in it as the row shows it, so the view is read again first
@@ -105,18 +195,31 @@ function tagMenuColl(anchor, i) {
   const items = coTagItems(f);
   if (items.length) showMenu(anchor, items, { align: 'left' });
 }
-/** a file of the active playlist, or of none: Write tags and Rename file work on it from here (a file of
- *  another playlist takes its names there) */
+/** a file of the active playlist, or of none: what it needs is done right here */
 const coOwn = f => !(f.in || []).length || (f.in || []).some(u => u.lib === DATA.active);
-/** tags are written for the active playlist's files and the files in no playlist: such a file gets Write
- *  tags and Prepare; a file of another playlist opens that one */
+const coOpened = f => t('coll.opened', { name: (f.in || [{}])[0].name });
+const coNote = note => { if (note) toast(note); };
+/** the file once its playlist is open: itself when nothing has to be opened, else its first playlist is opened
+ *  on this page, the collection read and the file found again (null: it is gone, or the switch failed) */
+async function coOpenFor(f) {
+  if (coOwn(f)) return f;
+  if (!await selectLibrary(f.in[0].lib, { page: 'collection' })) return null;
+  await loadCollection({ quiet: true });
+  return coByName(f.name);
+}
+/** `act(file, note)` for the file `name`, with its playlist opened first when the open one doesn't have it;
+ *  `note` names the playlist that was opened ('' when none was) */
+async function coAct(name, act) {
+  const f = coByName(name); if (!f) return;
+  const note = coOwn(f) ? '' : coOpened(f), now = await coOpenFor(f);
+  if (now) act(now, note);
+}
+/** every file that needs tags gets Write tags and Prepare, whichever playlist has it */
 function coTagItems(f) {
   if (f.tagged !== false) return [];
-  const used = f.in || [];
-  if (coOwn(f)) return [
-    { label: t('common.tagOne.now'), icon: 'tag', onclick: () => tagOne(f.name) },
-    { label: t('common.tagOne.prepare'), icon: 'sliders', hint: t('common.tagOne.prepareHint'), onclick: () => go('prepare') }];
-  return used.slice(0, 3).map(u => ({ label: t('common.tagOne.openLib', { name: u.name }), icon: 'chevronRight', onclick: () => coOpenLib(u.lib) }));
+  return [
+    { label: t('common.tagOne.now'), icon: 'tag', onclick: () => coAct(f.name, (x, note) => tagOne(x.name, { note })) },
+    { label: t('common.tagOne.prepare'), icon: 'sliders', hint: t('common.tagOne.prepareHint'), onclick: () => coAct(f.name, (x, note) => { go('prepare'); coNote(note); }) }];
 }
 function coTodo(f, i) {
   const xs = coIssues(f, i);
@@ -134,20 +237,21 @@ function coPlaylists(f, i) {
   }
   if (scOff()) return f.no_sc ? tag(t('extras.noSc.tag'), '', 'cloudOff', t('extras.noSc.tagTip')) : '';   // SoundCloud is off: no search, no add
   if (fd) {
+    // the button is named after what it does: add, or open the page there
     const add = typeof scCan === 'function' && scCan()
-      ? `<button class="btn btn-sm btn-accent" onclick="scAddUrl('${esc(fd.url)}')" title="${esc(t('extras.addTip'))}">${icon('plus')}${esc(t('extras.addToPlaylist'))}</button>`
-      : `<button class="btn btn-sm btn-accent" onclick="scOpen('${esc(fd.url)}')" title="${esc(t('extras.addOpenTip'))}">${icon('external')}${esc(t('extras.addToPlaylist'))}</button>`;
+      ? `<button class="btn btn-sm" onclick="scAddUrl('${esc(fd.url)}')" title="${esc(t('extras.addTip'))}">${icon('plus')}${esc(t('extras.addToPlaylist'))}</button>`
+      : `<button class="btn btn-sm" onclick="scOpen('${esc(fd.url)}')" title="${esc(t('extras.addOpenTip'))}">${icon('external')}${esc(t('extras.openOnSc'))}</button>`;
     return `${add}<span class="co-found link" onclick="openFind(${i})" title="${esc(t('extras.foundTip'))}">${esc(t('coll.found', { name: fd.user + ' - ' + fd.title }))}</span>`;
   }
   if (f.no_sc) return tag(t('extras.noSc.tag'), '', 'cloudOff', t('extras.noSc.tagTip'));   // marked: no Find; ⋯ takes the mark off
   const lk = f.look;   // what Find all saw: something to pick, a playlist track to confirm, or nothing
-  if (lk && lk.kind === 'pick') return `<button class="btn btn-sm btn-accent" onclick="openFind(${i})" title="${esc(tn('extras.look.pickTip', lk.n, { best: lk.best }))}">${esc(t('extras.look.pick', { n: I18N.num(lk.n) }))}</button>`
+  if (lk && lk.kind === 'pick') return `<button class="btn btn-sm" onclick="openFind(${i})" title="${esc(tn('extras.look.pickTip', lk.n, { best: lk.best }))}">${esc(t('extras.look.pick', { n: I18N.num(lk.n) }))}</button>`
     + `<span class="co-found link" onclick="openFind(${i})" title="${esc(lk.best)}">${esc(lk.best)}</span>`;
-  if (lk && lk.kind === 'playlist') return `<button class="btn btn-sm btn-accent" onclick="openFind(${i})" title="${esc(t('extras.look.confirmTip', { best: lk.best }))}">${esc(t('extras.look.confirm'))}</button>`
+  if (lk && lk.kind === 'playlist') return `<button class="btn btn-sm" onclick="openFind(${i})" title="${esc(t('extras.look.confirmTip', { best: lk.best }))}">${esc(t('extras.look.confirm'))}</button>`
     + `<span class="co-found link" onclick="openFind(${i})" title="${esc(t('extras.look.inPlaylist', { name: lk.best }))}">${esc(t('extras.look.inPlaylist', { name: lk.best }))}</span>`;
   if (lk) return `<button class="btn btn-sm" onclick="openFind(${i})" title="${esc(t('extras.look.againTip'))}">${icon('search')}${esc(t('extras.look.again'))}</button>`
     + `<button class="co-link" onclick="markNoSc(${i}, true)" title="${esc(t('extras.noSc.markHint'))}">${esc(t('extras.look.notOnSc'))}</button>`;
-  return `<button class="btn btn-sm" onclick="openFind(${i})" title="${esc(t('extras.findTip'))}">${icon('search')}${esc(t('tags.findOnSc'))}</button>`;
+  return `<button class="btn btn-sm btn-ghost co-nopl" onclick="openFind(${i})" title="${esc(t('extras.findTip'))}">${icon('search')}${esc(t('coll.state.unmatched'))}</button>`;
 }
 /** one playlist: open it; several: list them, each opens its playlist */
 function coPlPop(btn, i) {
@@ -175,20 +279,23 @@ function artTile(path, pic) {
   return `<span class="art art-tile${src ? '' : ' none'}" aria-hidden="true">${
     src ? `<img src="${esc(src)}" loading="lazy" alt="" draggable="false" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music')}</span>`;
 }
-function exRow(f, i) {
+/** the row of COLL.files[i], `k` its place in the list */
+function exRow(f, i, k) {
   const going = CO_DELETING.has(f.name);   // a busy row that takes no click or key, never an edit form
+  const at = `${CO_NAV.attrs(f.name)} role="row" aria-rowindex="${k + 2}"`;
   if (!going && 'x' + f.name === EDIT_ID) return `
-    <div class="tr tr-edit ex-row" data-name="${esc(f.name)}" style="grid-template-columns:40px minmax(0,1fr);height:auto">
-      <span></span><!-- no art cell: the edit form takes the width -->
+    <div class="tr tr-edit ex-row" data-name="${esc(f.name)}" ${at} style="grid-template-columns:28px 40px minmax(0,1fr);height:auto">
+      <span></span><span></span><!-- no art cell: the edit form takes the width -->
       ${editFormHtml({ ...f, ...(EX_DRAFT && EX_DRAFT.id === EDIT_ID ? EX_DRAFT.typed : {}) }, 'saveExtra()', 'resetExtra()', t('extras.resetTip'))}
     </div>`;
   // the file with its subfolders; the collection folder's name in front too while "In" isn't one folder and there are several
   const shown = CIN.startsWith('root:') || CIN.startsWith('dir:') ? coRel(f) : (f.disp || f.base);
   const narrow = issueLine([...coIssues(f, i), ...(f.key ? [{ html: keyTag(f), tip: t('tags.keyTip'), label: f.key }] : [])], 'compact');
   return `
-    <div class="tr ex-row"${going ? ' aria-busy="true" inert' : ''}>
-      ${coArt(f)}
-      <div class="t-meta">
+    <div class="tr ex-row${CO_PICK.has(f.name) ? ' picked' : ''}" ${at} aria-selected="${CO_PICK.has(f.name)}"${going ? ' aria-busy="true" inert' : ''}>
+      <span role="gridcell">${CO_PICK.box(f.name, f.title || f.base)}</span>
+      <span role="gridcell">${coArt(f)}</span>
+      <div class="t-meta" role="gridcell">
         <div class="t-title"><span title="${esc(f.title)}">${esc(f.title)}</span>${
           f.edited ? `<span class="co-edited" title="${esc(t('tags.editedTip'))}">${esc(t('tags.edited'))}</span>` : ''}${
           f.dup ? tag(tn('coll.dup.tag', f.dup.n), f.dup.keep ? 'outline' : 'warn', 'copy',
@@ -199,11 +306,12 @@ function exRow(f, i) {
           : `<span class="ex-noartist" onclick="exEdit(${i})" title="${esc(t('extras.noArtistTip'))}">${icon('pencil')}${esc(t('extras.noArtist'))}</span>`}<span class="co-sep">·</span>${
           fileNameHtml(shown, { cls: 'co-fn', title: f.path })}${narrow ? `<span class="co-narrow">${narrow}</span>` : ''}</div>
       </div>
-      <span class="co-key">${f.key ? keyTag(f) : ''}</span>
-      <span class="dur">${esc(f.dur)}</span>
-      <div class="co-todo">${coTodo(f, i)}</div>
-      <div class="co-pls">${coPlaylists(f, i)}</div>
-      <button class="btn btn-ghost btn-sm btn-icon more" onclick="exMenu(this, ${i})" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button>
+      <span class="co-added" role="gridcell"${f.added ? ` title="${esc(I18N.dateTime(f.added))}"` : ''}>${esc(whenText(f.added))}</span>
+      <span class="co-key" role="gridcell">${f.key ? keyTag(f) : ''}</span>
+      <span class="dur r" role="gridcell">${esc(f.dur)}</span>
+      <div class="co-todo" role="gridcell">${coTodo(f, i)}</div>
+      <div class="co-pls" role="gridcell">${coPlaylists(f, i)}</div>
+      <span role="gridcell"><button class="btn btn-ghost btn-sm btn-icon more" onclick="exMenu(this, ${i})" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button></span>
     </div>`;
 }
 /** the edit form belongs to a file (EDIT_ID 'x<name>'), not to a row: the rows move as files come and go */
@@ -229,8 +337,9 @@ function exMenu(anchor, i) {
     { label: t('tags.menu.swap'), icon: 'swap', disabled: !f.artist, hint: t('tags.menu.swapHintFile'), onclick: () => exSwap(i) },
     ...(scOff() ? [] : [{ label: t(f.found ? 'extras.menu.pickOther' : 'extras.menu.find'), icon: 'search', onclick: () => openFind(i) }]),
     ...coTagItems(f),
-    ...(f.can_convert ? [{ label: t('common.convertOne.menu'), icon: 'sliders', hint: convertOneHint(), onclick: () => convertOne(f.name) }] : []),
-    ...(coOwn(f) ? [{ label: t('common.rename.menu'), icon: 'pencil', hint: t('common.rename.menuHint'), disabled: !!f.no_name, onclick: () => openRename([f.name]) }] : []),
+    ...(f.can_convert ? [{ label: t('common.convertOne.menu'), icon: 'sliders', hint: convertOneHint(), onclick: () => coAct(f.name, (x, note) => convertOne(x.name, { note })) }] : []),
+    { label: t('common.rename.menu'), icon: 'pencil', hint: t('common.rename.menuHint'), disabled: !!f.no_name,
+      onclick: () => coAct(f.name, (x, note) => { coNote(note); openRename([x.name], { note }); }) },
   ];
   if (scOff()) { /* SoundCloud is off: nothing to find or open there */ }
   else if (f.found) items.push('-',
@@ -376,7 +485,7 @@ async function coDelete(fs) {
   });
   if (!sure) return;   // Cancel, Esc or a click outside
   const names = fs.map(f => f.name);
-  for (const n of names) CO_DELETING.add(n);
+  for (const n of names) { CO_DELETING.add(n); if (CO_PICK.has(n)) CO_PICK.toggle(n); }
   if (names.some(n => 'x' + n === EDIT_ID)) EDIT_ID = null;
   render();
   toast(t('coll.del.deleting'), false, 20000, null, 'info');
@@ -397,8 +506,8 @@ async function coDelete(fs) {
   toast((n ? t('coll.del.partial', { done: I18N.num(n), n: I18N.num(errs.length) }) : t('coll.del.failed')) + ' ' + lines,
     true, 0, undoAction(rep.undo));
 }
-/** the unmatched copies of the duplicates the list shows now (the search and "In" apply), without those being deleted */
-const coSpares = () => COLL.files.filter(f => coSpare(f) && !CO_DELETING.has(f.name) && coMatches(f, Q.trim().toLowerCase()) && coIn(f));
+/** the unmatched copies of the duplicates the list shows now ("Show", the search and "In" apply), without those being deleted */
+const coSpares = () => CO_SHOW.apply(coScope()).filter(f => coSpare(f) && !CO_DELETING.has(f.name) && coMatches(f, Q.trim().toLowerCase()));
 async function clearFound(i) {
   try {
     const v = await api('/api/found', { file: COLL.files[i].name, track: null });
@@ -455,9 +564,86 @@ async function findAll() {
 }
 /** the toast's Show: the files Find all left to decide, on the collection page (any "In" and search cleared) */
 function coShowDecide() {
-  CIN = ''; CSTATE = 'decide'; Q = '';
+  CIN = ''; CO_SHOW.set(['decide']); Q = '';
   const q = $('#q'); if (q) q.value = '';
   if (PAGE !== 'collection') go('collection'); else renderTop();
+}
+
+/* ---------- the picked files ---------- */
+const CO_REP = runReport({ id: 'collection' });
+const coCanTag = f => f.tagged === false && !f.cloud_only;
+/** after an action on many files: the list read anew, the rest of the app told */
+async function coReload() {
+  try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
+  if (PAGE !== 'collection') render();
+  inboxChanged();
+}
+const coErrParts = (errs, stopped) => [
+  errs.length ? t('coll.rep.errors', { n: I18N.num(errs.length) }) : '',
+  stopped ? t('common.runStopped', { msg: errText(stopped) }) : ''];
+/** Write tags in the picked files that have none: one question with the exact number (a file whose own name
+ *  says something else is left for Prepare), then the report */
+async function coBulkTags() {
+  const files = coPicked().filter(coCanTag).map(f => f.name);
+  if (!files.length) return;
+  let p;
+  try { p = await api('/api/tag', { preview: true, picked: true, files }); }
+  catch (e) { return void toast(t('common.error', { msg: errText(e) }), true); }
+  const kept = (p.replaces || []).filter(x => !x.hand).length, n = p.writes - kept;
+  if (n <= 0) {
+    if (kept) return void CO_REP.show({ text: t('coll.ask.kept', { n: I18N.num(kept) }), tone: 'amber' });
+    if (p.cloud_only) return void toast(tn('common.cloud.none', p.cloud_only), true);
+    await coReload();
+    return void toast(t('common.tagOne.nothing'));
+  }
+  if (!await uiConfirm({ title: tn('coll.ask.tags', n), body: kept ? `<p>${th('coll.ask.kept', { n: I18N.num(kept) })}</p>` : '',
+    ok: t('coll.bar.tags', { n: I18N.num(n) }), icon: 'tag' })) return;
+  CO_REP.busy({ text: t('tags.writingTags') });
+  let rep = null, failed = null;
+  try {
+    const v = await qTask(t('tags.writingTags'), () => api('/api/tag', { picked: true, files }));
+    rep = v.tag_report || {}; delete v.tag_report;
+    DATA = v;
+  } catch (e) { failed = e; }
+  await coReload();
+  if (failed) return void CO_REP.show({ text: t('common.error', { msg: errText(failed) }), tone: 'red' });
+  const errs = rep.error_items || [], left = (rep.kept || []).length;
+  CO_REP.show({ text: [t('coll.rep.tags', { n: I18N.num(rep.done || 0) }), left ? t('coll.rep.kept', { n: I18N.num(left) }) : '', ...coErrParts(errs, rep.stopped)],
+    tone: errs.length || rep.stopped ? 'amber' : 'green', undo: rep.undo, items: errs });
+}
+/** Rename the picked files under one name pattern; the dialog's preview shows them */
+function coBulkRename() {
+  const keys = coPicked().map(f => f.name);
+  if (!keys.length) return;
+  openRename(keys, { picked: true, done: rep => {
+    const errs = rep.error_items || [], left = (rep.conflicts || 0) + (rep.skipped || 0);
+    CO_REP.show({ text: [t('coll.rep.rename', { n: I18N.num(rep.done || 0) }), left ? t('coll.rep.kept', { n: I18N.num(left) }) : '',
+      rep.rb_on && rep.done ? t('common.rename.rbQueued') : '', ...coErrParts(errs, rep.stopped)],
+      tone: errs.length || rep.stopped ? 'amber' : 'green', undo: rep.undo, items: errs });
+  } });
+}
+/** Convert the picked files the player can't play, after one question */
+async function coBulkConvert() {
+  const files = coPicked().filter(f => f.can_convert).map(f => f.name);
+  if (!files.length) return;
+  const player = ((DATA.devices || []).find(d => d.id === DATA.device) || {}).label || '';
+  if (!await uiConfirm({ title: tn('coll.ask.convert', files.length, { player }), body: `<p>${th('coll.ask.convertText')}</p>`,
+    ok: t('coll.bar.convert'), icon: 'sliders' })) return;
+  const text = t('app.queue.convert');
+  CO_REP.busy({ text });
+  const stop = followRun(p => CO_REP.busy({ text, done: p.done, total: p.total }));
+  let rep = null, failed = null;
+  try {
+    const v = await qTask(text, () => api('/api/convert', { picked: true, files }), { run: true });
+    rep = v.convert_report || {}; delete v.convert_report;
+    DATA = v;
+  } catch (e) { failed = e; }
+  stop();
+  await coReload();
+  if (failed) return void CO_REP.show({ text: t('common.error', { msg: errText(failed) }), tone: 'red' });
+  const errs = rep.error_items || [];
+  CO_REP.show({ text: [t('coll.rep.convert', { n: I18N.num(rep.done || 0) }), rep.skipped ? t('coll.rep.kept', { n: I18N.num(rep.skipped) }) : '', ...coErrParts(errs, rep.stopped)],
+    tone: errs.length || rep.stopped ? 'amber' : 'green', undo: rep.undo, backups: rep.done ? rep.run : '', items: errs });
 }
 
 /* ---------- a long list draws only the rows in view ----------
@@ -467,7 +653,7 @@ function coShowDecide() {
    to the next file. A row that stays keeps its element (the focus, the cover). Rows are as tall as each
    other, the edit form aside: both heights are measured on screen. */
 const COLL_WINDOW_FROM = 1000, COLL_OVER = 30;
-let COLL_WIN = null;   // the windowed list: { xs, edit (index of the edit row, -1), rows: Map index -> element, focus }
+let COLL_WIN = null;   // the windowed list: { xs, edit (index of the edit row, -1), rows: Map index -> element }
 let COLL_ROW_H = 60, COLL_EDIT_H = 60;
 /** where row k begins inside the list (k = the number of rows: the list's height) */
 const coTop = (w, k) => k * COLL_ROW_H + (w.edit >= 0 && k > w.edit ? COLL_EDIT_H - COLL_ROW_H : 0);
@@ -478,18 +664,11 @@ function coAt(w, y) {
   return Math.max(0, Math.min(w.xs.length - 1, k));
 }
 const coRowOf = (w, el) => { if (el) for (const [k, row] of w.rows) if (row.contains(el)) return k; return -1; };
-/** what a control of a row is, the file's index aside */
-const coControl = el => el.id + ' ' + (el.getAttribute('onclick') || '').replace(/\d+/g, '');
-/** the focused control of a windowed row, to focus it again in the list drawn anew */
-function coFocused() {
-  const a = COLL_WIN && document.activeElement, k = a ? coRowOf(COLL_WIN, a) : -1;
-  return k < 0 ? null : { name: COLL_WIN.xs[k].f.name, n: [...COLL_WIN.rows.get(k).querySelectorAll(FOCUSABLE)].indexOf(a), is: coControl(a) };
-}
 const coGap = h => `<div class="ex-gap" style="height:${h}px"></div>`;
 /** the list's place in the page: as tall as all its rows; coPaint fills it once it is on the page */
-function coWindowHtml(xs, focus) {
+function coWindowHtml(xs) {
   const edit = xs.findIndex(x => 'x' + x.f.name === EDIT_ID && !CO_DELETING.has(x.f.name));
-  COLL_WIN = { xs, edit, rows: new Map(), focus };
+  COLL_WIN = { xs, edit, rows: new Map() };
   return `<div class="ex-win" id="ex-win">${coGap(coTop(COLL_WIN, xs.length))}</div>`;
 }
 function coPaint() {
@@ -505,8 +684,8 @@ function coPaint() {
   const n = w.xs.length, seen = body.getBoundingClientRect().top - box.getBoundingClientRect().top;
   const want = new Set();
   for (let k = Math.max(0, coAt(w, seen) - COLL_OVER), end = Math.min(n - 1, coAt(w, seen + body.clientHeight) + COLL_OVER); k <= end; k++) want.add(k);
-  const back = w.focus ? w.xs.findIndex(x => x.f.name === w.focus.name) : -1;
-  for (const k of [w.edit, back, coRowOf(w, document.activeElement), coRowOf(w, MENU && MENU._anchor)])
+  // the edit form, the row the keyboard is on and the one with the open menu stay drawn wherever they are
+  for (const k of [w.edit, coRowOf(w, document.activeElement), coRowOf(w, MENU && MENU._anchor)])
     if (k >= 0) for (const j of [k - 1, k, k + 1]) if (j >= 0 && j < n) want.add(j);
   for (const [k, row] of w.rows) if (!want.has(k)) { row.remove(); w.rows.delete(k); }
   box.querySelectorAll(':scope > .ex-gap').forEach(g => g.remove());
@@ -516,7 +695,7 @@ function coPaint() {
     let row = w.rows.get(k);
     if (!row) {
       const t = document.createElement('template');
-      t.innerHTML = exRow(w.xs[k].f, w.xs[k].i).trim();
+      t.innerHTML = exRow(w.xs[k].f, w.xs[k].i, k).trim();
       row = t.content.firstElementChild;
       box.insertBefore(row, prev ? prev.nextSibling : box.firstChild);
       w.rows.set(k, row);
@@ -538,12 +717,17 @@ function coPaint() {
     COLL_ROW_H = rowH || COLL_ROW_H; COLL_EDIT_H = editH || COLL_EDIT_H;
     return coPaint();
   }
-  if (back >= 0 && !topOverlay()) {
-    const row = w.rows.get(back), same = row.querySelectorAll(FOCUSABLE)[w.focus.n];
-    const el = same && coControl(same) === w.focus.is ? same : row.querySelector('.more');   // the control is gone (a saved edit form): the row's ⋯
-    if (el) el.focus({ preventScroll: true });
-  }
-  w.focus = null;
+  CO_NAV.sync();   // one row in the Tab order; the picked state of the rows drawn now
+}
+/** scroll so that row `k` of a windowed list is drawn, under the sticky header */
+function coReveal(k) {
+  const w = COLL_WIN, box = $('#ex-win'), body = $('#page-body');
+  if (!w || !box) return;
+  const head = body.querySelector('.thead'), under = head ? head.offsetHeight : 0;
+  const top = box.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop + coTop(w, k);
+  if (top - under < body.scrollTop) body.scrollTop = top - under;
+  else if (top + COLL_ROW_H > body.scrollTop + body.clientHeight) body.scrollTop = top + COLL_ROW_H - body.clientHeight;
+  coPaint();
 }
 let COLL_FRAME = 0;
 function coSchedule() {
@@ -551,8 +735,9 @@ function coSchedule() {
 }
 
 /* ---------- page ---------- */
-const coHead = () => `<div class="thead ex-head"><span></span><span>${esc(t('coll.head.track'))}</span><span class="co-key">${esc(t('coll.head.key'))}</span><span class="r">${
-  esc(t('common.length'))}</span><span class="co-todo">${esc(t('coll.head.todo'))}</span><span>${esc(t('coll.head.playlists'))}</span><span></span></div>`;
+const coHead = () => `<div class="thead ex-head" role="row" aria-rowindex="1"><span role="columnheader">${CO_PICK.head()}</span><span></span>${
+  CO_SORT.head('title')}${CO_SORT.head('added')}${CO_SORT.head('key')}${CO_SORT.head('length')}<span class="co-todo" role="columnheader">${
+  esc(t('coll.head.todo'))}</span>${CO_SORT.head('playlists')}<span role="columnheader"></span></div>`;
 
 /* ---------- the "In" picker: a searchable list of playlists and folders ---------- */
 /** files that match the search, per "In" entry (the list's counts ignore the state rail) */
@@ -611,10 +796,12 @@ PAGES.collection = {
     if (typeof syncPageShown === 'function') syncPageShown();   // sync.js: files only in the cloud, folders not here (its notes on top)
   },
   sub: () => {
-    if (!COLL) return th('coll.sub.scanning');
+    if (!COLL) return CO_SCAN ? esc(tn('coll.sub.read', CO_SCAN)) : th('coll.sub.scanning');
     if (COLL.error) return th('coll.sub.failed');
-    const parts = [tnh('coll.sub.files', COLL.total)];
-    if (COLL.unmatched) parts.push(th('coll.sub.unmatched', { n: I18N.num(COLL.unmatched) }));
+    coInCheck();
+    const fs = coScope(), unmatched = fs.filter(f => f.unmatched).length;
+    const parts = [esc(coScopeName()), tnh('coll.sub.files', fs.length)];
+    if (unmatched) parts.push(th('coll.sub.unmatched', { n: I18N.num(unmatched) }));
     if (COLL.dups_pending) parts.push(th('coll.sub.dupsPending', { n: I18N.num(COLL.dups_pending) }));
     return factsHtml(parts);
   },
@@ -622,44 +809,51 @@ PAGES.collection = {
     const open = COLL && !COLL.error ? COLL.files.filter(coOpen) : [];
     const todo = open.filter(f => !f.look).length;   // never looked up (or renamed since)
     // on Duplicates: delete the copies no playlist uses, keeping one of each recording
-    const spares = COLL && !COLL.error && CSTATE === 'dups' ? coSpares().length : 0;
+    const spares = COLL && !COLL.error && CO_SHOW.has('dups') ? coSpares().length : 0;
     if (spares) return `<button class="btn" onclick="loadCollection()" ${COLL_BUSY ? 'disabled' : ''} title="${esc(t('coll.rescanTip'))}">${COLL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>`
       + `<button class="btn btn-danger" onclick="coDelete(coSpares())" title="${esc(t('coll.del.sparesTip'))}">${icon('trash')}${esc(t('coll.del.spares'))}${badge(spares)}</button>`;
-    // with files to look up, Find all is the main button and Rescan an ordinary one (it keeps its label and its width while it scans, as on Downloads)
+    // Find all is the main button only while the list shows what it works on; Rescan keeps its label and width while it scans, as on Downloads
+    const main = CO_SHOW.has('unmatched') || CO_SHOW.has('decide');
     return `<button class="btn" onclick="loadCollection()" ${COLL_BUSY ? `disabled aria-label="${esc(t('inbox.scanningShort'))}"` : ''} title="${esc(t('coll.rescanTip'))}">${COLL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>`
-      + (open.length && !scOff() ? `<button class="btn${todo ? ' btn-primary' : ''}" id="btn-findall" onclick="findAll()" title="${esc(t(todo ? 'extras.findAll.tip' : 'extras.findAll.tipAgain'))}">${icon('search')}${esc(t('extras.findAll.button'))}${todo ? badge(todo) : ''}</button>` : '');
+      + (open.length && !scOff() ? `<button class="btn${main ? ' btn-primary' : ''}" id="btn-findall" onclick="findAll()" title="${esc(t(todo ? 'extras.findAll.tip' : 'extras.findAll.tipAgain'))}">${icon('search')}${esc(t('extras.findAll.button'))}${todo ? badge(todo) : ''}</button>` : '');
   },
   tools: () => {
     if (!COLL || COLL.error) return '';
     coInCheck();
-    const q = Q.trim().toLowerCase();
-    // the rail's counts follow "In" and the search
-    const fs = COLL.files.filter(f => coMatches(f, q) && coIn(f));
-    const rail = ['all', 'unmatched', 'decide', 'tags', 'dups'];
-    if (!rail.includes(CSTATE)) CSTATE = 'all';
-    const st = rail.map(k => [k, fs.filter(f => coState(f, k)).length]);
-    return '<div class="chips co-rail" role="radiogroup">' + st.map(([k, n]) =>
-      `<button class="chip${CSTATE === k ? ' on' : ''}" role="radio" aria-checked="${CSTATE === k}" ${n || CSTATE === k ? '' : 'disabled'} onclick="CSTATE='${k}';renderTop()">${esc(t('coll.state.' + k))}<span class="n">${n}</span></button>`).join('')
-      + '</div>' + coInButton(q);
+    return CO_SHOW.button() + coInButton(Q.trim().toLowerCase());
   },
   get search() { return t('coll.search'); },
   body: q => {
     exKeepDraft();
-    const focus = coFocused();   // before the old rows go
     COLL_WIN = null;
-    if (!COLL) return `<div class="table"><div class="empty"><span class="spin ib-spin"></span><p>${th('coll.sub.scanning')}</p></div></div>`;
-    if (COLL.error) return `<div class="table">${coHead()}${emptyHtml({ ico: 'alert', title: th('coll.failedTitle'), text: errHtml(COLL.err || COLL.error),
+    CO_KEYS = CO_PICKABLE = [];
+    const table = (inner, count = 1) => `<div class="table" id="co-list" role="grid" aria-label="${esc(t('app.nav.collection'))}" aria-multiselectable="true" aria-rowcount="${count}">${inner}</div>`;
+    if (!COLL) return CO_REP.html() + `<div class="table"><div class="empty"><span class="spin ib-spin"></span><p>${th('coll.sub.scanning')}</p></div></div>`;
+    if (COLL.error) return CO_REP.html() + `<div class="table">${coHead()}${emptyHtml({ ico: 'alert', title: th('coll.failedTitle'), text: errHtml(COLL.err || COLL.error),
       acts: `<button class="btn" onclick="loadCollection()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })}</div>`;
-    if (!COLL.roots.length) return `<div class="table">${emptyHtml({ ico: 'folder', title: th('coll.noRootsTitle'), text: th('coll.noRootsText'),
+    if (!COLL.roots.length) return CO_REP.html() + `<div class="table">${emptyHtml({ ico: 'folder', title: th('coll.noRootsTitle'), text: th('coll.noRootsText'),
       acts: `<button class="btn btn-primary" onclick="go('settings')">${icon('settings')}${esc(t('app.libMenu.settings'))}</button>` })}</div>`;
-    const xs = COLL.files.map((f, i) => ({ f, i })).filter(({ f }) => coMatches(f, q) && coFilter(f));
-    // Duplicates: the copies of one recording next to each other, the one that stays first
-    if (CSTATE === 'dups') xs.sort((a, b) => a.f.dup.group - b.f.dup.group || (b.f.dup.keep - a.f.dup.keep));
-    const rows = xs.length >= COLL_WINDOW_FROM ? coWindowHtml(xs, focus) : xs.map(({ f, i }) => exRow(f, i)).join('');
+    const files = coRows(q);
+    CO_KEYS = files.map(f => f.name);
+    CO_PICKABLE = CO_DELETING.size ? CO_KEYS.filter(n => !CO_DELETING.has(n)) : CO_KEYS;
+    const index = new Map(COLL.files.map((f, i) => [f, i]));
+    const xs = files.map(f => ({ f, i: index.get(f) }));
+    const rows = xs.length >= COLL_WINDOW_FROM ? coWindowHtml(xs) : xs.map(({ f, i }, k) => exRow(f, i, k)).join('');
     const empty = COLL.files.length
       ? emptyHtml(emptyOf('search', 'tags.empty.noFiles', q ? 'common.tryOtherSearch' : 'tags.empty.filter'))
       : emptyHtml(emptyOf('folder', 'coll.emptyTitle', 'coll.emptyText'));
-    return `<div class="table">${coHead()}${rows || empty}</div>`;
+    return CO_REP.html() + listCount({ shown: files.length, total: coScope().length, unit: 'files', filter: CO_SHOW, pick: CO_PICK })
+      + table(`${coHead()}${rows || empty}`, files.length + 1);
   },
-  after: () => coPaint(),
+  after: () => { coPaint(); if (!COLL_WIN && $('#co-list')) CO_NAV.sync(); },
+  selbar: () => {
+    if (!COLL || COLL.error || !CO_PICK.size) return CO_PICK.bar('');
+    const fs = coPicked(), tags = fs.filter(coCanTag).length, convert = fs.filter(f => f.can_convert).length;
+    const del = fs.filter(f => !(f.in || []).length && !CO_DELETING.has(f.name)).length;
+    return CO_PICK.bar(
+      (tags ? `<button type="button" class="btn btn-primary btn-sm" onclick="coBulkTags()">${icon('tag')}${esc(t('coll.bar.tags', { n: I18N.num(tags) }))}</button>` : '')
+      + `<button type="button" class="btn btn-sm" onclick="coBulkRename()">${icon('pencil')}${esc(t('coll.bar.rename'))}</button>`
+      + (convert ? `<button type="button" class="btn btn-sm" onclick="coBulkConvert()">${icon('sliders')}${esc(t('coll.bar.convert'))}</button>` : '')
+      + (del ? `<button type="button" class="btn btn-sm btn-danger" onclick="coDelete(coPicked())">${icon('trash')}${esc(t('coll.bar.del'))}</button>` : ''));
+  },
 };

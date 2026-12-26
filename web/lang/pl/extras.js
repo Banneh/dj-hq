@@ -4,6 +4,7 @@ I18N.add('pl', 'extras', {
   noArtistTip: 'Dodaj wykonawcę, aby wyszukiwanie i tagi były poprawne',
   foundTip: 'Znaleziono na SoundCloud. Kliknij, aby wybrać inny utwór',
   addToPlaylist: 'Dodaj do playlisty',
+  openOnSc: 'Otwórz na SoundCloud',
   addTip: 'Dodaj utwór do playlisty na SoundCloud. Plik zostanie od razu dopasowany',
   addOpenTip: 'Otwórz utwór na SoundCloud i dodaj go tam do playlisty. Plik zostanie potem dopasowany automatycznie',
   findTip: 'Wyszukaj ten plik na SoundCloud',
