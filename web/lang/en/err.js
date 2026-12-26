@@ -172,6 +172,8 @@ I18N.add('en', 'err', {
   undo_newer: 'undo the later change of this item first',
   delete_gone: '{name} is no longer in the collection',
   delete_used: 'A playlist uses {name}, so it was not deleted',
+  delete_last_copy: '{name}: no other copy is left, so it was not deleted',
+  files_running: 'files are being moved or deleted; wait until that is done',
   undo_taken: 'A file named {name} is there again, so the deleted one was not put back',
   undo_file_gone: '{name} is no longer in the collection',
   undo_no_backup: 'there is no backup of {name}',

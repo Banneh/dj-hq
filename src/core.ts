@@ -321,6 +321,11 @@ type RemovedLib = { ids: string[]; aiff_from?: Record<string, string> };
  *  the original goes back to) and after (`to`) */
 export interface Conversion { run: string; at: number; kind: "player" | "rules" | "move"; device?: string; from: string; to: string; root?: string; }
 
+/** A file DJ HQ put away into originals/<lib>/replaced/ (AppState.put_away): one a delete took out of the collection,
+ *  or one a file from the downloads folder replaced. `run`: the request that did it (Restore originals groups by it),
+ *  `lib`: whose originals folder holds it, `from`: where it was. `snap`: what DJ HQ remembered of a deleted file. */
+export interface PutAway { kind: "deleted" | "replaced"; at: number; run: string; lib: string; from: string; snap?: Snap; }
+
 export interface AppState {
   libraries: Library[];
   active: string | null;
@@ -348,6 +353,10 @@ export interface AppState {
    *  originals/ with "/" (backupId); Restore originals lists them by conversion. Of this computer
    *  only, never synced. Assigned whole, never changed in place */
   conversions?: Record<string, Conversion>;
+  /** the files deletes and replacements put away, by the backup's path under originals/ with "/" (backupId), until
+   *  Restore originals puts them back or the backups are emptied; no limit of the history applies to them. Of this
+   *  computer only, never synced or exported. Assigned whole, never changed in place */
+  put_away?: Record<string, PutAway>;
   /** the WAV-to-AIFF records (Library.aiff_from) of the files in no playlist, whose originals are kept under
    *  originals/_loose/ (looseLib). Of this computer only. Assigned whole, never changed in place */
   loose_aiff_from?: Record<string, string>;
@@ -492,6 +501,8 @@ export function init(dataDir: string, canPick: boolean, canReveal = false): void
   SAVE_BLOCKED = r.blocked;
   try { migrateToCollection(); }
   catch (e: any) { console.error("DJ HQ could not migrate to the collection model: " + String(e?.message || e)); }
+  try { if (buildPutAway()) saveState(); }
+  catch (e: any) { console.error("DJ HQ could not list the files it put away: " + String(e?.message || e)); }
   // roots and libraries saved before they had uids get theirs now (no schema change: both
   // live in JSON rows). While nothing may be saved they exist in memory only, so nothing that
   // needs them to last (sync) may run then.
@@ -692,6 +703,7 @@ export function replaceState(next: AppState, ownSets = false): () => void {
   if (!("setup_removed" in next) && prev.setup_removed) next.setup_removed = prev.setup_removed;
   if (!next.backups_of && prev.backups_of) next.backups_of = prev.backups_of;
   if (!next.conversions && prev.conversions) next.conversions = prev.conversions;   // the originals stay on this computer
+  if (!next.put_away && prev.put_away) next.put_away = prev.put_away;   // as do the files put away
   if (!next.loose_aiff_from && prev.loose_aiff_from) next.loose_aiff_from = prev.loose_aiff_from;
   if (!next.sc_look && prev.sc_look) next.sc_look = prev.sc_look;   // what Find all saw is this computer's (pruned by the next view where a file is gone)
   if (prev.sets && !ownSets) next.sets = prev.sets;   // neither an import nor a sync brings sets (an import that moved folders brings them remapped: ownSets)
@@ -3863,6 +3875,43 @@ function renameConversions(from: string, to: string, follows: (libId: string) =>
   STATE.conversions = Object.fromEntries(all.flatMap(([id, c]) => c.from !== from && c.to !== from ? [[id, c]]
     : !follows(id.split("/")[0]) ? [] : [[id, { ...c, from: c.from === from ? to : c.from, to: c.to === from ? to : c.to }]]));
 }
+// ---- the files deletes and replacements put away (AppState.put_away) ----
+
+let RUN_SEQ = 0;
+/** the id of one request that puts files away */
+const newRun = (kind: "del" | "move") => `${kind}-${Date.now().toString(36)}-${++RUN_SEQ}`;
+/** a file is now at `backup`, in originals/<lib>/replaced/ (the caller saves the state, at once) */
+function notePutAway(backup: string, rec: Omit<PutAway, "at" | "lib">): void {
+  const id = backupId(backup);
+  STATE.put_away = { ...(STATE.put_away || {}), [id]: { ...rec, at: Date.now(), lib: id.split("/")[0] } };
+}
+/** forget the records of the files `gone` picks by id; the field stays, so it is not built again */
+function dropPutAway(gone: (id: string) => boolean): void {
+  if (!STATE.put_away) return;
+  const all = Object.entries(STATE.put_away);
+  const left = all.filter(([id]) => !gone(id));
+  if (left.length !== all.length) STATE.put_away = Object.fromEntries(left);
+}
+/** Once, for a state from before the records: the files the history still knows it put away, one group a day */
+function buildPutAway(): boolean {
+  if (STATE.put_away || !Object.keys(STATE.history || {}).length) return false;
+  const out: Record<string, PutAway> = {};
+  for (const list of Object.values(STATE.history || {}))
+    for (const e of list) {
+      const u = e.undo;
+      if (!u || e.undone) continue;
+      const [kind, at, from] = u.type === "deleted" ? ["deleted", u.at, u.from] as const
+        : u.type === "move" && Array.isArray(u.kept) ? ["replaced", u.kept[1], u.kept[0]] as const : [null, null, null];
+      if (!kind || typeof at !== "string" || typeof from !== "string" || !fs.existsSync(at)) continue;
+      const id = backupId(at);
+      if (id.startsWith("..") || path.isAbsolute(id)) continue;   // not in this data folder's backups
+      const d = new Date(e.at), z = (n: number) => String(n).padStart(2, "0");
+      out[id] = { kind, at: e.at, run: `${kind}-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`, lib: id.split("/")[0], from,
+                  ...(kind === "deleted" && Array.isArray(u.snap) ? { snap: u.snap } : {}) };
+    }
+  STATE.put_away = out;
+  return true;
+}
 /** two files hold the same bytes: their sizes first, then their content in chunks */
 function sameBytes(a: string, b: string): boolean {
   const size = fs.statSync(a).size;
@@ -4008,9 +4057,18 @@ function restorableCount(lib: Library | null): number {
 // ---------------- the kept originals, one by one (Restore originals) ----------------
 
 /** "can": Undo puts it back; "back": the file there is this original already; "twin": its file is
- *  there under another extension DJ HQ didn't convert it to; "folder": its folder or root is gone */
-type BackupState = "can" | "back" | "twin" | "folder";
-interface BackupItem { id: string; src: string; key: string | null; dst: string | null; aiff: [string, string] | null; rec: Conversion | null; state: BackupState; }
+ *  there under another extension DJ HQ didn't convert it to; "folder": its folder or root is gone;
+ *  "taken": another file is where a deleted or replaced one was */
+type BackupState = "can" | "back" | "twin" | "folder" | "taken";
+interface BackupItem { id: string; src: string; key: string | null; dst: string | null; aiff: [string, string] | null; rec: Conversion | null; state: BackupState; put?: PutAway; }
+
+/** one deleted or replaced file: it goes back only to where it was, and only while nothing is there. A missing
+ *  subfolder is made again; a missing music folder is not */
+function putItem(src: string, put: PutAway): BackupItem {
+  const root = rootOf(put.from);
+  const state: BackupState = !root || !fs.existsSync(root.path) ? "folder" : fs.existsSync(put.from) ? "taken" : "can";
+  return { id: backupId(src), src, key: null, dst: put.from, aiff: null, rec: null, put, state };
+}
 
 /** one kept original: `key` of a backup that mirrors the folder layout, null for one in replaced/,
  *  whose place only its record names. No place (backupPlace), or a folder that is not there: "folder" */
@@ -4022,8 +4080,8 @@ function backupItem(lib: Library, src: string, key: string | null, rec: Conversi
   return { id, src, key, dst, aiff, rec, state };
 }
 
-/** a library's kept originals: those that mirror its folders and those of a conversion in
- *  replaced/; `other` counts the rest of replaced/ (replaced and deleted files) */
+/** a library's kept originals: those that mirror its folders, those of a conversion and the deleted and replaced
+ *  files in replaced/; `other` counts the rest of replaced/ (what no record says anything of) */
 function keptOriginals(lib: Library): { items: BackupItem[]; other: { files: number; bytes: number } } {
   const hidden = (p: string) => path.basename(p).startsWith(".") && !AUDIO_EXT_RE.test(p);   // a .DS_Store is no original
   const items = backupEntries(lib).filter(([, src]) => !hidden(src)).map(([key, src]) => backupItem(lib, src, key, conversionOf(src)));
@@ -4035,14 +4093,30 @@ function keptOriginals(lib: Library): { items: BackupItem[]; other: { files: num
       const p = path.join(dir, e.name);
       if (e.isDirectory()) walk(p);
       else if (e.isFile() && !hidden(p)) {
-        const rec = conversionOf(p);
+        const rec = conversionOf(p), put = STATE.put_away?.[backupId(p)];
         if (rec) items.push(backupItem(lib, p, null, rec));
+        else if (put) items.push(putItem(p, put));
         else { other.files++; other.bytes += fs.statSync(p).size; }
       }
     }
   };
   for (const d of backupDirs(lib)) walk(path.join(d, "replaced"));
   return { items, other };
+}
+/** every library's kept originals. A deleted or replaced file of a playlist that was removed since is listed with
+ *  the files in no playlist, which it is one of now, so it can still be put back */
+function keptByLib(): { lib: Library; items: BackupItem[]; other: { files: number; bytes: number } }[] {
+  const libs = backupLibs();
+  const out = libs.map((lib) => ({ lib, ...keptOriginals(lib) }));
+  const listed = new Set(libs.flatMap(backupIds));
+  const orphans = Object.entries(STATE.put_away || {}).filter(([id]) => !listed.has(id.split("/")[0]))
+    .flatMap(([id, put]) => fs.existsSync(backupPath(id)) ? [putItem(backupPath(id), put)] : []);
+  if (orphans.length) {
+    const loose = out.find((x) => isLooseLib(x.lib));
+    if (loose) loose.items.push(...orphans);
+    else out.push({ lib: looseLib(), items: orphans, other: { files: 0, bytes: 0 } });
+  }
+  return out;
 }
 
 /** POST /api/backups: the kept originals of every playlist, the open one first, grouped by the
@@ -4052,19 +4126,18 @@ export async function backupsView(): Promise<any> {
   const ext = (p: string) => path.extname(p).slice(1).toLowerCase();
   const libs: any[] = [];
   let bytes = 0;
-  for (const lib of [...backupLibs()].sort((a, b) => Number(b.id === activeId) - Number(a.id === activeId) || Number(isLooseLib(a)) - Number(isLooseLib(b)))) {
-    const { items, other } = keptOriginals(lib);
+  for (const { lib, items, other } of keptByLib().sort((a, b) => Number(b.lib.id === activeId) - Number(a.lib.id === activeId) || Number(isLooseLib(a.lib)) - Number(isLooseLib(b.lib)))) {
     if (!items.length && !other.files) continue;
     const groups = new Map<string, any>();
     for (const it of items) {
-      const c = it.rec, run = c ? c.run : "earlier";
+      const c = it.rec, put = it.put, run = put ? put.run : c ? c.run : "earlier";
       let g = groups.get(run);
-      if (!g) groups.set(run, g = { run, at: 0, kind: c ? c.kind : "earlier", device: c?.device ? DEVICES[c.device]?.label || c.device : null, files: [] });
-      if (c) g.at = Math.max(g.at, c.at);
+      if (!g) groups.set(run, g = { run, at: 0, kind: put ? put.kind : c ? c.kind : "earlier", device: c?.device ? DEVICES[c.device]?.label || c.device : null, files: [] });
+      if (put || c) g.at = Math.max(g.at, (put || c)!.at);
       const size = fs.statSync(it.src).size, goes = it.dst || c?.from;
       bytes += size;
       // what its place holds now: the original again, the converted copy, or what is there instead
-      const now = it.state === "back" ? it.src : it.aiff ? it.aiff[1] : it.state === "twin" ? otherExt(it.dst!)[0] : it.dst || it.src;
+      const now = put || it.state === "back" ? it.src : it.aiff ? it.aiff[1] : it.state === "twin" ? otherExt(it.dst!)[0] : it.dst || it.src;
       g.files.push({ id: it.id, name: goes ? collDisplay(goes) : path.basename(it.src), from_ext: ext(it.src), to_ext: ext(now), bytes: size, state: it.state });
     }
     for (const g of groups.values()) g.files.sort((a: any, b: any) => a.name.localeCompare(b.name));
@@ -6248,6 +6321,7 @@ function backupMove(src: string, dst: string): void {
 function replacedName(lib: Library, base: string): string {
   const keep = freeName(path.join(backupDir(lib), "replaced"), base);
   dropConversions((id) => id === backupId(keep));   // a record left of a file that is gone is not this one's
+  dropPutAway((id) => id === backupId(keep));
   return keep;
 }
 function freeName(dir: string, base: string): string {
@@ -6520,18 +6594,19 @@ function undoRestore(u: any): void {
 export async function restoreAll(ids?: unknown): Promise<any> {
   if (ids !== undefined && !(Array.isArray(ids) && ids.every((i) => typeof i === "string")))
     throw appError("bad_request", "ids must be a list of originals");
-  type Job = { lib: Library; name: string; paths: (string | null)[]; entry: () => [string, string, string, [string, string] | null] | null };
+  type Job = { lib: Library; name: string; paths: (string | null)[]; entry: () => [string, string, string, [string, string] | null] | null; put?: BackupItem };
   let jobs: Job[];
   if (ids === undefined) {
     const lib = workLib();
     jobs = restorable(lib).map((e) => ({ lib, name: e[0], paths: [e[2], e[3] ? e[3][1] : null], entry: () => e }));
   } else {
     const all = new Map<string, { lib: Library; it: BackupItem }>();
-    for (const lib of backupLibs()) for (const it of keptOriginals(lib).items) if (!all.has(it.id)) all.set(it.id, { lib, it });
-    jobs = [...new Set(ids as string[])].flatMap((id) => {
+    for (const { lib, items } of keptByLib()) for (const it of items) if (!all.has(it.id)) all.set(it.id, { lib, it });
+    jobs = [...new Set(ids as string[])].flatMap((id): Job[] => {
       const found = all.get(id);
       if (!found || found.it.state !== "can") return [];
       const { lib, it } = found;
+      if (it.put) return [{ lib, name: collDisplay(it.dst!), paths: [it.dst], entry: () => null, put: it }];
       // asked again when its turn comes: one restored just before it may have taken its place
       const entry = (): [string, string, string, [string, string] | null] | null => {
         const now = backupItem(lib, it.src, it.key, it.rec);
@@ -6546,6 +6621,7 @@ export async function restoreAll(ids?: unknown): Promise<any> {
   try { for (const job of jobs) {
     try {
       lease.check();
+      if (job.put) { if (putBack(job.put)) done++; continue; }
       const entry = job.entry();
       if (!entry) continue;
       const [, orig, dst, aiff] = entry, left = restoreEntry(job.lib, entry);
@@ -6565,6 +6641,28 @@ export async function restoreAll(ids?: unknown): Promise<any> {
   return view;
 }
 
+/** A deleted or replaced file back where it was, never over a file (asked again here: one restored just before may
+ *  have taken its place). What DJ HQ remembered of a deleted one comes back with it; a replaced one is never pinned
+ *  to its track again. The history's Undo of it goes: there is nothing left for it to move */
+function putBack(it: BackupItem): boolean {
+  const now = putItem(it.src, it.put!);
+  if (now.state !== "can" || !fs.existsSync(it.src)) return false;
+  const to = now.dst!;
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  backupMove(it.src, to);
+  delete STATE.dur_cache[to];
+  if (it.put!.kind === "deleted" && it.put!.snap) putSnap(it.put!.snap);
+  dropPutAway((id) => id === it.id);
+  const was = path.resolve(it.src);
+  for (const list of Object.values(STATE.history || {}))
+    for (const e of list) {
+      const u = e.undo;
+      if (!u || e.undone) continue;
+      if (u.type === "deleted" && path.resolve(String(u.at)) === was) delete e.undo;
+      else if (u.type === "move" && Array.isArray(u.kept) && path.resolve(String(u.kept[1])) === was) delete u.kept;
+    }
+  return true;
+}
 /** there is certainly no file at `p`: not one that only can't be looked at now (a folder's permissions) */
 function deleted(p: string): boolean {
   try { fs.lstatSync(p); return false; } catch (e: any) { return e?.code === "ENOENT" || e?.code === "ENOTDIR"; }
@@ -6578,6 +6676,7 @@ function forgetBackups(lib: Library): void {
   const folders = backupDirs(lib).map((d) => path.resolve(d) + path.sep);
   const gone = (p: unknown) => typeof p === "string" && !!p && folders.some((f) => path.resolve(p).startsWith(f)) && deleted(p);
   dropConversions((id) => gone(backupPath(id)));
+  dropPutAway((id) => gone(backupPath(id)));
   for (const wav of Object.keys(lib.aiff_from || {})) if (backupDirs(lib).every((d) => deleted(path.join(d, ...backupKeyFor(wav).split("/")))) && !backupIds(lib).some((id) => backupsAt(id, wav).length)) delete lib.aiff_from![wav];
   if (lib.aiff_from && !Object.keys(lib.aiff_from).length) { if (isLooseLib(lib)) STATE.loose_aiff_from = undefined; else delete lib.aiff_from; }
   // no backup left that a record says what file it is of
@@ -7329,7 +7428,11 @@ function undoMove(u: any): void {
   }
   delete STATE.dur_cache[at];
   let restored = false;   // the file this move had replaced is at `at` again, and rekordbox's row there is its
-  if (Array.isArray(u.kept) && fs.existsSync(u.kept[1]) && !fs.existsSync(u.kept[0])) { moveFile(u.kept[1], u.kept[0]); restored = u.kept[0] === at && !u.rb_own; }
+  if (Array.isArray(u.kept) && fs.existsSync(u.kept[1]) && !fs.existsSync(u.kept[0])) {
+    moveFile(u.kept[1], u.kept[0]);
+    dropPutAway((id) => id === backupId(u.kept[1]));   // (place taken: the record stays, and Restore originals has the file)
+    restored = u.kept[0] === at && !u.rb_own;
+  }
   putSnap((u.snap as Snap).filter(([m, k]) => !(m === "dl_origin" && !u.zip && k === String(u.src))));
   COLL_DIRTY = true;
   if (RB_BACK_HOOK) try { RB_BACK_HOOK(at, to, restored ? String(u.src) : null); } catch { /* never the undo's problem */ }
@@ -8052,28 +8155,63 @@ export async function setNoSc(data: any): Promise<any> {
   return answerWith(ref);
 }
 
+/** The delete or the bulk move that goes now, for GET /api/run/progress: one at a time, claimed by the route before
+ *  the request is queued, so a second click is told at once */
+export const FILE_RUN: { running: boolean; kind: "delete" | "move"; done: number; total: number; run: string } =
+  { running: false, kind: "delete", done: 0, total: 0, run: "" };
+export function claimFileRun(kind: "delete" | "move"): string {
+  if (FILE_RUN.running) throw appError("files_running", "files are being moved or deleted; wait until that is done");
+  const run = newRun(kind === "delete" ? "del" : "move");
+  Object.assign(FILE_RUN, { running: true, kind, done: 0, total: 0, run });
+  return run;
+}
+export function releaseFileRun(): void { FILE_RUN.running = false; }
+/** Find all as it goes (findAll), for the same route: one at a time; `stop` ends it after the file it is on */
+export const FIND_RUN: { running: boolean; done: number; total: number; stop: boolean; report: any } =
+  { running: false, done: 0, total: 0, stop: false, report: null };
+const fileRunTotal = (run: string, total: number) => { if (FILE_RUN.run === run) FILE_RUN.total = total; };
+const fileRunStep = (run: string) => { if (FILE_RUN.run === run) FILE_RUN.done++; };
+
 /** Delete files of the collection no playlist uses ({files: names}): each goes to the backups
  *  (originals/<lib>/replaced/, which Clean backups empties) with its history line, and Undo puts it
  *  back where it was. A file a playlist uses is refused; what DJ HQ remembers of a deleted file goes. */
-export const deleteFiles = (data: any): Promise<any> => historyRun(() => deleteRun(data));
-async function deleteRun(data: any): Promise<any> {
+export const deleteFiles = (data: any, run = newRun("del")): Promise<any> => historyRun(() => deleteRun(data, run));
+async function deleteRun(data: any, run: string): Promise<any> {
   const lib = workLib();
   const names: string[] = (Array.isArray(data.files) ? data.files : [data.file]).filter(Boolean).map(String);
   if (!names.length) throw appError("bad_request", "no file given");
   const byName = new Map<string, any>(((await collectionView()).files || []).map((r: any) => [r.name, r]));
   const undo: HistRef[] = [], errors: string[] = [], error_items: ErrorItem[] = [];
   let done = 0;
+  // keep_copy ("Delete unmatched copies"): a file goes only while another copy of its recording stays
+  const copies = new Map<number, any[]>();
+  if (data.keep_copy) for (const r of byName.values()) if (r.dup) copies.set(r.dup.group, [...(copies.get(r.dup.group) || []), r]);
+  const going = new Set(names.map((n) => byName.get(n)?.path));
+  /** another member of the group is on disk right now, is not this very file and is not in this request */
+  const copyStays = (r: any): boolean => {
+    let own: fs.Stats;
+    try { own = fs.statSync(r.path); } catch { return false; }
+    return !!r.dup && (copies.get(r.dup.group) || []).some((m) => {
+      if (going.has(m.path)) return false;
+      try { const st = fs.statSync(m.path); return st.isFile() && !(st.ino && st.ino === own.ino && st.dev === own.dev); }
+      catch { return false; }
+    });
+  };
+  fileRunTotal(run, names.length);
   const lease = await fileLease(names.map((n) => byName.get(n)?.path), "delete");
   try { for (const n of names) {
     const r = byName.get(n);
+    await new Promise<void>((next) => setImmediate(next));   // the count is polled while the run goes
     try {
       lease.check();
       if (!r || !fs.existsSync(r.path)) throw appError("delete_gone", `${path.basename(n)}: no longer in the collection`, { name: path.basename(n) });
       if (r.in.length) throw appError("delete_used", `${r.disp}: a playlist uses this file`, { name: r.disp });
+      if (data.keep_copy && !copyStays(r)) throw appError("delete_last_copy", `${r.disp}: no other copy is left, so it was not deleted`, { name: r.disp });
       const p: string = r.path, key = "x:" + p;
       const snap = snapOf([["found", key], ["edits", key], ["no_sc", key], ["sc_look", key], ["dl_origin", p]]);
       const at = replacedName(lib, path.basename(p));
       backupMove(p, at);
+      notePutAway(at, { kind: "deleted", run, from: p, snap });
       delete STATE.found[key]; delete STATE.edits[key];
       if (STATE.no_sc) delete STATE.no_sc[key];
       if (STATE.sc_look) { delete STATE.sc_look[key]; if (!Object.keys(STATE.sc_look).length) delete STATE.sc_look; }
@@ -8081,11 +8219,13 @@ async function deleteRun(data: any): Promise<any> {
       delete STATE.dur_cache[p];
       undo.push(logAction("f:" + n, "delete", { file: r.disp }, { type: "deleted", from: p, at, snap }));
       done++;
+      saveState();   // the record and the history line, before the next file
     } catch (e: any) { errors.push(e.message); error_items.push(errItem(r?.disp || path.basename(n), e)); }
+    fileRunStep(run);
   } } finally { lease.release(); }
   saveState();
   const view = await buildView();
-  view.delete_report = { done, undo, errors, error_items };
+  view.delete_report = { done, undo, errors, error_items, run };
   return view;
 }
 /** Undo of a delete: the file back where it was, and what DJ HQ remembered of it */
@@ -8096,6 +8236,7 @@ function undoDelete(u: any): void {
   fs.mkdirSync(path.dirname(from), { recursive: true });
   backupMove(at, from);
   putSnap(u.snap as Snap);
+  dropPutAway((id) => id === backupId(at));
 }
 
 /** files a Find all run looks up at most (`cap`; a test lowers it) */

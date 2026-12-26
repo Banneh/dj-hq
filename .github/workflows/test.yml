@@ -94,6 +94,7 @@ jobs:
 
       # the server without a playlist, the SoundCloud switch, Likes and Downloads against the collection (stand-in fetch, offline)
       - run: npm run test:collection
+      - run: npm run test:file-moves
 
       # 3.10 data and configurations, collections without a playlist, two headless servers on a pretend cloud drive
       - run: npm run test:migration

@@ -40,7 +40,7 @@ const HAS_BACKUPS = `${SAVE} DATA.incompatible = 0; DATA.backups = 2;
 const ORIGINALS = (pol) => `${SAVE} DATA.settings = { ...DATA.settings, originals: '${pol}' }; render(); return true;`;
 
 /** Restore originals open over Prepare, with a made-up list of the page's own files (`empty`: nothing kept) */
-async function panel(win, { empty = false, loose = false } = {}) {
+async function panel(win, { empty = false, loose = false, put = false } = {}) {
   await win.js(`go('prepare'); ${HAS_BACKUPS}`);
   const names = await fileNames(win, "true");
   const lib = await win.js(`const l = DATA.libraries.find(x => x.id === DATA.active); return { id: l.id, name: l.name }`);
@@ -52,8 +52,12 @@ async function panel(win, { empty = false, loose = false } = {}) {
   ];
   const own = loose ? [{ id: "_loose", name: "", loose: true, active: false, other: { files: 0, bytes: 0 },
     groups: [{ run: "run-2", at: CLOCK.typical - 7200000, kind: "player", device: "XDJ-700 / XDJ-1000 / CDJ-2000NXS", files: [file(5, "wav", "wav", "can"), file(6, "flac", "aif", "can")].map((f) => ({ ...f, id: "_loose/" + f.id })) }] }] : [];
+  // deleted and replaced files: each goes back only while nothing is at its place
+  if (put) groups.splice(0, groups.length,
+    { run: "move-1", at: CLOCK.typical - 1800000, kind: "replaced", device: null, files: [file(5, "mp3", "mp3", "can"), file(6, "mp3", "mp3", "taken")] },
+    { run: "del-1", at: CLOCK.typical - 3600000, kind: "deleted", device: null, files: [file(0, "wav", "wav", "can"), file(1, "wav", "wav", "can"), file(2, "flac", "flac", "folder")] });
   win.route("POST /api/backups", () => ({ json: empty ? { libs: [], bytes: 0 } : { libs: [{ ...lib, active: true, groups, other: { files: 3, bytes: 52e6 } }, ...own], bytes: 240e6 } }));
-  await win.js(`openBackups('run-1'); return true;`);
+  await win.js(`openBackups('${put ? "del-1" : "run-1"}'); return true;`);
   await win.waitFor(empty ? ".dialog.bk #bk-body > p:not(.bk-load)" : ".dialog.bk .bk-file");
 }
 
@@ -419,6 +423,15 @@ module.exports = {
       async enter(win) { await panel(win); },
       assert: both(shows(".dialog.bk details[open] .bk-undo"), async (win) => (await win.js(`const x = ${TOP}.textContent;
         return [t('backups.gEarlier'), t('backups.lead')].every(w => x.includes(w)) && !!${TOP}.querySelector('.bk-other') || 'the panel misses a part: ' + x`))),
+      leave: leaveView },
+    // the files a delete and a move put away, in their own groups
+    { id: "PRE-04r", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) {
+        await panel(win, { put: true });
+        await win.js(`for (const d of ${TOP}.querySelectorAll('details.bk-group')) d.open = true; return true;`);
+      },
+      assert: async (win) => (await win.js(`const x = ${TOP}.textContent;
+        return [t('backups.gDeleted'), t('backups.gReplaced'), t('backups.stTaken')].every(w => x.includes(w)) || 'the panel misses a part: ' + x`)),
       leave: leaveView },
     // the originals of files in no playlist are listed apart, under their own heading
     { id: "PRE-04p", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],

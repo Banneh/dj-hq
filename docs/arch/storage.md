@@ -35,7 +35,9 @@ saw: local to this computer, never synced, kept whole in `kv`),
 this computer only, kept whole in `kv`, never synced or exported; an import or a sync keeps them, `core.replaceState`;
 renames, conversions and the sync's moves reach them, `remapSets`),
 `conversions` (which run made each kept original,
-and from which folder; never synced), caches `dur_cache`/`zip_cache`. Every change →
+and from which folder; never synced), `put_away` (the deleted and replaced files in `originals/<lib>/replaced/`: kind,
+when, the request's run id, where each was; its `snap` keeps track ids as the text they are in memory; never synced or
+exported), caches `dur_cache`/`zip_cache`. Every change →
 `saveState()` → `store.save(STATE)` (diff, one transaction) → save hook → `sync.markDirty`.
 UI prefs (theme, lang, `keys`, `newsSeen` …) are `getPrefs/setPrefs` (`POST /api/prefs`, not queued).
 

@@ -394,6 +394,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       if (req.url === "/api/tag/progress") return json(core.TAG_RUN);   // not queued: polled while the run holds the queue
       if (req.url === "/api/bandcamp/progress") return json(linksearch.RUN);
       if (req.url === "/api/beatport/progress") return json(beatport.RUN);
+      // a delete, a bulk move and Find all: not queued, polled while they run
+      if (req.url === "/api/run/progress") return json({ files: core.FILE_RUN, find: core.FIND_RUN });
       if (req.url === "/api/state/raw") {   // the saved data as state.json of DJ HQ 1.7 and older (support, going back)
         if (!localHost(req)) return send(403, "text/plain", "forbidden");   // it carries private links and paths
         return void enqueue(async () => JSON.stringify(stateOut(core.STATE))).then((text) => {
@@ -493,6 +495,12 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           return fn ? direct(() => fn(data)) : json({ unsupported: true });
         }
         const idle = (fn: () => Promise<any>) => { try { core.tagIdle(); } catch (e) { return json(errBody(e), errStatus(e)); } return route(fn); };
+        // a delete or a bulk move: claimed before it is queued, so a second one is refused at once
+        const fileRun = (kind: "delete" | "move", fn: (run: string) => Promise<any>) => {
+          let run: string;
+          try { core.tagIdle(); run = core.claimFileRun(kind); } catch (e) { return json(errBody(e), errStatus(e)); }
+          return route(async () => { try { return await fn(run); } finally { core.releaseFileRun(); } });
+        };
         if (req.url === "/api/prefs") {   // not queued: must not wait behind a long tag/convert run
           let saved: any;
           try { saved = core.setPrefs(data && typeof data === "object" && !Array.isArray(data) ? data : {}); }
@@ -668,7 +676,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             return wave;
           });
           // delete files no playlist uses (to the backups, with Undo): {files: [name]}
-          case "/api/collection/delete": return idle(() => core.deleteFiles(data));
+          case "/api/collection/delete": return fileRun("delete", (run) => core.deleteFiles(data, run));
           // the history of a track (and its file) or a file, and Undo of its lines
           case "/api/history":  return route(async () => core.historyOf(data));
           case "/api/undo":     return route(() => core.historyUndo(data));

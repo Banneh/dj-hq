@@ -27,11 +27,14 @@ async function bkLoad() {
 }
 
 const bkExt = x => x === 'aif' ? 'AIFF' : String(x || '').toUpperCase();
-const bkState = { back: 'backups.stBack', folder: 'backups.stFolder', twin: 'backups.stTwin' };
+const bkState = { back: 'backups.stBack', folder: 'backups.stFolder', twin: 'backups.stTwin', taken: 'backups.stTaken' };
+/** a group of deleted or replaced files: put back as they are, nothing is converted back */
+const bkPut = g => g.kind === 'deleted' || g.kind === 'replaced';
 
 function bkTitle(g) {
   if (g.kind === 'player') return t('backups.gPlayer', { player: g.device || '' });
-  return t(g.kind === 'rules' ? 'backups.gRules' : g.kind === 'move' ? 'backups.gMove' : 'backups.gEarlier');
+  const key = { rules: 'backups.gRules', move: 'backups.gMove', deleted: 'backups.gDeleted', replaced: 'backups.gReplaced' }[g.kind];
+  return t(key || 'backups.gEarlier');
 }
 
 function bkFileHtml(f) {
@@ -124,11 +127,12 @@ function bkUndo(i) {
 async function bkUndoAll(i) {
   const bk = BK;
   if (!bk || bk.busy) return;
-  const ids = bk.groups[i].files.filter(f => f.state === 'can').map(f => f.id);
+  const g = bk.groups[i], put = bkPut(g);
+  const ids = g.files.filter(f => f.state === 'can').map(f => f.id);
   const from = document.activeElement;
   const ok = await uiConfirm({
-    title: tn('prepare.restoreAsk.title', ids.length),
-    body: `<p>${th('prepare.restoreAsk.p1')}</p><p>${th('prepare.restoreAsk.p2')}</p>`,
+    title: tn(put ? 'backups.askPut.title' : 'prepare.restoreAsk.title', ids.length),
+    body: put ? `<p>${th('backups.askPut.text')}</p>` : `<p>${th('prepare.restoreAsk.p1')}</p><p>${th('prepare.restoreAsk.p2')}</p>`,
     ok: t('prepare.restoreAsk.ok'), icon: 'history',
   });
   if (ok) await bkRestore(ids, from);

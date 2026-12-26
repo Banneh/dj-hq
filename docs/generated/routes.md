@@ -7,7 +7,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 `inline` = answered in the handler itself. Every POST needs
 `Content-Type: application/json`, every request the server's own `Host`. Errors: `{error, code?, vars?}`.
 
-## GET (22)
+## GET (23)
 
 | Path | Calls |
 | --- | --- |
@@ -25,6 +25,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/libraries` | `core.librariesInfo` |
 | `/api/notices` | `notices.list` |
 | `/api/prefs` |  |
+| `/api/run/progress` |  |
 | `/api/state` | `core.buildView` |
 | `/api/state/raw` | `stateOut` |
 | `/api/sync/audio-conflicts` | `syncmusic.audioConflicts` |
@@ -57,7 +58,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/buy-lookup` | direct | `core.scBuyLookup` |
 | `/api/clean-backups` | idle | `core.cleanBackups` |
 | `/api/collection` | route | `core.collectionOp`, `watch.sync` |
-| `/api/collection/delete` | idle | `core.deleteFiles` |
+| `/api/collection/delete` | inline | `core.deleteFiles` |
 | `/api/collection/view` | route | `core.collectionView` |
 | `/api/config/export` | inline | `config.buildExport`, `config.exportFileName` |
 | `/api/config/export-info` | route | `config.exportInfo` |

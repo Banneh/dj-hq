@@ -290,8 +290,20 @@ first, else its key), `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
 user can put back (`@@/` keys, old relative keys whose folders aren't known, without a conversion's record), under any of its ids; `backupBytes`
 doesn't count it and `cleanBackups` leaves it.
 `keptOriginals(lib)` (every one, plus the recorded files
-in `replaced/`; the rest of `replaced/` only counted) → `backupsView` (/api/backups: per playlist, grouped by
-conversion).
+and the put-away files in `replaced/`; the rest of `replaced/` only counted), `keptByLib` (all of them; put-away files
+of a removed playlist are listed with the files in no playlist) → `backupsView` (/api/backups: per playlist, grouped by
+conversion, and by request for deleted and replaced files).
+
+**put away (deleted and replaced files)** — `STATE.put_away` (`PutAway {kind: deleted|replaced, at, run, lib, from,
+snap?}`, keyed by `backupId` of the file in `replaced/`): `notePutAway` writes one as soon as `deleteRun` or a move
+has moved a file there; `dropPutAway` removes it when the file goes back (`putBack`, `undoDelete`, `undoMove`), when
+the backups are emptied (`forgetBackups`) and when `replacedName` gives the name out again. No limit of the history
+applies. `buildPutAway` (in `init`) makes the records once from history lines of an older version. `putItem` says
+whether the file can go back: `can`, `taken` (something is at `from`; nothing is ever written over) or `folder` (its
+music folder is gone; a missing subfolder is made again). `putBack` (part of `restoreAll` with `ids`) applies `snap`
+for a deleted file, never pins a replaced one again, and takes the Undo off the history line that moved it.
+Never synced or exported (`replaceState` keeps it). `FILE_RUN` (`claimFileRun`, claimed by the route) is the one
+delete or bulk move going now, `GET /api/run/progress`.
 
 **rule E** (extension does not matter) — `stemKey(key)` (extension-less NFC lowercase — "X.wav" ≡ "x.AIF"),
 `moveRecords`/`renameRecords`/`followRenamed` (records follow renamed files), `matchKeys`, `listAudioKeys`,
@@ -450,8 +462,9 @@ number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (act
 `surePlaylistHit`, `searchCandidates(lib, f, q, {broad, local})` (bracket-free query first, merged),
 `confident`, `findTrack` (/api/find; without `broad` and with the file's own query it answers what Find all saw, `saved: true`), `setFound` (/api/found; a track already in the playlist becomes a
 pin via setAssign), `setNoSc` (/api/no-sc: "Not on SoundCloud" mark `no_sc["x:"+path]`, drops `found`),
-`deleteFiles` (/api/collection/delete: refuses used files `delete_used`, moves to replaced/, logs
-`delete` with undo `{type:"deleted", from, at, snap}`), `undoDelete`, `findAll` (/api/find-all, in a playlist or the whole collection (`workLib`), cap `FIND_ALL.cap` = 300 a run,
+`deleteFiles` (/api/collection/delete: refuses used files `delete_used`, moves to replaced/, records it
+(`notePutAway`), logs `delete` with undo `{type:"deleted", from, at, snap}`; with `keep_copy` a file goes only while
+another member of its duplicate group is on disk and not in the request, else `delete_last_copy`), `undoDelete`, `findAll` (/api/find-all, in a playlist or the whole collection (`workLib`), cap `FIND_ALL.cap` = 300 a run,
 skips found/no_sc; files with no valid record first, then the oldest `at`; candidates are judged best score
 first; every searched file's result is kept in `sc_look`, `putLook`).
 

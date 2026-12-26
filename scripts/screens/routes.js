@@ -41,6 +41,7 @@ const TABLE = {
   "GET /api/prefs": P(SANDBOX),
   "GET /api/state": P(SANDBOX),
   "GET /api/state/raw": F("a download of the saved data (the save form)"),
+  "GET /api/run/progress": P("the state of a delete, a bulk move or a search, in memory"),
   "GET /api/sync/audio-conflicts": P(SANDBOX),
   "GET /api/sync/conflicts": P(SANDBOX),
   "GET /api/sync/status": P(SANDBOX),
