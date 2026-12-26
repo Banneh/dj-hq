@@ -423,21 +423,25 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 /* the rows over the hints: the ranking, the energy filter with what the set asks for, the key filter. Each is a label and
    its choices side by side on the plain ground; only the choice in use is filled, and what does not fit goes to the next
    line, still under the first choice */
-.sbl-filters { --sbl-fl: 3.75rem; display: grid; gap: var(--sp-1); padding: 0 0 var(--sp-2); font-size: var(--fs-control); }
-.sbl-filters:has(+ .sbl-filters) { padding-bottom: var(--sp-1); }
-.sbl-filter { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
-.sbl-filter-l { flex: none; width: var(--sbl-fl); line-height: var(--ctl-sm); color: var(--text-2); }
-.sbl-filter .seg { display: flex; flex: 1 1 0; flex-wrap: wrap; min-width: 0; padding: 0; gap: 0 2px; border-radius: 0; background: none; }
-.sbl-filter .seg button { flex: none; gap: var(--sp-1); min-width: 0; height: var(--ctl-sm); padding: 0 6px; font-size: var(--fs-control); white-space: nowrap; }
-.sbl-filter .seg button:hover { background: var(--surface-2); }
-.sbl-filter .seg button.on { background: var(--surface-3); box-shadow: none; font-weight: 600; }
-.sbl-filter .seg .n { color: var(--text-3); font-family: var(--mono); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; font-weight: 500; }
-.sbl-filter .seg button.on .n { color: var(--text-2); }
+/* the hints' controls: the ranking and Show, their labels one width, each control filling the rest of its row */
+#sbl-hint-ctl { --sbl-fl: 4.5rem; flex: none; display: flex; flex-direction: column; gap: var(--sp-1); padding-bottom: var(--sp-2); }
+#sbl-hint-ctl:empty { display: none; }
+.sbl-rank { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.sbl-rank-l, #sbl-hint-ctl .show-c .show-l { flex: none; width: var(--sbl-fl); font-size: var(--fs-control); color: var(--text-2); }
+.sbl-rank .btn[aria-haspopup="menu"] { flex: 1; min-width: 0; justify-content: space-between; }
+#sbl-hint-ctl .show-c .show-btn { flex: 1; min-width: 0; }
+#sbl-hint-list { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#sbl-hint-list > .list-n { flex: none; }
+/* the head of the group Already in the set: a line over it, none between it and its first row */
+.sbl-used { flex: none; width: 100%; justify-content: flex-start; margin-top: var(--sp-2); padding-left: var(--sp-1); border-top-color: var(--line); border-radius: 0; font-size: var(--fs-control); font-weight: 600; color: var(--text); }
+.sbl-used .tag { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.sbl-scroll > .sbl-used + .sbl-row { border-top: 0; }
+.sbl-addmore { align-self: flex-start; }
 .sbl-enprog:empty { display: none; }
 .sbl-enprog { display: flex; align-items: center; gap: var(--sp-2); padding: 0 0 var(--sp-2); font-size: var(--fs-meta); color: var(--text-2); }
 .sbl-enprog .bar { min-width: 0; }
 
 /* what the set asks for, under the energy filter's choices, and a slot track's score line */
-.sbl-algo { margin: 0; padding: 0 0 var(--sp-1) calc(var(--sbl-fl, 0px) + var(--sp-2) + 6px); font-size: var(--fs-meta); line-height: var(--lh-meta, 1.4); color: var(--text-2); min-width: 0; }
+.sbl-algo { margin: 0; padding: 0; font-size: var(--fs-meta); line-height: var(--lh-meta, 1.4); color: var(--text-2); min-width: 0; }
 .sbl-fit{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;font-size:var(--fs-meta)}
 .sbl-fitbox{display:flex;flex-direction:column;gap:var(--sp-1);padding:0 0 var(--sp-2) var(--sp-6);min-width:0}

@@ -199,13 +199,13 @@ test("saved set plans: the same name is written over, delete takes one, they out
   const w = await world();
   const a = { len: 60, phases: [PHASE("a", 10)] }, b = { len: 90, phases: [PHASE("b", 20, 8)] };
   const names = () => op({ op: "list" }).templates.map((x) => x.name);
-  assert.deepStrictEqual(names(), []);
+  assert.deepStrictEqual(copy(names()), []);
   op({ op: "tpl_save", name: " Friday ", plan: { ...a, base: 8 } });
   assert.deepStrictEqual(copy(op({ op: "list" }).templates[0].plan), a, "a saved plan is for any set: it holds no base level");
   op({ op: "tpl_save", name: "Closing", plan: b });
   assert.strictEqual(op({ op: "tpl_save", name: "Friday", plan: a }).unchanged, true);
   op({ op: "tpl_save", name: "Friday", plan: b });
-  assert.deepStrictEqual(names(), ["Friday", "Closing"]);
+  assert.deepStrictEqual(copy(names()), ["Friday", "Closing"]);
   assert.deepStrictEqual(copy(op({ op: "list" }).templates[0].plan), b);
   fails({ op: "tpl_save", name: "", plan: a }, "set_name_bad");
   fails({ op: "tpl_save", name: "x", plan: { len: 5, phases: [] } }, "bad_request");
@@ -214,13 +214,13 @@ test("saved set plans: the same name is written over, delete takes one, they out
   assert.deepStrictEqual(op({ op: "create", name: "N" }).templates.map((x) => x.name), ["Friday", "Closing"], "every answer lists them");
   core.shutdown();
   core.init(w.data, false);
-  assert.deepStrictEqual(names(), ["Friday", "Closing"]);
+  assert.deepStrictEqual(copy(names()), ["Friday", "Closing"]);
   const next = copy(core.STATE);
   delete next.set_plans;
   core.replaceState(core.withDefaults(next));
-  assert.deepStrictEqual(names(), ["Friday", "Closing"], "an import brings none and takes none");
+  assert.deepStrictEqual(copy(names()), ["Friday", "Closing"], "an import brings none and takes none");
   op({ op: "tpl_delete", name: "Friday" });
-  assert.deepStrictEqual(names(), ["Closing"]);
+  assert.deepStrictEqual(copy(names()), ["Closing"]);
   for (let i = 1; i < 100; i++) op({ op: "tpl_save", name: "t" + i, plan: a });
   fails({ op: "tpl_save", name: "one more", plan: a }, "set_tpl_full");
   op({ op: "tpl_save", name: "Closing", plan: a });
@@ -1778,6 +1778,7 @@ test("the strings: the same keys in English and Polish, every key the page asks 
   for (const m of src.matchAll(/'setbuilder\.([\w.]+)'/g)) {
     asked++;
     // a key finished in code ('setbuilder.hints.key.' + kind) has to be the start of one
+    if (src.slice(m.index - 4, m.index) === "id: ") continue;   // the id of a shared list part, not a string
     assert.ok(m[1].endsWith(".") ? [...keys].some((k) => k.startsWith(m[1])) : keys.has(m[1]), "setbuilder." + m[1]);
   }
   assert.ok(asked > 40, "the page's keys were found: " + asked);
@@ -2866,6 +2867,8 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
     artTile: (path, pic) => `<span class="art" data-pic="${pic}"></span>`, kpBars: () => {}, kbFind: (e) => e.code === "Space" ? "player.toggle" : "", rblDropIndex: () => 0,
     toast: (msg, _err, _ms, action) => toasts.push({ msg, action }),
     dialog: async () => answers.shift() ?? null, showMenu: () => {},
+    // what web/listkit.js takes from app.js
+    MENU: null, topOverlay: () => null, layerHow: () => "", menuFocus: (el) => el.focus(), th: (k) => k,
     showPopover: (_anchor, html) => { ctx.closeMenu(); dom.document.body.insertAdjacentHTML("beforeend", `<div class="menu popover">${html}</div>`); },
     closeMenu: () => { const m = dom.document.querySelector(".popover"); if (m) m.remove(); },
     api,
@@ -2895,6 +2898,8 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
   }
   vm.createContext(ctx);
   if (discover) vm.runInContext(read("web/pages/discover.js"), ctx, { filename: "discover.js" });
+  vm.runInContext(read("web/listkit.js"), ctx, { filename: "listkit.js" });
+  const shared = dom.listening();   // the shared list parts' own listeners, there for every page
   for (const f of ["setmath", "setbank", "setdeck", "setplan", "setbuilder"]) vm.runInContext(read(`web/pages/${f}.js`), ctx, { filename: f + ".js" });
   const run = (code) => vm.runInContext(code, ctx);
   ctx.PAGES.setbuilder.onShow();
@@ -2919,7 +2924,7 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
     /** the answer of waiting request `i` is worked out now, from the files as they sound now */
     freeze: (i) => { const answer = waiting[i].answer(); waiting[i].answer = () => answer; return answer; },
     fireWindow: (name, e = {}) => [...(windowOn.get(name) || [])].forEach((fn) => fn(e)),
-    listening: () => ({ document: dom.listening(), window: Object.fromEntries([...windowOn].filter(([, fns]) => fns.size).map(([n, fns]) => [n, fns.size])) }),
+    listening: () => ({ document: Object.fromEntries(Object.entries(dom.listening()).map(([n, k]) => [n, k - (shared[n] || 0)]).filter(([, k]) => k)), window: Object.fromEntries([...windowOn].filter(([, fns]) => fns.size).map(([n, fns]) => [n, fns.size])) }),
     /** the energy facts on the page, in its order */
     energyTexts: () => dom.document.querySelectorAll("[data-en]").map((el) => el.textContent),
     /** the clock goes on by `ms` and what was due runs */
@@ -3805,7 +3810,9 @@ test("page SB3: the hints leave out the slot's tracks and both neighbours, and m
   await p.run("sbReload()");
   p.run(`sbChoose(${JSON.stringify(p.s2)})`);
   const hints = () => p.ctx.document.querySelectorAll("#sbl-hints [data-sbk]").map((x) => x.dataset.sbk).filter((k) => /^hint:.*:main$/.test(k)).sort();
-  assert.deepStrictEqual(hints(), [p.b, p.d].map((x) => `hint:${x}:main`).sort(), "a plays before and c after " + s3);
+  assert.deepStrictEqual(hints(), [`hint:${p.d}:main`], "a plays before and c after " + s3 + "; b stands in the closed group");
+  await act(p, "sbHintUsed()");
+  assert.deepStrictEqual(hints(), [p.b, p.d].map((x) => `hint:${x}:main`).sort());
   const tags = p.ctx.document.querySelectorAll("#sbl-hints .tag").map((x) => x.textContent).filter((x) => x === "setbuilder.bank.used");
   assert.strictEqual(tags.length, 1, "b is used further on, d nowhere");
 });
@@ -4626,28 +4633,33 @@ test("page A11: a long list shows 300 rows, Show more adds 300 and Show all the 
   assert.ok(rows() <= 300 && p.run("sbLim('add')") === 300, "a new search starts again at 300");
 });
 
-test("page A12: the hints' energy filter lets through Higher, Same or Lower against the track before, with its counts", async () => {
+/** what Show has on for the chosen slot, and the hints' rows by the first letter of their files */
+const shownOn = (p) => copy(p.run("SB_SHOW.ids()"));
+const toggle = async (p, ...ids) => { for (const id of ids) await act(p, `SB_SHOW.toggle('${id}')`); };
+const letters = (list) => list.map((x) => x.track.path.split("/").pop()[0]);
+const hintRows = (p) => p.ctx.document.querySelectorAll("#sbl-hint-list .sbl-row").length;
+
+test("page A12: Show lets through Higher, Same or Lower energy against the track before, with its counts", async () => {
   const p = await pageWorld({ names: ["a", "b", "c", "d", "e", "f"] });
   p.run(`SB.energy = Object.fromEntries([...SB.files.keys()].map((path, i) => [path, { rms: -20 + (i % 3), bass: 0 }])); SB.checked = new Set(SB.files.keys()); sbPaint();`);
   const h = () => p.run("sbHintList()");
-  const all = h();
-  assert.ok(all.counts && !all.why, JSON.stringify(all.why));
-  const c = all.counts;
-  assert.strictEqual(c.all, all.ranked.length);
-  assert.ok(c.up + c.same + c.down <= c.all && c.up + c.same + c.down > 0, JSON.stringify(c));
+  assert.deepStrictEqual(shownOn(p), [], "no set plan: nothing on at first");
+  assert.ok(p.$("#show-setbuilder-hints") && !p.$(".list-n"), "the Show row, and no count while the whole list is shown");
+  const all = h().ranked.length, c = copy(p.run("SB_SHOW.counts()"));
+  assert.ok(!("phase" in c) && c.up + c.same + c.down <= all && c.up + c.same + c.down > 0, JSON.stringify(c));
   for (const v of ["up", "same", "down"]) {
-    await act(p, `sbHintEn('${v}')`);
+    await toggle(p, v);
     const got = h();
-    if (!c[v]) { assert.strictEqual(got.why, "setbuilder.hints.noneFilter"); continue; }
-    assert.strictEqual(got.ranked.length, c[v], v);
+    assert.deepStrictEqual([got.ranked.length, hintRows(p)], [c[v], c[v]], v);
     assert.ok(got.ranked.every((x) => p.ctx.sbHintEnergy(x) === { up: 1, same: 0, down: -1 }[v]), v);
-    assert.strictEqual(p.by("hen:" + v).attrs["aria-pressed"], "true");
+    if (c[v] < all) assert.ok(p.$(".list-n") && p.$("#show-setbuilder-hints-clear"), v + ": how many, and Clear");
+    if (!c[v]) assert.ok(p.$("#sbl-hint-list").textContent.includes("setbuilder.hints.noneFilter"), v);
+    await toggle(p, v);
   }
-  await act(p, "sbChoose(" + JSON.stringify(p.s1) + ")");
-  assert.strictEqual(p.run("sbHintEnNow()"), "all", "another slot starts from Every: no set plan");
-  await act(p, "sbChoose(" + JSON.stringify(p.s2) + ")");
-  await act(p, "sbHintEn('all')");
-  assert.strictEqual(h().ranked.length, h().counts.all);
+  await toggle(p, "up", "same");
+  assert.strictEqual(h().ranked.length, c.up + c.same, "two of one group add up");
+  await act(p, "SB_SHOW.clear()");
+  assert.deepStrictEqual([shownOn(p), h().ranked.length], [[], all]);
 });
 
 test("page A13: the set's time runs from saved transitions; an alternative used in transitions takes the main's place between slots", async () => {
@@ -4677,29 +4689,107 @@ test("page A13: the set's time runs from saved transitions; an alternative used 
   assert.deepStrictEqual([txt[3].split("\t")[7], rows.map((r) => r[7])], ["setbuilder.txt.aim", ["", "8", "8"]], "the slot's planned energy, on each of its tracks");
 });
 
-test("page A14: the key filter lets through Matching (green), + Jokers (yellow too) or Any, each count under the energy filter", async () => {
+test("page A14: Show lets through Matching key (green) or Joker key (yellow); both groups together narrow", async () => {
   const p = await pageWorld({ names: ["a", "b", "c", "d", "e", "f", "g"] });
   // slot 1 holds a (8A); the hints for slot 2: b 8A, c 9A (green), d 10A (boost), e 9B (diagonal), f 2A and g 3B (red)
   const keys = { b: "8A", c: "9A", d: "10A", e: "9B", f: "2A", g: "3B" };
   p.run(`for (const [p, f] of SB.files) { const n = p.split("/").pop()[0]; if (${JSON.stringify(keys)}[n]) f.key = ${JSON.stringify(keys)}[n]; } sbPaint();`);
+  const names = () => letters(p.run("sbHintList()").ranked).sort();
+  const counts = () => { const c = p.run("SB_SHOW.counts()"); return [c.fit, c.joker]; };
+  assert.deepStrictEqual([counts(), names().length], [[2, 2], 6]);
+  await toggle(p, "fit");
+  assert.deepStrictEqual(copy(names()), ["b", "c"]);
+  assert.deepStrictEqual(copy(p.ctx.PREFS.setBuilderHintKeys), ["fit"], "kept for next time");
+  await toggle(p, "joker");
+  assert.deepStrictEqual(copy(names()), ["b", "c", "d", "e"]);
+  await toggle(p, "fit");
+  assert.deepStrictEqual(copy(names()), ["d", "e"]);
+  assert.deepStrictEqual(copy(p.ctx.PREFS.setBuilderHintKeys), ["joker"]);
+  p.run(`SB.energy = Object.fromEntries([...SB.files.keys()].map((path) => [path, { e: ["/a.wav", "/b.wav", "/d.wav"].some((n) => path.endsWith(n)) ? 5 : 8, parts: { step: 4000, e: [5] } }])); SB.checked = new Set(SB.files.keys()); sbPaint();`);
+  await toggle(p, "same");
+  assert.deepStrictEqual(copy(names()), ["d"], "a key and an energy choice: both hold");
+  // another slot: the energy starts anew, the key choices stay
+  await p.ctx.sbChoose(p.s1);
+  await p.ctx.sbChoose(p.s2);
+  await settle();
+  assert.deepStrictEqual(shownOn(p), ["joker"]);
+});
+
+test("page: Show reads the key choice of an earlier version once, and writes only its own preference", async () => {
+  const p = await pageWorld();
+  const again = async () => { await act(p, `sbChoose(${JSON.stringify(p.s1)})`); await act(p, `sbChoose(${JSON.stringify(p.s2)})`); return shownOn(p); };
+  for (const [old, want] of [["fit", ["fit"]], ["joker", ["fit", "joker"]], ["all", []]]) {
+    p.ctx.PREFS.setBuilderHintKey = old;
+    assert.deepStrictEqual(await again(), want, old);
+    assert.strictEqual(p.ctx.PREFS.setBuilderHintKeys, undefined, "nothing written before the menu is used");
+  }
+  p.ctx.PREFS.setBuilderHintKey = "joker";
+  await again();
+  await toggle(p, "fit");
+  assert.deepStrictEqual([copy(p.ctx.PREFS.setBuilderHintKeys), p.ctx.PREFS.setBuilderHintKey], [["joker"], "joker"]);
+  assert.deepStrictEqual(await again(), ["joker"]);
+});
+
+test("page: a hint whose track the set holds stands in the closed group Already in the set, after the free ones", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c", "d", "e"] });
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "slot_add", id: p.id, path: p.c });
+  await p.run("sbReload()");
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);   // neighbour: b; c is in the set and no neighbour
   const h = () => p.run("sbHintList()");
-  const name = (x) => x.track.path.split("/").pop()[0];
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(h().kcounts)), { fit: 2, joker: 4, all: 6 });
-  await act(p, "sbHintKeyF('fit')");
-  assert.deepStrictEqual(h().ranked.map(name).sort(), ["b", "c"]);
-  assert.strictEqual(p.by("hkey:fit").attrs["aria-pressed"], "true");
-  assert.strictEqual(p.ctx.PREFS.setBuilderHintKey, "fit", "kept for next time");
-  await act(p, "sbHintKeyF('joker')");
-  assert.deepStrictEqual(h().ranked.map(name).sort(), ["b", "c", "d", "e"]);
-  assert.deepStrictEqual(h().ranked.map((x) => p.ctx.sbHintKey(x)).sort(), ["fit", "fit", "joker", "joker"]);
-  await act(p, "sbHintKeyF('all')");
-  assert.strictEqual(h().ranked.length, 6);
-  // with an energy filter on, the key counts are of what it lets through, and the energy counts of what the key filter does
-  p.run(`SB.energy = Object.fromEntries([...SB.files.keys()].map((path) => [path, { e: ["/a.wav", "/b.wav", "/c.wav"].some((n) => path.endsWith(n)) ? 5 : 8, parts: { step: 4000, e: [5] } }])); SB.checked = new Set(SB.files.keys()); sbPaint();`);
-  await act(p, "sbHintEn('same')");
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(h().kcounts)), { fit: 2, joker: 2, all: 2 });
-  await act(p, "sbHintKeyF('joker')");
-  assert.deepStrictEqual([h().counts.up, h().counts.same], [2, 2]);
+  const head = () => p.by("hints:used");
+  assert.deepStrictEqual([letters(h().held), letters(h().ranked).includes("c"), head().attrs["aria-expanded"]], [["c"], false, "false"]);
+  const free = hintRows(p);
+  assert.ok(free === h().free.length && free > 0, "only the free ones are drawn");
+  p.run("SB.hintSel = ''");
+  for (let i = 0; i < 6; i++) await act(p, "sbHintStep(1)");
+  assert.notStrictEqual(p.run("SB.hintSel"), p.c, "the keys stop at the closed group");
+  await act(p, "sbHintUsed()");
+  assert.deepStrictEqual([letters(h().ranked).pop(), head().attrs["aria-expanded"], hintRows(p)], ["c", "true", free + 1]);
+  await act(p, "sbHintStep(1)");
+  assert.strictEqual(p.run("SB.hintSel"), p.c, "and go into the open one");
+  await act(p, `sbChoose(${JSON.stringify(p.s2)})`);
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  assert.strictEqual(head().attrs["aria-expanded"], "true", "the click holds for the set");
+});
+
+test("page: with every hint in the set already, the group is open and Add tracks is offered", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c"] });
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "slot_add", id: p.id, path: p.c });
+  await p.run("sbReload()");
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  const text = () => p.$("#sbl-hint-list").textContent;
+  assert.ok(text().includes("setbuilder.hints.allUsed") && !text().includes("setbuilder.hints.noneFilter"), text());
+  assert.strictEqual(p.by("hints:used").attrs["aria-expanded"], "true");
+  p.run("sbFold('bank')");
+  await act(p, "sbAddMore()");
+  assert.deepStrictEqual([p.run("SB.fold.bank"), p.run("SB.tab")], [false, "add"], "a folded Bank opens first");
+  assert.ok(p.$("#sbl-add-list"));
+});
+
+test("page: the set arc takes its direction from Show only when exactly one energy way is chosen; the ranking has a menu", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c"] });
+  const want = () => p.run("sbAlgoCtx(sbSet(), 1, sbScale(sbSet())).want");
+  assert.strictEqual(want(), undefined);
+  await toggle(p, "up");
+  assert.strictEqual(want(), 1);
+  await toggle(p, "fit");
+  assert.strictEqual(want(), 1, "a key choice is no direction");
+  await toggle(p, "down");
+  assert.strictEqual(want(), undefined, "two ways");
+  await toggle(p, "up");
+  assert.strictEqual(want(), -1);
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  assert.strictEqual(want(), undefined, "another slot");
+
+  let items = null;
+  p.ctx.showMenu = (_a, list) => { items = list; };
+  p.run("sbAlgoMenu(null)");
+  assert.deepStrictEqual(copy(items.map((x) => [x.label, x.checked, x.detail])), ["weighted", "strict", "mix", "arc"].map((id) => [`setbuilder.algo.${id}`, id === "weighted", [`setbuilder.algo.${id}Sub`]]));
+  items[1].onclick();
+  await settle();
+  assert.deepStrictEqual([p.ctx.PREFS.setBuilderHintAlgo, p.by("hints:algo").textContent.trim()], ["strict", "setbuilder.algo.strict"]);
 });
 
 test("page A15: the energy scale is the set's at first; More switches it to the fixed one, the rows and the deck follow", async () => {
@@ -4935,39 +5025,43 @@ test("page: a slot's band is its own target, else its phase's; the list's phase 
   assert.match(p.$(".sbl-pl-status").textContent, /setbuilder\.plan\.left/, "6.77 of its 10 min");
 });
 
-test("page: with a set plan every slot starts on In the phase, else Every; it gives way to Every when empty; a click holds for that slot only", async () => {
+test("page: with a set plan Show starts on Energy in the phase where the band holds a hint; a choice holds for that slot only", async () => {
   const p = await planWorld();
-  const now = async (i) => { await p.chooseSlot(i); return p.run("sbHintEnNow()"); };
-  const h = () => copy(p.run("sbHintList()"));
-  const names = () => h().ranked.map((x) => x.track.path.split("/").pop()[0]).sort();
-  assert.strictEqual(await now(2), "all", "no plan");
-  assert.ok(!p.by("hen:phase") && !("phase" in h().counts), "no plan: the row is as before");
+  const now = async (i) => { await p.chooseSlot(i); p.run("sbHintList()"); return shownOn(p).join(); };
+  const h = () => p.run("sbHintList()");
+  const names = () => letters(h().ranked).sort();
+  const offered = () => [...p.run("SB_SHOW.items()").matchAll(/data-show="(\w+)"/g)].map((m) => m[1]);
+  assert.strictEqual(await now(2), "", "no plan");
+  assert.deepStrictEqual(offered(), ["up", "same", "down", "fit", "joker"]);
   await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
-  assert.deepStrictEqual([await now(0), await now(1), await now(2), await now(3), await now(4)], ["phase", "phase", "phase", "phase", "phase"]);
+  const starts = [];
+  for (let i = 0; i < 5; i++) {
+    const on = await now(i);
+    assert.strictEqual(on, p.run("sbHintAll().all.some((x) => sbInBand(x, sbHintBand()))") ? "phase" : "", "slot " + (i + 1));
+    starts.push(on);
+  }
   // slot 5, after d: the Bank's a (3), b (8) and c (8) against E5-E7, none inside
-  assert.deepStrictEqual([h().counts.phase, h().en, names()], [0, "all", ["a", "b", "c"]], "nothing in the band: Every");
-  assert.strictEqual(p.by("hen:all").attrs["aria-pressed"], "true");
-  assert.ok(p.by("hen:phase"), "the button stands there with its count");
-  const order = () => p.$("#sbl-hints").textContent.match(/setbuilder\.hints\.f(All|Phase|Up|Same|Down)/g).map((x) => x.split(".f")[1]);
-  assert.deepStrictEqual(order(), ["All", "Phase", "Up", "Same", "Down"]);
+  assert.strictEqual(await now(4), "", "nothing in the band: not on");
+  assert.deepStrictEqual(copy([names(), offered()]), [["a", "b", "c"], ["phase", "up", "same", "down", "fit", "joker"]]);
   // base 8: the band is E7-E9
   await act(p, "sbPlanBaseStep(1)"); await act(p, "sbPlanBaseStep(1)");
-  assert.deepStrictEqual([h().counts.phase, h().en, names()], [2, "phase", ["b", "c"]]);
-  assert.strictEqual(p.by("hen:phase").attrs["aria-pressed"], "true");
-  await act(p, "sbHintEn('all')");
-  assert.deepStrictEqual(names(), ["a", "b", "c"]);
+  assert.deepStrictEqual(copy([shownOn(p), names()]), [["phase"], ["b", "c"]]);
+  assert.ok(p.$("#show-setbuilder-hints").textContent.includes("setbuilder.hints.show.phase"));
+  await toggle(p, "phase");
+  assert.deepStrictEqual(copy(names()), ["a", "b", "c"]);
   await act(p, "sbPaint()");
-  assert.strictEqual(p.run("sbHintEnNow()"), "all", "a repaint keeps the click");
-  assert.strictEqual(await now(2), "phase", "another slot goes by the plan");
+  assert.deepStrictEqual(shownOn(p), [], "a repaint keeps the choice");
+  assert.strictEqual(await now(2), starts[2], "another slot goes by the plan");
   assert.strictEqual(await now(4), "phase", "and coming back does too");
-  // a click is kept even where it leaves nothing
+  // a choice is kept even where it leaves nothing: after d (2) no hint is lower, and at base 6 none is in the band
+  assert.strictEqual(shownOn(p).join(), "phase");
+  await toggle(p, "down");
   await act(p, "sbPlanBaseGuess()");
-  await act(p, "sbHintEn('down')"); await act(p, "sbHintEn('phase')");
-  assert.deepStrictEqual([h().why, h().en], ["setbuilder.hints.noneFilter", "phase"]);
-  // the plan goes: In the phase with it
+  assert.deepStrictEqual(copy([shownOn(p), names()]), [["phase", "down"], []]);
+  assert.ok(p.$("#sbl-hint-list").textContent.includes("setbuilder.hints.noneFilter"));
+  // the plan goes: Energy in the phase with it
   await act(p, "sbPlanRemove()");
-  assert.strictEqual(p.run("sbHintEnNow()"), "all");
-  assert.ok(!p.by("hen:phase"));
+  assert.deepStrictEqual(copy([shownOn(p), offered()]), [["down"], ["up", "same", "down", "fit", "joker"]]);
 });
 
 test("page: a drag of a block's edge or of an edge of its band writes the plan once on release; Escape drops it", async () => {
