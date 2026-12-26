@@ -40,6 +40,9 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **`/api/scan/progress`** (`direct`): `{busy, found, probed}` of the scan running now, asked while the view
   that scans holds the queue.
 - **`/api/rename`**: the preview is `route`, the run `idle`.
+- **`/api/track/pending`**: `{op: "state"}` is `direct`, `save` is `idle`, `cancel` is `route`
+  ([track-analysis](track-analysis.md)). The server also has one timer for what waits for rekordbox to close
+  (`core.rbWaitRun` through the queue, 2 s after the start and every 15 s; cleared when the server closes).
 - **`/api/dl-dead`** marks a link dead, then starts the link search (`linksearch.start`).
 - **`/api/proposals`** (queued) answers a suggestion (`lookups.answer`): the view with `proposal_was` and,
   when nothing changed, `unchanged`. It writes `link-lookups.json` only: no history line, the page's Undo

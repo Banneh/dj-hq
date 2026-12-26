@@ -44,7 +44,7 @@ cue, quantize (1/4, 1/2, 1 beat, bar), beat loops, `kcAuto` (a memory loop's aut
 `KC_JUMPS` (1…32 beats, 16/32 bars) remembered in localStorage `djhq.keys.jump`; keys with Shift/Alt only
 (hot cue keys `hot.0…7` default Alt+1…8 and memory `cue.memory`, each deleted with its own modifier `mod.hotDel`/`mod.memDel` — `kbHot`/`kbMem`/`kbDerived` in shortcuts.js; Alt+L, Alt+[ ], Alt+Q, Alt+T, Alt+K, Alt+S (`cue.suggest`: Suggest cues, `ksugKey`), Alt+−/=, Shift+←/→ jump, Shift+↑/↓ and Shift+[ ] jump size)
 so the piano keeps the letters. Grid: rekordbox's ANLZ beats (read-only) else `core.guessGrid` (in `peaks().auto`, at the whole BPM under Settings, "round the tempo"; `peaks().guess` is the guess as found, which the Set builder plays, see `setbuilder.mix`) or one set by hand
-(`STATE.grids`). Drafts in `STATE.cues`. Routes: `/api/track` (trackOf), `/api/track/cues`, `/api/track/grid`,
+(`STATE.grids`). Drafts in `STATE.cues` (see Drafts and the waiting list below). Routes: `/api/track` (trackOf), `/api/track/cues`, `/api/track/grid`,
 `/api/track/phrase-bar` (`core.setTrackPhraseBar`, see Bar markers), `/api/track/rb-write` (rekordbox.writeCues: rekordbox closed — a failed running check blocks too —, backup once per
 session; row-level: a cue already there (kind, in, out, comment) keeps its row and every column, only its colour may
 change; unwanted rows DELETEd (rekordbox leaves no rb_local_deleted rows), new ones inserted as rekordbox writes them
@@ -63,6 +63,46 @@ colours never go into the database. Settings `cue_view` color|classic, `cue_colo
 the play head (so long files work too) (tempo from the <1.5 kHz onsets, beat phase from the >2 kHz click);
 Narrow/Widen keep the beat at the play head; metronome `kcTick` from kpLoop; tap tempo; drag grid.
 **Player controls on the deck** (cues.js, as a CDJ has them; all session only, nothing of it is a cue of the track or goes to rekordbox). *Reloop / Exit* (`kcReloop`, key `cue.reloop`, button `#kc-reloop` in the Loop group): in a loop in play (`kcLoopHere`) it ends it and the track plays on past its end; else it goes to the start of `KC.last` (or a cue's loop waiting in `KP.loop`) and engages a copy of it. `KC.last` is the object `KP.loop` was when the Loop button (`kcLoop`) or a cue (`kcGo`, `kcCallCue`) made it, kept when the loop ends, forgotten when another file opens (`kcLoad`); with none the button is off (`kcLoopInfo`). `kcLoopPatch` (from `kcTick`, every frame) keeps the Reloop / Exit label, the Loop button and the length selector true without a redraw. − / + (`kcLoopSize`): in a loop in play `kcLoopScale` halves or doubles it from its start (`kcLoopScaled`: 1/32 to 512 beats, not past the track's end; a Loop-button loop keeps its `beats`, a cue's loop stays `beats: -1` and the stored cue is not touched), the selector shows that loop's length, `KC.loopBeats` follows while it is one of the steps and the jump follows with "loop = jump"; with no loop in play they set the next loop's length as before (`kcSetLoop`). *CUE* (`#kp-cue` in the transport, key `cue.cuePoint`; `KC.cuePoint` in ms, a file opens with its first memory cue, else 0, `kcCueInit`): playing it returns to the cue point and pauses; paused away from it it sets the cue point at the play head (`kcQ` while Quantize is on) and goes there; paused on it it plays while it is held (`kcCueDown` / `kcCueUp`, pointer and key up) and goes back when let go, and Play pressed meanwhile (`togglePlay` asks `kcHoldPlay`) keeps it playing. The cue point is drawn on both waveforms in the `--blue` token. *CALL* (`#kc-callp` / `#kc-calln` in the Memory cues head, keys `cue.callPrev` / `cue.callNext`; keys `cue.mem1`…`cue.mem10`, default Mod+E R T U I O P and Alt+Shift+Q W Y because Mod+Q / W / Y are the system's, `kcCallN`): the previous or next memory cue (n-th in time order) from the play head: it goes there paused, becomes the cue point and its loop is armed in `KC.last` for Reloop, never engaged (and an auto loop is never engaged either). A click on a memory cue's row (`kcGoMemory`) goes there as before (a loop of the cue is engaged, a paused deck stays paused) and also makes it the cue point. A memory cue made while a loop is in play (`kcMemory`) is a loop memory cue: a cue's own loop (`beats: -1`) is copied exactly, a Loop-button loop (also one entered by Reloop) from its start on the Quantize grid as before; a point already there becomes the loop. Pads keep taking a point at the play head in a cue's loop.
+**Drafts and the waiting list** (src/core.ts, by absolute path, this computer only: never synced or exported, and a
+renamed, converted or moved file keeps them, `PATH_KEYED`, `syncfiles.remapRecords`, `syncmusic` `spellings`):
+`cues` the draft; `cue_base` the cues rekordbox had when the draft was started; `cue_prev` `{cues, base}`, what "Use
+cues from rekordbox" or cues taken from another copy replaced, until the next edit or save; `phr_draft` `{edits, sha}`,
+phrases not saved, `sha` = the analysis they were made on; `rb_wait` `{at, cues?: {seen}, phr?: true, error?}`, what
+waits for rekordbox to close, `seen` = rekordbox's cues as the page showed them at Save.
+`core.cueState(draft, base, rb)` says where a draft stands, lists compared by what rekordbox would hold (`cueSig`:
+kind, pad, time, loop end, comment, palette colour, auto loop):
+
+| state | when | meaning |
+| --- | --- | --- |
+| `none` | no draft, or rekordbox doesn't have the file or can't be read | nothing to save now |
+| `same` | draft equals rekordbox | saved |
+| `newer` | draft equals its base, rekordbox differs | no change in DJ HQ: `trackOf` answers `cues: null`, rekordbox's show |
+| `unsaved` | rekordbox equals the base; or no base and every cue of rekordbox is in the draft unchanged | can be saved |
+| `ask` | anything else, and an empty draft where rekordbox has cues | the user decides |
+
+`setTrackCues` keeps the base it is sent only when the draft is new (`keepDraft`). A draft without a base (made before
+DJ HQ kept one) takes one when first looked at (`lookAt`): rekordbox's cues when they are the same, else the `after` of
+the file's newest `rb_cues` history line not undone; without either the last two rows decide. A phrase draft whose `sha`
+is the file's is `unsaved`, else `ask`.
+Routes: `/api/track` also answers `state`, `prev` (boolean), `wait`, `phr_draft`, `phr_state`. `/api/track/cues` takes
+`{path, cues, base}` (`keep_prev: true`: what was there can come back), `{path, take: "rb"}` (set the draft aside) and
+`{path, take: "back"}`. `/api/track/phrase-draft` `{path, edits | null, sha}` (`setPhraseDraft`). `/api/track/rb-write`
+takes `seen` and `wait`: rekordbox's cues that differ from `seen` and from the ones sent are `rb_cues_changed`, asked
+again on the very rows `writeCues` changes; `wait: true` with rekordbox open (or not checkable) keeps the draft, puts
+the file in `rb_wait` and answers `{waiting: true}` (the switch off is `rb_off`, never a wait). `/api/track/phrases`
+takes `wait` the same way. `/api/track/pending`: `{op: "state"}` (not queued) answers `{files: {[path]: {cues, phr,
+wait}}, unsaved, ask, wait, running}`; `{op: "save"}` (`rbSaveAll`, refused while another run is on) saves every file
+that can lose nothing, or puts it on the list, and answers `{saved, waiting, ask, failed: [{name, code, message}],
+undo}`; `{op: "cancel", path?}` takes one or all off the list. `/api/keys` adds `cs` and `ps` (the cue and phrase
+state, or `wait`) to the rows that have them, with one read of rekordbox (`rekordbox.cuesOf`).
+`core.rbWaitRun` writes what waits once rekordbox is closed: the server runs it through its write queue 2 s after the
+start and every 15 s while something waits and the switch is on (not during a long run). Each file is saved with the
+draft as it is at that moment and `seen` as the check, with one history line and Undo of its own. `rb_running` leaves
+the rest waiting; `rb_cues_changed` or `rb_phrases_changed` takes the entry off (the file then asks); another error
+stays in `error` and the file waits no longer. An edit of a waiting file goes with it, an emptied draft cancels the
+wait, and switching the connection off empties the list (`core.rbWaitClear`). After a write or its Undo the base is
+what rekordbox holds then; `setMemoryCues` leaves a draft in conflict in conflict. Export XML writes rekordbox's cues
+for a `newer` file. Tests: `npm run test:cue-drafts`.
 **Bar markers** (cues.js, drawn by `kcDraw`): Settings `bar_marks` (default on) and `bar_phrase` (0 = off, 4, 8, 16, 32; default 8), in
 the Key and waveform card, shared between computers like `wave_style` (`SHARED_SETTINGS`; `core.BAR_PHRASES`; `kcBarMarks`, `kcBarPhrase`).
 The overview (`kcBarsDraw`) gets a short tick at the top for each bar start and a full-height line for each highlighted bar; both come from

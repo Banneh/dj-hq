@@ -73,7 +73,7 @@ per-file records (over this computer's of the same key), the portable settings i
 per-track record stay, so sync does not read them as deleted. A root of this computer that the file's root of the same
 uid (else the same folder) maps to another folder moves every remembered path under it to the same relative path in
 the new folder (`remapPaths`: the keys of `found`, `edits`, `no_sc`, `sc_look`, `cues`, `grids`, `phrase_bar`,
-`phrase_len` and `dl_origin`, the values of `assigned` and `match_ok`, `rejected`, the sets, each playlist's `dir` and
+`phrase_len`, `cue_base`, `cue_prev`, `phr_draft`, `rb_wait` and `dl_origin`, the values of `assigned` and `match_ok`, `rejected`, the sets, each playlist's `dir` and
 `target`). A file path follows the file the import matched, not its old relative path, because the new folder may be
 laid out differently and another recording may sit at the old relative path: `applyV2` lists the remembered files
 (`rememberedFiles`, from the same lists `remapPaths` moves), resolves each by the import's own match of the file's keys

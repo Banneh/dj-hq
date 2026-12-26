@@ -652,6 +652,10 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // write the cues into rekordbox's database (closed rekordbox, backup first), export xml
           case "/api/track": return direct(async () => core.trackOf(data));
           case "/api/track/cues": return route(async () => core.setTrackCues(data));
+          case "/api/track/phrase-draft": return route(async () => core.setPhraseDraft(data));
+          case "/api/track/pending":   // {op: "state" | "save" | "cancel"}; the state is not queued: the page asks it while other work runs
+            return data.op === "save" ? idle(() => core.rbSaveAll())
+              : data.op === "cancel" ? route(async () => core.rbCancelWait(data)) : direct(() => core.rbPending());
           case "/api/track/grid": return route(async () => core.setTrackGrid(data));
           case "/api/track/phrase-bar": return route(async () => core.setTrackPhraseBar(data));
           case "/api/track/suggest": return direct(async () => core.suggestCues(data));
@@ -795,6 +799,19 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
     }
     send(405, "text/plain", "method not allowed");
   });
+
+  // what waits for rekordbox to close is written once it has: looked at soon after the start, then every 15 s while
+  // something waits and the switch is on; queued like any write, and left for the next time during a long run
+  let saving = false;
+  const saveWaiting = () => {
+    if (saving || !core.rbWaiting()) return;
+    try { core.tagIdle(); } catch { return; }
+    saving = true;
+    void enqueue(() => core.rbWaitRun()).catch((e) => console.error("[rekordbox waiting]", e)).finally(() => { saving = false; });
+  };
+  const first = setTimeout(saveWaiting, 2000), every = setInterval(saveWaiting, 15000);
+  first.unref(); every.unref();
+  server.on("close", () => { clearTimeout(first); clearInterval(every); });
 
   return new Promise((resolve, reject) => {
     server.on("error", reject);

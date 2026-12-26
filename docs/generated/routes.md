@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (111)
+## POST (113)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -141,7 +141,9 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/track/cues` | route | `core.setTrackCues` |
 | `/api/track/grid` | route | `core.setTrackGrid` |
 | `/api/track/grid-detect` | direct | `core.peaksFine`, `core.detectGrid`, `core.peaks` |
+| `/api/track/pending` | idle / route / direct | `core.rbSaveAll`, `core.rbCancelWait`, `core.rbPending` |
 | `/api/track/phrase-bar` | route | `core.setTrackPhraseBar` |
+| `/api/track/phrase-draft` | route | `core.setPhraseDraft` |
 | `/api/track/phrases` | idle | `core.rbWritePhrases` |
 | `/api/track/rb-write` | idle | `core.rbWriteCues` |
 | `/api/track/suggest` | direct | `core.suggestCues` |

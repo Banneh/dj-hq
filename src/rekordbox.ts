@@ -1154,7 +1154,7 @@ export async function op(data: any): Promise<any> {
     rbSettings().on = !!data.on;
     if (!data.on) delete rbSettings().on;
     core.saveState();
-    if (data.on) scheduleSweep();
+    if (data.on) scheduleSweep(); else core.rbWaitClear();
     return status();
   }
   if (what === "plan") {
@@ -1211,7 +1211,8 @@ function viewState(): { on: boolean; waiting: number; held: boolean; ask: boolea
 }
 /** Wire the module in: core calls the hooks for every file a move, a conversion or their undo changed. */
 export function init(): void {
-  core.setRbTrack({ info: trackInfo, write: writeCues, undo: undoCues, phrases: writePhrases, phrasesUndo: undoPhrases });
+  core.setRbTrack({ info: trackInfo, write: writeCues, undo: undoCues, phrases: writePhrases, phrasesUndo: undoPhrases,
+    cuesOf, running: runningState, fresh: () => syncNow(false) });
   core.setRbLib({ undo: undoPlaylists });
   core.setRbHook((p, from, replaced) => queueAdd(p, from, replaced));
   core.setRbRenameHook((from, to) => queueRename(from, to), isOn);
@@ -1712,6 +1713,36 @@ export function trackInfo(p: string, hint?: { artist?: string; title?: string; d
   } finally { try { db.close(); } catch { /* ignore */ } }
 }
 
+/** rekordbox's cues of many files with one open database (one query over its tracks, one over its cues), by path, and
+ *  the fingerprint of the phrase analysis of those in `phrasesFor`; a file rekordbox doesn't have is not in the map */
+export function cuesOf(paths: string[], phrasesFor: Set<string> = new Set()): { map: Map<string, { cues: Cue[]; sha: string | null }> | null; error: string | null } {
+  let db: any;
+  try { db = openDb(true, readPath()); } catch (e: any) { return { map: null, error: String(e?.code || "rb_db_unreadable") }; }
+  try {
+    const rows = new Map<string, any>();
+    for (const r of db.prepare("SELECT ID, FolderPath, AnalysisDataPath FROM djmdContent WHERE rb_local_deleted = 0 AND FolderPath IS NOT NULL").all() as any[]) {
+      const k = core.rbPathKey(String(r.FolderPath));
+      if (!rows.has(k)) rows.set(k, r);
+    }
+    const map = new Map<string, { cues: Cue[]; sha: string | null }>(), byId = new Map<string, Cue[]>();
+    for (const p of paths) {
+      const c = rows.get(core.rbPathKey(p));
+      if (!c) continue;
+      const cues = byId.get(String(c.ID)) || [];
+      byId.set(String(c.ID), cues);
+      map.set(p, { cues, sha: phrasesFor.has(p) ? phrasesOf(extOf(c))?.sha ?? null : null });
+    }
+    for (const r of db.prepare(`SELECT ContentID, Kind, InMsec, OutMsec, Color, ColorTableIndex, ActiveLoop, Comment FROM djmdCue
+      WHERE rb_local_deleted = 0 ORDER BY InMsec`).all() as any[]) {
+      const list = byId.get(String(r.ContentID)), q = list && toCue(r);
+      if (q) list!.push(q);
+    }
+    return { map, error: null };
+  } catch {
+    return { map: null, error: "rb_db_unreadable" };
+  } finally { try { db.close(); } catch { /* ignore */ } }
+}
+
 /** Change a file's phrases in rekordbox's .EXT analysis (rekordbox closed): `edits` say where each
  *  phrase starts and which of the file's phrases it continues (phrases left out are merged into the
  *  one before). `sha` is the file as the page read it: a file changed since is not touched. The old
@@ -1785,7 +1816,7 @@ const rowKey = (kind: number, ms: number, out: number | null, comment: string) =
  *  and every column DJ HQ doesn't know; only its colour changes when DJ HQ's differs. Cues no longer
  *  wanted are deleted (as rekordbox deletes them), new ones inserted the way rekordbox writes its own.
  *  Rows of kinds DJ HQ doesn't model are left alone. Returns the cues before and what to undo. */
-export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promise<{ before: Cue[]; backup: string | null; undo: CueUndo | null }> {
+export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: Cue[]): Promise<{ before: Cue[]; backup: string | null; undo: CueUndo | null }> {
   await assertWritable();
   const probe = openDb(true);
   let found: any;
@@ -1798,6 +1829,9 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
     const c = contentOf(db, p), cid = String(c.ID);
     const rows = cueRows(db, cid);
     const before = rows.map(toCue).filter(Boolean) as Cue[];
+    // asked on the very rows this write changes: cues added or moved in rekordbox since the page showed them stay
+    if (seen && !core.sameCues(before, seen) && !core.sameCues(before, cues))
+      throw core.appError("rb_cues_changed", "the cues of {name} changed in rekordbox, so nothing was overwritten", { name: path.basename(p) });
     const crypto = require("crypto") as typeof import("crypto");
     const freeId = () => {
       for (;;) {
