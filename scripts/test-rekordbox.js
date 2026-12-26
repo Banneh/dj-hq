@@ -2212,6 +2212,51 @@ const CUE_COLS = ["ID", "ContentID", "InMsec", "InFrame", "InMpegFrame", "InMpeg
   "Color", "ColorTableIndex", "ActiveLoop", "Comment", "BeatLoopSize", "CueMicrosec", "InPointSeekInfo", "OutPointSeekInfo", "ContentUUID", "UUID",
   "rb_data_status", "rb_local_data_status", "rb_local_deleted", "rb_local_synced", "usn", "rb_local_usn", "created_at", "updated_at"];
 
+/** an analysis file (.EXT) with only its phrases (PSSI): where each starts and of which kind, the track ending at beat 65 */
+function anlzExt(starts) {
+  const s = Buffer.alloc(32 + 24 * starts.length);
+  s.write("PSSI", 0, "latin1"); s.writeUInt32BE(32, 4); s.writeUInt32BE(s.length, 8); s.writeUInt32BE(24, 12);
+  s.writeUInt16BE(starts.length, 16); s.writeUInt16BE(2, 18); s.writeUInt16BE(65, 26);
+  starts.forEach(([beat, kind], i) => { const o = 32 + i * 24; s.writeUInt16BE(i + 1, o); s.writeUInt16BE(beat, o + 2); s.writeUInt16BE(kind, o + 4); });
+  const head = Buffer.alloc(28); head.write("PMAI", 0, "latin1"); head.writeUInt32BE(28, 4); head.writeUInt32BE(28 + s.length, 8);
+  return Buffer.concat([head, s]);
+}
+
+rbTest("phrases go to the analysis of the row rekordbox has for the file now, never to the one an older copy names", async () => {
+  const w = await world("rb-phrase-row");
+  rb.init();
+  await rb.op({ op: "set", on: true });
+  const a = w.file("a.wav");
+  tone(a);
+  masterDb([a]);
+  const at = (name) => ({ rel: `PIONEER/USBANLZ/${name}/ANLZ0000.DAT`, ext: path.join(path.dirname(dbFile), "share", "PIONEER", "USBANLZ", name, "ANLZ0000.EXT") });
+  const first = at("one"), other = at("two"), bytes = anlzExt([[1, 1], [33, 2]]);
+  for (const x of [first, other]) { fs.mkdirSync(path.dirname(x.ext), { recursive: true }); fs.writeFileSync(x.ext, bytes); }   // the same phrases: only the row tells them apart
+  withDb((db) => {
+    db.exec(`ALTER TABLE djmdContent ADD COLUMN AnalysisDataPath; CREATE TABLE djmdCue (${CUE_COLS.map((c) => `"${c}"`).join(", ")})`);
+    db.prepare("UPDATE djmdContent SET AnalysisDataPath = ?").run(first.rel);
+  });
+  const edits = [{ beat: 1, from: 1 }, { beat: 37, from: 2 }];
+  closed();
+  try {
+    await rb.op({ op: "sync_set", min: 30 });   // DJ HQ now reads from a copy
+    const sha = rb.trackInfo(a).phrases.sha;
+    // in rekordbox the track moves away and another one is registered at its path; the copy has not followed yet
+    withDb((db) => {
+      db.prepare("UPDATE djmdContent SET FolderPath = ? WHERE ID = '1000'").run(w.file("moved.wav"));
+      db.prepare("INSERT INTO djmdContent (ID, UUID, FolderPath, FileNameL, rb_local_deleted, AnalysisDataPath) VALUES ('2000', 'uuid-2000', ?, 'a.wav', 0, ?)").run(a, other.rel);
+    });
+    await assert.rejects(rb.writePhrases(a, edits, sha), code("rb_phrases_changed"));
+    same(first.ext, bytes, "the analysis of the track that moved");
+    same(other.ext, bytes, "the analysis of the track there now");
+    // the refusal brought the copy up to date: opened again, the page reads the track that is there, and writes to it
+    const again = rb.trackInfo(a).phrases.sha;
+    assert.strictEqual((await rb.writePhrases(a, edits, again)).ext, other.ext);
+    same(first.ext, bytes, "still");
+    assert.ok(!fs.readFileSync(other.ext).equals(bytes), "written");
+  } finally { await rb.op({ op: "sync_set", min: 0 }); opened(); }
+});
+
 rbTest("beatLoopSize: rekordbox's own number for a loop of 8, 16, 32 or 64 beats of its grid, 0 for any other loop", () => {
   const grid = Array.from({ length: 300 }, (_, i) => ({ ms: Math.round(130 + i * 60000 / 126), n: i % 4 + 1, bpm: 126 }));
   const T = (i) => grid[i].ms;

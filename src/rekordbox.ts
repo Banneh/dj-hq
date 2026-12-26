@@ -1840,14 +1840,23 @@ export function cuesOf(paths: string[], phrasesFor: Set<string> = new Set()): { 
  *  file goes to <data>/rekordbox-backups/anlz/ first; the new one is written next to it and renamed. */
 export async function writePhrases(p: string, edits: phrases.PhraseEdit[], sha: string): Promise<{ unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string }> {
   await assertWritable();
-  let db: any;
-  try { db = openDb(true, readPath()); } catch (e: any) { throw core.appError(String(e?.code || "rb_db_unreadable"), "the rekordbox database could not be read"); }
-  let ext: string | null;
-  try {
-    const c = contentOf(db, p);
-    if (!c) throw core.appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
-    ext = extOf(c);
-  } finally { try { db.close(); } catch { /* ignore */ } }
+  /** the row for the file in one database, and its analysis file */
+  const analysisRow = (file: string): { id: string; ext: string | null } | null => {
+    let db: any;
+    try { db = openDb(true, file); } catch (e: any) { throw core.appError(String(e?.code || "rb_db_unreadable"), "the rekordbox database could not be read"); }
+    try { const c = contentOf(db, p); return c ? { id: String(c.ID), ext: extOf(c) } : null; }
+    finally { try { db.close(); } catch { /* ignore */ } }
+  };
+  // what is written is what rekordbox has for this path now. The page read from readPath(), which may be an older
+  // copy: a track moved since, with another one at its path, must not send the edit to either file
+  const src = readPath(), now = analysisRow(masterDbPath());
+  if (!now) throw core.appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
+  const read = src === masterDbPath() ? now : analysisRow(src);
+  if (!read || read.id !== now.id || read.ext !== now.ext) {
+    syncNow(true);
+    throw core.appError("rb_phrases_changed", "rekordbox changed the phrases of {name} since they were read; open the file again", { name: path.basename(p) });
+  }
+  const ext = now.ext;
   if (!ext || !fs.existsSync(ext)) throw core.appError("rb_no_phrases", "rekordbox has no phrase analysis for {name}", { name: path.basename(p) });
   const before = fs.readFileSync(ext);
   if (phrases.shaOf(before) !== sha) throw core.appError("rb_phrases_changed", "rekordbox changed the phrases of {name} since they were read; open the file again", { name: path.basename(p) });
