@@ -15,7 +15,7 @@ body.has-player .page-body.dc-host { padding-bottom: 92px; }
 .dc-nav { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; padding-right: 10px; border-right: 1px solid var(--line); }
 .dc-now { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); }
 .dc-art { width: 38px; height: 38px; border-radius: var(--r-sm); object-fit: cover; background: var(--surface-3); flex-shrink: 0; }
-.dc-text { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.dc-text { min-width: 0; display: flex; flex-direction: column; }
 .dc-title { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); font-weight: 600; min-width: 0; }
 .dc-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* the line under the title is as high as a tag, so a tag or a message in it moves nothing */
