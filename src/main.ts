@@ -883,6 +883,11 @@ app.whenReady().then(async () => {
   const q = new URLSearchParams({ ...(mac ? { titlebar: "inset" } : {}), syslang: sysLocale() });
   win.loadURL(`http://127.0.0.1:${port}/?${q}`);
   const unfit = keepOnDisplay(win);
+  win.on("close", (e) => {
+    if (pageFlushed) return;
+    e.preventDefault();
+    void flushPage().finally(() => win?.close());
+  });
   win.on("closed", () => { unfit(); win = null; scShown = false; scView = null; });
   // back to DJ HQ: what another computer changed meanwhile comes in
   win.on("focus", () => sync.pull("focus"));
@@ -892,13 +897,22 @@ app.on("window-all-closed", () => {
   // work the addon has in flight keeps the app up for a while, then the addon is let go and the app quits
   void addons.whenIdle(120000).then(() => { addons.dispose(); app.quit(); });
 });
-// the last changes (and "last seen") go to the sync folder first, a few seconds at most
-let syncFlushed = false;
+// what the page still holds back (an edit waiting its moment, web/pages/cues.js flushEdits) goes before the window does,
+// a few seconds at most
+let pageFlushed = false;
+async function flushPage(): Promise<void> {
+  if (pageFlushed || !win || win.isDestroyed()) return;
+  pageFlushed = true;
+  const late = new Promise((r) => setTimeout(r, 3000).unref());
+  await Promise.race([win.webContents.executeJavaScript("typeof flushEdits === 'function' && flushEdits()"), late]).catch(() => {});
+}
+// those edits first, then the last changes (and "last seen") to the sync folder, a few seconds at most
+let quitFlushed = false;
 app.on("before-quit", (e) => {
-  if (syncFlushed || !sync.syncFolder()) return;
-  syncFlushed = true;
+  if (quitFlushed || (!win && !sync.syncFolder())) return;
+  quitFlushed = true;
   e.preventDefault();
-  void sync.flush(3000).finally(() => app.quit());
+  void flushPage().then(() => sync.syncFolder() ? sync.flush(3000) : undefined).finally(() => app.quit());
 });
 // every save is on disk already; closing releases the database's lock and journal file
 app.on("will-quit", () => core.shutdown());

@@ -285,6 +285,7 @@ function kcSend(p) {
 async function kcWrite(f, body) {
   let done;
   f.wrote = new Promise(r => { done = r; });
+  f.writingCues = body.cues;
   try {
     const r = await api('/api/track/rb-write', body);
     if (!(r && r.waiting)) f.seen = body.cues;   // what rekordbox holds now, the check of this file's next save
@@ -299,6 +300,26 @@ function kcFlush(p) {
   if (!f.timer && f.sent && f.sentRev === f.rev) return f.sent;
   return kcSend(p);
 }
+/** every edit still waiting its moment goes now: the window closes or the app quits, and waits for this (src/main.ts) */
+function flushEdits() {
+  const sent = [];
+  if (KC.autoT) { clearTimeout(KC.autoT); KC.autoT = null; KC.autoSay = ''; sent.push(kcAutoRun(KC.path)); }
+  for (const [p, f] of KC_F) {
+    sent.push(kcFlush(p));
+    if (f.pTimer) sent.push(kphSend(p)); else if (f.pSent) sent.push(f.pSent);
+  }
+  return Promise.all(sent).then(() => true);
+}
+/** the page goes (a reload): no answer can be waited for, so what DJ HQ has not confirmed is posted as it is, in a
+ *  request that outlives the page */
+function kcPagehide() {
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true }).catch(() => {});
+  for (const [p, f] of KC_F) {
+    if (kcDirty(f)) post('/api/track/cues', { path: p, cues: f.cues, base: f.wrote ? f.writingCues : f.seen });
+    if (f.pRev > f.pOk) post('/api/track/phrase-draft', { path: p, edits: f.pEdit, sha: f.pSha });
+  }
+}
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', kcPagehide);
 const kcSort = () => KC.cues.sort((a, b) => a.ms - b.ms);
 function kcChanged() { kcSort(); const f = kcF(); if (f) f.say = null; KC.prev = false; kcKeep(); kcRender(); kpDraw(); kcAutoSoon(); }
 /* autosave (Settings › Save cues into rekordbox by themselves): a moment after the last change, or as soon as the file

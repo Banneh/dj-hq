@@ -374,11 +374,12 @@ test("the page finds the same palette colour as the server: the palette, the swa
 
 /** web/pages/cues.js and phrases.js in a sandbox that talks to the run's server: no window, nothing drawn */
 async function cuePage() {
-  const toasts = [], keys = await ok("/api/keys");
+  const toasts = [], heard = {}, keys = await ok("/api/keys");
   const ctx = vm.createContext({
     console, clearTimeout, setTimeout: (f, ms) => { const h = setTimeout(f, ms); h.unref(); return h; },
-    window: { addEventListener() {} }, document: { documentElement: { lang: "en" }, addEventListener() {} },
+    window: { addEventListener: (name, fn) => (heard[name] ||= []).push(fn) }, document: { documentElement: { lang: "en" }, addEventListener() {} },
     localStorage: { getItem: () => null, setItem() {} },
+    fetch: (url, init) => fetch(base + url, init),
     PAGE: "keys", KSEL: null, KEYS: keys, DATA: { settings: {}, rb: { on: true } }, KP: { cueEl: null }, I18N: { num: String },
     t: (k) => k, tn: (k) => k, errText: (e) => e.message, kpDraw() {}, kpDeck() {},
     api: (url, body) => ok(url, body),
@@ -386,7 +387,7 @@ async function cuePage() {
   });
   for (const f of ["cues.js", "phrases.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "pages", f), "utf8"), ctx, { filename: f });
   const run = (code) => vm.runInContext(code, ctx);
-  return { toasts, run, open: (p) => { ctx.KSEL = p; return run(`kcLoad(KSEL)`); } };
+  return { toasts, run, open: (p) => { ctx.KSEL = p; return run(`kcLoad(KSEL)`); }, fire: (name) => (heard[name] || []).forEach((fn) => fn()) };
 }
 
 test("a deleted hot cue comes back with its colour, loop and name after another file was opened; changed since, the cues stay", async () => {
@@ -950,6 +951,38 @@ test("2000 drafts in a library of 20,000: /api/keys takes under 1 s longer", asy
   assert.strictEqual(v.files.filter((f) => f.cs === "ask").length, 2000);
   assert.ok(first.files.length >= 20000);
   assert.ok(with_ - without < 1000 && once - without < 1000, "too slow");
+});
+
+// ---------------- the window goes, an old configuration comes ----------------
+
+test("a reload posts the edits DJ HQ has not confirmed; a close or quit waits for them", async () => {
+  const a = track(true, true), page = await cuePage();
+  await page.open(a);
+  page.run(`KC.cues.push({ kind: "hot", slot: 0, ms: 1000 }); kcKeep(100000);
+    const L = kphList(); L[1].beat += 4; kphSet(kphEdits(L)); clearTimeout(kcF().pTimer); kcF().pTimer = setTimeout(() => kphSend(KC.path), 100000)`);
+  page.fire("pagehide");
+  await until("both drafts arrived", async () => { const v = await view(a); return v.state === "unsaved" && v.phr_state === "unsaved"; }, 3000);
+  page.run(`KC.cues.push({ kind: "hot", slot: 1, ms: 2000 }); kcKeep(100000)`);
+  await page.run("flushEdits()");
+  assert.strictEqual((await view(a)).cues.length, 2);
+});
+
+test("importing a version 1 configuration keeps Track analysis' drafts", async () => {
+  core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
+  const a = track(true, true);
+  opened();
+  await save(a, [hot(0, 1000)]);
+  core.STATE.phr_draft[a] = { edits: [{ beat: 1, from: 1 }], sha: "x" };
+  await ok("/api/track/grid", { path: a, grid: { bpm: 120, ms: 0 } });
+  closed();
+  const url = "https://soundcloud.com/u/sets/p";
+  const text = JSON.stringify({ format: "djhq-config", format_version: 1,
+    libraries: [{ url, playlist: { title: "P", url, tracks: [] }, folders: [{ path: MUSIC, key_prefix: "" }] }] });
+  const plan = await ok("/api/config/import/plan", { text });
+  await ok("/api/config/import/apply", { plan: plan.plan, folders: [[MUSIC]], confirm_replace: true });
+  assert.deepStrictEqual([core.STATE.cues?.[a]?.length, !!core.STATE.cue_base?.[a], !!core.STATE.phr_draft?.[a], core.STATE.grids?.[a]?.bpm], [1, true, true, 120]);
+  assert.strictEqual(flags(a), null);   // such an import leaves the rekordbox connection off: nothing waits
+  await switchRb(true);
 });
 
 (async () => {

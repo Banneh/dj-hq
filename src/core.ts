@@ -4099,6 +4099,14 @@ const X_KEYED = ["found", "edits", "no_sc", "sc_look"] as const;
 /** the maps keyed by the file's path itself: track analysis (cues, a beat grid set by hand, the phrase start bar
  *  and length, the drafts and what waits for rekordbox) and the Free DL records (dl_origin) */
 const PATH_KEYED = ["cues", "grids", "phrase_bar", "phrase_len", "cue_base", "cue_prev", "phr_draft", "rb_wait", "dl_origin"] as const;
+/** What is kept by file path and no version 1 configuration carries (PATH_KEYED): `next`, the state such an import
+ *  builds, takes it from `prev`. Not the waiting list: that import leaves the rekordbox connection off. */
+export function keepPathRecords(next: AppState, prev: AppState): void {
+  for (const name of PATH_KEYED) {
+    const map = (prev as any)[name];
+    if (map && name !== "rb_wait") (next as any)[name] = structuredClone(map);
+  }
+}
 /** Move what DJ HQ remembers about one file to another name: the pins of this library's tracks
  *  (`assigned`, by_hand stays with the track), the found / edits records keyed "x:" + path
  *  (never over a record the new path has already), and the old path's cache entry. Old and new

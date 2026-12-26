@@ -108,6 +108,10 @@ phrases not saved, `sha` = the analysis they were made on; `rb_wait` `{at, cues?
 waits for rekordbox to close, `seen` = rekordbox's cues as the page showed them at Save, `list` = the cues that Save
 confirmed (changes made here go with it). A draft that is no longer `list`, such as one sync brought, waits no more
 (`checkWait`, before every read and write of the entry).
+Nothing held back is lost with the window: a reload posts the edits DJ HQ has not confirmed (`kcPagehide`, a
+`keepalive` request), and a close or quit waits up to 3 s for `flushEdits` (src/main.ts), which also runs a scheduled
+autosave. A version 1 configuration import keeps every record kept by path but the waiting list
+(`core.keepPathRecords`).
 `core.cueState(draft, base, rb)` says where a draft stands, lists compared by what rekordbox would hold (`cueSig`:
 kind, pad, time, loop end, comment, palette colour, auto loop):
 

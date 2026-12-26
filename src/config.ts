@@ -751,6 +751,7 @@ export async function apply(data: any): Promise<any> {
   next.settings = st;
   if (core.DEVICES[p.doc.device]) next.device = p.doc.device;
   keepLocalLibraries(S, next);
+  core.keepPathRecords(next, S);   // Track analysis' drafts and grids, the Free DL records
   const state: AppState = core.withDefaults(next);
 
   // a copy of the current data first, then the new state written and swapped in at once
