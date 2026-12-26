@@ -60,7 +60,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `src/watch.ts` | `start`, `stop`, `sync` |
 | `src/zip.ts` | `extractEntry`, `listEntries`, `ZipEntry` |
 
-## web/ scripts (46 files)
+## web/ scripts (47 files)
 
 | File | In `web/index.html` | Pages it registers |
 | --- | --- | --- |
@@ -70,6 +70,7 @@ What each module is for: `docs/ARCHITECTURE.md` §2. This list only says what ex
 | `web/demo.js` | yes |  |
 | `web/guide.js` | yes |  |
 | `web/i18n.js` | yes |  |
+| `web/listkit.js` | yes |  |
 | `web/news.js` | yes |  |
 | `web/notices.js` | yes |  |
 | `web/player.js` | yes |  |

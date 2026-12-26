@@ -190,6 +190,8 @@ b, strong { font-weight: 600; }
 .btn-sm { height: var(--ctl-sm); padding: 0 10px; font-size: var(--fs-control); border-radius: var(--r-sm); gap: var(--sp-2); }
 .btn-sm .ic { width: 14px; height: 14px; }
 .btn.busy { opacity: .7; pointer-events: none; }
+/* a toggle button that is on (with aria-pressed) */
+.btn.on, .btn.on:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
 .btn-lg { height: 40px; padding: 0 18px; font-size: var(--fs-label); border-radius: var(--r-sm); }
 .btn-icon { width: var(--ctl); padding: 0; }
 .btn-icon.btn-sm { width: var(--ctl-sm); }
@@ -657,7 +659,7 @@ html.mac-inset .page-head { padding-top: 30px; }
 .card .big small { font-size: var(--fs-control); font-weight: 500; color: var(--text-2); letter-spacing: 0; margin-left: 4px; }
 
 /* ---------- list / table ---------- */
-.table { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow: hidden; }
+.table { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow: clip; }   /* clip, not hidden: .thead sticks to the top of #page-body */
 .table + .table, .table + .section { margin-top: 16px; }
 .thead, .tr {
   display: grid; align-items: center; gap: var(--sp-3); padding: 0 14px;
@@ -1085,6 +1087,61 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
 .kb-combo { display: inline-flex; align-items: center; white-space: nowrap; }
 .kb-plus { color: var(--text-3); }
 .kp-keys-help .kb-plus, .kb-modrow .kb-plus { margin: 0 3px; }
+
+/* ---------- shared list parts (listkit.js) ---------- */
+/* the Show button and its menu */
+.show-btn { max-width: 320px; min-width: 0; }
+.show-btn .show-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: var(--lh-control); }
+.show-btn .ic { flex: none; }
+/* narrowing the list: stronger text, not an accent fill */
+.btn.show-btn.on { background: var(--surface); border-color: var(--line-2); font-weight: 600; }
+.btn.show-btn.on:hover { background: var(--surface-2); }
+.show-c { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.show-c .show-l { flex: none; font-size: var(--fs-control); color: var(--text-2); }
+.show-c .show-btn { flex: 1; max-width: none; justify-content: space-between; }
+.menu.show-pop { min-width: 260px; }
+.menu-item.show-it, .menu-item.show-it.checked { font-weight: 500; }
+.show-it .show-ck { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; border: 1px solid var(--text-3); border-radius: calc(var(--r-sm) / 2); }
+.show-it .show-ck .ic { width: 12px; height: 12px; color: var(--on-accent); visibility: hidden; }
+.show-it.checked .show-ck { border-color: var(--accent); background: var(--accent); }
+.show-it.checked .show-ck .ic { visibility: visible; }
+.menu-item.show-it > .mi-tx { white-space: normal; }
+.show-it .n { flex: none; margin-left: var(--sp-3); color: var(--text-3); font-family: var(--mono); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+
+/* the line above a list */
+.list-n { margin: 0 0 var(--sp-2); min-height: var(--ctl-sm); line-height: var(--ctl-sm); font-size: var(--fs-control); color: var(--text-2); }
+.list-n b { color: var(--text); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.list-n .btn { margin-left: var(--sp-2); vertical-align: top; }
+
+/* sortable headers: the arrow of the sorted column; on the others it shows with the pointer or the keyboard */
+.sort-b { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: 0; border: 0; border-radius: var(--r-sm);
+  background: none; color: inherit; font: inherit; cursor: pointer; vertical-align: middle; }
+.sort-b .ic { width: 12px; height: 12px; flex: none; visibility: hidden; }
+.sort-b:hover { color: var(--text); }
+.sort-b:hover .ic, .sort-b:focus-visible .ic, .sorted .sort-b .ic { visibility: visible; }
+.sorted .sort-b { color: var(--text); font-weight: 600; }
+.r > .sort-b { flex-direction: row-reverse; }   /* a right-aligned column: the word stays on the values' edge */
+.sort-sel { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: auto; font-size: var(--fs-control); color: var(--text-2); }
+
+/* rows the arrow keys walk, and picked rows */
+.tr[data-key], .table tr[data-key] { scroll-margin-top: 34px; }   /* never under the sticky header */
+.tr[data-key]:focus-visible, .table tr[data-key]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.tr.picked, .tr.picked:hover, .table tr.picked { background: var(--accent-soft); }
+.pick-ck { appearance: none; -webkit-appearance: none; display: inline-grid; place-items: center; place-content: center; width: 28px; height: 28px; margin: 0 -6px; border-radius: var(--r-sm); background: none; cursor: pointer; }
+.pick-ck::before { content: ""; grid-area: 1 / 1; width: 16px; height: 16px; box-sizing: border-box; border: 1px solid var(--text-3); border-radius: calc(var(--r-sm) / 2); background: var(--surface); }
+.pick-ck:checked::before, .pick-ck:indeterminate::before { border-color: var(--accent); background: var(--accent); }
+.pick-ck:checked::after { content: ""; grid-area: 1 / 1; width: 4px; height: 8px; margin-top: -2px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.pick-ck:indeterminate::after { content: ""; grid-area: 1 / 1; width: 8px; height: 2px; background: var(--on-accent); border: 0; margin: 0; transform: none; }
+
+/* the selection bar, under the page body */
+.sel-host { flex: none; padding: var(--sp-2) 28px var(--sp-3); }
+.sel-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-1); font-size: var(--fs-control); }
+.sel-bar > b { margin-right: var(--sp-2); font-weight: 600; }
+.sel-bar > .faint { margin-right: var(--sp-2); }
+.sel-bar > [data-pick-clear] { margin-left: auto; }
+body.has-selbar .toast { bottom: calc(var(--sel-h, 72px) + var(--sp-2)); }
+@media (max-width: 1040px) { .sel-host { padding-left: 22px; padding-right: 22px; } }
 
 /* reduced motion: menus, dialogs and the toast appear and go in place, without a slide or a scale */
 @media (prefers-reduced-motion: reduce) {

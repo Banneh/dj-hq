@@ -1,5 +1,23 @@
 /* DJ HQ strings: common, Polish. Shared by every page; owner: core (read-only for the page jobs). */
 I18N.add('pl', 'common', {
+  show: { label: 'Pokaż', all: 'wszystkie', btn: 'Pokaż: {names}', clear: 'Wyczyść' },
+  count: {
+    tracks: { one: '<b>{shown}</b> z {n} utworu', few: '<b>{shown}</b> z {n} utworów', many: '<b>{shown}</b> z {n} utworów', other: '<b>{shown}</b> z {n} utworów' },
+    files: { one: '<b>{shown}</b> z {n} pliku', few: '<b>{shown}</b> z {n} plików', many: '<b>{shown}</b> z {n} plików', other: '<b>{shown}</b> z {n} plików' },
+    firstTracks: 'pierwsze <b>{cap}</b> z {n} utworów',
+    firstFiles: 'pierwsze <b>{cap}</b> z {n} plików',
+    picked: 'zaznaczone: {n}',
+  },
+  sort: { label: 'Sortuj', playlist: 'Kolejność playlisty', asc: '{name}, rosnąco', desc: '{name}, malejąco' },
+  sel: {
+    files: { one: 'Zaznaczone: {n} plik', few: 'Zaznaczone: {n} pliki', many: 'Zaznaczone: {n} plików', other: 'Zaznaczone: {n} pliku' },
+    tracks: { one: 'Zaznaczone: {n} utwór', few: 'Zaznaczone: {n} utwory', many: 'Zaznaczone: {n} utworów', other: 'Zaznaczone: {n} utworu' },
+    hidden: 'Ukryte i pominięte: {n}',
+    one: 'Zaznacz: {name}',
+    all: 'Zaznacz wszystkie widoczne',
+    regionFiles: 'Zaznaczone pliki',
+    regionTracks: 'Zaznaczone utwory',
+  },
   ok: 'OK',
   cancel: 'Anuluj',
   close: 'Zamknij',

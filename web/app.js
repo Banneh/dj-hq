@@ -5,10 +5,12 @@
        title:   () => 'Missing',           // heading text
        sub:     () => 'html',              // one-line subtitle under the heading
        actions: () => 'html',              // optional buttons shown left of the search box
-       tools:   () => 'html',              // optional row under the heading (filter chips …)
+       tools:   () => 'html',              // optional row under the heading (the Show button, Sort, the page's own controls)
        body:    (q) => 'html',             // page content; q = lowercase search text ('' when empty)
        search:  'placeholder' | false,     // search box placeholder, or false to hide it
        after:   () => {},                  // optional, runs after body is in the DOM
+       selbar:  () => 'html',              // optional, the bar of picked rows under the body (listPick in listkit.js);
+                                           // '' hides it. selPaint() draws it again without a render
        onShow:  () => {},                  // optional, runs when the page is navigated to
        onHide:  () => {},                  // optional, runs when another page takes over
        place:   () => any,                 // optional, the scrolls inside the page, read when it is left
@@ -1164,14 +1166,17 @@ function coverNative(on) { const pg = PAGES[PAGE]; pg && pg.onCover && pg.onCove
 function layerLoc(el) {
   if (!el || !el.getAttribute || !el.closest) return null;
   const tr = el.closest('.tr'), rows = tr ? [...document.querySelectorAll('#page-body .tr')] : [];
-  return { id: el.id, click: el.getAttribute('onclick'), row: tr ? rows.indexOf(tr) : -1 };
+  return { id: el.id, click: el.getAttribute('onclick'), row: tr ? rows.indexOf(tr) : -1,
+    list: typeof kitLoc === 'function' ? kitLoc(el) : null };   // in a listNav list: its row's key and place
 }
-/** the element itself while it is on the page; else the one a redraw put in its place (same id, same
- *  onclick); else the button of the row now at its place in the list, or of the last row; null when none */
+/** the element itself while it is on the page; else the one a redraw put in its place (same id; in a listNav
+ *  list the same row and control; same onclick); else the button of the row now at its place in the list, or
+ *  of the last row; null when none */
 function relocate(el, loc) {
   if (el && el.isConnected) return el;
   if (!loc) return null;
   if (loc.id) { const x = document.getElementById(loc.id); if (x) return x; }
+  if (loc.list) { const x = kitRelocate(loc.list); if (x) return x; }
   if (loc.click) { const x = [...document.querySelectorAll('[onclick]')].find(e => e.getAttribute('onclick') === loc.click); if (x) return x; }
   if (loc.row >= 0) {
     const rows = [...document.querySelectorAll('#page-body .tr')], tr = rows[Math.min(loc.row, rows.length - 1)];
@@ -1744,6 +1749,7 @@ function render() {
   if (typeof scBarRender === 'function') scBarRender();   // the player bar: SoundCloud's track shows on every page but Discover and onboarding
   $('#app').hidden = wizard; $('#welcome').hidden = !wizard;
   if (wizard) {
+    if (typeof kitSelEmpty === 'function') kitSelEmpty();
     PAGES[PAGE] && PAGES[PAGE].onHide && PAGES[PAGE].onHide();   // the Discover view must not stay over the screen
     $('#welcome').innerHTML = safetyNotesHtml() + PAGES.welcome.body(); PAGES.welcome.after && PAGES.welcome.after();
     return;
@@ -1767,6 +1773,7 @@ function render() {
     $('#ph-title').innerHTML = `${backHtml()}<h2>${esc(page.title())}</h2><div class="sub">${ferr ? th('app.head.fetchFailed', { msg: errText(ferr) }) : esc(t('app.head.noData'))}</div>`;
     $('#ph-actions').innerHTML = ''; $('#ph-tools').hidden = true; $('#ph-tools').innerHTML = '';
     $('#page-body').innerHTML = pageNotesHtml() + PAGES.welcome.noData();
+    if (typeof kitSelEmpty === 'function') kitSelEmpty();
     page.onHide && page.onHide();
     return;
   }
@@ -1783,6 +1790,7 @@ function render() {
   if (typeof scCaptchaRender === 'function') scCaptchaRender();   // SoundCloud's bot check, on top of every page but Discover
   body.scrollTop = top;
   page.after && page.after();
+  if (typeof kitAfterRender === 'function') kitAfterRender();   // picked rows and the selection bar
   if (keep && (!document.activeElement || document.activeElement === document.body) && !topOverlay()) {
     const b = relocate(keep.el, keep.loc); if (b && b !== document.body) b.focus({ preventScroll: true });
   }

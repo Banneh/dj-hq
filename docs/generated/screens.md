@@ -741,13 +741,15 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | txt | TXT-19 | page | typical | sheets |  |
 | txt | TXT-20 | page | typical | sheets |  |
 
-## Missing (0)
+## Missing (1)
 
-None.
+| Group | Id | What | Reason |
+| --- | --- | --- | --- |
+| rbl | RBL-03o | the Show menu (listkit.js) | no page has a filter yet |
 
 ## Scan of web/
 
-16 pages, 100 openers, 171 branches, 4 wrappers with 11 entry points: 194 items; 173 named by a state, 0 excluded, 0 missing, 21 answered by a sheet, 0 not named yet.
+16 pages, 101 openers, 172 branches, 4 wrappers with 11 entry points: 195 items; 173 named by a state, 0 excluded, 1 missing, 21 answered by a sheet, 0 not named yet.
 
 | Item | Kind | File | Named by |
 | --- | --- | --- | --- |
@@ -797,6 +799,7 @@ None.
 | `filesReady#error` | toast | `web/app.js` | sheet |
 | `libraryMenu` | opener | `web/app.js` | state |
 | `updPop` | opener | `web/app.js` | state |
+| `kitShowOpen` | opener | `web/listkit.js` | missing RBL-03o |
 | `openNews` | entry of `newsDialog` | `web/news.js` | state |
 | `maybeShowNews` | entry of `newsDialog` | `web/news.js` | state |
 | `openBackups` | opener | `web/pages/backups.js` | state |
@@ -953,6 +956,7 @@ Wrappers and openers with parameters and two or more callers:
 | `undoRefs` | no | `undoAction`, `openHistory`, `kcUndoSave`, `kpWrite`, `kphSave`, `rblEdit`, `sbExported` | the refs only choose what is undone; its confirmation and toasts are its own |
 | `openHistory` | no | `exMenu`, `rowMenu` | the id or file only chooses whose history the dialog shows |
 | `openRename` | no | `exMenu`, `rowMenu`, `ppRename` | the keys only choose which files the dialog lists (one row's, or the playlist's) |
+| `kitShowOpen` | no | `kitShowKeep`, `kitClick` | the filter only chooses whose options its menu lists (listkit.js) |
 | `newsDialog` | yes | `openNews`, `maybeShowNews` | its list, title and sub come from its two callers, openNews and maybeShowNews |
 | `openCheckMatch` | no | `cfPick`, `ppMore` | the id only chooses where the queue starts |
 | `ibPickDest` | yes | `ibMoveTo`, `stPickMoveTarget`, `stPickPlTarget` | its heading and row label are text keys its callers pass (Downloads, Settings) |

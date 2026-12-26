@@ -51,6 +51,13 @@
 body.has-player .page-body { padding-bottom: 110px; }
 body.has-player .toast { bottom: 84px; }
 body.has-player .welcome { padding-bottom: 80px; }
+/* a row the arrow keys reach is not left behind the bar. With a selection bar (app.css) the page body ends above
+   both: the bar sits on the player, the toast above the two. --player-h and --sel-h are measured (listkit.js) */
+body.has-player #page-body { scroll-padding-bottom: var(--player-h, 68px); }
+body.has-player.has-selbar #page-body { scroll-padding-bottom: 0; }
+body.has-player.has-selbar .page-body { padding-bottom: var(--sp-4); }
+body.has-player .sel-host { margin-bottom: var(--player-h, 68px); }
+body.has-player.has-selbar .toast { bottom: calc(var(--player-h, 68px) + var(--sel-h, 72px) + var(--sp-2)); }
 
 /* play buttons in the lists: compact so the file line keeps its height */
 .btn.play-btn {

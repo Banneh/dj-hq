@@ -15,6 +15,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 | `i18n.js` | `I18N.add/init`, `t`, `th`, `tn`, `tnh`, `errText`, `errHtml`, `errLine` |
 | `lang/{en,pl}/<area>.js` | one `I18N.add(lang, area, {...})` each; areas: common, err, app, player, welcome, setup, tags, playlist, playlists, likes, inbox, extras, collection, keys, workthrough, names, prepare, backups, rb, rblib, setbuilder, settings, config, discover, guide, tour, news, demo, shortcuts, sync, notices, proposals, beatport |
 | `shortcuts.js` | `KB_DEF` (all rebindable keys), `kbIs/kbFind/kbNote`, `kbWaveArrow` (the arrows a focused Set builder transition waveform or jog strip keeps), `kbUndo` (the system's undo key, by the layout's Z), `kbTellMenu` (→ `POST /api/menu/keys` with the taken Cmd / Ctrl keys, always, whatever the SoundCloud switch says), `kbTell` (`kbTellMenu`, then → `POST /api/sc/keys` with Discover's keys only while `kbSc()`: SoundCloud on and the view read; `render` calls `kbTellOnce`, which tells the menu once per page load and the SoundCloud page once, and again after SoundCloud was off in between), Settings editor `openShortcuts`, `kbSettingsCard` |
+| `listkit.js` | the parts every list is built from (below, The shared list parts): `showFilter`, `listCount`, `listSort`, `listNav`, `listPick`, `selPaint` |
 | `addons.js` | `window.addonUI` (extension UI injection, [ARCHITECTURE §5](../ARCHITECTURE.md#5-host-api-for-extensions)), `loadAddonUI`, access key card (`accessSettingsCard`, `accessUnlock/CheckNow/Remove/Restart`, the key's computers: `accessDevicesLoad`, `accessDeactivate`; the key turned off: `accessTurnedOff`, and `accessOffShow` at the start after its reload) |
 | `player.js` | bottom player bar: `playFile`, `togglePlay`, `plSetQueue`, `plStep`, `plMediaKeys`; local files via `/api/file`, SoundCloud via Discover |
 | `sync.js` | the whole sync UI (`syncBoot`, `syncSettingsCard`, wizard, `syncReview`) ; map in [sync/ui.md](sync/ui.md) |
@@ -44,7 +45,7 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 
 - **app.js**: `DATA` (last view; every mutating call returns a fresh one — assign `DATA = v; render()`),
   `PAGE`, `Q` (search), `PAGES` (page contract documented at the top of app.js: title, sub, actions, tools,
-  body(q), search, after, onShow, onHide, place, placeBack, onCover, toast, noData), `NAV` (sidebar entries; label keys
+  body(q), search, after, selbar, onShow, onHide, place, placeBack, onCover, toast, noData), `NAV` (sidebar entries; label keys
   `app.nav.*`, `when`, `count`, `kind`), `go(page)` (remembers the page Settings was opened from, `SET_FROM`; `backHtml` draws the button back; the direct return to a page restores its scroll, and what its `place()` read, through `placeBack`), `render()`, `api(path, body?)` (POST when body given;
   throws Error with `.code/.vars` on `{error}`), `toast(msg, isErr, ms, action)`, `undoAction(refs, done)` (toast
   Undo button; `done` is said instead of "Undone" when the refs are only a part, as after a mixed `tagToast`), `undoRefs`, `openHistory`, `undoChip(last_undo)`, `revealItem(path)` (null unless
@@ -99,12 +100,23 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   carry `detail` lines and an `aria` name; a `checked` item is a radio of a set, with `toggle: true` an
   option of its own (`menuitemcheckbox`). `modal` keeps a stack (`MODALS`, `topOverlay`): Esc and the Tab
   trap act on the top dialog only, the dialog is named by its heading (`dlgName`), and on closing the focus
-  goes back to the opener, found again after a redraw by `relocate`/`layerLoc` (same id, same onclick, same
-  row). The trap goes through `tabStops` in `tabOrder` (a `<details>` summary is a stop, open or closed, a
+  goes back to the opener, found again after a redraw by `relocate`/`layerLoc` (same id, the same row and
+  control of a `listNav` list, same onclick, same row). The trap goes through `tabStops` in `tabOrder` (a `<details>` summary is a stop, open or closed, a
   radio group one stop, the groups picked in one pass: SYN-review-many times Tab over 1000 differences) with
   `tabNext`, both ways, also from an element that is no stop. A dialog with its
   own keys on the document (Check names, Check file, Work through) asks `layerOwns(dlg)` first, so a
   confirmation or a menu over it gets Enter and Esc alone.
+- **The shared list parts** (listkit.js; loaded after shortcuts.js, styles under "shared list parts" in
+  app.css). A factory is called once at a page file's top level and reads nothing then. `showFilter` is the
+  one way a list is narrowed (a "Show" menu, not a row of chips): OR inside a group, AND between groups,
+  `keep: true` in `PREFS['show.<id>']`, nothing filters during the tour; `listCount` is the line above the
+  list (empty while the whole list is shown). `listSort` (header buttons `head`, the Sort list `select`,
+  `PREFS['sort.<id>']`; call `apply` last: filter, search, sort). `listNav` (rows with `attrs(key)`, `sync()`
+  after every paint: one row in the Tab order; ↑ ↓ PageUp PageDown Home End, Enter; a redraw gives the focus
+  back to the same row and control; `reveal` draws a row of a windowed list). `listPick` (check boxes
+  `head`/`box`, Shift ranges over `keys()`, hidden picks kept and never acted on; `PAGES.<id>.selbar` returns
+  `bar(actions)`, which `render` puts in `#sel-host` under the page body, above the player; `selPaint()`
+  draws it again without a render). `keys()` gives every row in order, also those not in the DOM.
 - **Collection page**: web/pages/extras.js (`PAGES.collection`, `COLL` = last /api/collection/view,
   `loadCollection({quiet})`, rows `exRow`, `openFind`, `markNoSc`, `coDelete` (the dialog closes on Delete; the names stay in `CO_DELETING`, rows busy, inert, with no edit form, and left out of `coSpares`, until the answer and the new read), `findAll`; a file in no playlist is tagged (`coTagItems`) and renamed (`openRename`) from its row, and its Check name opens at it (`coCheckName`, which reads the page's view again when it lags behind COLL)); strings
   a list of 1,000 rows or more is windowed (`coPaint`); `coll.*` in lang/*/collection.js and `extras.*` in lang/*/extras.js. After an Undo the shell reloads

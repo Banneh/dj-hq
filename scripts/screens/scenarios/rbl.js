@@ -204,5 +204,7 @@ module.exports = {
     state("RBL-03j", CORE, { routes: R3(), enter: opens(null, `rblPickAll();`),
       assert: both(onPage("rblib"), tableOf(40), holds("!!document.querySelector('.rbl-head .chip') && !!document.querySelector('.rbl-all .rbl-node[aria-current=\"true\"]')", "the chip or the collection entry is not there")) }),
   ],
-  missing: [],
+  missing: [
+    { id: "RBL-03o", what: "the Show menu (listkit.js)", reason: "no page has a filter yet", covers: ["kitShowOpen"] },
+  ],
 };

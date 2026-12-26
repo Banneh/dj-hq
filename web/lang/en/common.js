@@ -1,5 +1,23 @@
 /* DJ HQ strings: common, English (the source). Shared by every page; owner: core (read-only for the page jobs). */
 I18N.add('en', 'common', {
+  show: { label: 'Show', all: 'all', btn: 'Show: {names}', clear: 'Clear' },
+  count: {
+    tracks: { one: '<b>{shown}</b> of {n} track', other: '<b>{shown}</b> of {n} tracks' },
+    files: { one: '<b>{shown}</b> of {n} file', other: '<b>{shown}</b> of {n} files' },
+    firstTracks: 'first <b>{cap}</b> of {n} tracks',
+    firstFiles: 'first <b>{cap}</b> of {n} files',
+    picked: 'selected: {n}',
+  },
+  sort: { label: 'Sort', playlist: 'Playlist order', asc: '{name}, ascending', desc: '{name}, descending' },
+  sel: {
+    files: { one: 'Selected: {n} file', other: 'Selected: {n} files' },
+    tracks: { one: 'Selected: {n} track', other: 'Selected: {n} tracks' },
+    hidden: 'Hidden and left out: {n}',
+    one: 'Select {name}',
+    all: 'Select all visible',
+    regionFiles: 'Selected files',
+    regionTracks: 'Selected tracks',
+  },
   ok: 'OK',
   cancel: 'Cancel',
   close: 'Close',
