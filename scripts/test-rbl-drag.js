@@ -928,6 +928,7 @@ test("delete: a confirm that names the items inside a folder; no is no edit; one
   assert.ok(/Delete the folder Sets and everything in it/.test(w.confirms[0].title), w.confirms[0].title);
   assert.ok(/Items inside: 3/.test(w.confirms[0].body), w.confirms[0].body);
   assert.strictEqual(w.confirms[0].danger, true);
+  assert.strictEqual(w.confirms[0].safe, true, "Cancel has the focus: Enter deletes nothing");
   assert.deepStrictEqual(w.edits(), []);
   w.state.yes = true;
   await w.run("rblDelete('p2')");

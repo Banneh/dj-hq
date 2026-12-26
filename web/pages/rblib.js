@@ -1088,7 +1088,7 @@ async function rblDelete(id) {
   const ok = await uiConfirm({
     title: t(n.kind === 'folder' ? 'rblib.del.folderTitle' : 'rblib.del.plTitle', { name: n.name }),
     body: `${n.kind === 'folder' ? `<p>${esc(t('rblib.del.inside', { n: I18N.num(inside) }))}</p>` : ''}<p>${esc(t('rblib.del.text'))}</p>`,
-    ok: t('rblib.act.delete'), danger: true, icon: 'trash',
+    ok: t('rblib.act.delete'), danger: true, safe: true, icon: 'trash',
   });
   if (!ok) return;
   return rblEdit({ op: 'delete', id, ver: RBL.ver }, { name: n.name });
