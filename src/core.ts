@@ -4053,7 +4053,10 @@ function moveConversion(from: string, to: string): void {
   dropConversions((id) => id === a || id === b);   // `b`: a record left of a file that is gone
   if (c) STATE.conversions = { ...STATE.conversions, [b]: c };
   for (const list of Object.values(STATE.history || {}))
-    for (const e of list) if (e.undo?.type === "original" && e.undo.backup === a) e.undo.backup = b;
+    for (const { undo: u } of list) if (u?.type === "original" && u.backup === a) {
+      u.backup = b;
+      if (u.kf?.[from]) { u.kf = { ...u.kf, [to]: u.kf[from] }; delete u.kf[from]; }
+    }
 }
 /** the backup the conversion that just made `p` kept (the newest record): what its history line
  *  undoes from */
@@ -8011,8 +8014,13 @@ function undoMove(u: any): void {
              ...(input ? { input } : {}), to, ...(to ? { from, stamp: fileStamp(from) } : {}) };
     recordFirst(() => { u.doing = plan; }, () => { delete u.doing; });
   }
-  const { aside, input } = plan;
-  let { to } = plan;
+  const { input } = plan;
+  let { aside, to } = plan;
+  // (in one that goes on, another file may have taken a name since it was chosen: the next free one then)
+  if (resume && aside && fileStamp(at) === plan.atStamp && fs.existsSync(aside) && !beginsWith(at, aside)) {
+    aside = plan.aside = replacedName(lib, name);
+    saveState();
+  }
   const undone: (() => void)[] = [];
   try {
     // the file itself leaves the collection for replaced/: listed there when it was changed since the move
@@ -8023,7 +8031,6 @@ function undoMove(u: any): void {
     }
     if (to) {
       const from = plan.from!;
-      // (another file has taken the name in the downloads folder since it was chosen)
       if (resume && fileStamp(from) === plan.stamp && fs.existsSync(to) && !beginsWith(from, to)) {
         to = plan.to = freeAs(to);
         saveState();
@@ -8073,7 +8080,7 @@ function undoMove(u: any): void {
 export async function finishUndos(): Promise<void> {
   const refs = Object.entries(STATE.history || {})
     .flatMap(([key, list]) => list.filter((e) => e.undo?.doing && !e.undone).map((e) => ({ key, at: e.at })));
-  if (refs.length && canSave()) await historyUndo({ refs, confirm_changed: true });
+  if (refs.length && canSave()) await historyUndo({ refs });
 }
 
 /** of a playlist's `restorable` originals, the one a file's history means by the file's own place */
