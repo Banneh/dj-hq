@@ -525,6 +525,80 @@ test("Save all: waits while open; closed, it writes everything it may and leaves
   assert.deepStrictEqual(Object.keys(p.files), [c]);
 });
 
+// ---------------- the list on the page ----------------
+
+/** Track analysis' list as the app loads it (web/pages/keys.js with its editors), against this run's server */
+async function listPage() {
+  const toasts = [], els = {};
+  const ctx = vm.createContext({
+    console, clearTimeout, setTimeout: (f, ms) => { const h = setTimeout(f, ms); h.unref(); return h; },
+    window: { addEventListener() {} }, navigator: { language: "en" }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    document: { documentElement: { lang: "en" }, activeElement: null, addEventListener() {}, getElementById: (id) => els[id] || (els[id] = { innerHTML: "" }), querySelector: () => null, querySelectorAll: () => [] },
+    PAGE: "keys", PAGES: {}, DATA: { settings: {}, rb: { on: true } }, PREFS: {}, Q: "",
+    esc: (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])), icon: () => "",
+    api: (url, body) => ok(url, body),
+    toast: (msg, isErr, ms, action) => toasts.push({ msg, isErr, action }),
+    undoRefs: (refs) => ok("/api/undo", { refs }),
+  });
+  ctx.setPref = (k, v) => { ctx.PREFS[k] = v; };
+  for (const f of ["i18n.js", "lang/en/common.js", "lang/en/err.js", "lang/en/keys.js", "listkit.js", "pages/cues.js", "pages/phrases.js", "pages/keys.js"])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", f), "utf8"), ctx, { filename: f });
+  const run = (code) => vm.runInContext(code, ctx);
+  Object.assign(ctx, { render() {}, kpDraw() {}, kpDeck() {}, loadKeys: () => run("api('/api/keys', {}).then(v => { KEYS = v; })") });
+  await run("loadKeys()");
+  await run("kcPending()");
+  return {
+    toasts, run,
+    strip: () => run("kStripHtml()").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+    tags: () => Object.fromEntries(JSON.parse(run("JSON.stringify(KEYS.files.filter(f => kDraftTag(f)).map(f => [f.path, kDraftTag(f)]))"))),
+    unsaved: () => JSON.parse(run("K_SHOW.set(['unsaved']); JSON.stringify(kEntries('').map(e => e.f.path).sort())")),
+  };
+}
+
+test("the list: 3 edited tracks are counted and shown by the filter, Save all clears the strip and the tags; a conflict is left to decide", async () => {
+  core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
+  const three = [track(), track(), track()];
+  for (const [i, f] of three.entries()) await draft(f, [hot(0, 1000 * (i + 1))]);
+  let page = await listPage();
+  assert.strictEqual(page.strip(), "Unsaved cues: 3 tracks Save all");
+  assert.deepStrictEqual(page.unsaved(), [...three].sort());
+  assert.deepStrictEqual(page.tags(), Object.fromEntries(three.map((f) => [f, "cues"])));
+  await restart();
+  page = await listPage();
+  assert.strictEqual(page.strip(), "Unsaved cues: 3 tracks Save all", "the same after a restart");
+  await page.run("kSaveAll()");
+  assert.deepStrictEqual([page.strip(), page.tags()], ["", {}]);
+  assert.strictEqual(page.toasts.at(-1).msg, "Saved in rekordbox: 3 tracks.");
+  assert.strictEqual(page.toasts.at(-1).action.label, "Undo", "one Undo for all of them");
+
+  // one of them changed in rekordbox too: the others are written, that one asks
+  const [x, y, z] = [track(), track(), track()];
+  for (const f of [x, y, z]) await draft(f, [hot(1, 2000)]);
+  addCueInRekordbox(z, 100);
+  page = await listPage();
+  assert.strictEqual(page.tags()[z], "ask");
+  await page.run("kSaveAll()");
+  assert.strictEqual(page.toasts.at(-1).msg, "Saved in rekordbox: 2 tracks. To decide: 1.");
+  assert.strictEqual(page.strip(), "To decide: 1 track Show");
+  assert.deepStrictEqual(page.tags(), { [z]: "ask" });
+
+  // rekordbox open: Save all leaves them waiting, Cancel save takes them off the list again
+  core.STATE.cues = {}; core.STATE.cue_base = {};
+  const w = track();
+  await draft(w, [hot(0, 500)]);
+  opened();
+  page = await listPage();
+  await page.run("kSaveAll()");
+  assert.strictEqual(page.toasts.at(-1).msg, "DJ HQ will save them after rekordbox closes.");
+  assert.strictEqual(page.strip(), "Waiting for rekordbox to close: 1 track Cancel save");
+  assert.deepStrictEqual(page.tags(), { [w]: "wait" });
+  await page.run("kCancelAll()");
+  assert.strictEqual(page.strip(), "Unsaved cues: 1 track Save all");
+  // switch off: kept, and the way back on
+  page.run("DATA.rb.on = false; 0");
+  assert.strictEqual(page.strip(), "Unsaved cues: 1 track Turn on");
+});
+
 // ---------------- phrases ----------------
 
 test("a phrase draft survives a restart, waits for rekordbox, and asks when rekordbox changed the analysis", async () => {

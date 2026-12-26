@@ -12,14 +12,24 @@ three 44 px rows; folds with `kListFold`), then the editor. The list is one Tab 
 ↑ ↓ Home End move, Enter/Space choose; `kpRowInView` scrolls the list only; `kKeepNow`/`kKeepApply` keep focus and scrolls through a redraw, `K_BACK`/`kBackApply` bring them back on the direct return from another page),
 both tabs,
 from POST /api/keys (rows show tag title/artist via `kTrack`, key, BPM; the key is `kShown`: the tag's, else rekordbox's with the
-disc icon, in the row and the deck's chip `kpKeyChip`; `nokey` = neither has one; filters all|nokey, plus differ|rb|norb only
-when `KEYS.rb.on` — `kStates`; the toggle "Only without cues" (`K_NOCUE`, `kSetNocue`, `kCueOk`; localStorage `djhq.keys.nocue`, a check in its own
-section of the filter's menu under a rule, `.co-chk`, not one of the states) combines with every filter and playlist: no hot cue and no memory cue in
-rekordbox, from `rb.cues` of the list's row, which `rekordbox.analysis()` counts for every file in one pass (a file rekordbox does not have counts as
-having none; `kcLoad` in `pages/cues.js` keeps the open file's `rb.cues` current, the list follows at its next redraw). The button names it ("Warm up ·
-no cues") and counts the resulting rows; the states' counts in the menu are within the toggle, a playlist's is the playlist's own. Over a rekordbox playlist
-the tracks that are not files of the collection are hidden (no cue count to go by, `krbEntries`). Without rekordbox on this computer the toggle is not
-offered and does not filter; "Show all" in an empty list (`kShowAll`) turns it off too); the filtered list is handed to the player's queue (`plSetQueue`, `KP.order`).
+disc icon, in the row and the deck's chip `kpKeyChip`; `nokey` = neither has one). Every row is 44 px.
+**The head of the list:** the "Show" menu (`K_SHOW`, `showFilter` of web/listkit.js, several at once, kept in
+`PREFS['show.keys']`): groups `key` (`nokey`; `differ`, `rb`, `norb` only when rekordbox can be read, `kRbOn`), `cues`
+(`nocue`: no hot cue and no memory cue in rekordbox, from `rb.cues` of the list's row; a file rekordbox does
+not have counts as having none) and `save` (`unsaved`: anything not yet saved, waiting or to decide, cues or phrases). The
+old `djhq.keys.nocue` is read once into it and removed. Then the source (`#ka-src`, `kSrcOpen`: the whole collection or one
+rekordbox playlist, not a filter, only when rekordbox can be read; below), the sort (`K_SORT`, `listSort`: list order,
+title, artist, key by the Camelot number then A/B, BPM), `listCount` and the strip. `kEntries(q)` is the order everywhere:
+source, search, Show, sort; its files are handed to the player's queue (`plSetQueue`, `KP.order`). `kShowAll` in an empty
+list clears the filters first, else goes back to the whole collection.
+**What is not saved in rekordbox:** `kDraftOf(f)` is the file's answer of `pending` `state` (`KCP.data`, the row's
+`cs`/`ps` before the first one), `kDraftTag(f)` its one tag (To decide first, then cues, phrases, waiting), drawn on the
+row's second line and in the row's name (`kTagHtml`). The strip `#ka-strip` (`kStripHtml`) counts all tracks, not the
+visible ones: Save all (`kSaveAll`: the open file's pending edits first, then `pending` `save`; one toast with Undo of all
+of them), Cancel save when all wait (`kCancelAll`), Show when only the ones to decide are left, Turn on when the switch is
+off (`kTurnOnRb`); its number opens the filter `unsaved` over the whole collection (`kShowUnsaved`). An edit of the open
+track reaches the strip and the row at once (`kcListSoon` of pages/cues.js, `kPendingPaint`). Without rekordbox there is
+no strip and no tag. Tests: `scripts/test-cue-drafts.js` ("the list"), screens `KEY-13a` to `KEY-13c`.
 `kpBuild()` builds three persistent elements once: `KP.deckEl` (head with cover/chips/◀ n/N ▶/? help popover, waveform
 with View menu `kpViewMenu` + zoom overlay, transport with BAR readout `#kp-bar`), `KP.el` (Key tab: three key cards
 `#kp-compare`, piano bar, step tabs `KP.step` 1|2|3|m via `kpSteps`/`kpStepTo`; on step m piano clicks mark notes;
@@ -265,10 +275,11 @@ button away, `ksugRefocus` puts the focus on the same button of the row now ther
 card's close button, else on Suggest cues; after a search it goes back to Suggest cues only if it was there when the
 search began and is on nothing else now.
 
-## Rekordbox playlists in the list's filter
+## Rekordbox playlists as the list's source
 
-web/pages/keysrb.js, lang/*/keysrb.js (area `krb`), a little CSS in keys.css. The filter dropdown of the file list (`kStateOpen`,
-the `#ka-show` button) ends with a group "rekordbox playlists"; choosing one makes the SAME list show that playlist's tracks.
+web/pages/keysrb.js, lang/*/keysrb.js (area `krb`), a little CSS in keys.css. The source button of the file list
+(`#ka-src`, `kSrcOpen` in pages/keys.js) offers the whole collection, then a group "rekordbox playlists"; choosing one makes
+the SAME list show that playlist's tracks.
 There is one list, one deck counter and one queue. Reads go through the rekordbox page's route, `POST /api/rblib`
 (`{op: 'tree'}` for the menu, `{op: 'list', id}` for the chosen playlist, `{op: 'collection', only: 'orphans'}` for the entry
 below; no SQL on the page side, see [rekordbox.md](rekordbox.md)).
@@ -278,27 +289,28 @@ Read only.
   "Could not read the playlists", Try again: `data-retry`) that reads again without closing the menu. A library without
   playlists has no group. Nothing is read before the menu opens or a playlist is the filter (`krbEnsure`, `krbAfter`); the
   tree is cached (`KRB`) and read again when the page is shown again (`krbShow`) and the menu next opens.
-- **The menu:** `kStateMenuHtml()` is the states, then `krbGroupHtml()`: a `.co-grp` heading (the same markup as Collection's
+- **The menu:** `kSrcHtml()` is "Whole collection", then `krbGroupHtml()`: a `.co-grp` heading (the same markup as Collection's
   "In" picker) with the number of playlists, then one `.co-opt.krb-pl` button per playlist in tree order, named as the path
   (`Sets / Warm up`) with rekordbox's track count; intelligent playlists are left out (rekordbox works their tracks out).
   While the tree is read the group is its heading and a disabled "Reading" line; when the answer comes the open menu is
-  redrawn in place (`krbMenuRefresh`, focus kept on the same entry). Keyboard and focus are the filter's own (the checked
+  redrawn in place (`krbMenuRefresh`, focus kept on the same entry). Keyboard and focus are the menu's own (the checked
   entry takes focus on open; the entries are buttons).
 - **"In no playlist":** the group's first entry (`.co-opt.krb-none`, `krbNone()`; its count is the tree's `collection.orphans`, its
-  title the hint that intelligent playlists and rekordbox's own lists don't count) is `pl:*none` (`KRB_NONE`): the tracks of
+  title the hint that intelligent playlists and rekordbox's own lists don't count) is `*none` (`KRB_NONE`): the tracks of
   rekordbox's collection that are in no normal playlist, read with `{op: 'collection', only: 'orphans'}`. It is chosen, shown
   and remembered like a playlist (the same rows, `krbRow` for any that is not a file of the collection).
-- **The filter:** `KSTATE` is a state or `pl:<id>` (`kPl()`); every choice goes through `kSetState`. The button shows the path
-  and the number of rows the list draws. The choice is kept in localStorage `djhq.keys.rbpl` (the other filters are not kept:
-  they start at All, as before); a playlist that is gone from rekordbox, or when rekordbox can't be read, falls back to All
-  (`krbFix`, called by `body()`), and is forgotten.
-- **The list:** `body()` makes `ents` (`krbEntries(q)`): each track of the playlist in its order as `{ f }` (its file is in
+- **The source:** `KRB_SRC` is empty (the whole collection) or a playlist's id (`kPl()`); every choice goes through
+  `kSetSource`. The button shows the playlist's path. The choice is kept in localStorage `djhq.keys.rbpl`; a playlist that
+  is gone from rekordbox, or when rekordbox can't be read, falls back to the whole collection (`krbFix`, called by
+  `body()`), and is forgotten. Show, search and sort apply to a playlist too; while a filter is on, its rows without a file
+  here are left out.
+- **The list:** `kSource(q)` takes `krbEntries(q)`: each track of the playlist in its order as `{ f }` (its file is in
   `KEYS.files`: drawn by `kRow`, key badge, BPM, click loads with `kpSelect`) or `{ r }` (any other: `file` null, not in the
   collection, or its file gone, or a file the page does not list; `krbRow`): a dimmed `div.kp-row.off` with `aria-disabled`,
   no handler, no tab stop, and the reason ("Not in your collection" / "File missing") on the row and in its title. `KP.order`
   and the player's queue hold only the files, so ◀ ▶, Alt+←/→ and "n / N" follow the filtered list and skip the dimmed
   rows; the list's arrow keys skip them too (`.kp-row:not(.off)`). A search keeps files by name and other tracks by title or
   artist. While the tracks are read, or when that failed (Try again), `krbState()` is the list's content.
-- **Tests:** `scripts/test-shortcuts.js` ("playlists group", "menu reads", "choosing a playlist", "the list says", "remembered", "Only without cues"),
+- **Tests:** `scripts/test-shortcuts.js` ("playlists group", "menu reads", "choosing a playlist", "the list says", "remembered"),
   screens `KEY-12a` to `KEY-12i` (`scripts/screens/scenarios/key.js`, answers of `POST /api/rblib` in `fixtures/key/data.js`);
-  `KEY-06a` and `KEY-06b` cover the menu without the group.
+  `KEY-06a` and `KEY-06b` cover the Show menu with and without rekordbox, `KEY-06c` the source list.

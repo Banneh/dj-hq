@@ -261,6 +261,7 @@ function kcSend(p) {
   const sent = (f.sent || Promise.resolve()).then(() => api('/api/track/cues', { path: p, cues, base: f.seen })).then(() => {
     if (rev > f.okRev) f.okRev = rev;
     f.has = true;
+    kcListSoon();
     const was = !!f.err;
     if (f.err && rev >= f.errRev) f.err = null;
     return [true, was];
@@ -345,6 +346,7 @@ async function kcAutoRun(p) {
  *  that was edited meanwhile is saved once more */
 async function kcSaved(p, rev) {
   const f = kcF(p);
+  kcListSoon();
   if (p === KC.path) {
     KC.autoSay = '';
     await kcLoad(p);
@@ -403,11 +405,22 @@ function kcDiffCues() {
 /* A save that waited is written after rekordbox closes, and rekordbox itself changes cues. While anything waits or is
    not saved, the page asks every 15 s and when the window gets the focus; `data` is the last answer of
    /api/track/pending, which the list's strip and tags read too (keys.js). */
-const KCP = { timer: 0, data: null };
+const KCP = { timer: 0, soon: 0, data: null };
 const kcPollWanted = () => !!((KCP.data && (KCP.data.wait || KCP.data.unsaved || KCP.data.ask)) || (KC.path && (KC.wait || (KC.rb && KC.rb.in_rb && !kcRbSame()) || (typeof kphDirty === 'function' && kphDirty()))));
 function kcPollSoon() {
   clearTimeout(KCP.timer); KCP.timer = 0;
   if (kcPollWanted()) KCP.timer = setTimeout(kcPending, 15000);
+}
+/** the list's strip and tags right after a change made here (the open file is not read again) */
+function kcListSoon() {
+  clearTimeout(KCP.soon);
+  KCP.soon = setTimeout(async () => {
+    if (typeof PAGE !== 'string' || PAGE !== 'keys') return;
+    let r = null;
+    try { r = await api('/api/track/pending', { op: 'state' }); } catch { /* the next look */ }
+    if (r && r.files) { KCP.data = r; if (typeof kPendingPaint === 'function') kPendingPaint(); }
+    kcPollSoon();
+  }, 100);
 }
 /** look again: what the list shows follows, and the open file is read again when it no longer is as shown */
 async function kcPending() {
@@ -920,6 +933,7 @@ async function kcToRb() {
     f.writing = false;
     // changed in rekordbox meanwhile: read again, and the bar asks with what is there now
     f.say = e.code === 'rb_cues_changed' ? null : { kind: 'fail', code: e.code || '', why: errText(e), rev };
+    kcListSoon();
     if (KC.path !== p) return;
     if (e.code === 'rb_cues_changed') await kcLoad(p); else kcRender();
   }
@@ -957,6 +971,7 @@ async function kcReplace(body) {
   if (!(await kcFlush(p))) { toast(f.err || t('keys.save.draftFailed'), true); return false; }
   try { await api('/api/track/cues', { path: p, ...body }); } catch (e) { toast(errText(e), true); return false; }
   f.cues = null; f.say = null; f.okRev = f.rev;
+  kcListSoon();
   if (KC.path === p) await kcLoad(p);
   return true;
 }

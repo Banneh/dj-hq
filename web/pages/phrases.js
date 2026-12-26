@@ -112,6 +112,7 @@ function kphSend(p) {
     if (rev > f.pOk) f.pOk = rev;
     if (rev >= f.pErrRev) f.pErr = null;
     if (KC.path === p && r && r.wait !== undefined) KC.wait = r.wait;
+    kcListSoon();
     return true;
   }, e => {
     if (rev > f.pOk) { f.pErr = errText(e); f.pErrRev = rev; }
@@ -421,6 +422,7 @@ async function kphSave() {
     // the analysis changed in rekordbox meanwhile: read again, and the bar asks
     if (e.code !== 'rb_phrases_changed') f.pFail = errText(e);
   }
+  kcListSoon();
   if (KC.path === p) await kcLoad(p);
   kpDraw();
 }

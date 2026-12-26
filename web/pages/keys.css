@@ -22,13 +22,32 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .ka-list { flex: none; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-1); overflow: hidden; margin-bottom: 12px; }
 .ka-list-h { padding: 8px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--sp-2); }
 .ka-list-top { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.ka-list-top .ka-show { flex: 1; min-width: 0; }
+.ka-list-top .show-c { flex: 1; min-width: 0; }
+/* the source and the order side by side, in the list's 280 to 360 px: the words "Sort" stay for a screen reader only, and
+   each control gives way with an ellipsis */
+.ka-list-src { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ka-src { flex: 0 1 auto; min-width: 0; }
+.ka-list-src .sort-sel { flex: 1 1 0; min-width: 120px; margin: 0; }
+.ka-list-src .sort-sel > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ka-list-src .select-wrap { flex: 1; min-width: 0; }
+.ka-list-src select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.ka-src .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: var(--lh-control); }
+.ka-src .ic { flex: none; }
+.ka-src .ic:first-child { display: none; }
+.btn.ka-src.on { border-color: var(--line-2); font-weight: 600; }
+.ka-list-h .list-n { margin: 0; }
+/* what is not saved in rekordbox, between the head and the rows */
+.ka-strip { margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--amber-soft); color: var(--text); border-bottom: 1px solid var(--line); }
+.ka-strip > span { min-width: 0; }
+.ka-strip-n { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer; border-radius: var(--r-sm); }
+.ka-strip-n:hover { text-decoration: underline; }
+.ka-strip-n:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ka-fold { flex: none; }
 .ka:not(.has-sel) .ka-fold { display: none; }
 .ka-unfold { display: none; align-self: flex-start; margin: 6px; }
 .ka-unfold .ic { width: 14px; height: 14px; }
 .ka.folded .ka-unfold { display: inline-flex; }
-.ka.folded .ka-list-h, .ka.folded .kp-list, .ka.folded .kp-more { display: none; }
+.ka.folded .ka-list-h, .ka.folded #ka-strip, .ka.folded .kp-list, .ka.folded .kp-more { display: none; }
 .ka .kp-list[role=listbox] { max-height: calc(3 * 44px + 6px); }   /* three whole rows and the start of the fourth */
 /* Two columns: the deck over the editor on the left, the list beside both on the right (about 30 % of the
    work area, 280 to 360 px); the deck stays, the editor and the list scroll each on its own */
@@ -41,20 +60,8 @@ body.pg-keys.has-player .toast { bottom: 24px; }
   .ka .kp-list, .ka .kp-list[role=listbox] { max-height: none; flex: 1; }
   .ka-fold, .ka.folded .ka-unfold { display: none; }
   .ka.folded .ka-list-h, .ka.folded .kp-list { display: flex; }
-  .ka.folded .kp-more { display: block; }
+  .ka.folded .kp-more, .ka.folded #ka-strip { display: block; }
 }
-.ka-show { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: 34px; padding: 0 10px 0 12px; border-radius: var(--r-sm);
-  border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-control); cursor: pointer; text-align: left; }
-.ka-show:hover { border-color: var(--text-3); }
-.ka-show:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.ka-show .led { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
-.ka-show .nm { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ka-show .n { flex: none; font: 600 var(--fs-meta)/1 var(--mono); color: var(--text-2); padding: 4px 7px; border-radius: var(--r-sm); background: var(--surface-3); }
-.ka-show .ic { width: 15px; height: 15px; flex: none; color: var(--text-3); }
-.ka-show.set { border-color: var(--accent); background: var(--accent-soft); }
-.ka-show.set .nm { color: var(--accent-text); }
-.ka-show.set .n { background: var(--accent-soft-2); color: var(--accent-text); }
-.ka-show .n:empty { display: none; }
 .ka-sync { display: flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-meta); line-height: 1.4; }
 .ka-sync .ic { width: 13px; height: 13px; flex: none; }
 .ka-sync span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -67,13 +74,9 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .ka-showpop .co-err { height: auto; padding-block: var(--sp-1); }
 .ka-showpop .co-err .nm { white-space: normal; }
 .ka-showpop .co-opt.checked .led { background: var(--accent); }
-/* the rekordbox playlists group of the filter (pages/keysrb.js): a path may be long, a failed read is an entry with its own Try again */
+/* the source's menu (pages/keys.js, keysrb.js): the group of rekordbox playlists, where a path may be long and a failed read
+   is an entry with its own Try again */
 .ka-showpop .co-grp { margin-top: var(--sp-1); }
-/* the toggle "Only without cues": a section of its own under a rule, with a check box, not a radio */
-.ka-showpop .ka-sep { flex: none; height: 1px; margin: var(--sp-1) 0; background: var(--line); }
-.ka-showpop .co-chk .chk { display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; margin: 0 var(--sp-1); border: 1px solid var(--line-2); border-radius: calc(var(--r-sm) / 2); }
-.ka-showpop .co-chk.checked .chk { border-color: var(--accent); background: var(--accent); }
-.ka-showpop .co-chk .chk .ic { width: 10px; height: 10px; color: var(--on-accent); }
 .ka-showpop .co-opt .ic { width: 14px; height: 14px; flex: none; color: var(--amber); }
 .ka-showpop .co-retry { flex: none; font-size: var(--fs-meta); font-weight: 600; color: var(--accent-text); }
 .ka-showpop .co-wait { color: var(--text-3); }
@@ -88,8 +91,8 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-list { flex: none; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
 .kp-list > .empty { padding: 16px 12px; }
 /* a row: title on line 1, artist with key and BPM on line 2, 44 px; the current track (accent and
-   aria-selected) and the focus (the ring) read apart */
-.kp-row { flex: none; display: grid; grid-template-columns: 36px minmax(0, 1fr); align-content: center; column-gap: var(--sp-2); width: 100%; min-height: 44px; padding: var(--sp-1) var(--sp-3); border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+   aria-selected) and the focus (the ring) read apart; 44 px always, also with a tag */
+.kp-row { flex: none; display: grid; grid-template-columns: 36px minmax(0, 1fr); align-content: center; column-gap: var(--sp-2); width: 100%; height: 44px; padding: 0 var(--sp-3); border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
 .kp-row > .art { grid-row: 1 / span 2; align-self: center; width: 36px; height: 36px; }
 .kp-row:hover { background: var(--surface-2); }
 .kp-row.on { --kp-bar: inset 3px 0 0 var(--accent); background: var(--accent-soft); box-shadow: var(--kp-bar); }
@@ -99,6 +102,8 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-row.off:hover { background: none; }
 .kp-row.off .kp-rt { color: var(--text-3); font-weight: 500; }
 .kp-row.off .art { opacity: .6; }
+.kp-tagslot { display: contents; }
+.kp-row .kp-tag { flex: 0 1 auto; min-width: 0; height: 16px; }
 .kp-why { flex: none; font-size: var(--fs-meta); color: var(--text-3); }
 .kp-state { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-4) var(--sp-3); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-2); }
 .kp-state-err .ic { flex: none; color: var(--amber); }

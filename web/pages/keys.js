@@ -10,7 +10,7 @@
    Note names: Settings › Keys (pl: C D E F G A H, Cis/Des; us: B, C♯/D♭; hybrid: B, Cis/Des/Bes;
    both: Polish with the US names under them). The key goes into the tag in Settings' format. */
 
-let KEYS = null, KEYS_BUSY = false, KSTATE = 'all', KSEL = '';   // KSTATE: the list's filter, a state or `pl:<id>` (a rekordbox playlist, pages/keysrb.js)
+let KEYS = null, KEYS_BUSY = false, KSEL = '';
 const KP = { root: 9, mode: 'moll', oct: 3, sus: false, marks: new Set(), last: null, el: null,
   wave: null, wavePath: '', waveBusy: '', raf: 0, loop: null, vol: 0.7, scrub: null, step: '1', stepSet: false, deckEl: null, cueEl: null };
 
@@ -97,25 +97,13 @@ async function loadKeys(quiet) {
   try { KEYS = await api('/api/keys', {}); }
   catch (e) { if (!KEYS) KEYS = { error: true, err: e, files: [] }; else toast(errText(e), true); }
   KEYS_BUSY = false;
+  if (typeof kcListSoon === 'function' && typeof KCP !== 'undefined' && KCP.data) kcListSoon();   // what it says about drafts is newer than the last look
   if (PAGE === 'keys') render();
 }
 const kSel = () => KEYS && KEYS.files ? KEYS.files.find(f => f.path === KSEL) || null : null;
 /** the key the list and the deck show for a file: its tag's, else the one rekordbox found (`rb`); null when neither has one */
 const kShown = f => f.key ? { key: f.cam || f.key, rb: false } : f.rb && f.rb.key ? { key: f.rb.cam || f.rb.key, rb: true } : null;
-const kState = (f, k) => k === 'all' || (k === 'nokey' && !kShown(f)) || (k === 'differ' && f.differ)
-  || (k === 'rb' && !!f.rb && !!f.rb.key) || (k === 'norb' && !(f.rb && f.rb.key));
-/** the toggle "Only without cues" (beside the filter, remembered): on and rekordbox can be read, so there are cue counts to go by */
-const K_NOCUE_LS = 'djhq.keys.nocue';
-let K_NOCUE = (() => { try { return localStorage.getItem(K_NOCUE_LS) === '1'; } catch { return false; } })();
-const kNocue = () => K_NOCUE && !!(KEYS && KEYS.rb && KEYS.rb.on);
-/** a file passes the toggle: no hot cue and no memory cue in rekordbox (also a file rekordbox does not have); everything passes while it is off */
-const kCueOk = f => !kNocue() || !(f.rb && f.rb.cues > 0);
-function kSetNocue(on) {
-  K_NOCUE = !!on;
-  try { if (K_NOCUE) localStorage.setItem(K_NOCUE_LS, '1'); else localStorage.removeItem(K_NOCUE_LS); } catch { /* not kept */ }
-}
-/** back to every file: the filter All and the toggle off (the way out of a list that came up empty) */
-function kShowAll() { kSetState('all'); kSetNocue(false); render(); }
+const kRbOn = () => !!(KEYS && KEYS.rb && KEYS.rb.on);
 const kMatches = (f, q) => !q || (f.disp || '').toLowerCase().includes(q);
 
 /* ---------- the page ----------
@@ -127,31 +115,179 @@ const kMatches = (f, q) => !q || (f.disp || '').toLowerCase().includes(q);
    between the two, so the deck plays on. The bottom player bar steps aside: the deck is the player.
    The list is one stop for Tab (the current row, else the first); ↑ ↓ Home End move in it, Enter and
    Space choose the row (it plays), and focus alone plays nothing. */
-let K_COUNTS = {};
 /** what a redraw keeps: the focused row (by path), the scroll of the list, of the editor and of the page body (render()
  *  puts that one back before the deck and the editor are in the page again, which cuts it short) */
 let K_KEEP = { focus: '', list: null, main: null, body: null };
 /** the place to go back to on the direct return to this page (go() in app.js), until the list is drawn */
 let K_BACK = null;
-/** the list's filter as a picker (as Collection's "In"): each state with its count, then (where rekordbox's library
- *  can be read) the group of its playlists (pages/keysrb.js) */
-function kStateMenuHtml() {
-  const opt = k => `<button class="menu-item co-opt${KSTATE === k ? ' checked' : ''}${K_COUNTS[k] ? '' : ' co-none'}" role="option" aria-selected="${KSTATE === k}" data-k="${k}" title="${esc(t('keys.state.' + k + 'Tip'))}"${K_COUNTS[k] || KSTATE === k ? '' : ' disabled'}><i class="led"></i><span class="nm">${esc(t('keys.state.' + k))}</span><span class="n">${K_COUNTS[k] || 0}</span></button>`;
-  // the toggle: a section of its own with a check (not a radio), combined with whichever filter is chosen
-  const cue = !(KEYS && KEYS.rb && KEYS.rb.on) ? '' : `<div class="ka-sep" role="separator"></div>
-    <button class="menu-item co-opt co-chk${K_NOCUE ? ' checked' : ''}" role="menuitemcheckbox" aria-checked="${K_NOCUE}" data-nocue="${K_NOCUE ? '0' : '1'}" title="${esc(t('keys.state.nocueTip'))}"><span class="chk">${K_NOCUE ? icon('check') : ''}</span><span class="nm">${esc(t('keys.state.nocueOnly'))}</span></button>`;
-  return kStates().map(opt).join('') + cue + (typeof krbGroupHtml === 'function' ? krbGroupHtml() : '');
+/* ---------- what is not saved in rekordbox ---------- */
+/** where a file's cue and phrase drafts stand (the server's states, 'wait' while it waits for rekordbox to close):
+ *  from the last look at what waits (cues.js KCP, asked again after every change), else from the list as read */
+function kDraftOf(f) {
+  const data = typeof KCP !== 'undefined' && KCP.data;
+  if (!data) return [f.cs || '', f.ps || ''];
+  const d = data.files[f.path];
+  if (!d) return ['', ''];
+  return [d.wait && d.wait.cues ? 'wait' : d.cues, d.wait && d.wait.phr ? 'wait' : d.phr];
 }
-function kStateBind(m) {
-  m.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { closeMenu(); kSetState(b.dataset.k); render(); });
-  m.querySelectorAll('[data-nocue]').forEach(b => b.onclick = () => { closeMenu(); kSetNocue(b.dataset.nocue === '1'); render(); });
+/** the row's one tag: a choice to make first, then cues, phrases, waiting ('' when nothing is left to save, or where
+ *  rekordbox can't be read) */
+function kDraftTag(f) {
+  if (!kRbOn()) return '';
+  const [c, p] = kDraftOf(f);
+  return c === 'ask' || p === 'ask' ? 'ask' : c === 'unsaved' ? 'cues' : p === 'unsaved' ? 'phr' : c === 'wait' || p === 'wait' ? 'wait' : '';
+}
+const kTagHtml = f => { const k = kDraftTag(f); return k ? `<span class="tag tag-warn kp-tag"><span class="tx">${esc(t('keys.rowTag.' + k))}</span></span>` : ''; };
+/** which files have a tag: the filter "not saved" draws the list again when it changes */
+const kDraftSig = () => KEYS && KEYS.files ? KEYS.files.filter(f => kDraftTag(f)).map(f => f.path).join('\n') : '';
+let K_DRAWN = '';
+/** the strip over the list: how many tracks of the whole collection are not saved, and what can be done about it */
+function kStripHtml() {
+  if (!kRbOn() || !KEYS.files.length) return '';
+  const rows = KEYS.files.filter(f => kDraftTag(f)).map(kDraftOf);
+  const has = (s, ...want) => s.some(x => want.includes(x));
+  const off = typeof kcRbOff === 'function' && kcRbOff();
+  // switch off: everything counts, it is only kept; else what can be saved, then what asks, then what waits
+  let head, act, list = off ? rows : rows.filter(r => has(r, 'unsaved')), of = off ? ['unsaved', 'ask', 'wait'] : ['unsaved'];
+  if (list.length) {
+    const c = list.some(r => of.includes(r[0])), p = list.some(r => of.includes(r[1]));
+    head = c && p ? 'both' : p ? 'phr' : 'cues';
+    act = off ? ['kTurnOnRb()', 'keys.save.turnOn'] : ['kSaveAll(this)', 'keys.strip.saveAll'];
+  } else if ((list = rows.filter(r => has(r, 'ask'))).length) { head = 'decide'; act = ['kShowUnsaved()', 'keys.strip.show']; }
+  else if ((list = rows).length) { head = 'wait'; act = ['kCancelAll()', 'keys.strip.cancel']; }
+  else return '';
+  return `<div class="note-line ka-strip"><span>${esc(t('keys.strip.' + head))} <button type="button" class="ka-strip-n" onclick="kShowUnsaved()" title="${esc(t('keys.state.unsaved'))}">${esc(tn('keys.list.nTracks', list.length))}</button></span>
+    <button type="button" class="btn btn-sm" onclick="${act[0]}">${esc(t(act[1]))}</button></div>`;
+}
+/** what waits or is not saved changed (cues.js kcPending): the strip and the rows follow without a redraw of the page */
+function kPendingPaint() {
+  if (PAGE !== 'keys' || !KEYS || !KEYS.files) return;
+  if (K_SHOW.has('unsaved') && kDraftSig() !== K_DRAWN) { render(); return; }
+  const strip = document.getElementById('ka-strip'); if (strip) strip.innerHTML = kStripHtml();
+  const by = new Map(KEYS.files.map(f => [f.path, f]));
+  document.querySelectorAll('#kp-list .kp-row[data-path]').forEach(row => {
+    const f = by.get(row.dataset.path), slot = row.querySelector('.kp-tagslot'), html = f ? kTagHtml(f) : '';
+    if (slot && slot.innerHTML !== html) slot.innerHTML = html;
+  });
+}
+/** the strip's number: exactly the tracks that are not saved, of the whole collection */
+function kShowUnsaved() {
+  Q = ''; const q = $('#q'); if (q) q.value = '';
+  if (typeof kSetSource === 'function') kSetSource('');
+  K_SHOW.set(['unsaved']); renderTop();
+}
+function kTurnOnRb() { if (typeof kcTurnOn === 'function') kcTurnOn(() => { if (typeof kcPending === 'function') kcPending(); loadKeys(true); }); }
+/** after Save all or its Undo, Cancel save: the strip, the tags and the open file as they are now */
+async function kAfterSave() {
+  if (typeof kcPending === 'function') await kcPending();
+  if (typeof kcLoad === 'function' && KSEL) await kcLoad(KSEL);
+  loadKeys(true);
+}
+/** Save all: the open file's edit becomes its draft first; then everything that can be saved without losing anything
+ *  goes into rekordbox, or waits for it to close */
+async function kSaveAll(btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const p = typeof KC !== 'undefined' && KC.path;
+    if (p) {
+      const f = kcF(p);
+      clearTimeout(KC.autoT); KC.autoT = null; KC.autoSay = '';
+      await kcFlush(p);
+      if (f.pTimer) await kphSend(p); else await f.pSent;
+    }
+    const r = await api('/api/track/pending', { op: 'save' });
+    const first = (r.failed || [])[0];
+    const said = [
+      r.saved ? tn('keys.strip.saved', r.saved) : '',
+      r.waiting ? t('keys.strip.later') : '',
+      r.ask ? t('keys.strip.toDecide', { n: I18N.num(r.ask) }) : '',
+      first ? first.name + ': ' + errText({ code: first.code, message: first.message, vars: { name: first.name } }) : '',
+    ].filter(Boolean).join(' ');
+    const undo = r.undo && r.undo.length ? { label: t('common.undo'), onclick: async () => { await undoRefs(r.undo); await kAfterSave(); } } : null;
+    if (said) toast(said, !!first, 0, undo);
+  } catch (e) { toast(errText(e), true); }
+  await kAfterSave();
+}
+async function kCancelAll() {
+  try { await api('/api/track/pending', { op: 'cancel' }); } catch (e) { toast(errText(e), true); }
+  await kAfterSave();
+}
+
+/* ---------- the list's source, filter and order ---------- */
+const kPlNow = () => typeof kPl === 'function' ? kPl() : '';
+/** what the source holds and a search keeps: { f } a file of the collection, { r } a track of the rekordbox playlist
+ *  that is not one (pages/keysrb.js) */
+const kSource = q => kPlNow() ? krbEntries(q) : KEYS.files.filter(f => kMatches(f, q)).map(f => ({ f }));
+/** what the list draws: the source, filtered (a track that is not a file of the collection has nothing to go by, so a
+ *  filter leaves it out), then sorted */
+function kEntries(q) {
+  let ents = kSource(q);
+  if (K_SHOW.on()) {
+    const keep = new Set(K_SHOW.apply(ents.filter(e => e.f).map(e => e.f)));
+    ents = ents.filter(e => e.f && keep.has(e.f));
+  }
+  return K_SORT.apply(ents);
+}
+const K_SHOW = showFilter({
+  id: 'keys', keep: true,
+  // the old toggle "Only without cues" is now one of the filters: read once
+  from: () => {
+    try {
+      const on = localStorage.getItem('djhq.keys.nocue') === '1';
+      localStorage.removeItem('djhq.keys.nocue');
+      return on ? ['nocue'] : null;
+    } catch { return null; }
+  },
+  groups: [
+    { options: [
+      { id: 'nokey', label: 'keys.state.nokey', tip: 'keys.state.nokeyTip', test: f => !kShown(f) },
+      { id: 'differ', label: 'keys.state.differ', tip: 'keys.state.differTip', when: kRbOn, test: f => !!f.differ },
+      { id: 'rb', label: 'keys.state.rb', tip: 'keys.state.rbTip', when: kRbOn, test: f => !!(f.rb && f.rb.key) },
+      { id: 'norb', label: 'keys.state.norb', tip: 'keys.state.norbTip', when: kRbOn, test: f => !(f.rb && f.rb.key) },
+    ] },
+    { options: [{ id: 'nocue', label: 'keys.state.nocueOnly', tip: 'keys.state.nocueTip', when: kRbOn, test: f => !(f.rb && f.rb.cues > 0) }] },
+    { options: [{ id: 'unsaved', label: 'keys.state.unsaved', when: kRbOn, test: f => !!kDraftTag(f) }] },
+  ],
+  rows: () => KEYS && KEYS.files ? kSource(Q.trim().toLowerCase()).filter(e => e.f).map(e => e.f) : [],
+  changed: () => { if (PAGE === 'keys') render(); },
+});
+const kEntTrack = e => e.f ? kTrack(e.f) : { title: e.r.title || '', artist: e.r.artist || '' };
+/** a key's place on the wheel for sorting: 1A, 1B, 2A … 12B (the file's key, else rekordbox's) */
+function kEntKey(e) {
+  const k = kParse(e.f ? e.f.key || (e.f.rb && e.f.rb.key) : e.r.key);
+  if (!k) return null;
+  const mode = k.minor ? 'moll' : 'dur';
+  return parseInt(kCam(k.pc, mode), 10) * 2 + (k.minor ? 0 : 1);
+}
+const K_SORT = listSort({
+  id: 'keys', base: { label: 'keys.sort.list' },
+  cols: {
+    title: { label: 'keys.sort.title', get: e => kEntTrack(e).title },
+    artist: { label: 'keys.sort.artist', get: e => kEntTrack(e).artist },
+    key: { label: 'keys.sort.key', type: 'num', get: kEntKey },
+    bpm: { label: 'keys.sort.bpm', type: 'num', get: e => (e.f ? e.f.rb && e.f.rb.bpm : e.r.bpm) || null },
+  },
+  changed: () => { if (PAGE === 'keys') render(); },
+});
+/** the way out of a list that came up empty: the filters off, else back to the whole collection */
+function kShowAll() { if (K_SHOW.on()) K_SHOW.clear(); else kShowCollection(); }
+function kShowCollection() { if (typeof kSetSource === 'function') kSetSource(''); render(); }
+
+/** the source as a button of its own: the whole collection, or a rekordbox playlist by its path */
+const kSrcName = () => { const pl = kPlNow(); return pl ? krbName(pl) || t('krb.group') : t('keys.list.whole'); };
+/** its menu: the whole collection, then the group of rekordbox's playlists (pages/keysrb.js) */
+function kSrcHtml() {
+  const on = !kPlNow();
+  return `<button class="menu-item co-opt krb-all${on ? ' checked' : ''}" role="option" aria-selected="${on}" data-src=""><i class="led"></i><span class="nm">${esc(t('keys.list.allTracks'))}</span><span class="n">${I18N.num(KEYS.files.length)}</span></button>${krbGroupHtml()}`;
+}
+function kSrcBind(m) {
+  m.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { closeMenu(); kSetSource(b.dataset.src); render(); });
   m.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => krbRead(true));
 }
-function kStateOpen(anchor) {
-  const m = showPopover(anchor, `<div class="co-opts" role="listbox" aria-label="${esc(t('keys.list.show'))}">${kStateMenuHtml()}</div>`, { cls: 'co-inpop ka-showpop' });
+function kSrcOpen(anchor) {
+  const m = showPopover(anchor, `<div class="co-opts" role="listbox" aria-label="${esc(t('keys.list.source'))}">${kSrcHtml()}</div>`, { cls: 'co-inpop ka-showpop' });
   if (!m) return;
-  m.style.width = anchor.offsetWidth + 'px'; m.style.minWidth = '0'; m.style.left = anchor.getBoundingClientRect().left + 'px';   // as wide as the button, under it
-  kStateBind(m);
+  kSrcBind(m);
   m.onkeydown = e => {   // a listbox: Up, Down, Home and End go through its options
     const opts = [...m.querySelectorAll('.co-opt:not(:disabled)')], at = opts.indexOf(document.activeElement);
     const to = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? opts.length - 1 : null;
@@ -159,13 +295,9 @@ function kStateOpen(anchor) {
     e.preventDefault(); e.stopPropagation();
     opts[(to + opts.length) % opts.length].focus();
   };
-  const on = m.querySelector('.checked:not(.co-chk)') || m.querySelector('[data-k]'); if (on) on.focus();
-  if (typeof krbEnsure === 'function') krbEnsure();
+  const on = m.querySelector('.checked') || m.querySelector('[data-src]'); if (on) on.focus();
+  krbEnsure();
 }
-/** the filter's name: a state's, or a rekordbox playlist's path */
-const kStateName = k => k.startsWith('pl:') ? (typeof krbName === 'function' && krbName(k.slice(3))) || t('keys.state.all') : t('keys.state.' + k);
-/** the filters the list offers: rekordbox's only when its analysis can be read */
-const kStates = () => KEYS && KEYS.rb && KEYS.rb.on ? ['all', 'nokey', 'differ', 'rb', 'norb'] : ['all', 'nokey'];
 /** a file's track: the tag's title and artist, else "Artist - Title" from its name, else the name */
 function kTrack(f) {
   if (f.title) return { title: f.title, artist: f.artist || '' };
@@ -190,13 +322,11 @@ PAGES.keys = {
     if (!KEYS) return `<div class="table"><div class="empty" role="status"><span class="spin ib-spin"></span><p>${esc(t('keys.st.loading'))}</p></div></div>`;
     if (KEYS.error) return `<div class="table">${emptyHtml({ ico: 'alert', title: esc(t('keys.st.failed')), text: errHtml(KEYS.err),
       acts: `<button class="btn" onclick="loadKeys()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })}</div>`;
-    if (typeof krbFix === 'function') krbFix();   // a playlist that is gone is not a filter any more
-    const pl = typeof kPl === 'function' ? kPl() : '';
-    if (!pl && !kStates().includes(KSTATE)) KSTATE = 'all';
-    const fs = KEYS.files.filter(f => kMatches(f, q));
-    // a rekordbox playlist as the filter: its tracks in its order, the files of the collection as rows and the others dimmed
-    // in their place (not in the deck's order); any other filter: the files that pass it
-    const ents = pl ? krbEntries(q) : fs.filter(f => kState(f, KSTATE) && kCueOk(f)).map(f => ({ f }));
+    if (typeof krbFix === 'function') krbFix();   // a playlist that is gone is not the source any more
+    const pl = kPlNow();
+    // the source filtered and sorted; a rekordbox playlist in its order, its files as rows and the others dimmed in
+    // their place (not in the deck's order)
+    const ents = kEntries(q);
     const xs = ents.filter(e => e.f).map(e => e.f);
     KP.order = [...new Set(xs.map(f => f.path))];
     // the player goes through the same list: the deck's ◀ ▶, Alt+← / Alt+→ and the queue menu (Alt+↑)
@@ -208,32 +338,32 @@ PAGES.keys = {
     const entry = shown.some(e => e.f && e.f.path === KSEL) ? KSEL : ((shown.find(e => e.f) || {}).f || {}).path || '';
     const rows = shown.map(e => e.f ? kRow(e.f, e.f.path === entry) : krbRow(e.r)).join('');
     const more = ents.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(ents.length - 600) }))}</div>` : '';
-    const counts = Object.fromEntries(kStates().map(k => [k, fs.filter(f => kState(f, k) && kCueOk(f)).length]));
-    if (pl) counts[KSTATE] = KRB.list && KRB.list.id === pl && KRB.list.rows ? ents.length : '';   // '': not read, so no number
-    // the button names the filter, and the toggle when it is on ("Warm up · no cues")
-    const name = kStateName(KSTATE) + (kNocue() ? ' · ' + t('keys.state.nocueShort') : '');
-    const chips = `<button class="ka-show${KSTATE === 'all' && !kNocue() ? '' : ' set'}" id="ka-show" onclick="kStateOpen(this)" aria-haspopup="listbox" aria-label="${esc(t('keys.list.show') + ': ' + name + (counts[KSTATE] === '' ? '' : ', ' + counts[KSTATE]))}"${pl || kNocue() ? ` title="${esc(name)}"` : ''}><i class="led"></i><span class="nm">${esc(name)}</span><span class="n tnum">${counts[KSTATE]}</span>${icon('chevronDown')}</button>`;
-    K_COUNTS = counts;
+    const src = kRbOn() && typeof kPl === 'function'
+      ? `<button type="button" class="btn btn-sm ka-src${pl ? ' on' : ''}" id="ka-src" onclick="kSrcOpen(this)" aria-haspopup="listbox" title="${esc(kSrcName())}">${icon('disc')}<span class="tx">${esc(kSrcName())}</span>${icon('chevronDown')}</button>` : '';
     // rekordbox off on this computer (no database): its filters are off; a database that could not be read: read it again
     const rbErr = KEYS.rb && !KEYS.rb.on && KEYS.rb.error && KEYS.rb.error !== 'rb_db_missing';
-    const note = KEYS.rb && KEYS.rb.on ? '' : rbErr
+    const note = kRbOn() ? '' : rbErr
       ? `<p class="ka-note ka-note-err">${icon('alert')}<span>${esc(t('keys.st.rbFailed'))}</span><a href="#" onclick="loadKeys();return false">${esc(t('keys.st.readAgain'))}</a></p>`
       : `<p class="ka-note faint">${icon('info')}<span>${esc(t('keys.list.rbOff'))}</span></p>`;
     // no files at all, before any search or filter; then a search or a filter that leaves nothing, with the way back
     const plState = pl && typeof krbState === 'function' ? krbState() : '';
+    const count = plState || !KEYS.files.length ? '' : listCount({ shown: ents.length, total: pl ? kSource('').length : KEYS.files.length, filter: K_SHOW });
     const empty = plState || (!KEYS.files.length
       ? emptyHtml({ ico: 'folder', title: esc(t('keys.st.noFiles')), acts: `<button class="btn btn-sm" onclick="go('collection')">${icon('folder')}${esc(t('keys.st.openColl'))}</button>` })
       : emptyHtml({ ico: 'search', title: esc(t('keys.st.noMatch')), acts: [
         q ? `<button class="btn btn-sm" onclick="kClearSearch()">${icon('x')}${esc(t('keys.st.clearSearch'))}</button>` : '',
-        KSTATE !== 'all' || kNocue() ? `<button class="btn btn-sm" onclick="kShowAll()">${esc(t('keys.st.showAll'))}</button>` : ''].join('') }));
+        K_SHOW.on() || pl ? `<button class="btn btn-sm" onclick="kShowAll()">${esc(t('keys.st.showAll'))}</button>` : ''].join('') }));
     const label = esc(t('keys.listLabel'));
     const fold = KP.listFolded && !!KSEL;
+    K_DRAWN = K_SHOW.has('unsaved') ? kDraftSig() : '';
     return `<div class="ka${KSEL ? ' has-sel' : ''}${fold ? ' folded' : ''}" id="ka">
       <div class="kp-deck-slot" id="kp-mount-deck"></div>
       <aside class="ka-list" aria-label="${label}">
         <button class="btn btn-sm ka-unfold" onclick="kListFold(false)" aria-expanded="false" aria-controls="kp-list">${icon('chevronDown')}${esc(t('keys.st.unfold'))}</button>
-        <div class="ka-list-h"><div class="ka-list-top">${chips}<button class="btn btn-sm btn-ghost ka-fold" onclick="kListFold(true)" aria-expanded="true" aria-controls="kp-list">${esc(t('keys.st.fold'))}</button></div>
-          <div id="ka-sync">${kSyncHtml()}</div>${note}</div>
+        <div class="ka-list-h"><div class="ka-list-top">${K_SHOW.button({ compact: true })}<button class="btn btn-sm btn-ghost ka-fold" onclick="kListFold(true)" aria-expanded="true" aria-controls="kp-list">${esc(t('keys.st.fold'))}</button></div>
+          <div class="ka-list-src">${src}${K_SORT.select()}</div>
+          <div id="ka-sync">${kSyncHtml()}</div>${note}${count}</div>
+        <div id="ka-strip">${kStripHtml()}</div>
         <div class="kp-list" id="kp-list"${rows ? ` role="listbox" aria-label="${label}"` : ''}>${rows || empty}</div>${more}
       </aside>
       <div class="kp-main" id="kp-mount"></div>
@@ -361,7 +491,8 @@ function kRbWatch(on) {
   K_RBW.timer = setInterval(tick, 30000);
 }
 /** a row of the list: the track (title, artist), its key (`kShown`: the tag's, else rekordbox's with a disc)
- *  and BPM; amber where rekordbox's key differs from the tag's, or where neither has a key.
+ *  and BPM; amber where rekordbox's key differs from the tag's, or where neither has a key; before them a tag while
+ *  cues or phrases are not saved in rekordbox (`kDraftTag`).
  *  `entry`: the list's one stop for Tab; the current track is the selected option */
 function kRow(f, entry) {
   // the title has the whole first line; the artist, the key and the BPM share the second
@@ -376,7 +507,7 @@ function kRow(f, entry) {
   const on = f.path === KSEL;
   return `<button class="kp-row${on ? ' on' : ''}" role="option" aria-selected="${on}" tabindex="${entry ? 0 : -1}" data-path="${esc(f.path)}" onclick="kpSelect(this.dataset.path)" title="${esc(f.disp || f.base)}">
     ${artTile(f.path, f.pic)}<b class="kp-rt trunc">${esc(k.title)}</b>
-    <span class="kp-rs"><span class="trunc">${esc(k.artist || (f.disp || '').split('/').slice(0, -1).join('/'))}</span><span class="kp-keys">${cloud}${key}${bpm}</span></span></button>`;
+    <span class="kp-rs"><span class="trunc">${esc(k.artist || (f.disp || '').split('/').slice(0, -1).join('/'))}</span><span class="kp-tagslot">${kTagHtml(f)}</span><span class="kp-keys">${cloud}${key}${bpm}</span></span></button>`;
 }
 
 /** choose a file: it plays, its waveform loads, and the piano goes to its key (rekordbox's, else the tag's) */

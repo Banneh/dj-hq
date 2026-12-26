@@ -90,7 +90,7 @@ async function freeze(win) {
 /** leave: no overlay, the page's own memory of tab and part gone */
 async function leave(win) {
   await win.js(`${JSON.stringify(LS)}.forEach(k => { try { localStorage.removeItem(k); } catch {} });
-    if (typeof kpDroneOff === 'function' && KP.drone) kpDroneOff(); if (typeof K_NOCUE !== 'undefined') K_NOCUE = false; return true;`);
+    if (typeof kpDroneOff === 'function' && KP.drone) kpDroneOff(); if (typeof K_SHOW !== 'undefined') { K_SHOW.set(null); setPref('sort.keys', null); } return true;`);
   await closeAll(win);
   await win.tick(8000);
 }
