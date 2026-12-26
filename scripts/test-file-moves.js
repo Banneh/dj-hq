@@ -765,6 +765,30 @@ test("a zip that changed since it was read gives nothing", async () => {
   }
 });
 
+test("Undo of a move out of a zip that is gone puts the file into Downloads, never only among the backups", async () => {
+  for (const [settings, gone] of [[{}, "the zip"], [{}, "the entry"], [{ aiff_auto: true }, "the zip"]]) {
+    const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings });
+    const { zip, sha: { One: was } } = album(w, [["One", 30]]);
+    const [it] = (await post("/api/inbox")).items;
+    const m = await post("/api/inbox-move", { file: it.name, zip: it.zip, entry: it.entry, zip_stamp: it.zip_stamp, id: it.id });
+    assert.ok(m.move_report, JSON.stringify(m).slice(0, 300));
+    if (gone === "the zip") fs.rmSync(zip); else writeZip(zip, [{ data: Buffer.from("not it"), name: "One/readme.txt" }]);
+    const r = (await post("/api/undo", { refs: m.move_report.undo })).undo_report;
+    assert.deepStrictEqual([r.done, r.error_items], [1, []], gone);
+    assert.strictEqual(shas(w.inbox)["Velour Static - Tide.wav"], was, gone + " " + JSON.stringify([shas(w.inbox), shas(w.music)]));
+    assert.deepStrictEqual(shas(w.music), {}, gone);
+  }
+});
+
+test("Undo of a move out of a zip that still has the file keeps it in the backups", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  album(w, [["One", 30]]);
+  const [it] = (await post("/api/inbox")).items;
+  const m = await post("/api/inbox-move", { file: it.name, zip: it.zip, entry: it.entry, zip_stamp: it.zip_stamp, id: it.id });
+  assert.strictEqual((await post("/api/undo", { refs: m.move_report.undo })).undo_report.done, 1);
+  assert.deepStrictEqual([Object.keys(shas(w.inbox)), shas(w.music)], [["Album.zip"], {}]);
+});
+
 // ---------------- Collection: picked files ----------------
 
 const collRow = async (p) => (await post("/api/collection/view")).files.find((r) => r.name === p);

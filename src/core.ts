@@ -7883,8 +7883,19 @@ function undoSet(u: any): void {
   sets[u.id] = { ...back, rev: Math.max(u.before.rev, u.rev ?? 0) + 1 };
 }
 
+/** are the very bytes of `p` still inside the zip at `zip`? */
+function zipStillHolds(zip: string, p: string): boolean {
+  const tmp = path.join(DATA_DIR, `zip-check-${process.pid}.tmp`);
+  try {
+    const size = fs.statSync(p).size;
+    return listEntries(zip).filter((e) => zipEntryAudio(e) && e.size === size)
+      .some((e) => { fs.rmSync(tmp, { force: true }); extractEntry(zip, e, tmp); return sameBytes(tmp, p); });
+  } catch { return false; } finally { fs.rmSync(tmp, { force: true }); }
+}
+
 /** Undo of a move out of the downloads folder: the file goes back there (a file taken out of a
- *  zip goes to the backups' replaced/, the zip still has it), a file it replaced comes back, and
+ *  zip goes to the backups' replaced/ while the zip still holds it, else into the folder as a file of its own),
+ *  a file it replaced comes back, and
  *  the records are as before. A file converted on the way in (`wav`: the backup of what came) goes back as it came,
  *  the converted one to replaced/. All of it or nothing: everything is looked at before anything moves, and what
  *  moved goes back when a later step fails. */
@@ -7910,17 +7921,20 @@ function undoMove(u: any): void {
     : u.wav === undefined && !u.zip && path.extname(src).toLowerCase() !== path.extname(at).toLowerCase()
       ? Object.entries(STATE.conversions || {}).filter(([, c]) => c.to === at && c.from !== c.to).sort((a, b) => b[1].at - a[1].at)[0]?.[0] : undefined;
   if (input && !fs.existsSync(backupPath(input))) throw appError("undo_no_backup", `${path.basename(src)}: there is no backup of it`, { name: path.basename(u.zip ? at : src) });
-  let to: string | null = null;   // where the file is in the downloads folder again (not for a zip)
-  if (!u.zip) {
+  // out of a zip that still holds it: nothing to put into the downloads folder
+  const zipped = !!u.zip && zipStillHolds(src, input ? backupPath(input) : at);
+  let to: string | null = null;   // where the file is in the downloads folder again
+  if (!zipped) {
     const dir = path.dirname(src);
     if (!fs.existsSync(dir)) throw appError("download_gone", `${dir}: the downloads folder is not there`, { name: dir });
-    to = path.join(dir, input ? path.basename(src) : name);
+    // a zip's file that is its own file now: its name in the collection, with the type it came as
+    to = path.join(dir, !input ? name : u.zip ? name.slice(0, name.length - path.extname(name).length) + path.extname(backupPath(input)) : path.basename(src));
     const ext = path.extname(to), stem = to.slice(0, to.length - ext.length);
     for (let i = 2; fs.existsSync(to); i++) to = `${stem} (${i})${ext}`;
   }
   const undone: (() => void)[] = [];
   try {
-    if (u.zip || input) {
+    if (zipped || input) {
       // the file itself leaves the collection for replaced/: listed there when it was changed since the move
       const aside = replacedName(lib, name);
       if (typeof u.stamp === "string" && fileStamp(at) !== u.stamp) putAway(at, aside, { kind: "replaced", run: newRun("move"), from: at });
@@ -7948,7 +7962,7 @@ function undoMove(u: any): void {
     if (was) lib.aiff_from = Object.fromEntries(Object.entries(was).filter(([, now]) => libPath(lib, now) !== at));
     if (lib.aiff_from && !Object.keys(lib.aiff_from).length) { if (isLooseLib(lib)) STATE.loose_aiff_from = undefined; else delete lib.aiff_from; }
   }
-  if (to && u.origin) { const o = STATE.dl_origin || (STATE.dl_origin = {}); delete o[src]; o[to] = u.origin; }
+  if (to && u.origin) { const o = STATE.dl_origin || (STATE.dl_origin = {}); if (!u.zip) delete o[src]; o[to] = u.origin; }
   delete STATE.dur_cache[at];
   // the file this move had replaced is at `at` again, and rekordbox's row there is its
   const restored = !!kept && kept[0] === at && !u.rb_own;
@@ -10582,7 +10596,7 @@ export function rbOwnRow(p: string, from?: string[]): void {
   u.rb_own = true;
   saveState();
 }
-/** Undo of such a move: the collection path, where the file went back to (null: out of a zip), and
+/** Undo of such a move: the collection path, where the file went back to (null: the zip it came out of has it), and
  *  (null: not so) when the file it had replaced is at that path again and rekordbox's row there is
  *  that file's, where the move took the undone one from */
 let RB_BACK_HOOK: ((at: string, to: string | null, restored: string | null) => void) | null = null;
