@@ -455,6 +455,144 @@ test("an Undo cut off that can't be finished at start is finished by the next Un
   assert.deepStrictEqual(files(), before);
 });
 
+test("a cut-off Undo waits while the collection's disk is away, and closes only where the move is seen done", async () => {
+  for (const away of ["the folder is not there", "an empty folder is in its place"]) {
+    const { world: files, before, ref, undone, w } = await replacedByAiff();
+    const at = core.STATE.history[ref.key].find((e) => e.at === ref.at).undo.at, off = w.music + ".off";
+    await killedAt(() => post("/api/undo", { refs: [ref] }), (p) => p === at, { then: () => {
+      fs.renameSync(w.music, off);
+      if (away === "an empty folder is in its place") fs.mkdirSync(w.music);
+    } });
+    assert.strictEqual(undone(), undefined, away);
+    fs.rmSync(w.music, { recursive: true, force: true });
+    fs.renameSync(off, w.music);
+    const r = (await post("/api/undo", { refs: [ref] })).undo_report;
+    assert.deepStrictEqual([r.done, r.error_items], [1, []], away);
+    assert.deepStrictEqual(files(), before, away);
+  }
+});
+
+test("Undo of a move follows the file to its new name, and takes no other file that got the old one", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const dl = audio(path.join(w.inbox, "Velour Static - Tide.wav")), was = sha(dl);
+  const [it] = (await post("/api/inbox")).items;
+  const m = await post("/api/inbox-move", { file: it.name, id: it.id });
+  const at = path.join(w.music, "Velour Static - Tide.wav");
+  core.STATE.edits["1"] = { artist: "Velour Static", title: "Cinder" };
+  const rn = await post("/api/rename", { picked: true, keys: [at], pattern: "at" });
+  assert.strictEqual(rn.rename_report && rn.rename_report.done, 1, JSON.stringify(rn.rename_report || rn).slice(0, 600));
+  const other = sha(audio(at));
+  const r = (await post("/api/undo", { refs: m.move_report.undo })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items], [1, []]);
+  assert.deepStrictEqual([Object.values(shas(w.inbox)), shas(w.music)], [[was], { "Velour Static - Tide.wav": other }]);
+});
+
+test("a rename that came by sync carries the paths of a move's Undo", () => {
+  const { remapRecords } = require("../dist/syncfiles");
+  const st = { history: { "t:1": [{ at: 1, undo: { type: "move", at: "/m/a.wav", kept: ["/m/a.wav", "/k/a.wav"] } }],
+                          "t:2": [{ at: 2, undo: { type: "move", at: "/m/b.aif", kept: ["/m/b.mp3", "/k/b.mp3"] } }] } };
+  remapRecords(st, [{ from: "/m/a.wav", to: "/n/a.wav" }, { from: "/m/b.aif", to: "/m/c.aif" }]);
+  const [a, b] = [st.history["t:1"][0].undo, st.history["t:2"][0].undo];
+  assert.deepStrictEqual([a.at, a.kept, b.at, b.kept], ["/n/a.wav", ["/n/a.wav", "/k/a.wav"], "/m/c.aif", ["/m/b.mp3", "/k/b.mp3"]]);
+});
+
+test("a moved file converted later is not taken back until the conversion is undone", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  const [it] = (await post("/api/inbox")).items;
+  const m = await post("/api/inbox-move", { file: it.name, id: it.id });
+  const wav = path.join(w.music, "Velour Static - Tide.wav"), aif = wav.replace(/wav$/, "aif");
+  core.STATE.settings = { ...core.STATE.settings, aiff_auto: true };   // switched on after the move
+  await rows();
+  const af = await post("/api/aiff", { files: [wav] });
+  assert.strictEqual(af.aiff_report && af.aiff_report.done, 1, JSON.stringify(af.aiff_report || af).slice(0, 600));
+  let r = (await post("/api/undo", { refs: m.move_report.undo })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items.map((e) => e.code)], [0, ["undo_file_other"]], JSON.stringify(r));
+  assert.ok(fs.existsSync(aif));
+  const line = core.STATE.history["f:" + aif].find((e) => e.kind === "aiff");
+  assert.strictEqual((await post("/api/undo", { refs: [{ key: "f:" + aif, at: line.at }] })).undo_report.done, 1);
+  r = (await post("/api/undo", { refs: m.move_report.undo })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items], [1, []]);
+  assert.deepStrictEqual(shas(w.music), {});
+});
+
+test("a download converted on the way in takes no earlier move's Undo along to its new name", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const move = async () => {
+    const dl = audio(path.join(w.inbox, "Velour Static - Tide.wav")), was = sha(dl);
+    const [it] = (await post("/api/inbox")).items;
+    const m = await post("/api/inbox-move", { file: it.name, id: it.id });
+    return { was, ref: m.move_report.undo[0] };
+  };
+  const first = await move(), at = path.join(w.music, "Velour Static - Tide.wav"), away = path.join(w.music, "..", "away.wav");
+  // taken out in the file manager; the same download comes again, and is converted now
+  fs.renameSync(at, away);
+  core.collDirty();
+  core.STATE.settings = { ...core.STATE.settings, aiff_auto: true };
+  const second = await move();
+  assert.strictEqual((await post("/api/undo", { refs: [second.ref] })).undo_report.done, 1);
+  fs.renameSync(away, at);
+  const r = (await post("/api/undo", { refs: [first.ref] })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items], [1, []]);
+  assert.deepStrictEqual([shas(w.music), Object.values(shas(w.inbox)).sort()], [{}, [first.was, second.was].sort()]);
+});
+
+test("Undo refuses another file under the moved one's name; a change of tags is no other file", async () => {
+  const moved = async () => {
+    const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+    audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+    const [it] = (await post("/api/inbox")).items;
+    const [ref] = (await post("/api/inbox-move", { file: it.name, id: it.id })).move_report.undo;
+    const line = core.STATE.history[ref.key].find((e) => e.at === ref.at);
+    return { w, ref, line, at: line.undo.at };
+  };
+  const retag = (at) => {
+    const tmp = at + ".new.wav";
+    execFileSync(FFMPEG, ["-nostdin", "-v", "error", "-y", "-i", at, "-c", "copy", "-metadata", "comment=set by another app", tmp]);
+    fs.renameSync(tmp, at);
+  };
+  const undo = async (ref) => { const r = (await post("/api/undo", { refs: [ref] })).undo_report; return [r.done, r.error_items.map((e) => e.code)]; };
+  let t = await moved();
+  audio(t.at, 31);
+  assert.deepStrictEqual(await undo(t.ref), [0, ["undo_file_other"]], "another recording");
+  assert.ok(fs.existsSync(t.at));
+  t = await moved();
+  retag(t.at);
+  assert.deepStrictEqual(await undo(t.ref), [1, []], "other tags");
+  // a line of 4.1.0 has no audio checksum: only tags DJ HQ wrote explain a change
+  t = await moved();
+  delete t.line.undo.sum;
+  retag(t.at);
+  assert.deepStrictEqual(await undo(t.ref), [0, ["undo_file_other"]]);
+  core.historyLog("f:" + t.at, "tags", {});
+  assert.deepStrictEqual(await undo(t.ref), [1, []]);
+});
+
+test("after a disk refused a file's time, the Undo can be tried again", async () => {
+  for (const cut of ["a conversion", "a plain move"]) {
+    const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings: { aiff_auto: cut === "a conversion" } });
+    const old = audio(path.join(w.music, "Velour Static - Tide.mp3"));
+    audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+    const files = () => [shas(w.music), shas(w.inbox)], before = files();
+    const [it] = (await post("/api/inbox")).items;
+    const [ref] = (await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp })).move_report.undo;
+    const { linkSync, utimesSync, copyFileSync } = fs;
+    const inbox = (p) => String(p).startsWith(w.inbox + path.sep), refuse = (code) => { throw Object.assign(new Error(code), { code }); };
+    // the downloads folder keeps no file times and has no hard links; the old file can't go back
+    fs.linkSync = (from, to) => inbox(to) ? refuse("ENOTSUP") : to === old ? refuse("EIO") : linkSync(from, to);
+    fs.utimesSync = (p, a, m) => inbox(p) ? refuse("EPERM") : utimesSync(p, a, m);
+    fs.copyFileSync = (from, to, mode) => to === old ? refuse("EIO") : copyFileSync(from, to, mode);
+    let r;
+    await sleep(1100);
+    try { r = (await post("/api/undo", { refs: [ref] })).undo_report; }
+    finally { Object.assign(fs, { linkSync, utimesSync, copyFileSync }); }
+    assert.strictEqual(r.done, 0, cut + " " + JSON.stringify(r));
+    r = (await post("/api/undo", { refs: [ref] })).undo_report;
+    assert.deepStrictEqual([r.done, r.error_items], [1, []], cut);
+    assert.deepStrictEqual(files(), before, cut);
+  }
+});
+
 test("Undo makes the replaced file's folder again", async () => {
   const { before, world, ref, old } = await replacedByAiff("Old/Velour Static - Tide.mp3");
   fs.rmdirSync(path.dirname(old));
@@ -981,6 +1119,34 @@ test("Undo of a 4.1.0 move out of a zip that was converted on the way in brings 
   assert.deepStrictEqual([r.done, r.error_items], [1, []]);
   assert.strictEqual(shas(w.inbox)["Velour Static - Tide.wav"], was, JSON.stringify([shas(w.inbox), shas(w.music)]));
   assert.deepStrictEqual(shas(w.music), {});
+});
+
+test("Undo gives back a kept original only when that very move converted the file", async () => {
+  for (const line of ["of now", "of 4.1.0"]) {
+    const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings: { aiff_auto: true } });
+    // a download converted on the way in, then deleted in the file manager: its WAV stays in the backups, with its record
+    audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+    let [it] = (await post("/api/inbox")).items;
+    await post("/api/inbox-move", { file: it.name, id: it.id });
+    fs.rmSync(path.join(w.music, "Velour Static - Tide.aif"));
+    core.collDirty();
+    for (const c of Object.values(core.STATE.conversions)) c.at -= 3600000;   // long ago
+    // another AIFF of that name, out of a zip, moved as it is
+    const src = audio(path.join(path.dirname(w.inbox), "zip-src", "Velour Static - Tide.aif")), was = sha(src);
+    const zip = path.join(w.inbox, "Album.zip");
+    writeZip(zip, [{ file: src, name: "Velour Static - Tide.aif" }], Date.now());
+    const listed = await post("/api/inbox");
+    [it] = listed.items;
+    assert.ok(it, line + " " + JSON.stringify(listed).slice(0, 900));
+    const m = await post("/api/inbox-move", { file: it.name, zip: it.zip, entry: it.entry, zip_stamp: it.zip_stamp, id: it.id });
+    if (line === "of 4.1.0") {
+      const u = core.STATE.history[m.move_report.undo[0].key].find((e) => e.at === m.move_report.undo[0].at).undo;
+      delete u.wav; delete u.sum; delete u.kf;
+    }
+    fs.rmSync(zip);
+    assert.strictEqual((await post("/api/undo", { refs: m.move_report.undo })).undo_report.done, 1, line);
+    assert.deepStrictEqual(shas(w.inbox), { "Velour Static - Tide.aif": was }, line);
+  }
 });
 
 test("Undo of a move out of a zip that still has the file keeps it in the backups", async () => {

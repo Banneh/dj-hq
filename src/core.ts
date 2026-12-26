@@ -23,7 +23,7 @@ import type { SourceId, Listed, PlaylistSource, PlaylistRead as SourceRead } fro
 import { ytTitle } from "./sources/youtube";
 import { TrackId, isTrackId, idIn, idOut, sourceOfId, scNumber, stateIn, syncsLibrary } from "./trackid";
 import type { ScToken } from "./sctoken";
-import { statAvailability, placeholderTarget, FileAvail, MoveKind } from "./syncfiles";
+import { statAvailability, placeholderTarget, followUndos, FileAvail, MoveKind } from "./syncfiles";
 
 const AUDIO_EXT = [".wav", ".mp3", ".aiff", ".aif", ".flac", ".m4a", ".ogg"];
 export const UA =
@@ -4376,7 +4376,7 @@ export function keepPathRecords(next: AppState, prev: AppState): void {
  *  (`assigned`, by_hand stays with the track), the found / edits records keyed "x:" + path
  *  (never over a record the new path has already), and the old path's cache entry. Old and new
  *  are given as key and absolute path each, so a folder change can use it too. */
-function moveRecords(trackIds: Set<TrackId>, oldKey: string, newKey: string, oldPath: string, newPath: string): boolean {
+function moveRecords(trackIds: Set<TrackId>, oldKey: string, newKey: string, oldPath: string, newPath: string, arriving = false): boolean {
   let changed = false;
   if (oldKey !== newKey)
     for (const [tid, f] of Object.entries(STATE.assigned))
@@ -4402,6 +4402,8 @@ function moveRecords(trackIds: Set<TrackId>, oldKey: string, newKey: string, old
     }
     if (oldPath in STATE.dur_cache) { delete STATE.dur_cache[oldPath]; changed = true; }
     if (STATE.sets && remapSets(STATE.sets, new Map([[oldPath, newPath]]))) changed = true;
+    // (not for a download converted as it arrives: no earlier Undo is about it)
+    if (!arriving && STATE.history && followUndos(STATE.history, new Map([[oldPath, newPath]]))) changed = true;
   }
   return changed;
 }
@@ -4492,9 +4494,9 @@ export function rootsMoved(moves: RootMove[]): void {
 /** the ids whose records these rows keep: their own and those of the old uploads they stand in for (PlTrack.was) */
 const keptIds = (tracks: PlTrack[]): TrackId[] => tracks.flatMap((t) => [t.id, ...(t.was || []).map((w) => w.id)]);
 const libTrackIds = (lib: Library) => new Set(keptIds(lib.playlist?.tracks || []));
-/** moveRecords for a file of `lib` that changed its name (a WAV converted to AIFF) */
-function renameRecords(lib: Library, oldKey: string, newKey: string): void {
-  if (moveRecords(libTrackIds(lib), oldKey, newKey, libPath(lib, oldKey), libPath(lib, newKey))) saveState();
+/** moveRecords for a file of `lib` that changed its name (a WAV converted to AIFF); `arriving`: one on its way in */
+function renameRecords(lib: Library, oldKey: string, newKey: string, arriving = false): void {
+  if (moveRecords(libTrackIds(lib), oldKey, newKey, libPath(lib, oldKey), libPath(lib, newKey), arriving)) saveState();
 }
 /** Rule E, on every view, across the whole collection: a pin, found or edits record whose
  *  file is gone follows the one file that is that file elsewhere: first the same path with
@@ -6621,7 +6623,7 @@ async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt:
     throw appError("aiff_backup_failed", `the original could not be moved to the backups, so it was kept and the ${label} copy was removed: ` + String(e?.message || e), { error: String(e?.code || e?.message || e) });
   }
   convertedStamp(src, dst, was, made);
-  renameRecords(lib, key, newKey);
+  renameRecords(lib, key, newKey, !!o.moving);
   lib.aiff_from = { ...(lib.aiff_from || {}), [key]: newKey };
   if (kept) noteConversion(kept, at, dst);
   delete STATE.dur_cache[src]; delete STATE.dur_cache[at];
@@ -6817,7 +6819,7 @@ export async function wavToAiff(lib: Library, key: string, o: { from?: string; m
     throw appError("aiff_backup_failed", "the WAV could not be moved to the backups, so it was kept and the AIFF copy was removed: " + String(e?.message || e), { error: String(e?.code || e?.message || e) });
   }
   convertedStamp(src, dst, was, made);
-  renameRecords(lib, key, newKey);
+  renameRecords(lib, key, newKey, !!o.moving);
   lib.aiff_from = { ...(lib.aiff_from || {}), [key]: newKey };
   if (kept) noteConversion(kept, at, dst);
   delete STATE.dur_cache[src]; delete STATE.dur_cache[at];
@@ -7803,6 +7805,15 @@ function undoWatch(u: any): string | null {
   const p = u.type === "rename" ? u.to : u.type === "original" || u.type === "restore" ? u.file : u.type === "move" ? u.at : u.type === "sync" ? u.watch : null;
   return typeof p === "string" && path.isAbsolute(p) && typeof u.stamp === "string" ? p : null;
 }
+/** throws when the file at the path of a move's line is not the one that was moved: its size and time are others,
+ *  and so is its audio (a line of 4.1.0 holds no `sum`: then only what DJ HQ wrote into it since explains them) */
+async function checkMovedFile(u: any, since: number): Promise<void> {
+  const at = String(u.at), now = fileStamp(at), name = path.basename(at);
+  if (!now || typeof u.stamp !== "string" || now === u.stamp) return;
+  if (u.sum ? await audioMd5(at).catch(() => "") === u.sum
+    : (STATE.history?.["f:" + at] || []).some((x) => x.at > since && ["tags", "art", "key", "key_off"].includes(x.kind))) return;
+  throw appError("undo_file_other", `${name}: this is not the file that was moved in, so nothing was moved`, { name });
+}
 /** answers the name of a file whose newer cues stayed in DJ HQ */
 async function undoOne(r: HistRef, confirmChanged = false): Promise<string | void> {
   let kept: string | undefined;
@@ -7823,7 +7834,7 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<string | voi
   for (const p of keptNamed(u)) if (u.kf?.[p] && fs.existsSync(p) && fileStamp(p) !== u.kf[p])
     throw appError("undo_backup_changed", `${path.basename(p)}: another file is in place of its backup now, so nothing was changed`, { name: path.basename(p) });
   if (u.type === "snap") { putSnap(u.snap); if (u.freed) setFreed(u.freed, false); }
-  else if (u.type === "move") undoMove(u);
+  else if (u.type === "move") { if (!u.doing) await checkMovedFile(u, e.at); undoMove(u, e.at); }
   else if (u.type === "original") restoreOriginal(String(u.file), typeof u.backup === "string" ? u.backup : undefined);
   else if (u.type === "restore") undoRestore(u);
   else if (u.type === "tags") await undoTags(u, confirmChanged);
@@ -7961,14 +7972,28 @@ function freeAs(p: string): string {
   for (let i = 2; fs.existsSync(to); i++) to = `${stem} (${i})${ext}`;
   return to;
 }
-/** a move of an Undo that was cut off: is it still to be made? Not when its file (`stamp`) is no longer at `from`.
+/** a move of an Undo that was cut off: is it still to be made? Not when its file (`stamp`) is no longer at `from`;
+ *  one out of the collection (`seen`) counts as made only when the file is at `to`, as an empty mount says nothing.
  *  A second or half copy of it at `to` is settled first */
-function stillDue(from: string, stamp: string, to: string): boolean {
-  if (fileStamp(from) !== stamp) return false;
+function stillDue(from: string, stamp: string, to: string, seen: boolean): boolean {
+  if (fileStamp(from) !== stamp) {
+    if (seen && !fs.existsSync(to)) throw appError("undo_file_gone", `${path.basename(from)}: no longer in the collection`, { name: path.basename(from) });
+    return false;
+  }
   if (!fs.existsSync(to)) return true;
   if (sameBytes(from, to)) { fs.unlinkSync(from); return false; }
   if (beginsWith(from, to)) fs.unlinkSync(to);
   return true;
+}
+/** a file an Undo moved and put back: a disk that refuses a file's time may have given it another one (`was`
+ *  before), and the line holds what it has now */
+function keepTime(u: any, p: string, was: string): void {
+  const now = fileStamp(p);
+  if (!now || now === was) return;
+  if (u.kf?.[p] === was) u.kf[p] = now;
+  if (p === u.at && u.stamp === was) u.stamp = now;
+  if (p === u.at && u.doing?.atStamp === was) u.doing.atStamp = now;
+  if (p === u.doing?.from && u.doing.stamp === was) u.doing.stamp = now;
 }
 /** Undo of a move out of the downloads folder: the file goes back there (a file taken out of a
  *  zip goes to the backups' replaced/ while the zip still holds it, else into the folder as a file of its own),
@@ -7976,7 +8001,7 @@ function stillDue(from: string, stamp: string, to: string): boolean {
  *  the records are as before. A file converted on the way in (`wav`: the backup of what came) goes back as it came,
  *  the converted one to replaced/. All of it or nothing: everything is looked at before anything moves, and what
  *  moved goes back when a later step fails. One the app was killed in (`doing`) goes on from where it was. */
-function undoMove(u: any): void {
+function undoMove(u: any, since: number): void {
   const lib = STATE.libraries.find((l) => l.id === u.lib) || (u.lib === LOOSE_ID ? looseLib() : workLib());
   const at = String(u.at), name = path.basename(at), src = String(u.src);
   const kept: [old: string, backup: string] | null = Array.isArray(u.kept) ? [String(u.kept[0]), String(u.kept[1])] : null;
@@ -7994,11 +8019,13 @@ function undoMove(u: any): void {
       if (fs.existsSync(old) && path.resolve(old) !== path.resolve(at) && !sameFileOtherCase(at, old)) throw oldTaken(n);
       checkGoesBack(old);
     }
-    // what came, when the move converted it: by the line, for one from before that was written down by the record
-    // of the conversion that made this file out of a download of another type (a zip's line says no type)
+    // what came, when the move converted it: by the line. For one of 4.1.0 only by a record that names this very
+    // move (made in it, moments before its line) and, for a loose file, a download of another type; in doubt the
+    // file itself goes back
     const input = typeof u.wav === "string" ? u.wav
       : u.wav === undefined && (u.zip || path.extname(src).toLowerCase() !== path.extname(at).toLowerCase())
-        ? Object.entries(STATE.conversions || {}).filter(([, c]) => c.to === at && c.from !== c.to).sort((a, b) => b[1].at - a[1].at)[0]?.[0] : undefined;
+        ? Object.entries(STATE.conversions || {}).filter(([, c]) => c.to === at && c.from !== c.to && c.kind === "move" && c.at <= since && since - c.at < 60000)
+            .sort((a, b) => b[1].at - a[1].at)[0]?.[0] : undefined;
     if (input && !fs.existsSync(backupPath(input))) throw appError("undo_no_backup", `${path.basename(src)}: there is no backup of it`, { name: path.basename(u.zip ? at : src) });
     // out of a zip that still holds it: nothing to put into the downloads folder
     const zipped = !!u.zip && zipStillHolds(src, input ? backupPath(input) : at);
@@ -8021,10 +8048,17 @@ function undoMove(u: any): void {
     aside = plan.aside = replacedName(lib, name);
     saveState();
   }
-  const undone: (() => void)[] = [];
+  // nothing of one that goes on is taken for done while a folder it concerns is away
+  if (resume) {
+    checkGoesBack(at);
+    if (kept) checkGoesBack(kept[0]);
+    if (to && !fs.existsSync(path.dirname(src))) throw appError("download_gone", `${path.dirname(src)}: the downloads folder is not there`, { name: path.dirname(src) });
+  }
+  const undone: (() => void)[] = [], left: [string, string][] = [];
   try {
     // the file itself leaves the collection for replaced/: listed there when it was changed since the move
-    if (aside && (!resume || stillDue(at, plan.atStamp!, aside))) {
+    if (aside && (!resume || stillDue(at, plan.atStamp!, aside, true))) {
+      left.push([at, fileStamp(at)]);
       if (plan.changed) putAway(at, aside, { kind: "replaced", run: newRun("move"), from: at });
       else backupMove(at, aside);
       undone.push(() => { moveNew(aside, at); dropPutAway((id) => id === backupId(aside)); });
@@ -8035,8 +8069,9 @@ function undoMove(u: any): void {
         to = plan.to = freeAs(to);
         saveState();
       }
-      if (!resume || stillDue(from, plan.stamp!, to)) {
+      if (!resume || stillDue(from, plan.stamp!, to, from === at)) {
         const back = to;
+        left.push([from, fileStamp(from)]);
         moveFile(from, back);
         undone.push(() => moveFile(back, from));
       }
@@ -8057,6 +8092,7 @@ function undoMove(u: any): void {
   } catch (e) {
     let whole = !resume;
     for (const back of undone.reverse()) try { back(); } catch { whole = false; }   // what stays in the backups is listed there
+    for (const [p, was] of left) keepTime(u, p, was);
     if (whole) delete u.doing;   // else the next Undo goes on
     saveState();
     throw e;
@@ -10970,6 +11006,7 @@ async function inboxMoveIn(data: any, leases: FileLease[], run: string): Promise
       } catch (e: any) { aiff = { ok: false, item: errItem(name, e) }; }
     }
   }
+  const sum = await audioMd5(at).catch(() => "");   // so Undo knows the file by its audio, whatever its tags are then
   // the history line: what the records were, so Undo can take the file back out
   const pairs: [string, string][] = [["found", "x:" + at], ["dl_origin", at]];
   if (tid) pairs.push(...trackPairs(tid));
@@ -10989,10 +11026,10 @@ async function inboxMoveIn(data: any, leases: FileLease[], run: string): Promise
     const cur = STATE.inbox_marks?.[k];
     (STATE.inbox_marks || (STATE.inbox_marks = {}))[k] = { ...(cur?.size === size ? cur : {}), size, at: Date.now(), spare: tid };
   }
-  // converted on the way in: the backup of what came ("": originals are not kept)
-  const wav = at === dst ? undefined
+  // converted on the way in: the backup of what came ("": originals are not kept), else null
+  const wav = at === dst ? null
     : Object.entries(STATE.conversions || {}).filter(([, c]) => c.from === dst && c.to === at).sort((a, b) => b[1].at - a[1].at)[0]?.[0] || "";
-  const undo: any = { type: "move", lib: lib.id, at, src, zip: !!zip, ...(entry ? { entry: entry.name } : {}), ...(wav !== undefined ? { wav } : {}), origin, kept, snap, stamp: fileStamp(at) };
+  const undo: any = { type: "move", lib: lib.id, at, src, zip: !!zip, ...(entry ? { entry: entry.name } : {}), wav, origin, kept, snap, stamp: fileStamp(at), sum };
   const ref = logAction(tid ? "t:" + tid : "f:" + key, "move", { file: path.basename(at), ...(zip ? { zip } : {}) }, undo);
   for (const a of Object.keys(STATE.assigned)) if (STATE.assigned[a] === key) { delete STATE.assigned[a]; delete STATE.by_hand[a]; }
   delete STATE.found["x:" + at];

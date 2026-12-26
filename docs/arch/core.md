@@ -444,11 +444,18 @@ records pruned since), `sync` (syncmusic hook). A line that names kept files (`k
 `undoMove` does all of it or nothing: it looks at everything first (the file, the replaced one's backup and its
 place, the downloads folder; `undo_no_old`, `undo_old_taken`, `undo_no_folder`), makes a missing subfolder again, and
 puts back what it moved when a later step fails. A file converted on the way in goes back as it came: the line's
-`wav` names that backup (for a line from before, the conversion record does), the converted file goes to
-`replaced/`. A file out of a zip goes to `replaced/` only while the zip holds its very bytes (`zipStillHolds`); else
+`wav` names that backup (null: not converted; for a line of 4.1.0 only a conversion record made in that very move does),
+the converted file goes to `replaced/`. A file out of a zip goes to `replaced/` only while the zip holds its very bytes (`zipStillHolds`); else
 it goes into the downloads folder as a file of its own. Emptying the backups marks a line `lost`, which refuses.
 What it is about to do is saved on the line first (`doing`, `UndoPlan`), so one the app was killed in goes on where it
 was (`stillDue` settles a half or second copy): at start (`finishUndos`, queued by the server) or by the next Undo.
+Nothing of it counts as made while a folder it concerns is away, and what left the collection only where the file is
+seen at its new place.
+Before anything, the file at `at` must be the one that was moved (`checkMovedFile`: size and time, else the audio
+checksum `sum`; a line without one only when DJ HQ wrote tags, a cover or a key into it since; `undo_file_other`).
+A file that gets another name (`moveRecords`, `syncfiles.remapRecords`) takes the line along (`followUndos`), except a
+download converted on its way in. A rolled back Undo notes the time a file has now where a disk refused to keep it
+(`keepTime`).
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern, `renameTo`; the playlist's files,

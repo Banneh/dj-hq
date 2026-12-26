@@ -194,6 +194,7 @@ I18N.add('en', 'err', {
   undo_taken: 'A file named {name} is there again, so the deleted one was not put back',
   undo_no_old: '{name}: the file that was replaced is no longer in the backups, so nothing was moved',
   undo_old_taken: '{name}: another file is at its place now, so nothing was moved',
+  undo_file_other: '{name}: this is not the file that was moved in, so nothing was moved',
   undo_file_gone: '{name} is no longer in the collection',
   undo_backup_changed: '{name}: another file is in place of its backup now, so nothing was changed',
   undo_no_backup: 'there is no backup of {name}',
