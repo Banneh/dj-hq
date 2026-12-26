@@ -25,6 +25,8 @@ const EXTRA_BRANCHES = [
 ];
 /** openers with parameters and two or more callers: a wrapper (its callers are the entry points) or not */
 const WRAPPERS = {
+  ibAskReplace: { wrapper: false, why: "the two file names only fill its question; it is one dialog from every caller" },
+  openBackups: { wrapper: false, why: "the run only chooses which entries the list shows first" },
   kitShowOpen: { wrapper: false, why: "the filter only chooses whose options its menu lists (listkit.js)" },
   newsDialog: { wrapper: true, why: "its list, title and sub come from its two callers, openNews and maybeShowNews" },
   sbAskName: { wrapper: true, why: "its title, button and starting name come from its callers, sbNewSet and sbRenameSet" },
@@ -41,6 +43,7 @@ const WRAPPERS = {
   openBackups: { wrapper: false, why: "the run only chooses which conversion's files it opens on" },
   ppConvertAsk: { wrapper: false, why: "the preview only fills its own dialog" },
   uiAddLibrary: { wrapper: false, why: "a failed link only fills the field of its own dialog" },
+  rbTurnOn: { wrapper: false, why: "the argument only says what runs once it is on; it is one question from every caller" },
   stRbResult: { wrapper: false, why: "the result only fills its own dialog" },
   syncWizard: { wrapper: false, why: "the mode chooses which of its own flows it opens (set up or join)" },
   rblNodeMenu: { wrapper: false, why: "the anchor and id only choose which node of the tree the menu is for" },

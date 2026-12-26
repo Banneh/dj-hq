@@ -118,7 +118,6 @@ I18N.add('en', 'app', {
     aiff: 'Converting WAV files to AIFF',
     convert: 'Converting files for the players',
     restore: 'Restoring the original files',
-    moveAll: 'Moving downloads into the collection',
     lib: 'your playlist',
     bandcamp: 'Looking for links to tracks',
     linkMiss: 'Nothing new',

@@ -97,16 +97,16 @@ async function wtMove(it) {
   WT.busy = true;
   const i = WT.i;
   const b = WT.dlg.querySelector(it === WT.pick ? '#wt-use' : '#wt-move'); if (b) { b.disabled = true; b.innerHTML = spin(t('common.moving')); }
-  try {
-    const body = { file: it.name, id: tr.id }; if (it.zip) body.zip = it.zip;
-    // a move over the track's file says which one (the server moves nothing over a file otherwise)
-    if (it.action === 'upgrade' && it.cur_file) body.replace = it.cur_file;
-    DATA = await api('/api/inbox-move', body);
-    WT.moved++;
-    toast(t('common.movedIn', { name: it.name }), false, 0, undoThen(DATA.move_report && DATA.move_report.undo, () => wtRestore(tr.id, i, true)));
-    WT.busy = false;
-    wtAdvanceAfter(t('tags.movedIn'));
-  } catch (e) { WT.busy = false; toast(t('common.moveFailed', { msg: errText(e) }), true); wtStatus(); }
+  // the send Downloads uses (pages/inbox.js ibSend): Upgrade names the file it replaces, and a move the server
+  // would not make without that is asked about first
+  const r = await ibSend(it, { id: tr.id, ...(it.action === 'upgrade' && it.cur_file ? { replace: it.cur_file } : {}) });
+  if (r === 'failed' && IB_FAIL.has(ibKey(it))) toast(t('common.moveFailed', { msg: errText(IB_FAIL.get(ibKey(it))) }), true);
+  if (!WT) return;
+  WT.busy = false;
+  if (r !== 'moved') return void wtStatus();   // said no, or it failed: the file is offered again
+  WT.moved++;
+  toast(t('common.movedIn', { name: it.name }), false, 0, undoThen(DATA.move_report && DATA.move_report.undo, () => wtRestore(tr.id, i, true)));
+  wtAdvanceAfter(t('tags.movedIn'));
 }
 
 /* shows a short confirmation, then moves on to the next track */

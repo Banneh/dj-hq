@@ -81,6 +81,22 @@ keeps a draft instead and answers `off: true`), /api/track/phrases (`writePhrase
 (a refused line stays, to be undone once the switch is on). Reading is never refused. The XML files DJ HQ exports
 or rewrites are not the database and don't ask. Tested by `npm run test:rb-off`.
 
+**A rekordbox started while a write is on its way.** `assertWritable` looks first; a backup of a large database takes
+a while after it, so `openDb` looks again (`stillClosed`, synchronous) when it has a writable open of the database in
+use, `replaceFile` before it writes an .EXT and `restoreBackup` between its copies and its renames. Every change then runs in `underLock` (`BEGIN IMMEDIATE`, the checks inside), so a database
+someone else is writing answers `rb_running` with nothing changed, and what waits stays queued (a background sweep
+holds it, as when rekordbox was open at the first look). Only the take-back of
+a playlist edit that failed its own check skips the second look. What is left: a rekordbox started in the moment
+between that look and the write. For the database its own lock keeps the two writes apart, but it may have read the
+rows before the change; for the .EXT and masterPlaylists6.xml and a restore's renames there is no lock.
+
+**The switch off: rekordbox's files are only copied, never opened.** Even a read-only open of a WAL database makes
+or changes `master.db-wal` and `-shm`, so `openDb` answers a read of the database in use with `ownCopy()`, DJ HQ's
+copy in `<data>/rekordbox-sync/` (`copyMaster`: plain file copies of master.db and its WAL, folded in on the copy;
+a clone where the drive allows it). With sync off the copy is made again whenever master.db or its WAL changed, so
+reads are as current as the database and the page says "live"; with sync on it follows the chosen interval. While
+rekordbox is in the middle of writing, the last copy stays; with none yet, the read fails with what stood in the way.
+
 Queue, wired in `init()`: `queueAdd(p, from, replaced)` (`core.setRbHook`: a file moved in; `from` = where it was in
 Downloads, queued as a rename too; `replaced` = the move took another file away from `p`), `queueRename` (`setRbRenameHook`; also conversions and their undo via
 `core.rbFollow`), `queueChanged` (`setRbChangeHook`: rewritten under its own name), `queueBack`
@@ -141,13 +157,15 @@ new_tracks, error}`, `stamp` = hash of the three lists, `new_tracks` counted ove
 `rb_add_format`). Prepare's rekordbox step: `new_files {paths}` answers `{paths, unreadable}`, the request's
 collection files rekordbox can take, has no row for and no rename brings one to (reads only, also with the switch
 off); `queue_new {paths}` (`rb_off` when off) puts exactly those into the queue, also with "skip" (the user asked
-for them), and sweeps nothing: the Save window writes. Cues: `writeCues` / `undoCues` (a loop: whole-ms InMsec / OutMsec, frames floor(ms*150/1000), CueMicrosec 0, `BeatLoopSize` N*65536+1 for 8, 16, 32 or 64 beats of the PQTZ grid, else 0: `beatLoopSize`, `gridOf`); phrases: `writePhrases` / `undoPhrases` (ANLZ .EXT via
-phrases.ts). Tables touched: djmdContent, djmdDevice, djmdMenuItems, djmdCue. `analysis()` reads
+for them), and sweeps nothing: the Save window writes. Cues: `writeCues` / `undoCues` (a loop: whole-ms InMsec / OutMsec, frames floor(ms*150/1000), CueMicrosec 0, `BeatLoopSize` N*65536+1 for 8, 16, 32 or 64 beats of the PQTZ grid, else 0: `beatLoopSize`, `gridOf`; the Undo record keeps the inserted rows as written and the track's cues after the write, and `undoCues` refuses the whole Undo with `undo_cues_changed` unless the database itself still says both); phrases: `writePhrases` / `undoPhrases` (ANLZ .EXT via
+phrases.ts; `writePhrases` takes the .EXT from the database itself at the moment of writing, never from the sync copy, and answers `rb_phrases_changed` when the copy the page read has another row or analysis path for the file). Tables touched: djmdContent, djmdDevice, djmdMenuItems, djmdCue. Comments: `markComments` / `undoComments` (a set's export with marked alternatives): Undo puts back every comment
+still as written, leaves the others and then throws `undo_comments_left` with their file names, so the history line
+stays to be undone; a comment already as before counts as back. `analysis()` reads
 djmdContent ⨝ djmdKey for the Keys page (key ScaleName, BPM/100 and `cues`, the number of djmdCue rows of kinds DJ HQ models (memory 0, hot cues A-H) that are not deleted, counted in one grouped query, by `core.rbPathKey(FolderPath)`; on macOS paths are compared in NFC), cached by
 master.db size+mtime. Periodic sync (`settings.rekordbox.sync_min` 1|5|15|30): `syncNow` copies master.db
 with master.db-wal to `<data>/rekordbox-sync/master.db` (checkpoint on the copy; skipped while a -journal
 has data or either file changed during the copy); every read (`analysis`, `trackInfo`) goes through
-`readPath()`, which uses the copy only when its sidecar `<data>/rekordbox-sync/master.db.src` names the database
+`readPath()`, which (the switch on; off: above) uses the copy only when its sidecar `<data>/rekordbox-sync/master.db.src` names the database
 in use (else master.db itself; a copy without a sidecar is never read, and `syncNow` copies again when the sidecar is missing or the source path
 changed; `syncNow` removes the old sidecar before it puts the new copy in place and writes the new one after); `afterWrite()` refreshes the copy. `trackInfo(p, hint)` also lists `others`: the same
 recording under other paths, with their cues ("Take these cues"). Keys page polls status (`kRbWatch`) and
@@ -216,7 +234,9 @@ tree's or the list's `ver` the page drew (a mismatch refreshes the sync copy and
   differs from the state the edit left, a deleted ID exists again or a node of the file changed, or Undo would leave a row
   without what holds it (`plOrphans`: a folder or playlist the edit made holds something put there since, or the folder or
   playlist a row goes back into is gone); else one transaction under a new
-  number (restored rows get it and a new `updated_at`), checked inside it (a failed check rolls it back), then the file.
+  number (restored rows get it and a new `updated_at`), checked inside it (a failed check rolls it back). The database and
+  the playlist file change together: the database is opened and locked before the file is touched, the file is written
+  inside the transaction, and any failure after that, the commit too, puts the file back byte for byte.
 - **The page's Undo.** Only the rekordbox page's own edits carry `page: 1` in their undo record (`rblibrary.edit(data, {page: true})`,
   set by the route of `/api/rblib/edit`; a Set builder export goes without it). Every tree answer (`tree` and an edit's) has
   `last_undo`: `{key: "rb:lib", at, kind, vars}` of the newest line of `rb:lib` that has an Undo, when the page made it, else

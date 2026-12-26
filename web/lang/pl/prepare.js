@@ -42,6 +42,8 @@ I18N.add('pl', 'prepare', {
     folder: 'Folder',
     folderNone: 'Wybierz folder…',
     none: 'Najpierw zaznacz pliki albo folder',
+    filtered: 'Filtr albo wyszukiwanie nie pokazuje żadnego pliku do tego kroku',
+    notNeeded: 'Żaden z zaznaczonych plików nie wymaga tego kroku',
     noneAiff: 'Najpierw zaznacz pliki objęte regułami konwersji',
   },
   attention: 'Pliki wymagające uwagi',

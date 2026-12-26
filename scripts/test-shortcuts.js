@@ -1044,10 +1044,9 @@ testAsync("a Remove waiting for SoundCloud's answer is dropped when the playlist
 });
 
 testAsync("after a Remove on Collection the file loses the playlist's badge and leaves its filter", async () => {
-  const extras = fs.readFileSync(path.join(ROOT, "web/pages/extras.js"), "utf8");
   for (const p of OSES) {
     const { pg } = kaSetup(p, undefined, "collection", "cue", { real: true });
-    vm.runInContext(extras, pg.ctx, { filename: "web/pages/extras.js" });
+    loadCollectionPage(pg);
     pg.run(`fetch = () => Promise.resolve({ json: () => ({ available: true, session: 'in', signed_in: true, me: { id: 1 }, now: { url: 'u', track: {} } }) });
       COLL = { roots: [], files: [{ in: [{ lib: 'a' }] }] };
       api = (u) => Promise.resolve(u === '/api/collection/view' ? { roots: [], files: [{ in: [] }] } : { sc_result: { title: 'T' } });
@@ -1059,14 +1058,19 @@ testAsync("after a Remove on Collection the file loses the playlist's badge and 
   }
 });
 
+/** the Collection page with the shared list and file parts it is built on */
+function loadCollectionPage(pg) {
+  for (const f of ["web/pages/filekit.js", "web/pages/extras.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), pg.ctx, { filename: f });
+}
+
 /** a Discover page whose requests wait to be answered by hand: `asked` lists them in order, each with answer(value) */
 const heldPage = (p, where, file) => {
   const { pg, said } = kaSetup(p, undefined, where, "cue", { real: true }), asked = [];
   // what the page only tells the SoundCloud side (dcUndoTell) is answered at once: no read or write of these tests
   pg.ctx.held = (url) => url === "/api/sc/undokey" ? Promise.resolve({ ok: true }) : new Promise((answer) => asked.push({ url, answer }));
-  // a page draws its list with the shared parts (web/listkit.js)
-  const files = file ? [...(pg.run("typeof showFilter") === "undefined" ? ["web/listkit.js"] : []), file] : [];
-  for (const f of files) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), pg.ctx, { filename: f });
+  // kaSetup has loaded the shared list parts (web/listkit.js) already: each file once
+  if (file === "web/pages/extras.js") loadCollectionPage(pg);
+  else if (file) vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), pg.ctx, { filename: file });
   pg.run(`SC.me = { id: 1 };
     var STATUS = (inList, liked = false) => ({ available: true, session: 'in', signed_in: true, me: { id: 1 }, can: { ok: true },
       now: { url: 'u', in_playlist: inList, liked, track: {} } });

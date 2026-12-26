@@ -1,7 +1,10 @@
 /* Page: Downloads — fresh downloads (in ~/Downloads by default) that match a track in
-   this playlist, with one-click "Move into library" / "Upgrade". Audio that matches nothing
-   is listed below that: it can be moved in as it is, or looked up on SoundCloud first and
-   added to the playlist on the way (ibFind).
+   this playlist, with one-click "Move to the collection" / "Swap for lossless"; under them the
+   other files of tracks you have already (INBOX.spares). Audio that matches nothing is listed
+   below that: it can be moved in as it is (also several picked rows at once, IB_PICK), or looked
+   up on SoundCloud first and added to the playlist on the way (ibFind). A move that would put a
+   file you have into the backups is asked about first (ibAskReplace) and names that file in
+   `replace`; a move that fails says why in the file's row (IB_FAIL).
    Globals the shell relies on: loadInbox(), inboxMove(i), inboxMoveAll(), INBOX. */
 
 let IB_BUSY = false;   // a scan is running
@@ -14,6 +17,11 @@ async function loadInbox({ quiet = false } = {}) {
   try { INBOX = await api('/api/inbox', {}); if (typeof freeDlSeen === 'function') freeDlSeen(started); }
   catch (e) { INBOX = { error: e.message, err: e, items: [], others: 0, already: 0 }; }   // err: shown in the current language
   IB_BUSY = false;
+  if (INBOX && !INBOX.error) {
+    const live = new Set([...INBOX.items, ...(INBOX.spares || []), ...ibUnmatched(), ...ibHidden()].map(ibKey));
+    for (const k of IB_FAIL.keys()) if (!live.has(k)) IB_FAIL.delete(k);
+    IB_PICK.prune(ibUnmatched().map(ibKey));
+  }
   const moved = (INBOX && INBOX.moved) || [];
   if (moved.length) {   // auto-move (Settings) put files into the library: counts changed
     try { DATA = await api('/api/state'); } catch {}
@@ -24,12 +32,35 @@ async function loadInbox({ quiet = false } = {}) {
   render();
 }
 
-const ibDir = () => {   // "~/Downloads"; very long paths shrink to "…/last/two"
-  const p = shortPath(INBOX && INBOX.dir ? INBOX.dir : '~/Downloads');
+/** a folder as a line names it: very long paths shrink to "…/last/two" */
+const ibShortDir = dir => {
+  const p = shortPath(dir);
   return p.length > 40 ? '…/' + p.split(/[\\/]/).filter(Boolean).slice(-2).join('/') : p;
 };
+const ibDir = () => ibShortDir(INBOX && INBOX.dir ? INBOX.dir : '~/Downloads');   // "~/Downloads"
 const ibMatches = (it, q) => !q || (it.artist + ' ' + it.title + ' ' + it.name).toLowerCase().includes(q);
+/** what moving many takes: of the rows the search shows, the best file of each track */
+function ibBestRows() {
+  const q = Q.trim().toLowerCase();
+  return INBOX && !INBOX.error ? ibSorted(INBOX.items.filter(it => it.best && ibMatches(it, q))) : [];
+}
+/** a run of several moves is going */
+const ibMoving = () => !!(IB_REP.state && IB_REP.state.busy);
 const ibUnmatched = () => (INBOX && INBOX.unmatched) || [];
+const ibSpares = () => (INBOX && INBOX.spares) || [];
+/** the rows of `INBOX.<kind>` by their place, for a row's buttons */
+const ibList = kind => (INBOX && INBOX[kind]) || [];
+/** a download by itself: its name, and the zip it sits in */
+const ibKey = it => (it.zip || '') + '//' + it.name;
+/** the moves that failed and why, by ibKey: the line in the row, gone after a move that worked */
+const IB_FAIL = new Map();
+/** the keys of the two lists in the order on screen (the matched and spare rows, then Not in the playlist) */
+let IB_KEYS_M = [], IB_KEYS_O = [];
+const IB_PICK = listPick({ id: 'inbox.other', unit: 'files', keys: () => IB_KEYS_O });
+const IB_NAV = listNav({ id: 'inbox', root: '#ib-matched', keys: () => IB_KEYS_M });
+const IB_NAV_O = listNav({ id: 'inbox.other', root: '#ib-other', keys: () => IB_KEYS_O, pick: IB_PICK });
+/** the report of a run of several moves, above the lists */
+const IB_REP = runReport({ id: 'inbox' });
 /** the downloads that match nothing and were hidden with Don't show (the Hidden group under Not in the playlist) */
 const ibHidden = () => (INBOX && INBOX.hidden) || [];
 /** the Hidden group is open (remembered with the app's other preferences); folded by default */
@@ -53,33 +84,100 @@ function ibFit() {
     const meta = row.querySelector('.t-meta'), acts = row.querySelector('.ib-acts'); if (!meta || !acts) return;
     const cs = getComputedStyle(row), gap = parseFloat(cs.columnGap) || 12;
     const inner = row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const free = inner - 40 - w - acts.scrollWidth - 3 * gap;   // the text's room with the actions beside it
+    const box = row.classList.contains('ib-pick') ? 28 + gap : 0;
+    const free = inner - 40 - w - box - acts.scrollWidth - 3 * gap;   // the text's room with the actions beside it
     const ch = parseFloat(getComputedStyle(meta).fontSize) * 0.6;
     row.classList.toggle('ib-wrap', free < 20 * ch);
   });
   fpFit(body);
 }
 window.addEventListener('resize', () => { if (PAGE === 'inbox') ibFit(); });
+const ibPlay = (it, title) => (!it.zip && INBOX.dir ? playBtn(joinPath(INBOX.dir, it.name), title, it.artist || '') : '') || icon('inbox');
+const ibCurName = it => String(it.cur_file || '').split(/[\\/]/).pop();
+/** the artwork of the track a row is for, else a note */
+const ibTrackArt = it => { const tr = DATA.tracks.find(x => x.id === it.id); return tr ? artHtml(tr) : '<span class="art none">' + icon('music') + '</span>'; };
+const ibMeta = (it, title, tags, more = '') => `
+      <div class="t-meta" role="gridcell">
+        <div class="t-title"><span title="${esc(title)}">${esc(title)}</span></div>
+        <div class="t-sub">${esc([it.artist, whenText(it.added)].filter(Boolean).join(' · '))}</div>
+        ${ibFileLine(it.name, ibPlay(it, title), tags ? `<span class="tags">${tags}</span>` : '')}${more}
+      </div>`;
+/** why the last move of this file failed: the answer to a move made here, else what the scan remembers */
+const ibFailOf = it => IB_FAIL.get(ibKey(it)) || it.move_error || null;
+/** the failure's line in its row; a folder that cannot take the file gets the way to another one.
+ *  It is read out at once only for a move the user made */
+function ibFailLine(it, kind, i) {
+  const e = ibFailOf(it);
+  if (!e) return '';
+  const other = e.code === 'move_denied' || e.code === 'name_taken';
+  return `<div class="ib-fail"${IB_FAIL.has(ibKey(it)) ? ' role="alert"' : ''}>${icon('alert')}<span>${esc(errText(e))}</span>${
+    other ? `<button type="button" class="btn btn-sm" onclick="ibMoveTo(ibList('${kind}')[${i}], this)">${icon('folder')}${esc(t('inbox.pickOther'))}</button>` : ''}</div>`;
+}
+const ibMoreBtn = (fn, i) => `<button class="btn btn-sm btn-ghost btn-icon" onclick="${fn}(${i}, this)" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('inbox.moreTip'))}" title="${esc(t('inbox.moreTip'))}">${icon('chevronDown')}</button>`;
+const ibRowAttrs = (nav, it) => `${nav.attrs(ibKey(it))} role="row"`;
 function ibRow(it) {
   const i = INBOX.items.indexOf(it);
-  const tags = [ibMatchTag(it), ...ibFileTags(it)].filter(Boolean).join('');
+  const tags = [ibMatchTag(it), ...ibFileTags(it),
+    it.rivals > 1 ? tag(tn('inbox.rivals', it.rivals), 'outline', '', t('inbox.rivalsTip')) : ''].filter(Boolean).join('');
   const up = it.action === 'upgrade';
-  const curName = String(it.cur_file || '').split(/[\\/]/).pop();
+  const replaces = up ? `<div class="t-file ib-up" title="${esc(it.cur_file + ' · ' + t('inbox.oldKeptTip'))}">${icon('arrowUp')}<span class="ib-up-tx">${
+    th('inbox.replaces', { file: I18N.raw(fileNameHtml(ibCurName(it), { cls: 'ib-cur' })) })}</span></div>` : '';
   return `
-    <div class="tr ib-row">
-      ${(() => { const tr = DATA.tracks.find(x => x.id === it.id); return tr ? artHtml(tr) : '<span class="art none">' + icon('music') + '</span>'; })()}
-      <div class="t-meta">
-        <div class="t-title"><span title="${esc(it.title)}">${esc(it.title)}</span></div>
-        <div class="t-sub">${esc(it.artist)}</div>
-        ${ibFileLine(it.name, (!it.zip && INBOX.dir ? playBtn(joinPath(INBOX.dir, it.name), it.title, it.artist) : '') || icon('inbox'), `<span class="tags">${tags}</span>`)}
-        ${up ? `<div class="t-file ib-up" title="${esc(it.cur_file + ' · ' + t('inbox.oldKeptTip'))}">${icon('arrowUp')}<span class="ib-up-tx">${
-          th('inbox.replaces', { file: I18N.raw(fileNameHtml(curName, { cls: 'ib-cur' })) })}</span></div>` : ''}
-      </div>
-      <span class="dur">${esc(it.dur)}</span>
-      <div class="cell r ib-acts"><button class="btn btn-sm btn-get ib-act" onclick="inboxMove(${i}, this)" title="${
-        esc(t(up ? 'inbox.upgradeTip' : 'inbox.moveTip', { dir: ibDestShort() }))}">${
-        up ? icon('arrowUp') + esc(t('tags.upgrade')) : icon('folderIn') + esc(t('tags.moveIn'))}</button><button class="btn btn-sm btn-ghost btn-icon" onclick="ibMoveTo(${i}, false, this)" title="${esc(t('inbox.moveToTip'))}">${icon('chevronDown')}</button></div>
+    <div class="tr ib-row" ${ibRowAttrs(IB_NAV, it)}>
+      <span role="gridcell">${ibTrackArt(it)}</span>${ibMeta(it, it.title, tags, replaces + ibFailLine(it, 'items', i))}
+      <span class="dur" role="gridcell">${esc(it.dur)}</span>
+      <div class="cell r ib-acts" role="gridcell"><button class="btn btn-sm btn-get ib-act" onclick="inboxMove(${i}, this)" title="${
+        esc(t(up ? 'inbox.upgradeTip' : 'inbox.moveTip'))}">${
+        up ? icon('arrowUp') + esc(t('inbox.swap')) : icon('folderIn') + esc(t('inbox.moveInto'))}</button>${ibMoreBtn('ibRowMenu', i)}</div>
     </div>`;
+}
+/** another file of a track you have a file of: it only replaces that file, from its menu */
+function ibSpareRow(it) {
+  const i = ibSpares().indexOf(it);
+  const tags = [tag(t('inbox.spare'), 'outline', ''), ...ibFileTags(it)].filter(Boolean).join('');
+  return `
+    <div class="tr ib-row" ${ibRowAttrs(IB_NAV, it)}>
+      <span role="gridcell">${ibTrackArt(it)}</span>${ibMeta(it, it.title, tags, ibFailLine(it, 'spares', i))}
+      <span class="dur" role="gridcell">${esc(it.dur)}</span>
+      <div class="cell r ib-acts" role="gridcell">${ibMoreBtn('ibSpareMenu', i)}</div>
+    </div>`;
+}
+/** the chevron of a matched download */
+function ibRowMenu(i, anchor) {
+  const it = ibList('items')[i];
+  if (!it) return;
+  showMenu(anchor, [
+    { label: t('inbox.moveToMenu'), icon: 'folder', onclick: () => ibMoveTo(it, anchor) },
+    { label: t('inbox.notThis'), icon: 'x', onclick: () => ibNot(it, it.id, true) },
+    { label: t('inbox.hide'), icon: 'eye', hint: scopeAll() ? '' : t('inbox.hideTip'), onclick: () => ibHideMatched(it) },
+  ], { align: 'right' });
+}
+function ibSpareMenu(i, anchor) {
+  const it = ibList('spares')[i];
+  if (it) showMenu(anchor, [{ label: t('inbox.useThis'), icon: 'arrowUp', onclick: () => ibUseSpare(it, anchor) }], { align: 'right' });
+}
+/** "Not this track" (on) and "Match with {name} again" (off): the app keeps the pair and reads the list again */
+async function ibNot(it, id, on) {
+  try {
+    const v = await api('/api/inbox/not', { file: it.name, ...(it.zip ? { zip: it.zip } : {}), id, on });
+    const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
+    DATA = v;
+    if (on && !same) toast(t('inbox.notDone', { name: it.name }), false, 0, undoAction(ref));
+  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+  await loadInbox({ quiet: true });
+  render();
+}
+/** Don't show of a matched download: hidden with the track it was for, so Show again brings both back */
+async function ibHideMatched(it) {
+  const body = { file: it.name, ...(it.zip ? { zip: it.zip } : {}), id: it.id };
+  const set = async hidden => {
+    try { await api('/api/inbox/hide', { ...body, hidden }); }
+    catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+    await loadInbox({ quiet: true });
+    render();
+  };
+  await set(true);
+  toast(t('inbox.hiddenDone', { name: it.name }), false, 0, { label: t('common.undo'), onclick: () => set(false) });
 }
 
 /** where a plain Move lands right now: the server's own answer (view dest, core.ts moveDest), which skips a stored
@@ -93,7 +191,6 @@ function ibDestOf(lib) {
   return { dir, src: lib && is(lib.target) ? 'own' : is(c.move_target) ? 'default' : is(c.last_target) ? 'last' : 'first' };
 }
 function ibDest() { return ibDestOf((DATA.libraries || []).find(l => l.id === DATA.active)).dir; }
-const ibDestShort = () => shortPath(ibDest());
 
 /** pick a destination folder of the collection: a radio per folder (the roots, their subfolders one
     level at a time behind a separate expand button), the chosen path always shown under the list, and
@@ -196,16 +293,13 @@ function ibPickDest({ title = 'inbox.dest.title', pick = 'inbox.dest.pick', act 
   });
 }
 
-/** Move to a chosen folder: the picker, and its confirmation is the one move (matched rows and unmatched ones) */
-async function ibMoveTo(i, other, btn) {
-  const it = other ? ibUnmatched()[i] : (INBOX && INBOX.items[i]);
+/** Move to a chosen folder: the picker, and its confirmation is the one move (any row) */
+async function ibMoveTo(it, btn) {
   if (!it) return;
   await ibPickDest({ act: async dest => {
     if (btn) btn.disabled = true;
-    try {
-      DATA = await api('/api/inbox-move', { file: it.name, zip: it.zip || undefined, ...(other ? {} : { id: it.id }), dest });
-      toast(t('inbox.dest.moved', { file: it.name, dest: shortPath(dest) }), false, 0, ibUndo());
-    } catch (e) { toast(t('inbox.dest.moveFailed') + ' ' + errText(e), true); }
+    const r = await ibSend(it, { ...(it.action ? { id: it.id } : {}), ...(it.action === 'upgrade' ? { replace: it.cur_file } : {}), dest });
+    if (r === 'moved') toast(t('inbox.dest.moved', { file: it.name, dest: shortPath(dest) }), false, 0, ibUndo());
     await loadInbox();
   } });
 }
@@ -213,23 +307,25 @@ async function ibMoveTo(i, other, btn) {
 /** the same length: within the 2 s auto-move allows (core.ts inboxView). SoundCloud's length is cut to whole seconds
  *  and the file's is rounded, so a file exactly as long as the track often reads +1 s */
 const ibSameLength = it => Math.abs(it.dur_diff) <= 2;
-/** the same name and the same length: what auto-move would move */
-const ibExact = it => Math.round(it.score * 100) >= 100 && ibSameLength(it);
-/** how well a download fits its track, as one label: Exact match, or Close match with what differs (the length, or the
- *  name when the length agrees). Work through shows this same label on the file it finds (pages/workthrough.js) */
+/** the app's own word for surely the same recording: what auto-move and "Move exact" take (core.ts inboxExact) */
+const ibExact = it => !!it.exact;
+/** how well a download fits its track, as a label: Exact match, or Close match with what differs (the length, or the
+ *  name when the length agrees); the track's own Free DL says so, and the length too when it is another one.
+ *  Work through shows this same label on the file it finds (pages/workthrough.js) */
 function ibMatchTag(it) {
   // the track's own Free DL brought it: no guess about the name
-  if (it.from_dl) return tag(t('inbox.fromDl'), 'ok', 'download', t('inbox.fromDlTip'));
-  if (ibExact(it)) return tag(t('tags.exactMatch'), 'ok', 'check', t('inbox.exactTip'));
+  const own = it.from_dl ? tag(t('inbox.fromDl'), 'ok', 'download', t('inbox.fromDlTip')) : '';
+  if (ibExact(it)) return own || tag(t('tags.exactMatch'), 'ok', 'check', t('inbox.exactTip'));
+  if (own && ibSameLength(it)) return own;
   const pct = Math.round(it.score * 100);
   const diff = ibSameLength(it) ? t('inbox.nameDiffers') : (it.dur_diff > 0 ? '+' : '−') + Math.abs(it.dur_diff) + ' s';
-  return tag(t('inbox.closeMatch', { diff }), Math.abs(it.dur_diff) > 10 ? 'warn' : '', '', t('inbox.closeMatchTip', { pct }));
+  return own + tag(t('inbox.closeMatch', { diff }), Math.abs(it.dur_diff) > 10 ? 'warn' : '', '', t('inbox.closeMatchTip', { pct }));
 }
-/** the list's order: exact matches first, then the newest (when the scan says when a file came;
- *  otherwise the server's order). INBOX.items keeps its order: the buttons move by its index */
+/** the list's order: the newest first, the exact ones first of those that came at the same time.
+ *  INBOX.items keeps its order: the buttons move by its index */
 function ibSorted(items) {
-  const when = it => it.mtime || it.added || 0;
-  return items.map((it, k) => [it, k]).sort(([a, i], [b, j]) => (ibExact(b) - ibExact(a)) || (when(b) - when(a)) || (i - j)).map(([it]) => it);
+  return items.map((it, k) => [it, k])
+    .sort(([a, i], [b, j]) => ((b.added || 0) - (a.added || 0)) || (ibExact(b) - ibExact(a)) || (i - j)).map(([it]) => it);
 }
 
 /* ---------- a download that matches nothing in the playlist ---------- */
@@ -241,28 +337,29 @@ const ibFileTags = it => [
 function ibOtherRow(it) {
   const i = ibUnmatched().indexOf(it);
   const tags = ibFileTags(it).filter(Boolean).join('');
+  const picked = IB_PICK.has(ibKey(it));
   return `
-    <div class="tr ib-row ib-other">
-      <span class="art none">${icon('music')}</span>
-      <div class="t-meta">
-        <div class="t-title"><span title="${esc(it.title || it.name)}">${esc(it.title || it.name)}</span></div>
-        <div class="t-sub">${esc(it.artist || '')}</div>
-        ${ibFileLine(it.name, (!it.zip && INBOX.dir ? playBtn(joinPath(INBOX.dir, it.name), it.title || it.name, it.artist || '') : '') || icon('inbox'), tags ? `<span class="tags">${tags}</span>` : '')}
-      </div>
-      <span class="dur">${esc(it.dur)}</span>
-      <div class="cell r ib-acts">
+    <div class="tr ib-row ib-other ib-pick${picked ? ' picked' : ''}" ${ibRowAttrs(IB_NAV_O, it)} aria-selected="${picked}">
+      <span role="gridcell">${IB_PICK.box(ibKey(it), it.title || it.name)}</span>
+      <span class="art none" role="gridcell">${icon('music')}</span>${ibMeta(it, it.title || it.name, tags, ibFailLine(it, 'unmatched', i))}
+      <span class="dur" role="gridcell">${esc(it.dur)}</span>
+      <div class="cell r ib-acts" role="gridcell">
         ${scopeAll() || scOff() ? '' : `<button class="btn btn-sm btn-accent" onclick="ibFind(${i})" title="${esc(t('inbox.findTip'))}">${icon('search')}${esc(t('tags.findOnSc'))}</button>`}
-        <button class="btn btn-sm btn-ghost" onclick="ibMoveOther(${i}, this)"${scopeAll() ? '' : ` title="${esc(t('inbox.moveOtherTip', { dir: ibDestShort() }))}"`}>${icon('folderIn')}${esc(t('inbox.move'))}</button>
-        <button class="btn btn-sm btn-ghost btn-icon" onclick="ibOtherMenu(${i}, this)" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('inbox.moreTip'))}" title="${esc(t('inbox.moreTip'))}">${icon('chevronDown')}</button>
+        <button class="btn btn-sm btn-ghost" onclick="ibMoveOther(${i}, this)"${scopeAll() ? '' : ` title="${esc(t('inbox.moveOtherTip'))}"`}>${icon('folderIn')}${esc(t('inbox.move'))}</button>
+        ${ibMoreBtn('ibOtherMenu', i)}
       </div>
     </div>`;
 }
-/** the chevron of a download that matches nothing: move it to a folder of your choice, or hide it */
+/** the chevron of a download that matches nothing: move it to a folder of your choice, take back a "Not this
+ *  track", or hide it */
 function ibOtherMenu(i, anchor) {
+  const it = ibUnmatched()[i];
+  if (!it) return;
   showMenu(anchor, [
-    { label: t('inbox.moveToMenu'), icon: 'folder', hint: t('inbox.moveToTip'), onclick: () => ibMoveTo(i, true, anchor) },
+    { label: t('inbox.moveToMenu'), icon: 'folder', hint: t('inbox.moveToTip'), onclick: () => ibMoveTo(it, anchor) },
+    ...(it.not || []).map(n => ({ label: t('inbox.matchAgain', { name: n.name }), icon: 'refresh', onclick: () => ibNot(it, n.id, false) })),
     '-',
-    { label: t('inbox.hide'), icon: 'minusCircle', hint: scopeAll() ? '' : t('inbox.hideTip'), onclick: () => ibSetHidden(ibUnmatched()[i], true) },
+    { label: t('inbox.hide'), icon: 'eye', hint: scopeAll() ? '' : t('inbox.hideTip'), onclick: () => ibSetHidden(it, true) },
   ], { align: 'right' });
 }
 /** a hidden download: the same row without its actions, and Show again */
@@ -274,8 +371,8 @@ function ibHiddenRow(it) {
       <span class="art none">${icon('music')}</span>
       <div class="t-meta">
         <div class="t-title"><span title="${esc(it.title || it.name)}">${esc(it.title || it.name)}</span></div>
-        <div class="t-sub">${esc(it.artist || '')}</div>
-        ${ibFileLine(it.name, (!it.zip && INBOX.dir ? playBtn(joinPath(INBOX.dir, it.name), it.title || it.name, it.artist || '') : '') || icon('inbox'), tags ? `<span class="tags">${tags}</span>` : '')}
+        <div class="t-sub">${esc([it.artist, whenText(it.added)].filter(Boolean).join(' · '))}</div>
+        ${ibFileLine(it.name, ibPlay(it, it.title || it.name), tags ? `<span class="tags">${tags}</span>` : '')}
       </div>
       <span class="dur">${esc(it.dur)}</span>
       <div class="cell r ib-acts">
@@ -288,11 +385,12 @@ async function ibSetHidden(it, hidden, btn) {
   if (!it || !INBOX) return;
   if (btn) btn.disabled = true;
   const from = hidden ? INBOX.unmatched : INBOX.hidden, to = hidden ? (INBOX.hidden || (INBOX.hidden = [])) : INBOX.unmatched;
-  const k = (from || []).findIndex(x => x.name === it.name && (x.zip || '') === (it.zip || ''));
+  // one hidden with its track comes back to the matched rows: that only a new read can place
+  const k = it.id ? -1 : (from || []).findIndex(x => ibKey(x) === ibKey(it));
   if (k >= 0) { to.push(from.splice(k, 1)[0]); INBOX.others = INBOX.unmatched.length; render(); }
-  try { await api('/api/inbox/hide', { file: it.name, zip: it.zip || undefined, hidden }); }
+  try { await api('/api/inbox/hide', { file: it.name, zip: it.zip || undefined, ...(it.id ? { id: it.id } : {}), hidden }); }
   catch (e) { toast(t('common.error', { msg: errText(e) }), true); await loadInbox({ quiet: true }); return; }
-  if (k < 0) await loadInbox({ quiet: true });   // the list was read again meanwhile
+  if (k < 0) { await loadInbox({ quiet: true }); render(); }   // the list was read again meanwhile
   if (hidden) toast(t('inbox.hiddenDone', { name: it.name }), false, 0, { label: t('common.undo'), onclick: () => ibSetHidden(it, false) });
 }
 /** the Hidden group: a heading that folds and unfolds, the rows under it when open */
@@ -309,10 +407,7 @@ async function ibMoveOther(i, btn) {
   const it = ibUnmatched()[i];
   if (!it) return;
   if (btn) { btn.disabled = true; btn.innerHTML = spin(t('common.moving')); }
-  try {
-    DATA = await api('/api/inbox-move', { file: it.name, zip: it.zip || undefined });
-    toast(t('inbox.movedOther', { name: it.name }), false, 0, ibUndo());
-  } catch (e) { toast(t('common.moveFailed', { msg: errText(e) }), true); }
+  if (await ibSend(it, {}) === 'moved') toast(t('inbox.movedOther', { name: it.name }), false, 0, ibUndo());
   await loadInbox();
 }
 /** look an unmatched download up on SoundCloud; picking a track moves the file in, remembers
@@ -353,9 +448,11 @@ function ibFind(i) {
   }).then(async r => {
     if (!r) return;
     const c = r.track, what = `${c.user} - ${c.title}`;
-    try {
-      DATA = await api('/api/inbox-move', { file: it.name, zip: it.zip || undefined, track: c });
-    } catch (e) { toast(t('common.moveFailed', { msg: errText(e) }), true); await loadInbox(); return; }
+    // the track has a file already: asked first, and Cancel moves nothing and adds nothing
+    if (c.cur_file && !await ibAskReplace(it.name, c.cur_file)) return;
+    const sent = await ibSend(it, { track: c, ...(c.cur_file ? { replace: c.cur_key } : {}) });
+    if (sent === 'failed') await loadInbox();
+    if (sent !== 'moved') return;
     if (c.in_playlist) toast(t('inbox.find.matched', { num: c.in_playlist }), false, 0, ibUndo());
     else if (r.add && typeof scCan === 'function' && scCan()) {
       try {
@@ -375,40 +472,142 @@ function ibFind(i) {
 const ibUndo = () => undoAction(DATA && DATA.move_report && DATA.move_report.undo);
 /** " · 1 file was kept as WAV: <why>" after a move with AIFF instead of WAV on, when a WAV couldn't be converted */
 const ibAiffKept = items => items && items.length ? ' · ' + tn('inbox.aiffKept', items.length) + ': ' + errLine(items[0]) : '';
+/** the question before a file you have goes to the backups for `name`: both files and their formats; Cancel has
+ *  the focus */
+function ibAskReplace(name, cur) {
+  const curName = String(cur || '').split(/[\\/]/).pop();
+  const file = f => `<div class="opt">${icon('music', 'lead')}<span class="opt-main"><span class="fn">${esc(f)}</span></span>${
+    tag(((/\.([^.]+)$/.exec(f) || ['', ''])[1]).toUpperCase(), 'mono', '')}</div>`;
+  return uiConfirm({ title: t('inbox.askReplace.title'),
+    body: `<p>${th('inbox.askReplace.text', { name, cur: curName })}</p><div class="optlist">${file(name)}${file(curName)}</div>`,
+    ok: t('inbox.askReplace.ok'), icon: 'arrowUp', safe: true });
+}
+/** one move and its answer: `body` adds to the file in the request. A file that would be replaced without
+ *  `replace` naming it is asked about and sent again. Answers 'moved', 'kept' (the user said no) or 'failed'
+ *  (the row says why) */
+async function ibSend(it, body) {
+  const send = more => api('/api/inbox-move', { file: it.name, ...(it.zip ? { zip: it.zip } : {}), ...body, ...more });
+  try {
+    try { DATA = await send(); }
+    catch (e) {
+      if (e.code !== 'would_replace' || !(e.vars && e.vars.key)) throw e;
+      if (!await ibAskReplace(it.name, e.vars.cur)) return 'kept';
+      DATA = await send({ replace: e.vars.key });
+    }
+  } catch (e) {
+    // a file that is gone leaves no row to say it on
+    if (e.code === 'download_gone') { IB_FAIL.delete(ibKey(it)); toast(t('common.moveFailed', { msg: errText(e) }), true); }
+    else IB_FAIL.set(ibKey(it), e);
+    return 'failed';
+  }
+  IB_FAIL.delete(ibKey(it));
+  return 'moved';
+}
 async function inboxMove(i, btn) {
   const it = INBOX && INBOX.items[i];
   if (!it) return;
-  if (btn) { btn.disabled = true; btn.innerHTML = spin(t(it.action === 'upgrade' ? 'inbox.upgrading' : 'common.moving')); }
-  try {
-    DATA = await api('/api/inbox-move', { file: it.name, id: it.id, zip: it.zip || undefined });
+  const up = it.action === 'upgrade';
+  if (btn) { btn.disabled = true; btn.innerHTML = spin(t(up ? 'inbox.upgrading' : 'common.moving')); }
+  const r = await ibSend(it, { id: it.id, ...(up ? { replace: it.cur_file } : {}) });
+  if (r === 'moved') {
     // the moved file's name (move_report.key is its whole new path; an AIFF made on the way in keeps its .aiff name)
     const movedName = String((DATA.move_report && DATA.move_report.key) || it.name).split(/[\\/]/).pop();
-    toast(t(it.action === 'upgrade' ? 'inbox.upgraded' : 'common.movedIn', { name: movedName }) + ibAiffKept(DATA.move_report && DATA.move_report.aiff_kept), false, 0, ibUndo());
-  } catch (e) { toast(t('common.moveFailed', { msg: errText(e) }), true); }
+    toast(t(up ? 'inbox.upgraded' : 'common.movedIn', { name: movedName }) + ibAiffKept(DATA.move_report && DATA.move_report.aiff_kept), false, 0, ibUndo());
+  } else if (r === 'failed' && PAGE !== 'inbox' && IB_FAIL.has(ibKey(it))) {
+    // pressed on another page (a track's waiting file): no row there shows why
+    toast(t('common.moveFailed', { msg: errText(IB_FAIL.get(ibKey(it))) }), true);
+  }
   await loadInbox();
 }
-
-async function inboxMoveAll() {
-  const items = INBOX ? INBOX.items : [];
-  if (!items.length) return;
-  const ups = items.filter(it => it.action === 'upgrade').length;
-  const ok = await uiConfirm({
-    title: tn('inbox.moveAll.title', items.length),
-    body: `<p>${th('inbox.moveAll.body', { dir: ibDir() })}</p>${ups ? `<p>${tnh('inbox.moveAll.ups', ups)}</p>` : ''}`,
-    ok: t('inbox.moveAll.ok'), icon: 'folderIn',
-  });
-  if (!ok) return;
-  const b = $('#ib-moveall');
-  if (b) { b.disabled = true; b.innerHTML = spin(t('common.moving')); }
+/** "Use this file instead…": the file you have goes to the backups for this one, after a yes */
+async function ibUseSpare(it, btn) {
+  if (!await ibAskReplace(it.name, it.cur_file)) return;
+  if (btn) btn.disabled = true;
+  if (await ibSend(it, { id: it.id, replace: it.cur_file }) === 'moved') toast(t('inbox.upgraded', { name: it.name }), false, 0, ibUndo());
+  await loadInbox();
+}
+/** several files in one run (/api/inbox-move-many): the count above the lists and in Tasks, then the report
+ *  with Undo, and Restore originals when a file was replaced */
+async function ibRunMany(items, dest) {
+  if (!items.length || ibMoving()) return;
+  const text = t('inbox.moveAll.run');
+  IB_REP.busy({ text, total: items.length });
+  if (PAGE === 'inbox') render();
+  let rep = null, failed = null, follow = null;
   try {
-    DATA = await qTask(t('app.queue.moveAll', { lib: qLib() }), () => api('/api/inbox-move-all', {}));
-    const [msg, err] = fileReport(DATA.inbox_report, 'inbox.moveAll.failed', 'inbox.moveAll.done');
-    toast(msg + ibAiffKept(DATA.inbox_report && DATA.inbox_report.aiff_kept), err, 0, undoAction(DATA.inbox_report && DATA.inbox_report.undo));
-  } catch (e) { toast(t('inbox.moveAll.error', { msg: errText(e) }), true); }
+    const v = await qTask(text, task => {
+      follow = runFollow('files', p => {
+        task.done = p.done; task.total = p.total; qRender();
+        IB_REP.busy({ text, done: p.done, total: p.total });
+      });
+      return api('/api/inbox-move-many', { items, ...(dest ? { dest } : {}) });
+    }, { run: true });
+    rep = v.inbox_report || {}; delete v.inbox_report;
+    DATA = v;
+  } catch (e) { failed = e; }
+  if (follow) follow();
+  if (failed) IB_REP.show({ text: t('common.error', { msg: errText(failed) }), tone: 'red' });
+  else {
+    const errs = rep.error_items || [], n = rep.done || 0;
+    for (const x of items) IB_FAIL.delete(ibKey({ name: x.file, zip: x.zip }));
+    for (const e of errs) IB_FAIL.set(ibKey({ name: e.file, zip: e.zip }), e);
+    const aiff = ibAiffKept(rep.aiff_kept).replace(/^ · /, '');
+    IB_REP.show({ text: [t('inbox.moveAll.rep', { n: I18N.num(n) }), rep.replaced ? t('inbox.moveAll.repReplaced', { n: I18N.num(rep.replaced) }) : '',
+      errs.length ? t('inbox.moveAll.repFailed', { n: I18N.num(errs.length) }) : '', aiff ? aiff + '.' : ''],
+      tone: !errs.length ? 'green' : n ? 'amber' : 'red', undo: rep.undo, backups: rep.replaced ? rep.run : '', items: errs });
+  }
   await loadInbox();
+  render();
+}
+/** the picked rows of Not in the playlist */
+const ibPicked = () => IB_PICK.list().map(k => ibUnmatched().find(x => ibKey(x) === k)).filter(Boolean);
+async function ibMovePicked(dest) {
+  const items = ibPicked().map(it => ({ file: it.name, ...(it.zip ? { zip: it.zip } : {}) }));
+  IB_PICK.clear();
+  await ibRunMany(items, dest);
+}
+async function ibMovePickedTo() {
+  const dest = await ibPickDest({});
+  if (dest) await ibMovePicked(dest);
 }
 
-/* ---------- page ---------- */
+/** what a close match differs in: the length, the name, or both */
+const ibReasons = it => [
+  ibSameLength(it) ? '' : t(it.dur_diff > 0 ? 'inbox.moveAll.longer' : 'inbox.moveAll.shorter', { n: I18N.num(Math.abs(it.dur_diff)) }),
+  it.same_name === false ? t('inbox.moveAll.name') : '',
+];
+/** one file in the question of moving many: its name, what to check, what it replaces */
+function ibMoveLine(it, reasons) {
+  const why = [...reasons, it.action === 'upgrade' ? t('inbox.moveAll.replaces', { file: ibCurName(it) }) : ''].filter(Boolean).join(' ');
+  return `<div class="opt ib-mv">${icon('music', 'lead')}<span class="opt-main"><span class="fn" title="${esc(it.name)}">${esc(it.name)}</span><span class="fi">${esc(why)}</span></span><span class="dur">${esc(it.dur)}</span></div>`;
+}
+/** Move exact / Check and move: the folder, how many exact matches (and which of them replace a file), every close
+ *  match with why it is one. Cancel has the focus. Exactly the files listed for the choice are sent, each
+ *  replacement naming the file the dialog named */
+async function inboxMoveAll() {
+  const rows = ibBestRows();
+  if (!rows.length || ibMoving()) return;
+  const exact = rows.filter(ibExact), close = rows.filter(it => !ibExact(it));
+  const dest = ibDest();
+  const list = lines => lines.length ? `<div class="optlist">${lines.join('')}</div>` : '';
+  const choice = await dialog({
+    title: esc(t('inbox.moveAll.title', { dir: dest ? ibShortDir(dest) : t('inbox.moveAll.yourCollection') })),
+    body: (exact.length ? `<p>${tnh('inbox.moveAll.exact', exact.length)}</p>${list(exact.filter(it => it.action === 'upgrade').map(it => ibMoveLine(it, [])))}` : '')
+      + (close.length ? `<p>${tnh('inbox.moveAll.close', close.length)}</p>${list(close.map(it => ibMoveLine(it, ibReasons(it))))}` : ''),
+    foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>${
+      exact.length && close.length ? `<button class="btn" data-a="all">${esc(t('inbox.moveAll.all', { n: I18N.num(rows.length) }))}</button>` : ''}
+      <button class="btn btn-primary" data-a="${exact.length ? 'exact' : 'all'}">${icon('folderIn')}${
+      esc(exact.length ? t('inbox.moveAll.button', { n: I18N.num(exact.length) }) : t('inbox.moveAll.all', { n: I18N.num(rows.length) }))}</button>`,
+    open(dlg, done) {
+      dlg.querySelectorAll('.dlg-foot [data-a]').forEach(b => b.onclick = () => done(b.getAttribute('data-a')));
+      dlg.querySelector('[data-close]:not([data-a])').focus();
+    },
+  });
+  if (!choice) return;
+  await ibRunMany((choice === 'exact' ? exact : rows).map(it => ({ file: it.name, ...(it.zip ? { zip: it.zip } : {}), id: it.id,
+    ...(it.action === 'upgrade' ? { replace: it.cur_file } : {}) })));
+}
+
 PAGES.inbox = {
   title: () => t('app.nav.inbox'),
   get search() { return t('inbox.search'); },
@@ -421,41 +620,62 @@ PAGES.inbox = {
     const n = INBOX.items.length, all = scopeAll();
     // without a playlist there is nothing to match against: the list's own heading counts the new files
     const parts = all ? [] : [n ? tnh('inbox.sub.matches', n, { dir }) : th('inbox.sub.noMatches', { dir })];   // facts that wrap whole
+    const dest = ibDest();
+    if (dest) {
+      parts.push(th('inbox.sub.dest', { dir: ibShortDir(dest) }));
+      parts.push(`<button type="button" class="btn btn-sm btn-ghost ib-change" onclick="${all ? 'stPickMoveTarget()' : 'stPickPlTarget()'}">${esc(t('inbox.sub.change'))}</button>`);
+    }
     if (INBOX.already) parts.push(th('inbox.sub.already', { n: I18N.num(INBOX.already) }));
     const o = ibUnmatched().length;
-    if (o && !all) parts.push(tnh('inbox.sub.others', o));
+    if (o && !all && !dest) parts.push(tnh('inbox.sub.others', o));   // with the folder named, the list's own heading counts them
     const zipErrs = INBOX.zip_error_items && INBOX.zip_error_items.length ? INBOX.zip_error_items : (INBOX.zip_errors || []);
     if (zipErrs.length) parts.push(`<span title="${esc(zipErrs.map(it => errLine(it)).join('\n'))}">${tnh('inbox.sub.zipErrors', zipErrs.length)}</span>`);
     return factsHtml(parts);
   },
   actions: () => {
-    const n = INBOX && !INBOX.error ? INBOX.items.length : 0;
+    const rows = ibBestRows(), n = rows.filter(ibExact).length, off = ibMoving() ? ' disabled' : '';
     // while it scans, the spinner stands in for the icon and the label stays ("Scanning…" is only read out): a button that grew pushed the actions under the title for as long as the scan ran
     return `<button class="btn" onclick="loadInbox()" ${IB_BUSY ? `disabled aria-label="${esc(t('inbox.scanningShort'))}"` : ''} title="${esc(t('inbox.rescanTip'))}">${IB_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>${
-      n > 1 ? `<button class="btn btn-primary" id="ib-moveall" onclick="inboxMoveAll()" title="${esc(t('inbox.moveAll.tip'))}">${icon('folderIn')}${esc(t('inbox.moveAll.button', { n: I18N.num(n) }))}</button>` : ''}`;
+      !rows.length ? '' : `<button class="btn${n ? ' btn-primary' : ''}" id="ib-moveall" onclick="inboxMoveAll()"${off}>${icon('folderIn')}${
+        esc(n ? t('inbox.moveAll.button', { n: I18N.num(n) }) : t('inbox.moveAll.check', { n: I18N.num(rows.length) }))}</button>`}`;
   },
   body: q => ibBody(q),
-  after: ibFit,
+  after: () => { ibFit(); IB_NAV.sync(); IB_NAV_O.sync(); },
+  selbar: () => {
+    if (!INBOX || INBOX.error || !IB_PICK.size) return IB_PICK.bar('');
+    const dest = ibDest();
+    const main = !document.querySelector('#ib-moveall.btn-primary');   // one filled button in the view: the header's comes first
+    return IB_PICK.bar(`<button type="button" class="btn btn-sm${main ? ' btn-primary' : ''}" id="ib-movepick" onclick="ibMovePicked()"${ibMoving() ? ' disabled' : ''}>${icon('folderIn')}${
+      esc(dest ? t('inbox.bar.move', { dir: ibShortDir(dest) }) : t('inbox.moveInto'))}</button><button type="button" class="btn btn-ghost btn-sm" onclick="ibMovePickedTo()">${esc(t('inbox.bar.other'))}</button>`);
+  },
 };
 /** the Downloads list (the page body) */
 function ibBody(q) {
-  const head = `<div class="thead ib-row"><span></span><span>${esc(t('inbox.head'))}</span><span class="r">${esc(t('common.length'))}</span><span></span></div>`;
+  const cols = extra => `<div class="thead ib-row${extra}" role="row">`;
+  const head = `${cols('')}<span></span><span role="columnheader">${esc(t('inbox.head'))}</span><span class="r" role="columnheader">${esc(t('common.length'))}</span><span></span></div>`;
   const frame = inner => `<div class="table">${head}${inner}</div>`;
-  if (!INBOX) return `<div class="table"><div class="empty"><span class="spin ib-spin"></span><p>${th('inbox.scanningDir', { dir: ibDir() })}</p></div></div>`;
-  if (INBOX.error) return frame(emptyHtml({ ico: 'alert', title: th('inbox.failedTitle'), text: errHtml(INBOX.err || INBOX.error),
+  const rep = IB_REP.html();
+  IB_KEYS_M = []; IB_KEYS_O = [];
+  if (!INBOX) return rep + `<div class="table"><div class="empty"><span class="spin ib-spin"></span><p>${th('inbox.scanningDir', { dir: ibDir() })}</p></div></div>`;
+  if (INBOX.error) return rep + frame(emptyHtml({ ico: 'alert', title: th('inbox.failedTitle'), text: errHtml(INBOX.err || INBOX.error),
     acts: `<button class="btn" onclick="loadInbox()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` }));
-  if (INBOX.exists === false) return frame(emptyHtml({ ico: 'folder', title: th('inbox.noFolderTitle'), text: th('inbox.noFolderText', { dir: ibDir() }) }));
-  const items = INBOX.items.filter(it => ibMatches(it, q));
+  if (INBOX.exists === false) return rep + frame(emptyHtml({ ico: 'folder', title: th('inbox.noFolderTitle'), text: th('inbox.noFolderText', { dir: ibDir() }) }));
+  const items = ibSorted(INBOX.items.filter(it => ibMatches(it, q)));
+  const spares = ibSpares().filter(it => ibMatches(it, q));
   const others = ibUnmatched().filter(it => ibMatches(it, q));
+  IB_KEYS_M = [...items, ...spares].map(ibKey);
+  IB_KEYS_O = others.map(ibKey);
   // audio that matches nothing in the playlist, under its own heading; in the whole collection, every new download
   const all = scopeAll();
   const otherSec = others.length ? `
     <div class="section">${esc(t(all ? 'inbox.allTitle' : 'inbox.others'))} ${badge(others.length)}${all || scOff() ? '' : `<span class="hint">${esc(t('inbox.othersHint'))}</span>`}</div>
-    <div class="table">${others.map(ibOtherRow).join('')}</div>` : '';
+    <div class="table" id="ib-other" role="grid" aria-multiselectable="true" aria-label="${esc(t(all ? 'inbox.allTitle' : 'inbox.others'))}">${
+      cols(' ib-pick')}<span role="columnheader">${IB_PICK.head()}</span><span></span><span role="columnheader">${esc(t('inbox.head'))}</span><span class="r" role="columnheader">${esc(t('common.length'))}</span><span></span></div>${
+      others.map(ibOtherRow).join('')}</div>` : '';
   const hidSec = ibHiddenSec(ibHidden().filter(it => ibMatches(it, q)));
-  if (!INBOX.items.length && !ibUnmatched().length) return frame(emptyHtml({ ico: 'inbox', kind: 'accent', title: th('inbox.emptyTitle'),
+  if (!INBOX.items.length && !ibSpares().length && !ibUnmatched().length) return rep + frame(emptyHtml({ ico: 'inbox', kind: 'accent', title: th('inbox.emptyTitle'),
     text: (all ? '' : th('inbox.emptyText')) + (INBOX.already ? `<br><span class="faint">${tnh('inbox.emptyAlready', INBOX.already, { dir: ibDir() })}</span>` : '') })) + hidSec;
-  if (!items.length && !others.length) return frame(emptyHtml(emptyOf('search', 'inbox.noMatchTitle', 'common.tryOtherSearch'))) + hidSec;
-  if (!items.length) return (q || all ? '' : frame(emptyHtml(emptyOf('inbox', 'inbox.nothingTitle', 'inbox.nothingText')))) + otherSec + hidSec;
-  return frame(ibSorted(items).map(ibRow).join('')) + otherSec + hidSec;
+  if (!items.length && !spares.length && !others.length) return rep + frame(emptyHtml(emptyOf('search', 'inbox.noMatchTitle', 'common.tryOtherSearch'))) + hidSec;
+  if (!items.length && !spares.length) return rep + (q || all ? '' : frame(emptyHtml(emptyOf('inbox', 'inbox.nothingTitle', 'inbox.nothingText')))) + otherSec + hidSec;
+  return rep + `<div class="table" id="ib-matched" role="grid" aria-label="${esc(t('app.nav.inbox'))}">${head}${items.map(ibRow).join('')}${spares.map(ibSpareRow).join('')}</div>` + otherSec + hidSec;
 }

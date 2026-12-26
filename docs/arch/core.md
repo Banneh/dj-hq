@@ -33,7 +33,7 @@ a whole new state without them keeps the old one's, `replaceState`; one whose `r
 was emptied, and stays so; `AppState.setup_removed` the same: the uids the wizard took out as the last playlist, this computer's own,
 carried by `replaceState`, ended by `reconcileDoc` once the playlist is back), `AppState` (all maps documented inline: `assigned`, `by_hand`,
 `rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `sc_look`, `dl_origin`, `dl_dead`,
-`inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …).
+`inbox_hidden`, `inbox_marks`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …).
 Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
 history keys `"t:" + id` / `"f:" + file name`. File keys/names are absolute paths since the collection
 model (`libPath` still resolves old relative keys via `legacyLibPath`).
@@ -280,7 +280,8 @@ week per track (`<DATA_DIR>/sc-buy-lookups.json`), an hour's pause after any fai
 audio), `writeTags(p, artist, title, genre, same?, newKey?)` (temp `p.tmp.<ext>` → verify MD5 → rename; WAV
 gets INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag` = id3.ts `buildId3v23` with
 `carriedFrames` so MIK key, PN marker, GEOB, COMM, cover survive; flac/m4a/ogg native tags),
-`keepFileMeta` (mode, birthtime, xattrs). **cover art**: `fetchArt`, `writePicture`, `artCounts`.
+`keepFileMeta` (mode, birthtime, xattrs; where the creation date can't be kept, `STATE.file_added[path]` remembers
+it: `PATH_KEYED`, local, gone with the file, so a rewrite never makes a file "new" in Collection). **cover art**: `fetchArt`, `writePicture`, `artCounts`.
 
 **view** — `backupDir(lib)` = `<DATA_DIR>/originals/<lib.id>/`; the originals of files in no playlist are under the id `LOOSE_ID` (`_loose`): `looseLib()` is a stand-in library (id and `aiff_from` = `AppState.loose_aiff_from`, never in `STATE.libraries`) and `backupLibs()` the playlists plus it while `originals/_loose/` exists, which `backupsView` (`loose: true`), `restoreAll`, `restoreOriginal`, `forgetBackups` and the rename code (`renameOne`, `otherBackups`, `aiffRecordsAt`) walk; `originals/<lib>/replaced/` holds
 replaced MP3s, deleted files, AIFFs undone, and the copies Write tags makes of files in no playlist. `backupDirs(lib)`: that folder (new backups go there), then
@@ -294,8 +295,19 @@ first, else its key), `backupKeyFor(p)` (`@rN/rel` or `@@/base`),
 user can put back (`@@/` keys, old relative keys whose folders aren't known, without a conversion's record), under any of its ids; `backupBytes`
 doesn't count it and `cleanBackups` leaves it.
 `keptOriginals(lib)` (every one, plus the recorded files
-in `replaced/`; the rest of `replaced/` only counted) → `backupsView` (/api/backups: per playlist, grouped by
-conversion).
+and the put-away files in `replaced/`; the rest of `replaced/` only counted), `keptByLib` (all of them; put-away files
+of a removed playlist are listed with the files in no playlist) → `backupsView` (/api/backups: per playlist, grouped by
+conversion, and by request for deleted and replaced files).
+**put away (deleted and replaced files)** — `STATE.put_away` (`PutAway {kind: deleted|replaced, at, run, lib, from,
+snap?}`, keyed by `backupId` of the file in `replaced/`): `notePutAway` writes one as soon as `deleteRun` or a move
+has moved a file there; `dropPutAway` removes it when the file goes back (`putBack`, `undoDelete`, `undoMove`), when
+the backups are emptied (`forgetBackups`) and when `replacedName` gives the name out again. No limit of the history
+applies. `buildPutAway` (in `init`) makes the records once from history lines of an older version. `putItem` says
+whether the file can go back: `can`, `taken` (something is at `from`; nothing is ever written over) or `folder` (its
+music folder is gone; a missing subfolder is made again). `putBack` (part of `restoreAll` with `ids`) applies `snap`
+for a deleted file, never pins a replaced one again, and takes the Undo off the history line that moved it.
+Never synced or exported (`replaceState` keeps it). `FILE_RUN` (`claimFileRun`, claimed by the route) is the one
+delete or bulk move going now, `GET /api/run/progress`.
 
 **rule E** (extension does not matter) — `stemKey(key)` (extension-less NFC lowercase — "X.wav" ≡ "x.AIF"),
 `moveRecords`/`renameRecords`/`followRenamed` (records follow renamed files), `matchKeys`, `listAudioKeys`,
@@ -349,9 +361,14 @@ library's genre only, and Add cover art (`artRun`) works from the view without `
 every playlist again after any file change, so a step that only looks rows up, and runs once per file (`inboxMoveIn`),
 passes the library. `untagged`, `renames` and
 `name_checks` count the playlist only. `rename` on a row is the name Rename files would give it.
+**picked files** (`picked: true` of /api/tag, /api/rename, /api/convert): `pickedRows(files)` reads each named file
+as `collectionView` shows it (the `in[0]` playlist's row, else a `looseRow`) in every scope. Write tags copies each
+of them first (`tagCopyPath`), so `tag_report.undo` takes back exactly that run; a file whose own names differ stays
+(`kept`); a conversion keeps the original under that playlist and answers `undo`.
 `collectionView()`: every file with `in`
 (playlists using it, built by calling buildView per library; the active one first, and the row's names are
 those of `in[0]`), names, `tagged`, `incompat`, `found`, `no_sc`,
+`added` (ms, `LocalFile.added`: creation date, `file_added` wins) and `secs`,
 `last_undo`, `dup {group, n, keep, others}` (keep = used by a playlist, else best non-copy file); totals
 `dups`, `dups_pending`. `librariesInfo()` (`GET /api/libraries`, the Playlists screen): per library
 `tracks`, `have`, `missing` (from its own buildView; null while never fetched), `snap_at`, and `same`:
@@ -400,7 +417,8 @@ then takes the Undo off history lines that need a deleted file (the copy of a `t
 at keeps its Undo; a tag or cover line, which names no backup, keeps it while any playlist has a backup for its file), because `replacedName` gives the names out again; a move keeps its Undo, without the file it replaced), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
 that one and answers `library_known` (one without a snapshot is read again; a read that fails names the
-library in the error's `library`), `set_url` to another library's
+library in the error's `library`; a folder that comes with `add` and can't join the collection
+(`rootAt`: `folder_inside`, or what `ROOT_GUARD` refuses) is refused before anything is read), `set_url` to another library's
 playlist throws `playlist_known`), `refresh`, `setDevice`, `setOverride`.
 
 **history / Undo** — `HistEntry {at, kind, vars?, undo?, undone?}`; `logAction(key, kind, vars, undo?)`
@@ -456,10 +474,16 @@ number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (act
 `surePlaylistHit`, `searchCandidates(lib, f, q, {broad, local})` (bracket-free query first, merged),
 `confident`, `findTrack` (/api/find; without `broad` and with the file's own query it answers what Find all saw, `saved: true`), `setFound` (/api/found; a track already in the playlist becomes a
 pin via setAssign), `setNoSc` (/api/no-sc: "Not on SoundCloud" mark `no_sc["x:"+path]`, drops `found`),
-`deleteFiles` (/api/collection/delete: refuses used files `delete_used`, moves to replaced/, logs
-`delete` with undo `{type:"deleted", from, at, snap}`), `undoDelete`, `findAll` (/api/find-all, in a playlist or the whole collection (`workLib`), cap `FIND_ALL.cap` = 300 a run,
-skips found/no_sc; files with no valid record first, then the oldest `at`; candidates are judged best score
-first; every searched file's result is kept in `sc_look`, `putLook`).
+`deleteFiles` (/api/collection/delete: refuses used files `delete_used`, moves to replaced/, records it
+(`notePutAway`), logs `delete` with undo `{type:"deleted", from, at, snap}`; with `keep_copy` a file goes only while
+another member of its duplicate group is on disk and not in the request, else `delete_last_copy`), `undoDelete`, `findAll` (/api/find-all, in a playlist or the whole collection (`workLib`); `files`: exactly the open ones of
+them, in that order; else cap `FIND_ALL.cap` = 300 a run, skips found/no_sc; files with no valid record first, then
+the oldest `at`; candidates are judged best score first; every searched file's result is kept in `sc_look`,
+`putLook`). One run at a time (`FIND_RUN`, `find_running`); it is not queued: the plan and each result take a turn
+through the `turn` the server passes (`enqueue`), so SoundCloud never holds the queue, and a result for a file that
+is gone, used or settled by then is dropped. `stopFindAll` (/api/find-all/stop) and three failures in a row of the
+network or SoundCloud (`scTrouble`) end it; `find_report` has `total`, `looked`, `stopped`; a new `STATE_GEN` ends
+it too.
 
 **what Find all left (`sc_look`)** — `STATE.sc_look["x:"+path] = {at, q, c}`: the query used (`extraQuery`) and at most
 `LOOK_KEEP` candidates, best score first, without `in_playlist` (worked out when read, against the active playlist:
@@ -483,8 +507,8 @@ columns, base64, LRU 40; `round` picks the rounded or exact guessed grid, defaul
 **rekordbox xml** — `exportRekordboxXml` → `<DATA_DIR>/rekordbox.xml` (`rekordboxXmlPath`), `rbLocation`.
 
 **downloads inbox** — `scanInbox`, `scanInboxZips`, `inboxMatcher`, `inboxView`, `inboxMove`,
-`inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveAll`, `inboxFind`,
-`setInboxHidden`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen` (/api/seen: answers
+`inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveMany` (/api/inbox-move-many: the listed files,
+`inbox_report`), `inboxMoveAll`, `inboxFind`, `setInboxHidden`, `setInboxNot`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen` (/api/seen: answers
 `seen_was` `{lib, was, mark}`; `{undo: seen_was}` restores `was` only while the library's mark is still `mark`),
 `setEdit` (/api/edit: a track id, or a file name found among the view's `loose` rows; `lib` names the
 playlist whose row Collection shows, so that name saved as it is changes nothing).
@@ -496,6 +520,21 @@ with its `dl_track`, and `inboxMoveIn` moves it in as "<name> (2)" when the name
 track; any other download with a taken name stays `name_taken`. A 3.x record has no `of` (the track as it was): in the
 collection scope `inboxMoveIn` resolves it from the playlists, the Likes and the playing track, else the record
 moves with the file (`dl_origin` under its new path) so the found record can still be made later.
+**What the list says of a matched file** (`items`): `same_name` (the track's own Free DL, from a zip only when it
+holds one audio file, or `inboxSameName`: the score's name part is full, `versionSig` of both names agrees
+(`sameVersion`), and a file whose name and tags name other artists is not it), `exact` (`inboxExact`: `same_name` and
+the length within 2 s), `best` (per track: exact first,
+then `betterFile`, then the newer `added`), `rivals`, `added` (`fileAdded`), `move_error` (`MOVE_ERRORS`, in memory).
+Auto-move and `inboxMoveAll` take `exact && best` with `action === "move"` only. After a move for a track the other
+files listed for it (`LAST_INBOX`) are marked `spare` and answered in `spares` while the track has a file.
+`STATE.inbox_marks` (`InboxMark`: `spare`, and `not`, the tracks `setInboxNot` said the file is not) is local, pruned
+like `inbox_hidden`, part of `SNAP_MAPS`. `setInboxHidden` with an `id` keeps a matched file in `hidden`.
+**Replacing** — `replacedBy` names the track's file a move would put into `originals/<lib>/replaced/`;
+`inboxMoveIn` throws `would_replace` before touching anything unless the request's `replace` is that file's key, lands
+a file only where none is (`name_taken`, the old file goes back) and records the replaced one (`notePutAway`). The
+track's own Free DL leaves a file only guessed by name, which needs no `replace`. A folder the system refuses is
+`move_denied` / `move_denied_src` (`moveDenied`). The `would_replace` error carries that key as `vars.key`, so a caller
+can ask and send the move again. A folder picked for a move is not remembered.
 Each item of `unmatched` and `hidden` carries `dl_track`: the id of the track its download was started for, from the
 record above (null when the download has none), in a playlist's view and in the whole collection alike, so a page
 can show which track a download belongs to although nothing is matched to it.

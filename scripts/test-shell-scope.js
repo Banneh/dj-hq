@@ -88,7 +88,7 @@ function page(view) {
   ctx.__view = J.parse(JSON.stringify(view));
   ctx.__P = P;
   vm.runInContext(`
-    __toast = toast;
+    __toast = toast; __render = render;
     I18N.init('en');
     toast = (msg, isErr) => { __P.toasts.push(String(msg)); };
     render = () => {};
@@ -695,9 +695,10 @@ const collPage = (on) => {
 test('Find all: offered in the whole collection with SoundCloud on, the server takes it without a playlist', () => {
   const P = collPage(true);
   assert.ok(/id="btn-findall"/.test(P.run('PAGES.collection.actions()')), 'the button');
-  assert.ok(/Find on SoundCloud/.test(P.run('coPlaylists(COLL.files[0], 0)')), 'and the row search');
+  assert.ok(/co-nopl" onclick="openFind\(0\)" title="Search SoundCloud for this file"/.test(P.run('coPlaylists(COLL.files[0], 0)')), 'and the row search');
   const core = fs.readFileSync(path.join(ROOT, 'src', 'core.ts'), 'utf8');
-  assert.ok(/export async function findAll\(\)[^{]*\{\s*const lib = workLib\(\);/.test(core), 'findAll works on the open playlist or the whole collection (test:find runs it)');
+  const body = core.slice(core.indexOf('export async function findAll('), core.indexOf('export async function findAll(') + 2000);
+  assert.ok(/const lib = workLib\(\);/.test(body), 'findAll works on the open playlist or the whole collection (test:find runs it)');
 });
 test('Find all: with SoundCloud off the page offers no SoundCloud search', () => {
   const P = collPage(false);
@@ -829,6 +830,63 @@ test('rekordbox step, writing on with nothing new: says so, or offers what waits
   }
 });
 
+test('Prepare, whole collection: Check names opens only the picked files on screen, every name without a pick', async () => {
+  const view = VIEW_ALL();
+  view.loose = [loose('a.wav', { check_name: true }), loose('b.wav', { check_name: true }), loose('c.wav', { tagged: false })];
+  const P = page(view);
+  P.run(`var NAMES = []; openCheckNames = async (scope, start, opts) => { NAMES.push(opts); }; ppFocusStep = () => {}`);
+  const button = () => /<button[^>]*id="pp-names"[^>]*>/.exec(steps(P))[0];
+  const opened = async () => { P.run('NAMES.length = 0'); await P.run('ppNames()'); return P.run('NAMES.map(o => o.only ? [...o.only] : null)'); };
+  const only = async () => plain(await opened());
+  steps(P);
+  assert.deepStrictEqual(await only(), [null], 'nothing picked: every name');
+  assert.ok(!/disabled/.test(button()));
+  pick(P, HOME + '/Music/b.wav', HOME + '/Music/c.wav');
+  assert.ok(/Selected: 1 of 2/.test(steps(P)));
+  assert.deepStrictEqual(await only(), [['b.wav', 'c.wav']]);
+  // a pick the search hides is not taken; with no name to check among the rest the button is off
+  P.run(`ppSearch('c.wav')`);
+  assert.ok(/disabled/.test(button()), button());
+  assert.deepStrictEqual(await only(), [], 'no dialog');
+  P.run(`ppSearch('b.wav')`);
+  assert.deepStrictEqual(await only(), [['b.wav']]);
+  P.run(`ppSearch('')`);
+});
+
+test('Check names: opened for some files, both lists and their counts hold just those', () => {
+  const view = VIEW_ALL();
+  view.loose = [loose('a.wav', { check_name: true }), loose('b.wav', { check_name: true }), loose('c.wav')];
+  const P = page(view);
+  P.run(`modal = build => { build({}, () => {}); return new Promise(() => {}); }; ncRender = () => {};
+    openCheckNames('check', null, { files: true, only: new Set(['b.wav', 'c.wav']) })`);
+  const keys = () => plain(P.run('NC.keys.map(k => k.name)'));
+  assert.deepStrictEqual(keys(), ['b.wav']);
+  P.run(`ncScope('all')`);
+  assert.deepStrictEqual(keys(), ['b.wav', 'c.wav']);
+});
+
+test('Prepare: a step button that is off says why: the filter, nothing picked, or nothing picked needing it', () => {
+  const tip = (P, id) => (new RegExp(`<button[^>]*id="${id}"[^>]* disabled title="([^"]*)"`).exec(steps(P)) || [])[1];
+  const FILTERED = 'The filter or the search shows no file for this step';
+  const pl = VIEW_PL();
+  pl.loose = [loose('a.wav', { tagged: false }), loose('c.wav', { rename: 'C.wav' })];
+  let P = page(pl);
+  assert.strictEqual(tip(P, 'pp-tag'), undefined, 'on');
+  P.run(`ppSearch('c.wav')`);
+  assert.strictEqual(tip(P, 'pp-tag'), FILTERED);
+  P.run(`ppSearch('')`);
+  const all = VIEW_ALL();
+  all.loose = [loose('a.wav', { tagged: false }), loose('c.wav', { rename: 'C.wav' })];
+  P = page(all);
+  assert.strictEqual(tip(P, 'pp-tag'), 'Pick files or a folder first');
+  pick(P, HOME + '/Music/c.wav');
+  assert.strictEqual(tip(P, 'pp-tag'), 'None of the selected files needs this step');
+  P.run(`ppSearch('c.wav')`);
+  assert.strictEqual(tip(P, 'pp-tag'), FILTERED);
+  P.run(`ppSearch(''); I18N.init('pl')`);
+  assert.strictEqual(tip(P, 'pp-tag'), 'Żaden z zaznaczonych plików nie wymaga tego kroku');
+});
+
 test('rekordbox step, whole collection without a pick: the button is off and says why', () => {
   const P = page(VIEW_ALL());
   P.run(`DATA.rb = { on: true, waiting: 0 }; PAGE = 'prepare'; ppVisible()`);
@@ -837,6 +895,42 @@ test('rekordbox step, whole collection without a pick: the button is off and say
   assert.ok(!/exportXml/.test(s.btns), s.btns);
   P.run('DATA.rb.on = false');
   assert.ok(/exportXml/.test(rbStep(P).btns), 'the export takes every playlist');
+});
+
+/** the page's own render() over a redraw that replaces the focused field with a new one of the same id, holding
+ *  `next`; the new one has the caret a browser gives it, at the start. `after`: the page's own after() */
+function redraw(was, { next = was.value, after, as } = {}) {
+  const P = page(VIEW_PL()), document = P.run('document');
+  const field = over => ({ ...fakeEl(), id: 'f', tagName: 'INPUT', type: 'search', isConnected: true, selectionStart: 0, selectionEnd: 0, selectionDirection: 'none',
+    focus() { document.activeElement = this; }, setSelectionRange(a, b, d) { Object.assign(this, { selectionStart: a, selectionEnd: b, selectionDirection: d }); }, ...over });
+  const old = field(was), fresh = field({ tagName: old.tagName, type: old.type, value: next, ...as });
+  const els = new Map(), el = sel => els.get(sel) || els.set(sel, { ...fakeEl(), parentElement: fakeEl() }).get(sel);
+  let shown = old;
+  Object.defineProperty(el('#page-body'), 'innerHTML', { set() { shown = fresh; old.isConnected = false; document.activeElement = document.body; } });
+  document.querySelector = el;
+  document.getElementById = id => (id === 'f' ? shown : el('#' + id));
+  document.activeElement = old;
+  if (after) P.run('window').__after = () => after(fresh);
+  P.run(`renderSidebar = () => {}; ntSync = () => {}; PAGE = 'prepare'; PAGES.prepare = { title: () => 'Prepare', body: () => '', after: window.__after }; __render();`);
+  return { fresh, focused: document.activeElement === fresh, caret: [fresh.selectionStart, fresh.selectionEnd, fresh.selectionDirection] };
+}
+const TYPED = { value: 'glass', selectionStart: 2, selectionEnd: 4, selectionDirection: 'backward' };
+
+test('a redraw keeps the caret of the field being typed in: search, text and textarea', () => {
+  for (const kind of [{ type: 'search' }, { type: 'text' }, { tagName: 'TEXTAREA', type: 'textarea' }]) {
+    const r = redraw({ ...TYPED, ...kind });
+    assert.ok(r.focused, 'the focus is back');
+    assert.deepStrictEqual(r.caret, [2, 4, 'backward'], kind.tagName || kind.type);
+  }
+});
+
+test('a redraw leaves the caret alone when the value changed, on other controls, and where the page restores its own', () => {
+  assert.deepStrictEqual(redraw(TYPED, { next: 'other' }).caret, [0, 0, 'none'], 'another value');
+  assert.deepStrictEqual(redraw({ ...TYPED, type: 'checkbox' }).caret, [0, 0, 'none'], 'no caret to keep');
+  const own = redraw(TYPED, { after: f => { f.focus(); f.setSelectionRange(5, 5, 'forward'); } });
+  assert.deepStrictEqual(own.caret, [5, 5, 'forward'], 'the page placed it');
+  // the field is gone and a control with no caret stands in its place (an empty field and a button both say '')
+  assert.ok(redraw({ value: '' }, { as: { tagName: 'BUTTON', type: 'submit', setSelectionRange: undefined } }).focused);
 });
 
 (async () => {

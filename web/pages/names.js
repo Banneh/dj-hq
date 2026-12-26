@@ -6,9 +6,9 @@
    with the files in no playlist (DATA.loose).
    Entry point: openCheckNames(scope, start, opts) — Prepare and the "Check name" tag on a row
    (start: `{ id }` of a track, or `{ name }` of a file in no playlist; opts.files: only the playlist's
-   tracks that have a file). Also ncWhy(row), the sentence behind that tag, and ncTip(row), its tooltip. */
+   tracks that have a file; opts.only: a Set of file keys, both lists hold just those). Also ncWhy(row), the sentence behind that tag, and ncTip(row), its tooltip. */
 
-let NC = null;   // { scope, files, keys, i, dlg, done, editing, busy, full (names shown whole), focusTo (an id, or 'head'), onKey }
+let NC = null;   // { scope, files, only, keys, i, dlg, done, editing, busy, full (names shown whole), focusTo (an id, or 'head'), onKey }
 
 /** why the artist / title came out the way they did (row.name_why), one sentence each: names.why.<code> */
 const ncWhy = r => r.name_why && I18N.has('names.why.' + r.name_why) ? t('names.why.' + r.name_why) : '';
@@ -21,11 +21,12 @@ const ncTracks = () => DATA.tracks || [];
 const ncListed = files => ncTracks().filter(r => !files || r.file);
 /** the files in no playlist */
 const ncExtras = () => DATA.loose || [];
-/** items are { k: 't', id } for a playlist track and { k: 'x', name } for a file not in it */
-function ncList(scope, files) {
+/** items are { k: 't', id } for a playlist track and { k: 'x', name } for a file not in it. `only` (a Set of
+ *  file keys): just those files */
+function ncList(scope, files, only) {
   const pick = r => scope === 'all' || r.check_name;
-  return [...ncListed(files).filter(pick).map(t => ({ k: 't', id: t.id })),
-          ...ncExtras().filter(pick).map(f => ({ k: 'x', name: f.name }))];
+  return [...ncListed(files).filter(r => pick(r) && (!only || only.has(r.file))).map(t => ({ k: 't', id: t.id })),
+          ...ncExtras().filter(f => pick(f) && (!only || only.has(f.name))).map(f => ({ k: 'x', name: f.name }))];
 }
 const ncRow = it => it && (it.k === 't' ? ncTracks().find(t => t.id === it.id) : ncExtras().find(f => f.name === it.name));
 const ncTarget = it => it.k === 't' ? { id: it.id } : { file: it.name };
@@ -33,17 +34,17 @@ const ncTarget = it => it.k === 't' ? { id: it.id } : { file: it.name };
 function openCheckNames(scope, start, opts = {}) {
   if (NC) return;
   scope = scope || 'check';
-  const files = !!opts.files;
-  let keys = ncList(scope, files), i = 0;
+  const files = !!opts.files, only = opts.only || null;
+  let keys = ncList(scope, files, only), i = 0;
   if (start != null) {
     const at = () => keys.findIndex(it => start.name !== undefined ? it.k === 'x' && it.name === start.name : it.k === 't' && it.id === start.id);
     i = at();
     // not among the names to check: among all of them. Not there either: another playlist's file (never another name instead)
-    if (i < 0) { scope = 'all'; keys = ncList(scope, files); i = at(); }
+    if (i < 0) { scope = 'all'; keys = ncList(scope, files, only); i = at(); }
     if (i < 0) return void toast(t('names.elsewhere'), false, 0, null, 'info');
   }
   return modal((dlg, done) => {
-    NC = { scope, files, keys, i, dlg, done, editing: false, busy: false, full: false, focusTo: '' };
+    NC = { scope, files, only, keys, i, dlg, done, editing: false, busy: false, full: false, focusTo: '' };
     NC.onKey = e => {
       // a confirmation or a menu over this dialog has the keys: Enter on its Cancel is its Cancel, never Keep
       if (!NC || !layerOwns(dlg)) return;
@@ -81,7 +82,7 @@ function ncNext() { if (NC && !NC.busy) ncGoto(NC.i + 1); }
 function ncBack() { if (NC && !NC.busy && NC.i > 0) ncGoto(NC.i - 1); }
 function ncScope(scope) {
   if (!NC || NC.busy || NC.scope === scope) return;
-  NC.scope = scope; NC.keys = ncList(scope, NC.files); NC.i = 0; NC.editing = false; NC.full = false;
+  NC.scope = scope; NC.keys = ncList(scope, NC.files, NC.only); NC.i = 0; NC.editing = false; NC.full = false;
   ncRender();
 }
 
@@ -184,7 +185,7 @@ function ncRender() {
   if (NC.i > NC.keys.length) NC.i = NC.keys.length;
   const r = ncCurrent();
   const n = NC.keys.length;
-  const nCheck = ncList('check', NC.files).length, nAll = ncListed(NC.files).length + ncExtras().length;
+  const nCheck = ncList('check', NC.files, NC.only).length, nAll = ncList('all', NC.files, NC.only).length;
   const decided = NC.keys.filter(it => { const x = ncRow(it); return x.edited || x.name_ok; }).length;
   // the focus goes back where it was (the same control, drawn again), unless the step says where
   const act = document.activeElement, was = act && dlg.contains(act) ? (act.id || (act.dataset && act.dataset.scope ? 'scope-' + act.dataset.scope : '')) : '';

@@ -61,7 +61,7 @@ I18N.add('en', 'guide', {
       i1: { name: 'Needs tags', text: 'Artist and title in the file are missing or differ from the name shown, for example after you swapped or edited it. A WAV also needs them in the part of the file rekordbox reads, not only in its ID3 tag. <b>Write tags</b> fixes all of them at once.' },
       i2: { name: 'Convert · 24-bit, 88.2 kHz …', text: 'The player picked on Prepare for player can’t play the file as it is. <b>Convert</b> there turns it into one it can, in place.' },
       i3: { name: 'MP3', text: 'A lossy file. Fine for listening, not what you want on a USB stick if a lossless version exists.' },
-      i4: { name: 'Lossless available', text: 'You have the MP3 and the shop link sells a lossless version. Buy it, and the download offers an <b>Upgrade</b> that keeps the old MP3 in the backups.' },
+      i4: { name: 'Lossless available', text: 'You have the MP3 and the shop link sells a lossless version. Buy it, and the download offers <b>Swap for lossless</b>, which keeps the old MP3 in the backups.' },
       i5: { name: 'Matched by hand · 97% match', text: 'How the file was matched. A percentage is how closely the file name and length fit the playlist entry; anything below 100 % is worth a look.' },
     },
     s2: {
@@ -73,7 +73,7 @@ I18N.add('en', 'guide', {
       h: 'The Show menu',
       t1: '<b>Lossless available</b>, <b>Needs tags</b> and <b>Needs convert</b> show only those tracks. You can choose several at once.',
       t2: '<b>Check name</b> shows the tracks whose artist and title may be the wrong way round. Fix them before <b>Write tags</b>, so the right names go into the files.',
-      t3: 'A file that needs the same work but isn’t in the playlist shows on the Collection page, whose <b>Tags</b> chip lists every file that needs tags.',
+      t3: 'A file that needs the same work but isn’t in the playlist shows on the Collection page, where <b>Tags and names</b> in the <b>Show</b> menu lists every file that needs tags or a better name.',
     },
   },
 
@@ -100,10 +100,10 @@ I18N.add('en', 'guide', {
     s1: {
       h: 'Moving files in',
       i1: { name: 'A row', text: 'Which track the file belongs to, whether the length matches the playlist entry, and whether it’s an MP3.' },
-      i2: { name: 'Move into collection', text: 'Moves the file as it is into the collection, to the folder for new tracks, without renaming, and links it to the track. It leaves Missing and appears in Have.' },
-      i3: { name: 'Upgrade', text: 'A lossless download for a track you only had as an MP3. The old MP3 goes to the backup folder, not the bin.' },
+      i2: { name: 'Move to the collection', text: 'Moves the file as it is into the collection, to the folder for new tracks, without renaming, and links it to the track. It leaves Missing and appears in Have.' },
+      i3: { name: 'Swap for lossless', text: 'A lossless download for a track you only had as an MP3. The old MP3 goes to the backup folder, not the bin.' },
       i4: { name: 'Zips', text: 'Bandcamp purchases arrive as zips. DJ HQ looks inside, lists the tracks that belong to the playlist (tagged “from Album.zip”) and unpacks only those. The zip stays where it is.' },
-      i5: { name: 'Move all', text: 'The whole list at once, after telling you how many of them are upgrades.' },
+      i5: { name: 'Move exact', text: 'The exact matches at once. The question names the folder, lists every close match with what differs and every file of yours that would be replaced; you can move the close ones too.' },
     },
     s2: {
       h: 'Not in the playlist',
@@ -121,10 +121,10 @@ I18N.add('en', 'guide', {
 
   extras: {
     title: 'Collection',
-    lead: 'Every file in your collection, with the playlists it is in. The <b>No playlist</b> chip shows the files that aren’t in any playlist yet. Find them on SoundCloud and add them to the active playlist, so that your playlists list all your tracks.',
+    lead: 'Every file in your collection, with the playlists it is in. Under <b>Show</b>, <b>In no playlist</b> leaves the files that aren’t in any playlist yet. Find them on SoundCloud and add them to the active playlist, so that your playlists list all your tracks.',
     s1: {
       h: 'Finding them on SoundCloud',
-      i1: { name: 'Find all', text: 'Searches SoundCloud for every file in no playlist at once. Sure matches are accepted on the spot; the rest are left for you.' },
+      i1: { name: 'Find all', text: 'Searches SoundCloud for every file in no playlist that the list shows. Sure matches are accepted on the spot; the rest are left for you. You can stop the search.' },
       i2: { name: 'Find on SoundCloud', text: 'Candidates with their length and how well they match. One that’s already in the active playlist is marked, and picking it links the file to that track. Nothing fits? Shorten the search text: drop the remix part.' },
       i3: { name: 'Add to playlist', text: 'Once a track is found, this adds it to the active playlist on SoundCloud with one click when you are signed in on Discover. Otherwise it opens the track there, so you can add it by hand. The file is then matched to its track, and its row shows the playlist’s name.' },
       i4: { name: 'Edit artist / title', text: 'When a file is in no playlist, DJ HQ reads them from the file name, which isn’t always right. Fix them from the ⋯ menu first, or swap the two for a file named “Title - Artist”; the search uses your values.' },

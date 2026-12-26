@@ -605,7 +605,8 @@ function undoAction(refs, done) {
   refs = (Array.isArray(refs) ? refs : [refs]).filter(Boolean);
   return refs.length ? { label: t('common.undo'), onclick: () => undoRefs(refs, false, done) } : null;
 }
-/** `done`: what to say when it worked, instead of "Undone" (the refs are only a part of what was done) */
+/** `done`: what to say when it worked, instead of "Undone" (the refs are only a part of what was done).
+ *  Answers whether everything was undone. */
 async function undoRefs(refs, confirmChanged, done) {
   try {
     const v = await api('/api/undo', confirmChanged ? { refs, confirm_changed: true } : { refs });
@@ -614,7 +615,7 @@ async function undoRefs(refs, confirmChanged, done) {
     // the collection page lists files from its own load: read it again so it shows the undone state
     if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
     render(); inboxChanged();
-    if ((rep.error_items || []).length) return void undoFailed(rep.error_items[0]);
+    if ((rep.error_items || []).length) { undoFailed(rep.error_items[0]); return false; }
     // a file in a cloud music folder changed since (maybe on another computer): its line waits for a yes
     const changed = confirmChanged ? [] : (Array.isArray(rep.changed) ? rep.changed : []).filter(c => c && c.key);
     if (changed.length) {
@@ -624,11 +625,12 @@ async function undoRefs(refs, confirmChanged, done) {
         body: `<p>${tnh('common.undoChanged.text', changed.length, { name: names[0] || '', names: I18N.list(names.slice(0, 5)) + (names.length > 5 ? ' …' : '') })}</p>`,
         ok: t('common.undoChanged.ok'), icon: 'undo', safe: true,
       });
-      if (yes) return void await undoRefs(changed.map(c => ({ key: c.key, at: c.at })), true, done);
-      if (!Number(rep.done)) return;   // nothing else was undone
+      if (yes) return undoRefs(changed.map(c => ({ key: c.key, at: c.at })), true, done);
+      if (!Number(rep.done)) return false;   // nothing else was undone
     }
     toast(done || t('common.undone'));
-  } catch (e) { undoFailed(e); }
+    return !changed.length;
+  } catch (e) { undoFailed(e); return false; }
 }
 /** an undo that could not be done, said; one refused because the rekordbox connection is off comes with the way to turn it on */
 function undoFailed(e) {
@@ -664,8 +666,10 @@ function undoChip(lu) {
 /** how a one-file run names its file: by its key in a playlist, by its path in the whole collection */
 const oneFile = key => scopeAll() ? { files: [((DATA.loose || []).find(r => r.name === key) || {}).path || key] } : { only: key };
 /** Write tags in one file, from its row: a file whose own name would be replaced goes to Prepare,
- *  where that is decided; a file with nothing to write says so */
-async function tagOne(key) {
+ *  where that is decided; a file with nothing to write says so. `note`: said after the result (the
+ *  playlist that was opened for it) */
+async function tagOne(key, { note = '' } = {}) {
+  const said = msg => note ? msg + ' · ' + note : msg;
   try {
     const one = oneFile(key), p = await api('/api/tag', { preview: true, ...one });
     // only in the cloud: writing would download it (the row's label said so)
@@ -677,21 +681,22 @@ async function tagOne(key) {
       render();
       return void toast(t('common.tagOne.nothing'));
     }
-    if ((p.replaces || []).length) { toast(t('common.tagOne.ask')); return void go('prepare'); }
+    if ((p.replaces || []).length) { toast(said(t('common.tagOne.ask'))); return void go('prepare'); }
     const v = await api('/api/tag', one);
     const rep = v.tag_report || {};
     DATA = v;
     if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
     render();
     if ((rep.error_items || []).length) toast(t('common.error', { msg: errText(rep.error_items[0]) }), true);
-    else toast(t('common.tagOne.done'), false, 0, undoAction(rep.undo));
+    else toast(said(t('common.tagOne.done')), false, 0, undoAction(rep.undo));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 /** Convert one file for the target player (Collection's row menu, Prepare's rows for files in no playlist): the
  *  original is kept, the toast offers Undo. The server decides what happens by the conversion rules. */
-async function convertOne(key) {
-  if (typeof ppConvertOneAsk === 'function' && !(await ppConvertOneAsk(key))) return;   // pages/prepare.js
+async function convertOne(key, { note = '' } = {}) {
+  if (typeof ppConvertOneAsk === 'function' && !(await ppConvertOneAsk(key, note))) return;   // pages/prepare.js
   if (typeof ppTrying === 'function') ppTrying([key]);   // Prepare marks a failed file until the next attempt
+  const said = msg => note ? msg + ' · ' + note : msg;
   try {
     DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', oneFile(key)));
     const rep = DATA.convert_report || {};
@@ -699,8 +704,8 @@ async function convertOne(key) {
     if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
     render();
     if ((rep.error_items || []).length) toast(t('common.error', { msg: errText(rep.error_items[0]) }), true);
-    else if (rep.done) toast(t('common.convertOne.done'), false, 0, undoAction(rep.undo));
-    else toast(t(rep.skipped ? 'common.convertOne.skipped' : 'common.convertOne.nothing'));
+    else if (rep.done) toast(said(t('common.convertOne.done')), false, 0, undoAction(rep.undo));
+    else toast(said(t(rep.skipped ? 'common.convertOne.skipped' : 'common.convertOne.nothing')));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 /** the sentence under a file's Convert item: the target player's name when it is known */
@@ -724,10 +729,12 @@ function tagMenu(anchor, key) {
 /** Rename files: the playlist's files (or `keys`, one row's file) under one name pattern; `opts.loose`:
  *  the files in no playlist too (Prepare). The list shows each old name over its new one; a name another
  *  file has already is shown and left alone. rekordbox keeps cues and playlists when its connection is on
- *  (its rows follow the new names). */
+ *  (its rows follow the new names). `opts.picked`: exactly these files, in any scope (Collection's
+ *  selection); `opts.done(report)` then says the result instead of the toast; `opts.note`: said after it. */
 async function openRename(keys, opts = {}) {
   let pattern = DATA.rename_pattern || 'at', plan = null;
-  const what = () => ({ pattern, keys: keys || [], ...(opts.loose ? { loose: true } : {}) });
+  const what = () => ({ pattern, keys: keys || [], ...(opts.loose ? { loose: true } : {}), ...(opts.picked ? { picked: true } : {}) });
+  const said = msg => opts.note ? msg + ' · ' + opts.note : msg;
   const load = async () => { plan = await api('/api/rename', { preview: true, ...what() }); };
   try { await load(); } catch (e) { return void toast(t('common.error', { msg: errText(e) }), true); }
   const ok = () => plan.items.filter(x => !x.conflict).length;
@@ -770,10 +777,11 @@ async function openRename(keys, opts = {}) {
       DATA = v;
       if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
       render();
+      if (opts.done) return void opts.done(rep);
       if ((rep.error_items || []).length) toast(t('common.error', { msg: errText(rep.error_items[0]) }), true);
       // another computer took the music folder over meanwhile: the files done so far, and why it stopped
       else if (rep.stopped) toast(tn('common.rename.done', rep.done || 0) + ' ' + t('common.runStopped', { msg: errText(rep.stopped) }), true, 0, undoAction(rep.undo));
-      else toast(tn('common.rename.done', rep.done || 0) + (rep.rb_on && rep.done ? ' · ' + t('common.rename.rbQueued') : ''), false, 0, undoAction(rep.undo));
+      else toast(said(tn('common.rename.done', rep.done || 0) + (rep.rb_on && rep.done ? ' · ' + t('common.rename.rbQueued') : '')), false, 0, undoAction(rep.undo));
     } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
   });
 }
@@ -1788,6 +1796,9 @@ function render() {
   // the keyboard's place (a menu's button, or the control in focus): found again in the new markup below
   const act = document.activeElement, keep = !act || act === document.body ? null
     : MENU && MENU.contains(act) ? { el: MENU._anchor, loc: MENU._loc } : { el: act, loc: layerLoc(act) };
+  // and the caret of a field being typed in: focus() on the new one would put it at the start of the text
+  const caret = act && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT' && (act.type === 'text' || act.type === 'search'))
+    ? { value: act.value, sel: [act.selectionStart, act.selectionEnd, act.selectionDirection] } : null;
   closeMenu();
   const wizard = typeof wzActive === 'function' && wzActive();   // the first-run wizard
   document.body.classList.toggle('onboarding', wizard);
@@ -1837,7 +1848,11 @@ function render() {
   page.after && page.after();
   if (typeof kitAfterRender === 'function') kitAfterRender();   // picked rows and the selection bar
   if (keep && (!document.activeElement || document.activeElement === document.body) && !topOverlay()) {
-    const b = relocate(keep.el, keep.loc); if (b && b !== document.body) b.focus({ preventScroll: true });
+    const b = relocate(keep.el, keep.loc);
+    if (b && b !== document.body) {
+      b.focus({ preventScroll: true });
+      if (caret && b.setSelectionRange && b.value === caret.value) b.setSelectionRange(...caret.sel);
+    }
   }
   if (moved) setTimeout(() => { if (PAGE === 'collection' && page.onShow) page.onShow(); }, 0);   // it reads its list when shown
   setTimeout(askFolderGone, 0);   // a main folder that is gone: asked once per library and session

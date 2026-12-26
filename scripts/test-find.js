@@ -40,7 +40,7 @@ function wav(p, secs, freq = 440) {
 // ---------------- the made-up SoundCloud ----------------
 
 /** query (as the app sends it) -> the tracks api-v2 answers; a query not listed gets none; `boom`: an error */
-const SC = { answers: {}, calls: [], boom: new Set() };
+const SC = { answers: {}, calls: [], boom: new Set(), hold: null };
 const apiTrack = (id, user, title, secs) => ({ kind: "track", id, title, full_duration: secs * 1000, permalink_url: `https://soundcloud.com/${user.toLowerCase().replace(/\W+/g, "-")}/t${id}`, user: { username: user } });
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url) => {
@@ -48,6 +48,7 @@ globalThis.fetch = async (url) => {
   if (u.hostname !== "api-v2.soundcloud.com") throw new Error("a test must not reach " + u.hostname);
   const q = u.searchParams.get("q") || "";
   SC.calls.push(q);
+  if (SC.hold) await SC.hold(q);
   if (SC.boom.has(q)) return new Response("{}", { status: 500 });
   return new Response(JSON.stringify({ collection: SC.answers[q] || [] }), { status: 200, headers: { "content-type": "application/json" } });
 };
@@ -285,6 +286,74 @@ test("Find all works in the whole collection: no playlist is open, and the file'
     assert.ok(r.found >= 1, JSON.stringify(r));
     assert.strictEqual(st.found["x:" + path.join(dir, name)].id, "777");
   } finally { st.active = was; }
+});
+
+/** `n` files of their own folder, the only open ones: every other file is marked as not on SoundCloud */
+async function onlyOpen(folder, n, secs = 30) {
+  const dir = path.join(tmp, folder);
+  const files = Array.from({ length: n }, (_, i) => wav(path.join(dir, `${folder} Artist - Song ${String(i + 1).padStart(3, "0")}.wav`), secs, 700));
+  await core.collectionOp({ op: "add_root", dir, subfolders: true });
+  core.collDirty();
+  for (const r of (await core.collectionView()).files)
+    if (!r.path.startsWith(dir + path.sep)) (st.no_sc || (st.no_sc = {}))["x:" + r.path] = 1;
+  SC.calls = [];
+  return files;
+}
+const queries = (files) => files.map((p) => path.basename(p, ".wav").replace(" -", ""));
+
+test("Find all with named files asks for exactly the open ones of them, in that order, without the cap", async () => {
+  const files = await onlyOpen("named", 400, 1);
+  const cap = core.matchInternals.FIND_ALL;
+  cap.cap = 2;
+  try {
+    const picked = [files[7], files[3], files[250], files[11], files[399]];
+    st.found = { ...st.found, ["x:" + files[3]]: { id: "5", url: "u", title: "t", user: "u", dur: 1 } };
+    const r = (await core.findAll({ files: [...picked, path.join(tmp, "nowhere.wav")] })).find_report;
+    const want = queries([picked[0], picked[2], picked[3], picked[4]]);
+    assert.deepStrictEqual(SC.calls, want);
+    assert.deepStrictEqual([r.total, r.looked, r.stopped], [4, 4, null], JSON.stringify(r));
+  } finally { cap.cap = 300; }
+});
+
+test("Stop ends the run after the file it is on; what was found so far stays", async () => {
+  const files = await onlyOpen("stop", 5);
+  SC.hold = async () => { if (SC.calls.length === 2) core.stopFindAll(); };
+  try {
+    const r = (await core.findAll({ files })).find_report;
+    assert.deepStrictEqual([r.total, r.looked, r.stopped, r.none, SC.calls.length], [5, 2, "user", 2, 2], JSON.stringify(r));
+    assert.ok(st.sc_look["x:" + files[0]] && st.sc_look["x:" + files[1]] && !st.sc_look["x:" + files[2]]);
+  } finally { SC.hold = null; }
+});
+
+test("three network failures in a row end the run", async () => {
+  const files = await onlyOpen("offline", 6);
+  SC.boom = new Set(queries(files.slice(1)));
+  try {
+    const r = (await core.findAll({ files })).find_report;
+    assert.deepStrictEqual([r.total, r.looked, r.stopped, r.errors.length], [6, 1, "offline", 3], JSON.stringify(r));
+  } finally { SC.boom = new Set(); }
+});
+
+test("a second search is refused while one runs, the queue is free while SoundCloud answers, and a settled file's answer is dropped", async () => {
+  const files = await onlyOpen("queue", 2);
+  let release, queued = 0, inTurn = false;
+  const gate = new Promise((r) => { release = r; });
+  SC.answers[queries(files)[0]] = [apiTrack(900, "queue Artist", "Song 001", 30)];
+  SC.hold = () => gate;
+  let queue = Promise.resolve();
+  const enqueue = (fn) => { const r = queue.then(async () => { queued++; inTurn = true; try { return await fn(); } finally { inTurn = false; } }); queue = r.catch(() => {}); return r; };
+  try {
+    const run = core.findAll({ files }, enqueue);
+    while (!SC.calls.length) await new Promise((r) => setTimeout(r, 10));
+    await assert.rejects(core.findAll({ files }), (e) => e.code === "find_running");
+    // another request gets its turn while the search waits, and settles the file
+    await enqueue(async () => { assert.ok(core.FIND_RUN.running); st.no_sc["x:" + files[0]] = 1; });
+    release();
+    const r = (await run).find_report;
+    assert.deepStrictEqual([r.found, r.looked], [0, 2], JSON.stringify(r));
+    assert.ok(!st.found["x:" + files[0]] && !st.sc_look["x:" + files[0]], "the answer for a settled file is dropped");
+    assert.ok(queued >= 4 && !inTurn && !core.FIND_RUN.running);
+  } finally { SC.hold = null; release(); }
 });
 
 test("the saved records are local: state sync and the configuration file carry none", () => {

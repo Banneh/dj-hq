@@ -121,21 +121,22 @@ function demoView() {
 function demoInbox() {
   const real = (typeof DATA === 'object' && DATA && DATA.settings) || {};
   const scOff = real.sc_enabled === false;
+  const added = hours => Date.now() - hours * 3600000;
   return {
     dir: DEMO_HOME + '/Downloads', exists: true,
     items: [
       { name: 'Nova Pulse - Midnight Runner (Extended Mix).wav', dur: '6:42', dur_diff: 0, lossy: false,
-        id: 900001, n: 1, artist: 'Nova Pulse', title: 'Midnight Runner (Extended Mix)', score: 1, action: 'move', cur_file: null },
+        id: 900001, n: 1, artist: 'Nova Pulse', title: 'Midnight Runner (Extended Mix)', score: 1, action: 'move', cur_file: null, exact: true, best: true, rivals: 1, added: added(1), same_name: true },
       { name: 'Oriel - Tidal (Original Mix).wav', dur: '5:55', dur_diff: 1, lossy: false,
-        id: 900005, n: 5, artist: 'Oriel', title: 'Tidal (Original Mix)', score: 0.94, action: 'move', cur_file: null },
+        id: 900005, n: 5, artist: 'Oriel', title: 'Tidal (Original Mix)', score: 0.94, action: 'move', cur_file: null, exact: false, best: true, rivals: 1, added: added(2), same_name: false },
       { name: 'Luma District - Northern Sky.wav', dur: '6:27', dur_diff: 0, lossy: false,
         id: 900006, n: 6, artist: 'Luma District', title: 'Northern Sky', score: 1, action: 'upgrade',
-        cur_file: 'Luma District - Northern Sky.mp3' },
+        cur_file: 'Luma District - Northern Sky.mp3', exact: true, best: true, rivals: 1, added: added(3), same_name: true },
     ],
     unmatched: scOff ? [] : [
-      { name: 'Vela Sound - Afterglow (Club Mix).wav', zip: null, dur: '7:04', lossy: false, artist: 'Vela Sound', title: 'Afterglow (Club Mix)', n: 1 },
+      { name: 'Vela Sound - Afterglow (Club Mix).wav', zip: null, dur: '7:04', lossy: false, artist: 'Vela Sound', title: 'Afterglow (Club Mix)', n: 1, added: added(4) },
     ],
-    others: scOff ? 0 : 1, already: 0,
+    spares: [], others: scOff ? 0 : 1, already: 0,
   };
 }
 
@@ -153,7 +154,10 @@ function demoCollection() {
   }
   for (const f of v.loose || [])
     files.push({ ...f, root: 'r1', unmatched: true });
-  files.forEach((f, i) => { f.n = i + 1; });
+  files.forEach((f, i) => {
+    const [m, s] = String(f.dur || '').split(':');
+    Object.assign(f, { n: i + 1, secs: Number(m) * 60 + Number(s) || 0, added: Date.now() - i * 86400000 });
+  });
   return { roots: [{ id: 'r1', path: root, subfolders: false }], folders_away: [], files,
     total: files.length, unmatched: files.filter(f => f.unmatched).length,
     untagged: files.filter(f => f.tagged === false).length, incompatible: files.filter(f => f.incompat).length, error: null };

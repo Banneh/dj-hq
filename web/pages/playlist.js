@@ -745,11 +745,6 @@ function trackTable(rows, emptyOpts, opts, head = true) {
   const body = rows.length ? rows.map(r => trackRow(r, o)).join('') : `<div role="row"><div role="cell">${emptyHtml(emptyOpts)}</div></div>`;
   return `<div class="${tableCls(o)}" role="table" aria-label="${esc(o.label)}">${head ? theadHtml(o) : ''}${body}</div>`;
 }
-/** the filter rail: single-select chips drawn as one segmented control; items are [value, label key, count, icon] */
-function chipsHtml(varName, cur, items) {
-  return `<div class="chips" role="radiogroup">` + items.map(([k, label, n, ico]) =>
-    `<button class="chip${cur === k ? ' on' : ''}" role="radio" aria-checked="${cur === k}" onclick="${varName}='${k}';renderTop()">${ico ? icon(ico) : ''}${esc(t(label))}<span class="n">${n}</span></button>`).join('') + '</div>';
-}
 /** empty-state options; title and text are keys */
 const emptyOf = (ico, title, text, kind) => ({ ico, kind: kind || '', title: th(title), text: th(text) });
 

@@ -19,7 +19,7 @@ What is synced between computers: [sync/core.md](sync/core.md).
 | `sc-buy-lookups.json`, `beatport-lookups.json` | core.ts, beatport.ts | caches of look-ups: which tracks were asked about and, for Beatport, the page found and the ones rejected. A file that does not parse counts as empty. Not synced |
 | `rekordbox.xml`, `rekordbox-cues.xml` | core.ts | XML exports (`exportRekordboxXml`, `exportCuesXml`) |
 | `rekordbox-backups/` | rekordbox.ts | master.db backups before the first write per session (keep 5) |
-| `rekordbox-sync/master.db` | rekordbox.ts | periodic read copy of master.db (+WAL folded in); every read goes through `readPath()` |
+| `rekordbox-sync/master.db` | rekordbox.ts | read copy of master.db (+WAL folded in): periodic with sync on, and on every read after a change while the rekordbox switch is off; every read goes through `readPath()` |
 | `sync-base/`, `sync-conflicts/`, `sync-music.json` | sync.ts, syncmusic.ts | per-computer sync bookkeeping (bases, aliases, moves, queue; `own-links.json`: the private links this computer shared and those it took back, kept when sync is switched off, emptied when the computer gets a new id; `joined.json`: the playlists it joined lately) |
 | `addons/` (packaged) / `addons-dev/<id>/` (unpackaged, `DJHQ_DATA_DIR`) | access.ts, main.ts | access key card: key, device key, stored build; the extension's own `settings.json` + `shared.json` |
 
@@ -30,13 +30,15 @@ in configuration files), `collection.roots[]`, per-track
 maps keyed by track id (`assigned`, `by_hand`, `rejected`, `match_ok`, `overrides`, `na`, `dl_dead`,
 `sc_card`, `bandcamp` …), per-file maps keyed `"x:" + absolute path` (`found`, `no_sc`, `edits`, and `sc_look`, what Find all
 saw: local to this computer, never synced, kept whole in `kv`),
-`dl_origin` (which track a download was fetched for; `of` keeps the track itself), `history`, `settings`, `cues`, `grids`, `phrase_bar` (a file's phrase start bar, local to this computer), `phrase_len` (a file's phrase length),
+`file_added` (when a file came, where a rewrite couldn't keep its creation date; local), `dl_origin` (which track a download was fetched for; `of` keeps the track itself), `history`, `settings`, `cues`, `grids`, `phrase_bar` (a file's phrase start bar, local to this computer), `phrase_len` (a file's phrase length),
 `cue_base`, `cue_prev`, `phr_draft`, `rb_wait` (Track analysis drafts and what waits for rekordbox, local to this computer; [track-analysis](track-analysis.md)),
 `set_plans` (the Set builder's saved set plans, `{name, plan}`; no paths; this computer only, an import or a sync neither brings nor takes them), `sets` (the Set builder page's sets by id: Bank, slots with their own target energy, the set plan (its base level and energy bands) and saved transitions, tracks by absolute path, `src/sets.ts`;
 this computer only, kept whole in `kv`, never synced or exported; an import or a sync keeps them, `core.replaceState`;
 renames, conversions and the sync's moves reach them, `remapSets`),
 `conversions` (which run made each kept original,
-and from which folder; never synced), caches `dur_cache`/`zip_cache`. Every change →
+and from which folder; never synced), `put_away` (the deleted and replaced files in `originals/<lib>/replaced/`: kind,
+when, the request's run id, where each was; its `snap` keeps track ids as the text they are in memory; never synced or
+exported), caches `dur_cache`/`zip_cache`. Every change →
 `saveState()` → `store.save(STATE)` (diff, one transaction) → save hook → `sync.markDirty`.
 UI prefs (theme, lang, `keys`, `newsSeen` …) are `getPrefs/setPrefs` (`POST /api/prefs`, not queued).
 
@@ -51,7 +53,7 @@ after a backup. Tests must use a copy.
 overrides, names, N/A, dead links, Bandcamp, release card), `shared/files` (by path key `@<root uid>/<rel>`:
 found, no_sc, names, cues, hand grid), `shared/playlists/<uid>`, `shared/moves`, `shared/addon-<id>`,
 `machines/<id>`. **Never synced:** absolute paths, downloads folder, rekordbox setup,
-what happens to originals after conversion (`settings.originals`), history/Undo, caches, active playlist, `acquired`, `sets`, inbox hidden files, `link-lookups.json`, djhq.db itself.
+what happens to originals after conversion (`settings.originals`), history/Undo, caches, active playlist, `acquired`, `sets`, inbox hidden files and marks, `put_away`, `link-lookups.json`, djhq.db itself.
 
 **Old fields:** data of an older DJ HQ may carry `do_all` (stored settings, a configuration file, a sync
 machine document or lease claim); it loads and is ignored.

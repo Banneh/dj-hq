@@ -44,6 +44,8 @@ I18N.add('en', 'prepare', {
     folder: 'Folder',
     folderNone: 'Choose a folder…',
     none: 'Pick files or a folder first',
+    filtered: 'The filter or the search shows no file for this step',
+    notNeeded: 'None of the selected files needs this step',
     noneAiff: 'Pick files your conversion rules cover first',
   },
   attention: 'Files needing attention',

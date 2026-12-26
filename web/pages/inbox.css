@@ -38,3 +38,21 @@
 .section.ib-hid-head:hover, .section.ib-hid-head:focus-visible { color: var(--text-2); }
 .ib-hidden .t-title, .ib-hidden .t-sub { color: var(--text-2); }
 .tr.ib-row.ib-hidden:not(.ib-wrap) { grid-template-columns: 40px minmax(0, 1fr) var(--ib-dur, 48px) minmax(150px, max-content); }
+
+/* Not in the playlist: a check box per row and in the header, in a column of its own */
+.thead.ib-row.ib-pick, .tr.ib-row.ib-pick:not(.ib-wrap) { grid-template-columns: 28px 40px minmax(0, 1fr) var(--ib-dur, 48px) minmax(262px, max-content); }
+@media (max-width: 1040px) { .tr.ib-row.ib-pick:not(.ib-wrap) { grid-template-columns: 28px 40px minmax(0, 1fr) var(--ib-dur, 48px) max-content; } }
+.tr.ib-row.ib-pick.ib-wrap { grid-template-columns: 28px 40px minmax(0, 1fr) var(--ib-dur, 48px); }
+.tr.ib-row.ib-pick.ib-wrap > .ib-acts { grid-column: 3 / -1; }
+/* a move that failed: why, and for a folder that cannot take the file the way to another one */
+.ib-fail { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--red); line-height: var(--lh-control); }
+.ib-fail .ic { width: 14px; height: 14px; flex: none; }
+.ib-fail > span { flex: 0 1 calc(100% - 14px - var(--sp-2)); min-width: 0; overflow-wrap: anywhere; }
+/* "Change" after the folder new files go to: a word in the subtitle, not a second button row */
+.ph-title .sub .ib-change { height: auto; padding: 0 var(--sp-1); font-size: inherit; color: var(--accent-text); vertical-align: baseline; }
+.opt .fi.ib-have { color: var(--amber); flex-wrap: nowrap; align-items: flex-start; overflow-wrap: anywhere; }
+.opt .fi.ib-have .ic { width: 14px; height: 14px; flex: none; }
+/* a file listed in the question of moving many: a line to read, not to press */
+.opt.ib-mv { cursor: default; }
+.opt.ib-mv:hover { background: transparent; }
+.opt.ib-mv .fi { display: block; }

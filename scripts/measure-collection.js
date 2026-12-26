@@ -131,6 +131,21 @@ async function measurePage() {
   const searchedRows = rows();
   const cleared = search("");
 
+  // the "Show" menu, a header's sort and the header's check box over the whole list
+  const lists = {};
+  if (typeof CO_SHOW !== "undefined") {
+    lists.filtered = timed(() => { CO_SHOW.set(["unmatched"]); renderTop(); });
+    CO_SHOW.set([]); renderTop();
+    lists.sorted = timed(() => { CO_SORT.click("title"); });
+    CO_SORT.set("");
+    const t0 = performance.now();
+    CO_PICK.all();
+    void body.scrollHeight;
+    lists.all = performance.now() - t0;
+    lists.picked = CO_PICK.size;
+    CO_PICK.clear();
+  }
+
   // scrolling: at each place the rows in the DOM cover the part of the list that shows
   const frame = () => new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); setTimeout(resolve, 3000); });
   const gaps = [];
@@ -151,7 +166,7 @@ async function measurePage() {
   }
   page.after = after;
   draws.sort((a, b) => a - b);
-  return { first, draw: draws[1], draws, searched, searchedRows, cleared, size, gaps, places: places.length };
+  return { first, draw: draws[1], draws, searched, searchedRows, cleared, lists, size, gaps, places: places.length };
 }
 
 // ---------------------------------------------------------------- the run
@@ -272,6 +287,11 @@ async function run(tmp, music, electron) {
   line("rows / elements in the page", `${p.size.rows} of ${p.size.files} / ${p.size.elements}`);
   line('redraw after a search ("artist 1")', `${msec(p.searched)} (${p.searchedRows} rows drawn)`);
   line("redraw after the search is cleared", msec(p.cleared));
+  if (p.lists.filtered !== undefined) {
+    line('redraw after "Show: in no playlist"', msec(p.lists.filtered));
+    line("redraw after a sort by title", msec(p.lists.sorted));
+    line("select all visible files", `${msec(p.lists.all)} (${p.lists.picked} picked)`);
+  }
   line(`blank gaps at ${p.places} scroll positions`, p.gaps.length ? JSON.stringify(p.gaps) : "none");
   line("files still being compared for duplicates", String(p.size.dupsPending || 0));
   line("memory of the window's process", mb(got.memory));

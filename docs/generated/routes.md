@@ -7,7 +7,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 `inline` = answered in the handler itself. Every POST needs
 `Content-Type: application/json`, every request the server's own `Host`. Errors: `{error, code?, vars?}`.
 
-## GET (22)
+## GET (23)
 
 | Path | Calls |
 | --- | --- |
@@ -25,6 +25,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/libraries` | `core.librariesInfo` |
 | `/api/notices` | `notices.list` |
 | `/api/prefs` |  |
+| `/api/run/progress` |  |
 | `/api/state` | `core.buildView` |
 | `/api/state/raw` | `stateOut` |
 | `/api/sync/audio-conflicts` | `syncmusic.audioConflicts` |
@@ -34,7 +35,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (114)
+## POST (117)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -57,7 +58,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/buy-lookup` | direct | `core.scBuyLookup` |
 | `/api/clean-backups` | idle | `core.cleanBackups` |
 | `/api/collection` | direct / route | `core.saveRoots`, `watch.sync`, `core.collectionOp` |
-| `/api/collection/delete` | idle | `core.deleteFiles` |
+| `/api/collection/delete` | inline | `core.deleteFiles` |
 | `/api/collection/view` | route | `core.collectionView` |
 | `/api/config/export` | inline | `config.buildExport`, `config.exportFileName` |
 | `/api/config/export-info` | route | `config.exportInfo` |
@@ -72,7 +73,8 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/export-xml` | route | `core.exportRekordboxXml` |
 | `/api/fetch-link` | direct | `core.knownLink`, `core.isScHost`, `core.assertScOn` |
 | `/api/find` | route | `core.findTrack` |
-| `/api/find-all` | route | `core.findAll` |
+| `/api/find-all` | direct | `core.findAll` |
+| `/api/find-all/stop` | direct | `core.stopFindAll` |
 | `/api/found` | route | `core.setFound` |
 | `/api/free-download/stop` | inline | `dlstop.stopAll` |
 | `/api/gone/forget` | route | `core.goneForget` |
@@ -81,7 +83,9 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/inbox-find` | route | `core.inboxFind` |
 | `/api/inbox-move` | route | `core.inboxMove` |
 | `/api/inbox-move-all` | route | `core.inboxMoveAll` |
+| `/api/inbox-move-many` | inline | `core.inboxMoveMany` |
 | `/api/inbox/hide` | route | `core.setInboxHidden` |
+| `/api/inbox/not` | route | `core.setInboxNot` |
 | `/api/keys` | direct | `rekordbox.analysis`, `core.keysList` |
 | `/api/keys/set` | idle | `core.setFileKey` |
 | `/api/library` | route / direct | `core.libraryOp`, `watch.sync`, `core.libraryAhead` |

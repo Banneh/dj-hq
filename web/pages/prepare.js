@@ -426,10 +426,15 @@ function ppStepsHtml(rows, f) {
       btn: (aiffN || aiffRun) && { id: 'pp-aiff', icon: 'swap', label: t('prepare.ops.aiff'), run: 'ppAiff()', tip: t('prepare.ops.aiffTip'),
         html: aiffRun ? spin(typeof stAiffText === 'function' ? stAiffText() : t('settings.aiff.converting')) : '' } }]),
   ];
-  // nothing picked, or nothing of it on screen: no run to start (Check names goes file by file)
-  const nothing = s => s.id !== 'names' && (all || narrowed) && !taken(s.id);
+  // nothing picked, or nothing of it on screen: no run to start. Check names goes file by file, so with nothing
+  // picked it opens every name
+  const nothing = s => (s.id !== 'names' || ppPicking()) && (all || narrowed) && !taken(s.id);
   // while the selection bar shows, its button is the one main action
   const bar = all && (PP_PICK.size || PP_PICK.hidden);
+  /** why a step's button is off: the filter or the search shows no file of it, nothing is picked, or nothing
+   *  picked needs it */
+  const why = id => t(!all || (ppNarrowed() && !rows.some(r => PP_STEPS[id](r) && PP_KEYS.includes(r.path))) ? 'prepare.scope.filtered'
+    : PP_PICK.size ? 'prepare.scope.notNeeded' : 'prepare.scope.none');
   const first = busy || bar ? null : steps.find(s => s.btn && !nothing(s));
   const li = (s, i, button) => `<li class="pp-step" data-step="${s.id}">
     <span class="pp-step-n${s.ok ? ' ok' : ''}" aria-hidden="true">${s.ok ? icon('check') : num(i + 1)}</span>
@@ -437,7 +442,7 @@ function ppStepsHtml(rows, f) {
     <span class="pp-step-v" id="pp-step-${s.id}">${esc(s.text)}</span>
     <span class="pp-step-acts">${button}</span></li>`;
   const button = s => !s.btn ? '' : `<button class="btn btn-sm${s === first ? ' btn-primary' : ''}" id="${s.btn.id}" onclick="${s.btn.run}" aria-describedby="pp-step-${s.id}" ${
-    busy ? `disabled title="${busyTip}"` : nothing(s) ? (all ? `disabled title="${esc(t('prepare.scope.none'))}"` : 'disabled') : s.btn.tip ? `title="${esc(s.btn.tip)}"` : ''}>${s.btn.html || `${icon(s.btn.icon)}${esc(s.btn.label)}`}</button>`;
+    busy ? `disabled title="${busyTip}"` : nothing(s) ? `disabled title="${esc(why(s.id))}"` : s.btn.tip ? `title="${esc(s.btn.tip)}"` : ''}>${s.btn.html || `${icon(s.btn.icon)}${esc(s.btn.label)}`}</button>`;
   const rb = ppRbStep();
   return `<ol class="pp-steps" aria-label="${esc(t('prepare.step.label'))}">${steps.map((s, i) => li(s, i, button(s))).join('')}${
     rb ? li({ id: 'rekordbox', name: 'rekordbox', text: rb.text }, steps.length, rb.btns) : ''}</ol>`;
@@ -626,9 +631,14 @@ function ppBusy(id, text) {
   const b = $(id); if (!b) return;
   b.disabled = true; b.innerHTML = spin(text);
 }
-/** step 1: the names worth a look, this playlist's files and those in no playlist */
+/** the whole collection with files picked, on screen or not */
+const ppPicking = () => scopeAll() && !!(PP_PICK.size || PP_PICK.hidden);
+/** step 1: the names worth a look, this playlist's files and those in no playlist. The whole collection with
+ *  files picked: only the picked ones on screen */
 async function ppNames() {
-  await openCheckNames('check', null, { files: true });
+  const only = ppPicking() ? new Set(ppPicked().map(r => r.name)) : null;
+  if (only && !ppStepRows('names').length) return;
+  await openCheckNames('check', null, { files: true, ...(only ? { only } : {}) });
   ppFocusStep('names');
 }
 /** step 2: tags into this playlist's files and those in no playlist that miss them */
@@ -753,18 +763,21 @@ function ppConvertAsk(pv) {
 }
 /** Convert one file (a row's button, Collection's menu; app.js convertOne): it goes at once, as before, unless
  *  rekordbox would lose it with writing off or its original has no room. Then this dialog asks first */
-async function ppConvertOneAsk(key) {
+async function ppConvertOneAsk(key, note = '') {
   if (PP_CONV_ASKING) return false;
   PP_CONV_ASKING = true;
+  const said = msg => note ? msg + ' · ' + note : msg;   // `note`: the playlist that was opened for this file
   try {
     const pv = await api('/api/convert', { ...oneFile(key), preview: true });
     if (!pv.total) {
-      toast(pv.blocked ? t('prepare.conv.blocked', { n: I18N.num(pv.blocked) }) : t(pv.kept_rules ? 'common.convertOne.skipped' : 'common.convertOne.nothing'));
+      toast(said(pv.blocked ? t('prepare.conv.blocked', { n: I18N.num(pv.blocked) }) : t(pv.kept_rules ? 'common.convertOne.skipped' : 'common.convertOne.nothing')));
       return false;
     }
     const lost = !(DATA.rb && DATA.rb.on) && pv.rb_lost !== 0, short = pv.free_bytes != null && pv.bytes > pv.free_bytes;
-    return lost || short ? await ppConvertAsk(pv) : true;
-  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); return false; }
+    const ok = lost || short ? await ppConvertAsk(pv) : true;
+    if (!ok && note) toast(note);
+    return ok;
+  } catch (e) { toast(said(t('common.error', { msg: errText(e) })), true); return false; }
   finally { PP_CONV_ASKING = false; }
 }
 /** the report's first sentence, for the toast */

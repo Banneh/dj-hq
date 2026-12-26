@@ -200,7 +200,7 @@ b, strong { font-weight: 600; }
 .btn .badge { margin-left: 2px; }
 .btn-primary .badge { background: rgba(0,0,0,.16); color: var(--on-accent); }
 
-/* count badge (nav, buttons, chips) */
+/* count badge (nav, buttons) */
 .badge {
   display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px;
   border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2);
@@ -279,24 +279,6 @@ b, strong { font-weight: 600; }
 .pop-tx { font-size: var(--fs-control); line-height: 1.4; color: var(--text-2); min-width: 180px; }
 .pop-link { display: block; margin: 4px 9px 6px; font-size: var(--fs-control); font-weight: 600; color: var(--accent-text); }
 .pop-link:hover { text-decoration: underline; }
-
-/* the filter rail: the single-select chips drawn as one segmented control, like a channel
-   selector. A 6 px LED sits before each label (lit on the selected segment). */
-.chips, .ph-tools .rail { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap;
-  padding: 3px; border-radius: var(--r-md); background: var(--sb-bg); box-shadow: inset 0 0 0 1px var(--line); }
-.chip {
-  display: inline-flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 11px; border-radius: var(--r-sm);
-  border: 0; background: transparent; color: var(--text-2); font-size: var(--fs-control); font-weight: 500;
-  white-space: nowrap; transition: .12s;
-}
-.chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); flex-shrink: 0; transition: background .12s, box-shadow .12s; }
-.chip .ic { display: none; }
-.chip .n { color: var(--text-3); font-family: var(--mono); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; font-weight: 500; }
-.chip:hover { color: var(--text); }
-.chip.on { background: var(--surface); box-shadow: 0 0 0 1px var(--line-2), var(--shadow-1); color: var(--text); font-weight: 600; }
-.chip.on::before { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
-.chip.on .n { color: var(--text-2); }
-.chip:disabled { opacity: .45; pointer-events: none; }
 
 /* segmented control (theme toggle) */
 .seg { display: inline-flex; padding: 3px; gap: var(--sp-1); border-radius: var(--r-md); background: var(--surface-3); }
@@ -707,7 +689,7 @@ html.mac-inset .page-head { padding-top: 30px; }
 .table.compact .tr { min-height: 52px; }
 
 /* numbers read like a player's display: mono */
-.num, .dur, .badge, .chip .n, .pl-time, .lib-progress b, .q-pct { font-family: var(--mono); }
+.num, .dur, .badge, .pl-time, .lib-progress b, .q-pct { font-family: var(--mono); }
 .num { color: var(--text-3); font-size: var(--fs-meta); text-align: right; font-variant-numeric: tabular-nums; }
 .art {
   position: relative; width: 40px; height: 40px; border-radius: var(--r-sm); overflow: hidden; background: var(--surface-3); flex-shrink: 0;
