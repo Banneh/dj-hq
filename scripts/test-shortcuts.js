@@ -1388,7 +1388,7 @@ testAsync("on a Likes library Add comes back, in the bar and on its keys, once t
         pg.ctx.log = log;
         pg.run(`SC.me = { id: 1 }; SC.can = { ok: true, likes: true }; SC.now.in_playlist = true; SC.now.liked = ${liked};
           api = (u) => (log.push(u), Promise.resolve({ active: 'a', libraries: [{ id: 'a', url: 'link' }], sc_result: { title: 'T' } }));
-          dcToast = (msg) => (log.push(msg), true); toast = (msg) => log.push(msg);
+          dcToast = (msg) => (log.push(msg), true); toast = (msg) => log.push(msg); linkBtn = () => '';
           errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; dcPoll = () => {}; dcTicker = () => {}; 0`);
         const bar = () => pg.run("dcActsHtml(SC.now, false)");
         assert.deepStrictEqual([bar().includes("dcSet('u',true)"), bar().includes('class="dc-in"')], [offered, !offered], why + ": the bar");
@@ -1434,6 +1434,28 @@ testAsync("on Discover a removal's Undo is in the bar's message line, above the 
     pg.run("dcUndoDrop(); 0");
     assert.ok(!pg.run("dcMsgHtml()").includes("dcMsgAct"), p);
     pg.run("clearTimeout(DC.msgTimer); 0");
+  }
+});
+
+testAsync("an Add or a heart that fails is said on every page: in the Discover bar there, as a toast elsewhere", async () => {
+  for (const p of OSES) {
+    for (const [page, where] of [["playlist", "toast"], ["discover", "bar"]]) {
+      const { pg } = kaSetup(p, undefined, page, "cue", { real: true }), why = `${p} ${page}`;
+      pg.run(`DC.active = ${page === "discover"}; SC.me = { id: 1 }; SC.can = { ok: true };
+        api = () => Promise.reject(Object.assign(new Error('x'), { code: 'sc_status' }));
+        var TOASTS = [];
+        toast = (msg, isErr, ms, action) => { if (!action && PAGES[PAGE] && PAGES[PAGE].toast(msg, isErr, ms)) return; TOASTS.push([msg, !!isErr]); };
+        errText = (e) => e.message; render = () => {}; renderSidebar = () => {}; dcRenderBar = () => {}; dcPoll = () => {}; dcTicker = () => {}; 0`);
+      const said = () => clone(pg.run(where === "bar" ? "DC.msg ? [[DC.msg.text, DC.msg.err]] : []" : "TOASTS"));
+      for (const [call, text] of [["dcSet('u', true)", "Couldn’t add the track: x"], ["dcLike('u', true)", "Couldn’t like the track: x"]]) {
+        pg.run("TOASTS.length = 0; clearTimeout(DC.msgTimer); DC.msg = null; 0");
+        pg.run(call + "; 0");
+        await new Promise((r) => setTimeout(r, 10));
+        assert.strictEqual(said().length, 1, `${why} ${call}: ${JSON.stringify(said())}`);
+        assert.strictEqual(said()[0][1], true, `${why} ${call}`);
+      }
+      pg.run("clearTimeout(DC.msgTimer); 0");
+    }
   }
 });
 

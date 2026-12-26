@@ -78,7 +78,7 @@ const dcCanSet = () => SC.signed_in && !(SC.can && !SC.can.ok);
 function dcGetHtml(n) {
   const tr = n.track;
   const row = { id: n.id, links: n.links || [], have: !!n.have, artist: tr ? tr.user : n.artist, title: tr ? tr.title : n.title };
-  return linkBtn(row, 'free', { withId: true }) + linkBtn(row, 'buy', { withId: true }) + (row.have ? tag(t('discover.bar.have'), 'ok', 'check') : '');
+  return linkBtn(row, 'free', { withId: true }) + linkBtn(row, 'buy', { withId: true });
 }
 /** the heart and Add for the playing track n. A track that is in says so where Add stood, at the
  *  width Add had (an unseen copy of the button holds it), so nothing moves under a second click there;
@@ -102,7 +102,8 @@ function dcActsHtml(n, compact) {
   // Add's face; on the Discover page it ends in its key, from 1100 px up (discover.css)
   const addLabel = t(likes ? 'discover.bar.addLikes' : 'discover.bar.addPlaylist');
   const addFace = `${icon('plus')}${esc(addLabel)}${compact ? '' : kbKbd('dc.add')}`;
-  if (dcIn(n, likes)) return `${related}${heart}<span class="dc-in"><span class="btn btn-sm btn-primary dc-ghost" aria-hidden="true">${addFace}</span>${
+  // a track on the list you do not have yet: where to get it, before its state (the Discover page only)
+  if (dcIn(n, likes)) return `${related}${heart}${compact || n.have ? '' : dcGetHtml(n)}<span class="dc-in"><span class="btn btn-sm btn-primary dc-ghost" aria-hidden="true">${addFace}</span>${
     dcInTag(likes)
     }<button class="btn btn-ghost btn-sm btn-icon" id="${compact ? 'pl-more' : 'dc-more'}" data-url="${esc(n.url)}" ${DC.busy ? 'disabled' : ''} onclick="dcMore(this, event)" aria-haspopup="menu" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button></span>${keys}`;
   const addHint = likes ? 'discover.bar.addHintLikes' : DATA.settings && DATA.settings.like_on_add ? 'discover.bar.addHintPlaylistLike' : 'discover.bar.addHintPlaylist';
@@ -118,26 +119,30 @@ function dcBarHtml() {
   const n = SC.now, tr = n && n.track;
   let now;
   if (!n) {
-    now = `<div class="dc-text"><div class="dc-title muted">${esc(t('discover.bar.nothing'))}</div><div class="dc-sub dc-keys">${th('discover.bar.pressPlay', { space: I18N.raw(kbKbd('dc.toggle')), keys: I18N.raw(dcKeysHtml()) })}</div></div>`;
+    now = `<div class="dc-text"><div class="dc-title muted">${esc(t('discover.bar.nothing'))}</div>${
+      dcMsgHtml() || `<div class="dc-sub dc-keys">${th('discover.bar.pressPlay', { space: I18N.raw(kbKbd('dc.toggle')), keys: I18N.raw(dcKeysHtml()) })}</div>`}</div>`;
   } else {
     const title = tr ? tr.title : n.title, user = tr ? tr.user : n.artist;
     now = `<img class="dc-art" src="${esc(tr && tr.art ? tr.art.replace('-large', '-t120x120') : '')}" alt="" onerror="this.style.visibility='hidden'">
       <div class="dc-text">
         <div class="dc-title"><span title="${esc(title)}">${esc(title)}</span>${n.playing ? '<span class="dc-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}</div>
-        <div class="dc-sub">${esc(user)}${tr ? ' · ' + fmtSecs(tr.dur) : ''}${
+        ${dcMsgHtml() || `<div class="dc-sub"><span class="dc-artist" title="${esc(user)}">${esc(user)}</span>${tr ? `<span>· ${fmtSecs(tr.dur)}</span>` : ''}${
           // said here only when the buttons don't say it (signed out, or a playlist the account can't change)
-          n.in_playlist && !dcCanSet() ? ` · ${dcInTag(likes)}` : ''}</div>
+          n.in_playlist && !dcCanSet() ? dcInTag(likes) : ''}${n.have ? tag(t('discover.bar.have'), 'ok', 'check') : ''}</div>`}
       </div>`;
   }
   const acts = dcActsHtml(n, false);
+  // the bar holds Free DL and Buy too (no playlist, or a track on the list you lack): Related tracks gives way
+  const full = !DATA.active || !!(n && !n.have && dcCanSet() && dcIn(n, likes));
   const note = SC.captcha ? `<div class="dc-note">${icon('alert')}<span>${th('discover.bar.captcha')}</span></div>`
     : DATA.active && SC.signed_in && SC.can && !SC.can.ok ? `<div class="dc-note">${icon('alert')}<span>${esc(scCanWhy())}</span></div>` : '';
-  return `<div class="dc-row${DATA.active ? '' : ' dc-loose'}">${nav}<div class="dc-now">${now}</div><div class="dc-acts">${acts}</div></div>${note}${dcMsgHtml()}`;
+  return `<div class="dc-row${full ? ' dc-loose' : ''}">${nav}<div class="dc-now">${now}</div><div class="dc-acts">${acts}</div></div>${note}`;
 }
-/** the bar's message line (dcToast), with its action's button when it has one (a removal's Undo) */
-const dcMsgHtml = () => !DC.msg ? '' : `<div class="dc-msgline${DC.msg.err ? ' err' : ''}">${icon(DC.msg.err ? 'alert' : 'checkCircle')}<span>${esc(DC.msg.text)}</span>${
-  DC.msg.action ? `<button class="btn btn-sm btn-ghost dc-msg-act" onclick="dcMsgAct()">${icon(DC.msg.action.icon || 'undo')}${esc(DC.msg.action.label)}</button>` : ''}</div>`;
-/** the message line's button: the line goes, then its action runs */
+/** what an action answered (dcToast), where the line under the title was: one line, whole in its tooltip,
+ *  with its action (a removal's Undo) as a text button */
+const dcMsgHtml = () => !DC.msg ? '' : `<div class="dc-sub dc-msgline${DC.msg.err ? ' err' : ''}" role="status">${icon(DC.msg.err ? 'alert' : 'checkCircle')}<span class="dc-msg-tx" title="${esc(DC.msg.text)}">${esc(DC.msg.text)}</span>${
+  DC.msg.action ? `<button class="dc-msg-act" onclick="dcMsgAct()">${icon(DC.msg.action.icon || 'undo')}${esc(DC.msg.action.label)}</button>` : ''}</div>`;
+/** the message's button: the message goes, then its action runs */
 function dcMsgAct() {
   const a = DC.msg && DC.msg.action;
   clearTimeout(DC.msgTimer); DC.msg = null; dcRenderBar();
@@ -360,15 +365,14 @@ function dcKey(combo, repeat = false) {
   if (repeat && /^(add|remove|like)$/.test(act)) return true;
   const n = SC.now, tr = n && n.track;
   const likes = !!(DATA.active && SC.can && SC.can.likes);
-  const say = act === 'remove' ? toast : dcToast;   // Remove is said on any page (toast hands it to the Discover bar there)
   const needTrack = () => {
     // a clicked cover is still starting: the bar shows that track (and no buttons), so the key must not act on the one still
     // playing; said on any page (toast hands it to the Discover bar there)
     if (DC.loading && !(n && dcSameUrl(n.url, DC.loading.url))) return toast(t('discover.toast.lookingUp'), true), false;
-    if (!n) return say(t('discover.toast.nothingPlaying'), true), false;
-    if (!SC.signed_in) return say(t(act === 'add' ? 'discover.toast.signInToAdd'
+    if (!n) return dcSay(t('discover.toast.nothingPlaying'), true), false;
+    if (!SC.signed_in) return dcSay(t(act === 'add' ? 'discover.toast.signInToAdd'
       : act === 'remove' ? 'discover.toast.signInToRemove' : 'discover.toast.signInToLike'), true), false;
-    if (!tr) return say(t('discover.toast.lookingUp'), true), false;
+    if (!tr) return dcSay(t('discover.toast.lookingUp'), true), false;
     return true;
   };
   switch (act) {
@@ -379,8 +383,8 @@ function dcKey(combo, repeat = false) {
     case 'fwd': dcPlayer('seek', 10); break;
     case 'add':
       if (!needTrack()) break;
-      if (SC.can && !SC.can.ok) { dcToast(scCanWhy() || t('discover.toast.cantAdd'), true); break; }
-      if (dcIn(n, likes)) { dcToast(t(likes ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist')); break; }
+      if (SC.can && !SC.can.ok) { dcSay(scCanWhy() || t('discover.toast.cantAdd'), true); break; }
+      if (dcIn(n, likes)) { dcSay(t(likes ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist')); break; }
       dcSet(n.url, true);
       break;
     case 'remove':
@@ -392,7 +396,7 @@ function dcKey(combo, repeat = false) {
       break;
     case 'like':
       if (!needTrack()) break;
-      if (likes) { if (dcIn(n, likes)) dcToast(t('discover.toast.alreadyLikes')); else dcSet(n.url, true); break; }   // a Likes library: Add is the like
+      if (likes) { if (dcIn(n, likes)) dcSay(t('discover.toast.alreadyLikes')); else dcSet(n.url, true); break; }   // a Likes library: Add is the like
       dcLike(n.url, !n.liked);
       break;
   }
@@ -407,7 +411,7 @@ async function dcPlayer(action, n) {
   try {
     const r = await scPost('player', { action, n });
     if (r && r.ok && r.at != null && SC.now) { SC.now = { ...SC.now, at: r.at }; DC.posAt = Date.now(); scBarRender(); }   // a jump shows on the seek line at once
-    if (r && r.ok === false) dcToast(t(action === 'toggle' ? 'discover.toast.nothingToPlay' : 'discover.toast.nothingPlaying'), true);
+    if (r && r.ok === false) dcSay(t(action === 'toggle' ? 'discover.toast.nothingToPlay' : 'discover.toast.nothingPlaying'), true);
   } catch {}
   DC.keyBusy = false; DC.stepping = false;
   clearTimeout(DC.pollSoon); DC.pollSoon = setTimeout(dcPoll, 400);   // the bar follows the change without waiting for the next poll
@@ -561,7 +565,6 @@ const dcTarget = () => ({ lib: DATA.active, link: ((DATA.libraries || []).find(l
 async function dcSet(url, add, meant, o = {}) {
   if (DC.busy || !DATA.active) return;
   const undo = o.undo || null;
-  const say = add && !undo ? dcToast : toast;   // a removal and its undo are said on any page (toast hands it to the Discover bar there)
   const likesLib = () => !!(SC.can && SC.can.likes);
   const body = { url, ...meant };
   if (o.playing) body.playing = o.playing;
@@ -592,10 +595,10 @@ async function dcSet(url, add, meant, o = {}) {
     if (redraw && typeof loadCollection === 'function' && (PAGE === 'collection' || COLL_BUSY)) loadCollection({ quiet: true });
     if (undo && r.unchanged) toast(t(likesLib() ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist'));   // put back meanwhile, where it is
     else if (undo) toast(dcTitled(r, 'discover.toast.restored', 'discover.toast.restoredTrack'));
-    else if (add && r.like_error) dcToast(dcTitled(r, 'discover.toast.likeFailed', 'discover.toast.likeFailedTrack', { msg: errText({ code: r.like_error_code, vars: r.like_error_vars, text: r.like_error }) }), true);
-    else if (add && r.liked) dcToast(dcTitled(r, 'discover.toast.addedLiked', 'discover.toast.addedLikedTrack'));
-    else if (add && r.unchanged) dcToast(t(likesLib() ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist'));
-    else if (add) dcToast(dcTitled(r, 'discover.toast.added', 'discover.toast.addedTrack'));
+    else if (add && r.like_error) dcSay(dcTitled(r, 'discover.toast.likeFailed', 'discover.toast.likeFailedTrack', { msg: errText({ code: r.like_error_code, vars: r.like_error_vars, text: r.like_error }) }), true);
+    else if (add && r.liked) dcSay(dcTitled(r, 'discover.toast.addedLiked', 'discover.toast.addedLikedTrack'));
+    else if (add && r.unchanged) dcSay(t(likesLib() ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist'));
+    else if (add) dcSay(dcTitled(r, 'discover.toast.added', 'discover.toast.addedTrack'));
     else if (r.unchanged) toast(t(likesLib() ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist'));   // nothing was there to remove: no Undo
     else if (r.unsure) toast(dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'));   // an Undo could like a track that never was
     else dcUndoOffer({ id: ++DC.undoSeq, url, meant: meant || dcTarget(), at: r.at, back: r.undo, who: scWho(), title: r.title },
@@ -613,7 +616,7 @@ async function dcSet(url, add, meant, o = {}) {
     if (undo && DC.undo === undo && undo.who === scWho() && e.code !== 'library_changed') dcUndoOffer(undo, text, true);
     else {
       if (undo && DC.undo === undo) dcUndoDrop();
-      say(text, true);
+      dcSay(text, true);
     }
     dcPoll();   // a bot check behind it shows at once
   }
@@ -720,10 +723,10 @@ async function dcLike(url, on) {
     if (typeof LIKES !== 'undefined' && LIKES) LIKES = null;
     DC.busy = false;
     renderSidebar();
-    dcToast(on ? dcTitled(r, 'discover.toast.liked', 'discover.toast.likedTrack') : dcTitled(r, 'discover.toast.unliked', 'discover.toast.unlikedTrack'));
+    dcSay(on ? dcTitled(r, 'discover.toast.liked', 'discover.toast.likedTrack') : dcTitled(r, 'discover.toast.unliked', 'discover.toast.unlikedTrack'));
   } catch (e) {
     DC.busy = false;
-    dcToast(t(on ? 'discover.toast.likeErr' : 'discover.toast.unlikeErr', { msg: errText(e) }), true);
+    dcSay(t(on ? 'discover.toast.likeErr' : 'discover.toast.unlikeErr', { msg: errText(e) }), true);
     dcPoll();
   }
   dcRenderBar();
@@ -816,6 +819,10 @@ function dcToast(msg, isErr, ms, action) {
   DC.msgTimer = setTimeout(() => { DC.msg = null; dcRenderBar(); }, ms || (action ? 7000 : isErr ? 6000 : 3200));
   dcRenderBar();
   return true;
+}
+/** say what an action did or why it did not: in the Discover bar, on any other page as a toast */
+function dcSay(msg, isErr, ms, action) {
+  if (!dcToast(msg, isErr, ms, action)) toast(msg, isErr, ms, action);
 }
 /** a call to the SoundCloud side that counts only a real answer: an HTTP error, a body that is no JSON
  *  or one with {error} throws. e.reached: the server answered (its words, not a guess, say what happened) */

@@ -48,7 +48,7 @@ I18N.add('pl', 'discover', {
     },
     inLikes: 'W polubieniach',
     inPlaylist: 'Na playliście',
-    have: 'Masz w kolekcji',
+    have: 'W twojej kolekcji',
     captcha: 'SoundCloud chce sprawdzić, czy jesteś człowiekiem. Przejdź weryfikację na stronie poniżej. Gdy zniknie, odtwarzanie z list, „Dodaj” i serce znów zadziałają.',
   },
 

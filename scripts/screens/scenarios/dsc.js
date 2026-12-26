@@ -31,6 +31,14 @@ const hasKey = (sel, key, { html = false, vars = {} } = {}) => async (win) => {
 /** assert: a value of the page's state */
 const pageIs = (expr, why) => async (win) => (await win.js(`return !!(${expr})`)) || why;
 
+/** where the frame under the native view stands, kept before a message and compared after it: the SoundCloud
+ *  page must neither move nor change size while a message comes and goes */
+const FRAMES = new WeakMap();
+const frameBox = (win) => win.js(`const r = document.getElementById('dc-frame').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)].join(' x ');`);
+const keepFrame = async (win) => { FRAMES.set(win, await frameBox(win)); };
+const sameFrame = async (win) => { const was = FRAMES.get(win), is = await frameBox(win); return was === is || `the frame moved or changed size (top x height ${was}, then ${is})`; };
+const BUY_LINK = { kind: "buy", url: "https://rook-finch.bandcamp.com/track/velvet-hours", host: "rook-finch.bandcamp.com", title: "Buy" };
+
 /** back to a quiet page and a clock past every toast (2.6 s, 5 s for an error, 7 s with an action) */
 async function leave(win) {
   await closeAll(win);
@@ -207,6 +215,18 @@ module.exports = {
       },
       assert: both(pageIs(`PAGE === 'missing'`, "not on a playlist page"), hasKey("#sc-captcha", "discover.captcha.note", { html: true })), leave },
 
+    // on the playlist and in the collection: the bar says both
+    { id: "DSC-06d", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      enter: discover(D.status({ now: D.now(D.OWN, true, { have: { file: "Velour Static - Sirens Over Lisbon.aiff", path: "/music/Velour Static - Sirens Over Lisbon.aiff", lossy: false } }) })),
+      assert: both(hasKey("#dc-bar .dc-sub .tag", "discover.bar.have"), hasKey("#dc-bar .dc-in .tag", "discover.bar.inPlaylist"),
+        pageIs(`!document.querySelector('#dc-bar a[data-freedl]') && !document.querySelector('#dc-bar .dc-row.dc-loose')`, "the bar offers where to get a track that is owned")), leave },
+    // on the playlist and not owned: Free DL and Buy stand before the state
+    { id: "DSC-06e", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      enter: discover(D.status({ now: D.now(D.OUTSIDE, true, { id: OUTSIDE_ID, have: null, links: [FREE_LINK, BUY_LINK] }) })),
+      assert: both(hasKey("#dc-bar .dc-in .tag", "discover.bar.inPlaylist"),
+        pageIs(`(() => { const free = document.querySelector('#dc-bar .dc-acts a[data-freedl]'), state = document.querySelector('#dc-bar .dc-acts .dc-in');
+          return !!free && !!state && document.querySelectorAll('#dc-bar .dc-acts a').length === 2 && !!(free.compareDocumentPosition(state) & Node.DOCUMENT_POSITION_FOLLOWING); })()`, "Free DL and Buy are not before the state")), leave },
+
     // ---- a track row's ⋯ menu, signed in: Remove from the playlist is its last item (the menu scrolled to it)
     { id: "DSC-20a", kind: "menu", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
       async enter(win) {
@@ -228,20 +248,34 @@ module.exports = {
         await discover(playing(D.OUTSIDE, false))(win);
         const view = await win.js(`return DATA`);
         win.route("POST /api/sc/add", () => ({ json: { ...view, sc_result: { title: "Velvet Hours" } } }));
+        await keepFrame(win);
         await win.js(clickJs("#dc-bar .btn-primary") + "; return true;");
         await win.idle();
         await win.js(STAND_IN);
       },
-      assert: hasKey("#dc-bar .dc-msgline", "discover.toast.added", { vars: { title: "Velvet Hours" } }), leave },
+      assert: both(hasKey("#dc-bar .dc-msgline", "discover.toast.added", { vars: { title: "Velvet Hours" } }), sameFrame), leave },
     { id: "DSC-08b", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
       async enter(win) {
         await discover(playing(D.OUTSIDE, false))(win);
         win.route("POST /api/sc/add", () => ({ status: 400, json: { error: "sc_partial_playlist", code: "sc_partial_playlist", vars: { n: 40, seen: 12 } } }));
+        await keepFrame(win);
         await win.js(clickJs("#dc-bar .btn-primary") + "; return true;");
         await win.idle();
         await win.js(STAND_IN);
       },
-      assert: both(pageIs(`document.querySelector('#dc-bar .dc-msgline.err')`, "no error line in the bar"), shows("#dc-bar .dc-msgline")), leave },
+      assert: both(pageIs(`document.querySelector('#dc-bar .dc-msgline.err')`, "no error line in the bar"), shows("#dc-bar .dc-msgline"), sameFrame), leave },
+    // an Add that fails on another page is said as a toast (the bottom bar's Add)
+    { id: "DSC-08c", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        win.route("POST /api/sc/status", () => ({ json: playing(D.OUTSIDE, false) }));
+        win.route("POST /api/sc/add", () => ({ status: 400, json: { error: "sc_partial_playlist", code: "sc_partial_playlist", vars: { n: 40, seen: 12 } } }));
+        await win.js(`go('missing'); await dcPoll(); render(); return true;`);
+        await win.idle();
+        await win.js(clickJs('#player button[onclick*="dcSet("]') + "; return true;");
+        await win.idle();
+        await win.waitFor("#toast.show");
+      },
+      assert: both(pageIs(`PAGE === 'missing' && document.querySelector('#toast.show.err')`, "no error toast"), shows("#toast.show")), leave },
 
     // ---- signing out (Settings, the account card)
     { id: "DSC-07a", kind: "dialog", profile: "typical", layers: ["core", "min", "focus"], boot: "sc", covers: ["scSignOut"],
@@ -442,7 +476,7 @@ module.exports = {
     // ---- without a playlist: no Add; Free DL, Buy and "In your collection" for the playing track
     { id: "DSC-09a", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [], enter: wholeDiscover,
       assert: both(pageIs(`PAGE === 'discover' && !document.querySelector('#dc-bar [onclick*="dcSet("]') && !document.querySelector('#dc-bar [onclick*="\\'playlist\\'"]') && !!document.querySelector('#dc-bar .dc-heart') && !!document.querySelector('#dc-bar a[data-freedl][data-id="424242"]')`,
-        "the bar is not the one without a playlist"), hasKey("#dc-bar .tag", "discover.bar.have")), leave: leaveWhole },
+        "the bar is not the one without a playlist"), hasKey("#dc-bar .dc-sub .tag", "discover.bar.have")), leave: leaveWhole },
     { id: "DSC-09b", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
       async enter(win) { await wholeDiscover(win); await pressFreeDl(win, "#dc-bar", "#dc-bar .dc-msgline"); },
       assert: async (win) => { const s = FETCHED.get(win); return (s.length === 1 && s[0].id === String(OUTSIDE_ID)) || `Free DL sent ${JSON.stringify(s)}`; },
