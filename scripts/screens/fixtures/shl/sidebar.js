@@ -100,9 +100,11 @@ const states = [
   sidebar("SHL-03e", { covers: [], leave: wholeLeave,
     async enter(win) { await win.js(`${GO_MISSING} ${WHOLE_COLLECTION} render(); return true;`); },
     assert: both(wholeShown, switchOnAll) }),
-  // no playlist at all: the app shows its usual shell, on Collection
-  { id: "SHL-03f", kind: "page", profile: "typical", layers: CM, covers: [], leave: wholeLeave,
-    async enter(win) { await win.js(`${GO_MISSING} ${WHOLE_COLLECTION} DATA.libraries = []; render(); return true;`); },
+  // no playlist at all, after a first run finished without one (before that the wizard shows): the app shows its
+  // usual shell, on Collection
+  { id: "SHL-03f", kind: "page", profile: "typical", layers: CM, covers: [],
+    async leave(win) { await win.js(`if ('__shlDone' in window) { PREFS.setupDone = window.__shlDone; delete window.__shlDone; } return true;`); await wholeLeave(win); },
+    async enter(win) { await win.js(`${GO_MISSING} ${WHOLE_COLLECTION} window.__shlDone = PREFS.setupDone; PREFS.setupDone = true; DATA.libraries = []; render(); return true;`); },
     assert: both(wholeShown, async (win) => (await ask(win, `!document.getElementById('app').hidden && document.getElementById('welcome').hidden`)) || "the welcome screen is shown",
       async (win) => (await ask(win, `document.getElementById('lib-scope').hidden`)) || "the switch is shown with no playlist to switch to") },
 
