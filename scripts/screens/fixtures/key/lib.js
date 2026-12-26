@@ -30,13 +30,14 @@ function routes(o = {}) {
     "POST /api/rblib": o.rblib || D.rbFail("rb_db_missing", "no rekordbox database on this computer"),
     // what is not saved or waits, over all files (asked when the page shows): nothing, unless the state says
     "POST /api/track/pending": o.pending || (() => ({ json: PENDING() })),
+    // phrases edited on the page are kept as a draft: answered here, never passed on
+    "POST /api/track/phrase-draft": () => ({ json: { phr_draft: null, wait: null } }),
   };
   return { ...r, ...(o.extra || {}) };
 }
 /** the writes the page may make while a state shows (a draft of cues, a grid by hand): answered, never passed on */
 const WRITES = {
   "POST /api/track/cues": () => ({ json: { cues: null } }),
-  "POST /api/track/phrase-draft": () => ({ json: { phr_draft: null } }),
   "POST /api/track/grid": () => ({ json: { grid: null } }),
 };
 

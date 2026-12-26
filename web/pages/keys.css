@@ -328,7 +328,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kc-opath.gone { text-decoration: line-through; color: var(--text-3); }
 .kc-part button { height: 28px; padding: 0 14px; font-size: var(--fs-control); }
 .kc[data-part="cue"] .kc-p-grid, .kc[data-part="grid"] .kc-p-cue,
-.kc:not([data-part="phr"]) .kc-p-phr, .kc[data-part="phr"] .kc-p-cue, .kc[data-part="phr"] .kc-p-grid, .kc[data-part="phr"] .kc-save { display: none; }
+.kc:not([data-part="phr"]) .kc-p-phr, .kc[data-part="phr"] .kc-p-cue, .kc[data-part="phr"] .kc-p-grid { display: none; }
 /* phrases (pages/phrases.js) */
 .kph { flex: none; }
 .kph-list { display: flex; flex-direction: column; gap: var(--sp-1); flex: none; max-height: 420px; overflow: auto; }
@@ -342,7 +342,6 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kph-fix { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .kph-fix-what { flex: 1 1 18em; }
 .kph-fix-acts { display: inline-flex; gap: var(--sp-1); }
-.kph-save { display: flex; align-items: center; gap: var(--sp-2); border-top: 1px solid var(--line-2, rgba(127,127,127,.2)); padding-top: 8px; }
 .kc-card { padding: 10px 14px 12px; border-radius: var(--r-md); display: flex; flex-direction: column; gap: var(--sp-2); }
 .kc-h { display: flex; align-items: center; gap: var(--sp-2); font: 700 var(--fs-meta) var(--font); min-width: 0; }
 .kc-h .faint { font-weight: 500; }

@@ -151,9 +151,14 @@ the real bar under the pointer (not reachable by keyboard; the row's controls ar
 "phrase length"), test-cues.js (`setTrackPhraseBar`, the settings); screens KEY-04d, KEY-04e, KEY-04f.
 **Phrases** (web/pages/phrases.js, `kph*`, a third part of the `kcPart` switch, `'phr'`): rekordbox's phrase
 analysis (PSSI in the ANLZ `.EXT` file, read by src/phrases.ts `readPhrases`) as a band on the overview and a tint
-on the close-up; edits where phrases start and which merge, saved straight into rekordbox's file via
-POST /api/track/phrases (`core.rbWritePhrases` → `rekordbox.writePhrases`: rekordbox closed, old file backed up,
-Undo type `rbphrases` → `rekordbox.undoPhrases`). Phrase starts are beats of rekordbox's own grid.
+on the close-up; edits where phrases start and which merge. Every edit is the file's phrase draft (`kphKeep`,
+`kphSend` → `/api/track/phrase-draft`, 400 ms after the last one and at once when the file is left, in the file's
+`kcF` record like the cues) and `kphLoad` brings it back, unless rekordbox's analysis changed since (then
+rekordbox's phrases are drawn). The bar of the part is the same `.kc-save` element (`kphSaveState`): as
+rekordbox has them, not saved, waiting, changed in rekordbox (Discard), connection off, failed. Save is by hand
+only, POST /api/track/phrases with `wait` (`core.rbWritePhrases` → `rekordbox.writePhrases`: old file backed up,
+Undo type `rbphrases` → `rekordbox.undoPhrases`); Revert and Discard drop the draft. Phrase starts are beats of
+rekordbox's own grid.
 Phrase corrections (`kphFix*`): while the part is selected and the analysis can be edited, `kphFixAsk` asks
 `/api/track/suggest` once per file and analysis for its `fixes` (see Suggested cues); an error means none. `kphFixHtml`
 lists the open ones under the phrases with Listen, Accept and Reject (`kphFixAct`), and `kphFixDraw` (from `kcDraw`)
@@ -252,7 +257,8 @@ the search returned none for (`SUG.cur.got`) is a faint `.ksug-miss` line where 
 at all keeps the plain "no good places" text. The second cue's `alt` makes an After / Before switch in its row
 (`ksugAlt`, `data-sa` after / before, `aria-pressed`): the shown and the other place trade (`s.ms`, `s.alt`, `s.early`),
 the focus stays on the pressed button, moving moves the shown one only. Add and Add all end in one `kcChanged`, so the added
-cues are ordinary draft cues. Listen (`ksugListen`) plays from the place (`kcGo`, a loop plays round; a paused file
+cues are ordinary draft cues; Add all also shows a toast with Undo, as deleting a cue does (`kcUndoToast`, `kcUndoCues`: the
+cues as before come back, also when another file is open; changed since, they stay). Listen (`ksugListen`) plays from the place (`kcGo`, a loop plays round; a paused file
 starts): a file the player does not hold is loaded first (`kpToggle`) and goes there once its length is read
 (`loadedmetadata`), unless another file was loaded or the row is gone by then. When Add, Skip or Close take the focused
 button away, `ksugRefocus` puts the focus on the same button of the row now there, else of the last row, else on the

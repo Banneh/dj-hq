@@ -39,7 +39,7 @@ const bar = (say, more, ids, lit) => async (win) => {
   if (!r.want.every((w) => r.text.includes(w))) return `the save bar says "${r.text}"`;
   if (r.ids.join() !== ids.join()) return `the save bar offers ${r.ids.join()}, not ${ids.join()}`;
   if (r.lit.join() !== (lit ? ids[0] : "")) return `lit: ${r.lit.join() || "nothing"}`;
-  return r.ghost.join() === ids.filter((i) => i === "kc-fromrb").join() || `quiet: ${r.ghost.join() || "nothing"}`;
+  return r.ghost.join() === ids.filter((i) => i === "kc-fromrb" || i === "kph-revert").join() || `quiet: ${r.ghost.join() || "nothing"}`;
 };
 const toBar = (win) => win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`);
 /** assert: the page asked rekordbox to write `n` times */
@@ -721,6 +721,26 @@ module.exports = {
         const sent = SRV.get(win).took;
         return sent.join() === "rb" || `the draft was not set aside: ${JSON.stringify(sent)}`;
       }, L.holds("KC.cues.length === KC.rb.cues.length")) },
+
+    { ...base, id: "KEY-08s", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // phrases kept as a draft (the second starts a bar later) and not saved: the bar of the Phrases part says so
+      routes: L.routes({ track: { phr: (ph) => ({ sha: ph.sha, edits: ph.list.map((x, i) => ({ beat: i === 1 ? x.beat + 4 : x.beat, from: i + 1 })) }) } }),
+      enter: opens({ tab: "cue", part: "phr", file: "same" }, toBar),
+      assert: both(onCue, bar("keys.phr.notYet", null, ["kph-save", "kph-revert"], true), L.holds("kphDirty() && !!document.querySelector('.kph-row')")) },
+    { ...base, id: "KEY-08t", kind: "toast", layers: ["core", "min"], covers: ["page:keys"],
+      // a hot cue deleted on its pad: the toast names it and offers Undo
+      routes: L.routes({ extra: L.WRITES }),
+      async enter(win) {
+        await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        await win.js(click('.kc-pad [data-delhot="1"]'));
+        await win.waitFor("#toast.show.act");
+        await toBar(win);
+        await L.freeze(win);
+      },
+      assert: both(onCue, async (win) => {
+        const r = await win.js(`return { got: document.querySelector('#toast span').textContent, want: t('keys.cue.delHot', { what: 'B' }), act: !!document.querySelector('#toast .toast-act') }`);
+        return (r.got === r.want && r.act) || `the toast says "${r.got}" (Undo: ${r.act})`;
+      }, L.holds("!KC.cues.some(c => c.kind === 'hot' && c.slot === 1)")) },
 
     // ---- the list's notes: rekordbox is off, its sync (KEY-09) ----
     { ...base, id: "KEY-09a", kind: "page", layers: [...PAGE, "plain-titlebar"], covers: ["page:keys"],

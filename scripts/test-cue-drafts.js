@@ -11,6 +11,7 @@ const childProcess = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const vm = require("vm");
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-drafts-"));
 const DATA = path.join(TMP, "data"), MUSIC = path.join(TMP, "music"), RB = path.join(TMP, "rekordbox");
@@ -52,6 +53,12 @@ function anlz(section) {
   head.write("PMAI", 0, "latin1"); head.writeUInt32BE(28, 4); head.writeUInt32BE(28 + section.length, 8);
   return Buffer.concat([head, section]);
 }
+/** the path section of an analysis file: without it the grid is not read */
+function pathSection() {
+  const name = Buffer.from("/track.wav\0", "utf16le").swap16(), s = Buffer.alloc(16 + name.length);
+  s.write("PPTH", 0, "latin1"); s.writeUInt32BE(16, 4); s.writeUInt32BE(s.length, 8); s.writeUInt32BE(name.length, 12); name.copy(s, 16);
+  return s;
+}
 function gridSection() {
   const n = 200, s = Buffer.alloc(24 + n * 8);
   s.write("PQTZ", 0, "latin1"); s.writeUInt32BE(24, 4); s.writeUInt32BE(s.length, 8); s.writeUInt32BE(n, 20);
@@ -82,7 +89,7 @@ function addToRekordbox(files, analysis = false) {
 }
 function makeRekordbox() {
   fs.mkdirSync(path.dirname(extFile), { recursive: true });
-  fs.writeFileSync(path.join(RB, "share", ANLZ), anlz(gridSection()));
+  fs.writeFileSync(path.join(RB, "share", ANLZ), anlz(Buffer.concat([pathSection(), gridSection()])));
   fs.writeFileSync(extFile, anlz(phraseSection()));
   fs.writeFileSync(path.join(RB, "masterPlaylists6.xml"), '<?xml version="1.0" encoding="UTF-8"?>\n<DJ_PLAYLISTS Version="1.0.0">\n  <PLAYLISTS>\n  </PLAYLISTS>\n</DJ_PLAYLISTS>\n');
   const TECH = "rb_data_status, rb_local_data_status, rb_local_deleted, rb_local_synced, usn, rb_local_usn, created_at, updated_at";
@@ -334,6 +341,62 @@ test("the page finds the same palette colour as the server: the palette, the swa
   const hex = () => "#" + ((seed = (seed * 1103515245 + 12345) % 2147483648) % 16777216).toString(16).padStart(6, "0");
   const colours = [...Object.values(core.RB_PALETTE), ...swatches, ...Array.from({ length: 500 }, hex)];
   for (const c of colours) assert.strictEqual(page(c), core.rbColorIndex(c), c);
+});
+
+// ---------------- the page's Undo of a deleted cue ----------------
+
+/** web/pages/cues.js and phrases.js in a sandbox that talks to the run's server: no window, nothing drawn */
+async function cuePage() {
+  const toasts = [], keys = await ok("/api/keys");
+  const ctx = vm.createContext({
+    console, clearTimeout, setTimeout: (f, ms) => { const h = setTimeout(f, ms); h.unref(); return h; },
+    window: { addEventListener() {} }, document: { documentElement: { lang: "en" }, addEventListener() {} },
+    localStorage: { getItem: () => null, setItem() {} },
+    PAGE: "keys", KSEL: null, KEYS: keys, DATA: { settings: {}, rb: { on: true } }, KP: { cueEl: null }, I18N: { num: String },
+    t: (k) => k, tn: (k) => k, errText: (e) => e.message, kpDraw() {}, kpDeck() {},
+    api: (url, body) => ok(url, body),
+    toast: (msg, isErr, ms, action) => toasts.push({ msg, action }),
+  });
+  for (const f of ["cues.js", "phrases.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "pages", f), "utf8"), ctx, { filename: f });
+  const run = (code) => vm.runInContext(code, ctx);
+  return { toasts, run, open: (p) => { ctx.KSEL = p; return run(`kcLoad(KSEL)`); } };
+}
+
+test("a deleted hot cue comes back with its colour, loop and name after another file was opened; changed since, the cues stay", async () => {
+  const a = track(true, true), b = track(true, true), page = await cuePage();
+  await ok("/api/track/cues", { path: a, cues: [{ kind: "hot", slot: 2, ms: 4000, out: 6000, comment: "Drop", color: "#0000ff" }, mem(1000)] });
+  await page.open(a);
+  const was = JSON.stringify(page.run("KC.cues"));
+  page.run(`kcDelHot(2)`);
+  assert.strictEqual(page.toasts.at(-1).msg, "keys.cue.delHot");
+  assert.deepStrictEqual(page.run("KC.cues.map(c => c.kind)").join(), "memory");
+  await page.open(b);
+  await page.toasts.at(-1).action.onclick();
+  const back = (await view(a)).cues;
+  assert.deepStrictEqual(back, JSON.parse(was));
+  // deleted again, then another cue set: the Undo of the delete leaves the cues as they are
+  await page.open(a);
+  page.run(`kcDelHot(2)`);
+  const undo = page.toasts.at(-1).action;
+  page.run(`KC.cues.push({ kind: "memory", ms: 9000, out: null }); kcChanged()`);
+  await undo.onclick();
+  assert.strictEqual(page.toasts.at(-1).msg, "keys.cue.changedSince");
+  assert.deepStrictEqual(page.run("KC.cues.map(c => c.ms).join()"), "1000,9000");
+});
+
+test("a phrase edited on the page is kept, and comes back after another file was opened", async () => {
+  const a = track(true, true), b = track(true, true), page = await cuePage();
+  await page.open(a);
+  page.run(`const L = kphList(); L[1].beat += 4; kphSet(kphEdits(L))`);
+  await page.open(b);
+  await sleep(50);
+  assert.strictEqual(page.run("KPH.edit"), null);
+  await page.open(a);
+  assert.strictEqual(page.run("kphDirty()"), true);
+  assert.strictEqual((await view(a)).phr_state, "unsaved");
+  page.run(`kphAct("revert")`);
+  await sleep(200);
+  assert.strictEqual((await view(a)).phr_state, "none");
 });
 
 // ---------------- the waiting list ----------------
