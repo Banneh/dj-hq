@@ -219,6 +219,23 @@ test("delete unmatched copies compares the whole recording, not only the parts d
   assert.deepStrictEqual([same, mp3, aiff].map((p) => fs.existsSync(p)), [false, false, false]);
 });
 
+test("delete unmatched copies decodes the file that stays again once another is under its name", async () => {
+  const w = await fresh();
+  const stays = beat(path.join(w.music, "a", "Velour Static - Ember.wav"));
+  const mp3 = beat(path.join(w.music, "c", "Velour Static - Ember.mp3"), { args: ["-b:a", "192k"] });
+  const aiff = beat(path.join(w.music, "c", "Velour Static - Ember.aif"));
+  const another = beat(path.join(path.dirname(w.music), "another.wav"), { intro: true });
+  await compared();
+  const real = fs.linkSync;
+  // a sync swaps the file that stays right after the first copy went
+  fs.linkSync = (from, to) => { const r = real(from, to); if (from === mp3) fs.writeFileSync(stays, fs.readFileSync(another)); return r; };
+  let v;
+  try { v = await post("/api/collection/delete", { files: [mp3, aiff], keep_copy: true }); }
+  finally { fs.linkSync = real; }
+  assert.deepStrictEqual([v.delete_report.done, v.delete_report.error_items.map((e) => e.code)], [1, ["delete_not_copy"]], JSON.stringify(v.delete_report));
+  assert.ok(fs.existsSync(aiff) && !fs.existsSync(mp3));
+});
+
 test("a delete run stops after the file it is on, and says so", async () => {
   const w = await fresh();
   const a = audio(path.join(w.music, "Velour Static - One.wav")), b = audio(path.join(w.music, "Velour Static - Two.wav"));

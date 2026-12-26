@@ -8771,7 +8771,7 @@ async function deleteRun(data: any, run: string): Promise<any> {
       catch { return false; }
     });
   };
-  const sounds = new Map<string, Int16Array>();   // the files that stay, decoded once
+  const sounds = new Map<string, Int16Array>();   // the files that stay, decoded once per content (path, size and time)
   /** throws unless one of the files that stay holds the whole recording of `r`; answers that it may go */
   const checkCopy = async (r: any): Promise<void> => {
     const others = staying(r);
@@ -8785,8 +8785,9 @@ async function deleteRun(data: any, run: string): Promise<any> {
         if (sameBytes(r.path, m.path)) same = true;
         else {
           mine = mine || await wholeSound(r.path);
-          let theirs = sounds.get(m.path);
-          if (!theirs) { theirs = await wholeSound(m.path); sounds.clear(); sounds.set(m.path, theirs); }
+          const key = m.path + "\0" + before;
+          let theirs = sounds.get(key);
+          if (!theirs) { theirs = await wholeSound(m.path); sounds.clear(); sounds.set(key, theirs); }
           same = sameSound(theirs, mine, r.lossy || m.lossy ? COPY_REST.lossy : COPY_REST.lossless);
         }
       } catch { /* one that can't be read whole proves nothing */ }
