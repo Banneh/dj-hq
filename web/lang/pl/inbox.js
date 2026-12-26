@@ -121,6 +121,7 @@ I18N.add('pl', 'inbox', {
   hide: 'Nie pokazuj',
   hideTip: 'Ukryj ten plik na liście Spoza playlisty. Plik zostaje w folderze Pobrane.',
   hiddenDone: 'Ukryto: {name}',
+  changed: 'Lista zmieniła się w międzyczasie, więc niczego nie przeniesiono. Kliknij przycisk jeszcze raz',
   unhide: 'Pokaż ponownie',
   unhideTip: 'Pokaż ten plik ponownie na liście Spoza playlisty',
   hiddenHead: 'Ukryte',

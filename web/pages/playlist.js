@@ -20,7 +20,7 @@ function waitingBtn(r) {
   const it = waitingFile(r);
   if (!it) return '';
   const up = it.action === 'upgrade' || (r.have && r.upgrade);
-  return `<button class="btn btn-sm btn-get first wait" onclick="inboxMove(${INBOX.items.indexOf(it)}, this)" title="${esc(t('tags.link.waitingTip', { name: it.name }))}">${
+  return `<button class="btn btn-sm btn-get first wait" ${ibData(it)} onclick="inboxMove(this.dataset.row, this)" title="${esc(t('tags.link.waitingTip', { name: it.name }))}">${
     icon(up ? 'arrowUp' : 'folderIn')}${esc(t(up ? 'tags.link.upgradeWaiting' : 'tags.link.waiting'))}</button>`;
 }
 /** a Free DL of this track just brought a file the downloads folder hasn't been looked at since (FREEDL_GOT) */

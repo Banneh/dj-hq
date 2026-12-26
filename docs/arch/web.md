@@ -92,6 +92,8 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   (`IB_PICK`, moved by `/api/inbox-move-many`); `listNav` on both tables. A request names `replace` only
   where the row or the question named the file: `ibSend` answers a `would_replace` error with `ibAskReplace`
   and sends its `key`. Work through and a track row's waiting file (`waitingBtn`) move with the same send.
+  A row's buttons carry what the row showed (`data-row`: file, track, the replaced file), never a place in the
+  list, which an auto-move reads again under the page: `ibAt` finds that row or says the list changed.
   A failed move stays in its row (`IB_FAIL`, else the scan's `move_error`). The subtitle
   names where new files go; "Change" opens Settings' folder question (`stPickPlTarget`,
   `stPickMoveTarget`). Moving many (`inboxMoveAll`) takes the `best` rows the search shows, asks with every close
