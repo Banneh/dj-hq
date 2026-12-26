@@ -133,7 +133,9 @@ start and every 15 s while something waits and the switch is on (not during a lo
 draft as it is at that moment and `seen` as the check, with one history line and Undo of its own. `rb_running` leaves
 the rest waiting; `rb_cues_changed` or `rb_phrases_changed` takes the entry off (the file then asks); another error
 stays in `error` and the file waits no longer. An edit of a waiting file goes with it, an emptied draft cancels the
-wait, and switching the connection off empties the list (`core.rbWaitClear`). After a write or its Undo the base is
+wait, and switching the connection off empties the list (`core.rbWaitClear`). A save asked for before that (in flight,
+or still in the server's queue) neither writes nor waits afterwards, also with the switch on again: `rbWaitClear` counts
+(`core.rbOffs`), the routes take the count when the request arrives and the save answers `rb_off`. After a write or its Undo the base is
 what rekordbox holds then; `setMemoryCues` leaves a draft in conflict in conflict. Export XML writes rekordbox's cues
 for a `newer` file. Tests: `npm run test:cue-drafts`.
 **Bar markers** (cues.js, drawn by `kcDraw`): Settings `bar_marks` (default on) and `bar_phrase` (0 = off, 4, 8, 16, 32; default 8), in

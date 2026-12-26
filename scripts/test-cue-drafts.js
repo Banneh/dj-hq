@@ -502,6 +502,63 @@ test("switch off: the waiting list is emptied, saving is refused, drafts stay; o
   assert.deepStrictEqual([rows(a), rows(b), flags(a), flags(b)], [[], [], null, null]);
 });
 
+const switchRb = (on) => rb.op({ op: "set", on });   // applied before the call returns, so it lands on the calls in flight
+test("switch off while a save is in flight: nothing waits or is written, also after it is on again", async () => {
+  await switchRb(true);
+  core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
+  const a = track(), b = track(true, false);
+  await draft(a, [hot(0, 1000)]);
+  await draft(b, [hot(0, 2000)]);
+  opened();
+  for (const again of [false, true]) {
+    const flight = [core.rbSaveAll(), core.rbWriteCues({ path: a, cues: [hot(0, 1000)], seen: [], wait: true })];
+    const off = [switchRb(false), ...(again ? [switchRb(true)] : [])];
+    const [all, one] = await Promise.allSettled(flight);
+    await Promise.all(off);
+    assert.deepStrictEqual([flags(a), flags(b)], [null, null], again ? "off and on again" : "off");
+    assert.strictEqual(one.reason?.code, "rb_off");
+    assert.ok(all.status === "rejected" ? all.reason.code === "rb_off" : all.value.waiting === 0, JSON.stringify(all.value));
+    await switchRb(true);
+  }
+  closed();
+  await core.rbWaitRun();
+  assert.deepStrictEqual([rows(a), rows(b)], [[], []]);
+});
+test("switch off while the phrases are on their way: they do not wait", async () => {
+  await switchRb(true);
+  const a = track(true, true);
+  const t = await view(a), edits = [{ beat: 1, from: 1 }, { beat: 37, from: 2 }];
+  await ok("/api/track/phrase-draft", { path: a, edits, sha: t.rb.phrases.sha });
+  opened();
+  const flight = core.rbWritePhrases({ path: a, phrases: edits, sha: t.rb.phrases.sha, wait: true });
+  const off = [switchRb(false), switchRb(true)];
+  await assert.rejects(flight, (e) => e.code === "rb_off");
+  await Promise.all(off);
+  assert.strictEqual(flags(a), null);
+});
+test("a save still in the queue when the switch goes off is not run after it is on again", async () => {
+  await switchRb(true);
+  core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
+  const a = track(), b = track();
+  await draft(b, [hot(0, 2000)]);
+  const kept = core.setTrackCues;
+  let release;
+  core.setTrackCues = () => new Promise((r) => { release = () => r({}); });   // holds the server's write queue
+  try {
+    const hold = post("/api/track/cues", { path: a, cues: null });
+    await until("the queue is held", () => !!release, 5000);
+    const one = post("/api/track/rb-write", { path: a, cues: [hot(0, 1000)], seen: [], wait: true });
+    const all = post("/api/track/pending", { op: "save" });
+    await sleep(300);
+    await ok("/api/rekordbox", { op: "set", on: false });
+    await ok("/api/rekordbox", { op: "set", on: true });
+    release();
+    await hold;
+    assert.deepStrictEqual([(await one).body.code, (await all).body.code], ["rb_off", "rb_off"]);
+  } finally { core.setTrackCues = kept; }
+  assert.deepStrictEqual([rows(a), rows(b), flags(a), flags(b)], [[], [], null, null]);
+});
+
 test("Save all: waits while open; closed, it writes everything it may and leaves what asks", async () => {
   // what earlier cases left unsaved is put aside first
   core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
@@ -715,7 +772,7 @@ test("2000 drafts in a library of 20,000: /api/keys takes under 1 s longer", asy
   const run = async (name, fn) => {
     closed();
     try { await fn(); passed++; console.log("ok   " + name); return true; }
-    catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); return false; }
+    catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e) + (e && e.cause ? "\n     cause: " + (e.cause.code || e.cause.message) : "")); return false; }
   };
   const world = await run("the world", async () => {
     fs.mkdirSync(MUSIC, { recursive: true });

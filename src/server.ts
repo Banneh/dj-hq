@@ -498,6 +498,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           return fn ? direct(() => fn(data)) : json({ unsupported: true });
         }
         const idle = (fn: () => Promise<any>) => { try { core.tagIdle(); } catch (e) { return json(errBody(e), errStatus(e)); } return route(fn); };
+        const offs = core.rbOffs();   // a save queued before the rekordbox switch went off does not run after it
         if (req.url === "/api/prefs") {   // not queued: must not wait behind a long tag/convert run
           let saved: any;
           try { saved = core.setPrefs(data && typeof data === "object" && !Array.isArray(data) ? data : {}); }
@@ -650,7 +651,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/sets/mix": return direct(() => setbuilder.mix(data));
           // a set's main tracks as a new rekordbox playlist (closed rekordbox only; the answer carries its Undo)
           case "/api/sets/export": return idle(() => setbuilder.exportSet(data));
-          case "/api/sets/cues": return idle(() => core.setMemoryCues(data));
+          case "/api/sets/cues": return idle(() => core.setMemoryCues(data, offs));
           case "/api/sets/txt": {   // {id, text}: the set as a text file the page wrote (its rows), through a save dialog; headless answers {unsupported}
             if (!opts.saveFile) return json({ unsupported: true });
             const save = opts.saveFile;
@@ -669,13 +670,13 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/track/cues": return route(async () => core.setTrackCues(data));
           case "/api/track/phrase-draft": return route(async () => core.setPhraseDraft(data));
           case "/api/track/pending":   // {op: "state" | "save" | "cancel"}; the state is not queued: the page asks it while other work runs
-            return data.op === "save" ? idle(() => core.rbSaveAll())
+            return data.op === "save" ? idle(() => core.rbSaveAll(offs))
               : data.op === "cancel" ? route(async () => core.rbCancelWait(data)) : direct(() => core.rbPending());
           case "/api/track/grid": return route(async () => core.setTrackGrid(data));
           case "/api/track/phrase-bar": return route(async () => core.setTrackPhraseBar(data));
           case "/api/track/suggest": return direct(async () => core.suggestCues(data));
-          case "/api/track/rb-write": return idle(() => core.rbWriteCues(data));
-          case "/api/track/phrases": return idle(() => core.rbWritePhrases(data));
+          case "/api/track/rb-write": return idle(() => core.rbWriteCues(data, undefined, offs));
+          case "/api/track/phrases": return idle(() => core.rbWritePhrases(data, offs));
           case "/api/track/xml": return route(() => core.exportCuesXml(data));
           // the waveform (whole file), its close-zoom version (1 ms), the grid detected from a place
           case "/api/peaks": case "/api/peaks/fine": case "/api/track/grid-detect": return direct(async () => {

@@ -8450,6 +8450,13 @@ const prevMap = (): Record<string, CuePrev> => (STATE as any).cue_prev || ((STAT
 const phraseDraftMap = (): Record<string, PhraseDraft> => (STATE as any).phr_draft || ((STATE as any).phr_draft = {});
 const waitMap = (): Record<string, RbWait> => (STATE as any).rb_wait || ((STATE as any).rb_wait = {});
 const rbSwitchOn = (): boolean => !!(STATE.settings as any)?.rekordbox?.on;
+/** how many times the switch has been turned off (rbWaitClear): a save asked for before the last time neither writes nor
+ *  waits, also when the switch is on again */
+let RB_OFFS = 0;
+export const rbOffs = (): number => RB_OFFS;
+const rbOffSince = (since: number): void => {
+  if (since !== RB_OFFS) throw appError("rb_off", "the rekordbox connection is off in Settings");
+};
 
 /** where DJ HQ's draft stands against rekordbox: `none` (no draft, or rekordbox doesn't have the file or can't be read),
  *  `same` (saved), `newer` (not changed in DJ HQ, rekordbox's cues are shown), `unsaved` (saving loses nothing made in
@@ -8750,8 +8757,8 @@ export async function suggestCues(data: any): Promise<{ suggestions: RuleSuggest
  *  the page showed them; others there since (and not the ones sent) stay, `rb_cues_changed`. `wait`: while rekordbox is
  *  open (or that can't be checked) the file goes on the waiting list, `{waiting: true}`. `draft`: the file's draft holds
  *  changes this write does not send: it becomes `after`, and Undo puts `before` back; `base`: the base the draft keeps,
- *  else what rekordbox holds after the write. */
-export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after: TrackCue[]; base?: TrackCue[] }): Promise<any> {
+ *  else what rekordbox holds after the write. `since`: `rbOffs()` as it was when the save was asked for. */
+export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after: TrackCue[]; base?: TrackCue[] }, since = rbOffs()): Promise<any> {
   if (!RB_TRACK) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   const p = trackFile(data);
   const cues = cleanCues(data.cues), seen = data.seen == null ? null : cleanCues(data.seen);
@@ -8768,11 +8775,13 @@ export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after
   }
   const changed = () => appError("rb_cues_changed", "the cues of {name} changed in rekordbox, so nothing was overwritten", { name: path.basename(p) });
   if (seen && !sameCues(now.cues, seen)) throw changed();
+  rbOffSince(since);
   // a new hot cue without a colour gets its pad's colour, so rekordbox shows what DJ HQ showed
   let r: { before: TrackCue[]; backup: string | null; undo: any };
   try { r = await RB_TRACK.write(p, cues, cueColors(), seen || undefined); }
   catch (e: any) {
     if (data.wait !== true || (e?.code !== "rb_running" && e?.code !== "rb_check_failed")) throw e;
+    rbOffSince(since);
     keepDraft(p, cues, cleanCues(seen || now.cues));
     delete prevMap()[p];
     putWait(p, "cues", seen || now.cues);
@@ -8813,7 +8822,7 @@ const NO_RB = new Set(["rb_driver_missing", "rb_db_missing", "rb_off"]);
  *  connection off or with no rekordbox here, keeps them as DJ HQ's
  *  draft (Track analysis sends it later); with the connection off the answer says `off`. A database that can't be read
  *  right now changes nothing: a draft of these cues alone would later stand for all the cues of the file. */
-export async function setMemoryCues(data: any): Promise<any> {
+export async function setMemoryCues(data: any, since = rbOffs()): Promise<any> {
   const time = (v: any) => Math.round(Number(v));
   const loopEnd = (v: any, ms: number): number | null => {
     if (v == null) return null;
@@ -8848,7 +8857,7 @@ export async function setMemoryCues(data: any): Promise<any> {
       let r: any;
       // a draft in conflict stays in conflict: it keeps the base it had, else the cues it was compared with
       const kept = look.state === "ask" ? { base: baseMap()[s.p] || held } : {};
-      try { r = await rbWriteCues({ path: s.p, cues, seen: held }, own && !sameCues(own, held) ? { before: own, after: plus(own), ...kept } : undefined); }
+      try { r = await rbWriteCues({ path: s.p, cues, seen: held }, own && !sameCues(own, held) ? { before: own, after: plus(own), ...kept } : undefined, since); }
       catch (e) { if (!out.undo.length) throw e; return { ...out, failed: (e as any)?.code || String((e as any)?.message || e) }; }   // the first one written keeps its Undo
       out.written += add.length;   // the cues written, as the toast counts them
       if (r.undo) out.undo.push(...r.undo);
@@ -8868,17 +8877,19 @@ export async function setMemoryCues(data: any): Promise<any> {
  *  ones left out are merged into the one before); `sha` = the analysis file as the page read it.
  *  Logged with Undo (the backed-up file comes back). Nothing to change: no Undo. `wait`: while rekordbox is open (or
  *  that can't be checked) they are kept and go on the waiting list, `{waiting: true}`. */
-export async function rbWritePhrases(data: any): Promise<any> {
+export async function rbWritePhrases(data: any, since = rbOffs()): Promise<any> {
   if (!RB_TRACK || !RB_TRACK.phrases) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   const p = trackFile(data);
   const list = Array.isArray(data.phrases) ? data.phrases : null;
   if (!list || !list.length) throw appError("bad_request", "no phrases");
   const edits = list.map((x: any) => ({ beat: Math.round(Number(x?.beat)), from: Math.round(Number(x?.from)), ...(x?.kind != null ? { kind: Math.round(Number(x.kind)) } : {}) }));
   const sha = String(data.sha || "");
+  rbOffSince(since);
   let r: { unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string };
   try { r = await RB_TRACK.phrases(p, edits, sha); }
   catch (e: any) {
     if (data.wait !== true || (e?.code !== "rb_running" && e?.code !== "rb_check_failed")) throw e;
+    rbOffSince(since);
     const read = RB_TRACK.info(p);
     if (!read.error && read.in_rb && read.phrases && read.phrases.sha !== sha)
       throw appError("rb_phrases_changed", "rekordbox changed the phrases of {name} since they were read; open the file again", { name: path.basename(p) });
@@ -8931,6 +8942,7 @@ async function undoRbCues(u: any): Promise<void> {
 export const rbWaiting = (): boolean => rbSwitchOn() && Object.values(waitMap()).some((w) => w.cues || w.phr);
 /** the switch went off: nothing waits any more; the drafts stay and show as not saved */
 export function rbWaitClear(): void {
+  RB_OFFS++;
   if (!Object.keys(waitMap()).length) return;
   (STATE as any).rb_wait = {};
   saveState();
@@ -8946,7 +8958,7 @@ interface Saved { undo: string[]; done: { cues?: true; phr?: true }; asks?: true
 /** write what of one file is asked for, with what rekordbox showed as the check. `stop`: rekordbox is open or the switch
  *  is off, so the rest has to wait too. A change in rekordbox takes the part off the list (the file then asks); any
  *  other error stays on the entry, which waits no longer. */
-async function saveDraft(p: string, seen: TrackCue[] | null, phr: boolean): Promise<Saved> {
+async function saveDraft(p: string, seen: TrackCue[] | null, phr: boolean, since: number): Promise<Saved> {
   const out: Saved = { undo: [], done: {} };
   const one = async (part: "cues" | "phr", run: () => Promise<any>): Promise<void> => {
     try {
@@ -8969,23 +8981,24 @@ async function saveDraft(p: string, seen: TrackCue[] | null, phr: boolean): Prom
   if (seen) {
     const draft = cueMap()[p];
     if (!draft) dropWait(p, "cues");
-    else await one("cues", () => rbWriteCues({ path: p, cues: draft, seen }));
+    else await one("cues", () => rbWriteCues({ path: p, cues: draft, seen }, undefined, since));
   }
   if (phr && !out.stop) {
     const draft = phraseDraftMap()[p];
     if (!draft) dropWait(p, "phr");
-    else await one("phr", () => rbWritePhrases({ path: p, phrases: draft.edits, sha: draft.sha }));
+    else await one("phr", () => rbWritePhrases({ path: p, phrases: draft.edits, sha: draft.sha }, since));
   }
   return out;
 }
 /** what waits goes into rekordbox once it is closed; run by the server's timer, through its write queue */
 export async function rbWaitRun(): Promise<void> {
+  const since = rbOffs();
   if (!rbWaiting() || !RB_TRACK?.running || (await RB_TRACK.running()) !== false) return;
   RB_TRACK.fresh?.();
   for (const [p, w] of Object.entries(waitMap())) {
-    if (!rbSwitchOn()) return;
+    if (!rbSwitchOn() || since !== rbOffs()) return;
     if (!w.cues && !w.phr) continue;
-    if ((await saveDraft(p, w.cues ? w.cues.seen : null, !!w.phr)).stop) return;
+    if ((await saveDraft(p, w.cues ? w.cues.seen : null, !!w.phr, since)).stop) return;
   }
 }
 /** POST /api/track/pending {op: "state"}: every file that is not saved, asks or waits, and how many of each */
@@ -9008,12 +9021,14 @@ export async function rbPending(): Promise<any> {
 }
 /** POST /api/track/pending {op: "save"} (Save all): every file that can be saved without losing anything goes into
  *  rekordbox now, or onto the waiting list while it is open. A file in conflict is left to the user. */
-export async function rbSaveAll(): Promise<any> {
+export async function rbSaveAll(since = rbOffs()): Promise<any> {
   if (!rbSwitchOn()) throw appError("rb_off", "the rekordbox connection is off in Settings");
+  rbOffSince(since);
   RB_TRACK?.fresh?.();
   const { map, changed } = draftStates(draftPaths());
   if (changed) saveState();
   const running = RB_TRACK?.running ? await RB_TRACK.running() : null;
+  rbOffSince(since);
   const out = { saved: 0, waiting: 0, ask: 0, failed: [] as { name: string; code: string; message: string }[], undo: [] as string[] };
   for (const [p, f] of map) {
     const w = waitMap()[p], doCues = f.cues === "unsaved" || !!w?.cues, doPhr = f.phr === "unsaved" || !!w?.phr;
@@ -9021,10 +9036,11 @@ export async function rbSaveAll(): Promise<any> {
     if (doCues || doPhr) {
       const seen = doCues ? w?.cues?.seen || f.rb : null;
       let r: Saved = { undo: [], done: {}, stop: true };
-      if (running === false) r = await saveDraft(p, seen, doPhr);
+      if (running === false) r = await saveDraft(p, seen, doPhr, since);
       out.undo.push(...r.undo);
       if (r.error) out.failed.push({ name: path.basename(p), ...r.error });
       if (r.asks) asks = true;
+      if (since !== rbOffs()) break;   // switched off meanwhile: the rest is not saved, and what was written keeps its Undo
       if (r.stop) {
         // rekordbox is open: what was not written waits for it to close
         if (seen && cueMap()[p] && !r.done.cues) putWait(p, "cues", seen);
