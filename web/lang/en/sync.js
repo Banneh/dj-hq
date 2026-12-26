@@ -168,7 +168,7 @@ I18N.add('en', 'sync', {
     loadFailed: 'Couldn’t load differences.',
     applyFailed: 'Couldn’t apply the selection.',
     none: 'No differences to resolve.',
-    bulk: 'Choose for all differences',
+    bulk: 'Choose for all…',
     allLocal: 'Select versions from this computer',
     allRemote: 'Select versions from {machine}',
     allRemoteAny: 'Select versions from other computers',

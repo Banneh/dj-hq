@@ -170,7 +170,7 @@ I18N.add('pl', 'sync', {
     loadFailed: 'Nie udało się wczytać różnic.',
     applyFailed: 'Nie udało się zastosować wyboru.',
     none: 'Brak różnic do rozstrzygnięcia.',
-    bulk: 'Wybór dla wszystkich różnic',
+    bulk: 'Wybierz dla wszystkich…',
     allLocal: 'Wybierz wersje z tego komputera',
     allRemote: 'Wybierz wersje z komputera {machine}',
     allRemoteAny: 'Wybierz wersje z innych komputerów',
