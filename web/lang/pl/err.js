@@ -172,6 +172,11 @@ I18N.add('pl', 'err', {
   cue_no_xml: 'nie znaleziono pliku XML rekordbox. Ustaw go najpierw w Mixed In Key albo w rekordbox',
   // historia i cofanie
   undo_gone: 'tej zmiany nie da się już cofnąć',
+  undo_comments_left: {
+    one: 'komentarz utworu {names} zmienił się od tego czasu w rekordboxie, więc zostaje; pozostałe komentarze są jak przed eksportem',
+    few: 'komentarze utworów {names} zmieniły się od tego czasu w rekordboxie, więc zostają; pozostałe komentarze są jak przed eksportem',
+    many: 'komentarze utworów {names} zmieniły się od tego czasu w rekordboxie, więc zostają; pozostałe komentarze są jak przed eksportem',
+  },
   undo_done: 'ta zmiana jest już cofnięta',
   undo_newer: 'najpierw cofnij późniejszą zmianę tej pozycji',
   undo_pl_changed: 'playlisty zmieniły się od tego czasu w rekordboxie, więc zostają',

@@ -8,6 +8,9 @@
  * folder holds the same files and no backup was made. Then the switch goes on and the same Undos work.
  * Last, the pages' own functions, with a stub for the rest: what was refused says so and offers Turn on.
  *
+ * With the switch on, the same writers also stop for a rekordbox that was started after their first look at the process
+ * list, or that is writing its database.
+ *
  * Everything runs in temp folders: a made-up encrypted master.db at DJHQ_RB_DB, its made-up analysis files,
  * and the test's own sine waves. No real data folder, music folder or rekordbox database is read or written. */
 const assert = require("assert");
@@ -103,6 +106,7 @@ function makeRekordbox() {
   fs.writeFileSync(extFile, anlz(phraseSection()));
   fs.writeFileSync(xmlFile, XML);
   withDb((db) => {
+    db.pragma("journal_mode = WAL");   // as rekordbox keeps it
     db.exec(`CREATE TABLE djmdContent (${COLS.map((c) => `"${c}"`).join(", ")});
       CREATE TABLE djmdDevice (ID, MasterDBID);
       CREATE TABLE djmdMenuItems (Name, rb_local_usn);
@@ -123,12 +127,13 @@ function makeRekordbox() {
 }
 const contents = () => withDb((db) => db.prepare("SELECT FolderPath, FileSize, Commnt FROM djmdContent ORDER BY ID").all());
 
-/** all that a row must leave as it was: the three files' bytes, the names in the database's folder and in the backups */
+/** all that a row must leave as it was: the three files' bytes, the names in the database's folder and the bytes of
+ *  master.db-wal and -shm there, and the names in the backups */
 function state() {
   const backups = path.join(DATA, "rekordbox-backups");
   const list = (dir) => fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map(String).sort() : [];
   return { db: hashOf("sha256", dbFile), xml: hashOf("sha256", xmlFile), ext: hashOf("sha256", extFile),
-    folder: list(RB).filter((n) => !/-(shm|wal)$/.test(n)), backups: list(backups) };
+    folder: list(RB), side: ["-wal", "-shm"].map((x) => fs.existsSync(dbFile + x) ? hashOf("sha256", dbFile + x) : null), backups: list(backups) };
 }
 const queue = () => {
   const r = core.STATE.settings.rekordbox;
@@ -349,6 +354,77 @@ row("the switch goes off while another writer asks whether rekordbox runs", asyn
   }
 });
 
+// ---------------- a rekordbox that starts, or writes, while a write is on its way ----------------
+
+/** runs `run` with the switch on and a rekordbox that starts meanwhile: the first look finds none, every later one does */
+async function startedMeanwhile(run) {
+  const real = childProcess.execFile, realSync = childProcess.execFileSync;
+  delete process.env.DJHQ_TEST_RB_RUNNING;
+  childProcess.execFile = (cmd, args, opts, done) => setImmediate(() => done(cmd === "tasklist" ? null : Object.assign(new Error("no match"), { code: 1 }), ""));
+  childProcess.execFileSync = (cmd, ...rest) => cmd === "pgrep" ? Buffer.from("4711\n") : cmd === "tasklist" ? Buffer.from("rekordbox.exe 4711\n") : realSync(cmd, ...rest);
+  try {
+    setOn(true);
+    return await Promise.resolve().then(run).then((value) => ({ value }), (error) => ({ error }));
+  } finally { childProcess.execFile = real; childProcess.execFileSync = realSync; closed(); setOn(false); }
+}
+/** every writer with an input that would change something */
+const writers = (ver) => {
+  const u = (name) => lineOf(made.refs[name]).undo;
+  return {
+    sweep: () => rb.sweep(true),
+    addOne: () => rb.op({ op: "add", path: file("new.wav") }),
+    writeCues: () => rb.writeCues(made.a, [{ kind: "memory", ms: 4000, comment: "new" }], []),
+    undoCues: () => rb.undoCues(made.a, u("rbcues").rows),
+    writePhrases: () => rb.writePhrases(made.a, [{ beat: 1, from: 1 }, { beat: 41, from: 2 }], hashOf("sha1", extFile)),
+    undoPhrases: () => rb.undoPhrases(u("rbphrases")),
+    markComments: () => rb.markComments([made.a], "NEW"),
+    undoComments: () => rb.undoComments(u("rbcomment")),
+    editPlaylists: async () => rb.editPlaylists({ op: "create", parent: "root", name: "New", ver: ver || await treeVer() }),
+    undoPlaylists: () => rb.undoPlaylists(u("add")),
+  };
+};
+/** what rekordbox would find changed: the files' bytes, not the -wal and -shm a connection comes and goes with */
+const kept = () => { const s = state(); return { db: s.db, xml: s.xml, ext: s.ext }; };
+
+test("rekordbox started during a write, after the first look at the process list: nothing is written", async () => {
+  const run = { ...writers(), restoreBackup: () => rb.restoreBackup({ backup: made.status.backup, dbPath: made.status.db_path }) };
+  const before = kept(), waiting = queue(), wrong = [];
+  for (const [name, write] of Object.entries(run)) {
+    const r = await startedMeanwhile(write);
+    if (r.error?.code !== "rb_running") wrong.push(name + ": " + (r.error ? r.error.code || r.error.message : "written"));
+  }
+  assert.deepStrictEqual(wrong, []);
+  assert.deepStrictEqual(kept(), before);
+  assert.strictEqual(queue(), waiting, "what waits still waits");
+  assert.ok(!fs.readdirSync(RB).some((n) => /djhq/.test(n)), "no temp file is left");
+  // the background's own round ends as when it finds rekordbox open at the first look: held, not failed
+  const last = async () => JSON.stringify((await rbx({ op: "status" })).last), was = await last();
+  assert.deepStrictEqual(await startedMeanwhile(() => rb.sweep()), { value: null });
+  assert.deepStrictEqual([core.STATE.settings.rekordbox.held, queue() === waiting, await last()], [true, true, was]);
+  delete core.STATE.settings.rekordbox.held;
+});
+
+test("a database that is being written is left alone: each writer takes the write lock before it changes anything", async () => {
+  const theirs = new Driver(dbFile);
+  const before = kept(), waiting = queue(), wrong = [];
+  // asked before the lock: each refused writer waits for it with the whole process stopped, the server too
+  const ver = await treeVer();
+  try {
+    rb.applyKey(theirs);
+    theirs.exec("BEGIN IMMEDIATE");
+    closed();
+    setOn(true);
+    for (const name of ["sweep", "writeCues", "undoCues", "markComments", "undoComments", "editPlaylists", "undoPlaylists"]) {
+      const r = await Promise.resolve().then(writers(ver)[name]).then((value) => ({ value }), (error) => ({ error }));
+      if (r.error?.code !== "rb_running") wrong.push(name + ": " + (r.error ? r.error.code || r.error.message : JSON.stringify(r.value).slice(0, 200)));
+    }
+  } finally { setOn(false); try { theirs.exec("ROLLBACK"); } finally { theirs.close(); } }
+  await sleep(200);   // the server drops the connections that sat idle meanwhile before the next request
+  assert.deepStrictEqual(wrong, []);
+  assert.deepStrictEqual(kept(), before);
+  assert.strictEqual(queue(), waiting, "what waits still waits");
+});
+
 // ---------------- reading goes on, and on again it all works ----------------
 
 row("reading answers while off: status, detect, plan, sync, the tree, a list, keys and a track", async () => {
@@ -365,6 +441,52 @@ row("reading answers while off: status, detect, plan, sync, the tree, a list, ke
   assert.strictEqual((await ok("/api/rblib", { op: "list", id: "101" })).rows.length, 1);
   await ok("/api/keys", {});
   assert.strictEqual((await ok("/api/track", { path: made.a })).rb.in_rb, true);
+});
+
+/** every way DJ HQ reads rekordbox's database; the file of the made history lines is in it */
+async function readAll() {
+  assert.strictEqual((await ok("/api/track", { path: made.a })).rb.in_rb, true);
+  await ok("/api/keys", {});
+  await rbx({ op: "status" });
+  await rbx({ op: "plan" });
+  await rbx({ op: "new_files", paths: [file("new.wav")] });
+  await ok("/api/rblib", { op: "list", id: "101" });
+  await ok("/api/rblib", { op: "collection" });
+  assert.strictEqual(rb.analysis().error, null);
+  assert.strictEqual(rb.cuesOf([made.a]).error, null);
+  assert.strictEqual(rb.readCollection().error, null);
+  await rbx({ op: "detect" });
+}
+const playlists = async () => (await ok("/api/rblib", { op: "tree" })).nodes.map((n) => n.name);
+
+test("reading with rekordbox closed creates no file next to the database, -wal and -shm neither", async () => {
+  closed();
+  setOn(false);
+  withDb((db) => db.prepare("SELECT 1").get());   // the last connection to close folds the WAL in and removes both
+  assert.ok(!fs.existsSync(dbFile + "-wal") && !fs.existsSync(dbFile + "-shm"));
+  const before = state();
+  await readAll();
+  assert.deepStrictEqual(state(), before);
+});
+
+test("reading while rekordbox has the database open leaves its files as they are, and shows what it wrote since", async () => {
+  setOn(false);
+  const theirs = new Driver(dbFile);   // stands for the running rekordbox
+  try {
+    rb.applyKey(theirs);
+    opened();
+    const had = await playlists();
+    theirs.prepare("INSERT INTO djmdPlaylist (ID, Seq, Name, Attribute, ParentID, rb_local_deleted) VALUES ('900', 9, 'Fresh', 0, 'root', 0)").run();
+    assert.ok(fs.statSync(dbFile + "-wal").size > 0, "the new row is in the WAL");
+    const before = state();
+    assert.deepStrictEqual(await playlists(), [...had, "Fresh"]);
+    await readAll();
+    assert.strictEqual((await ok("/api/rblib", { op: "tree" })).source, "live", "as current as the database itself");
+    assert.deepStrictEqual(state(), before);
+    theirs.prepare("UPDATE djmdPlaylist SET Name = 'Renamed there' WHERE ID = '900'").run();
+    assert.deepStrictEqual(await playlists(), [...had, "Renamed there"], "a later change shows at the next read");
+    theirs.prepare("DELETE FROM djmdPlaylist WHERE ID = '900'").run();
+  } finally { theirs.close(); closed(); }
 });
 
 test("switched on again, the same Undos work and what waits is written", async () => {
