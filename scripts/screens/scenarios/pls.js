@@ -214,6 +214,17 @@ async function openWorkThrough(win, found) {
   await win.idle();
   return s;
 }
+/** Work through with nothing matched: after the first look a new file is there, \`off\` seconds away in length */
+async function openWorkThroughNew(win, name, off) {
+  const s = await openWorkThrough(win, false);
+  win.route("POST /api/inbox", { transform(_req, res) {
+    if (!s.live || !res.json) return res;
+    const [m, sec] = String(s.track.dur).split(":").map(Number), len = m * 60 + sec + off;
+    return { ...res, json: { ...res.json, moved: [], items: [], unmatched: [{ name, zip: null, dur: `${Math.floor(len / 60)}:${String(len % 60).padStart(2, "0")}`, lossy: false, artist: "", title: "", n: 1, dl_track: null }] } };
+  } });
+  await win.js(`wtPoll(); return true;`);
+  await win.waitFor('.dialog #wt-use');
+}
 async function leaveWorkThrough(win) {
   const s = WT.get(win);
   if (s) s.live = false;
@@ -520,6 +531,32 @@ module.exports = {
       both(shows(".dialog"), key(".dialog .empty h4", "tags.endOfList")), DLG_EMPTY),
     wtDialog("DLG-02e", ["openWorkThrough"], (win) => openWorkThrough(win, false),
       both(shows(".dialog .wt-card"), shows(".dialog .wt-watch"))),
+    // a new file under another name: offered with "Use this file", nothing lit, Enter left alone
+    wtDialog("DLG-02f", ["openWorkThrough"], (win) => openWorkThroughNew(win, "release_master_final.wav", 0),
+      both(shows(".dialog .wt-found #wt-use"), shows(".dialog #wt-move:disabled"),
+        async (win) => (await win.js(`return !document.querySelector('.dialog .dlg-foot .btn-primary:not(:disabled)')`)) || "a footer button is lit")),
+    wtDialog("DLG-02g", ["openWorkThrough"], (win) => openWorkThroughNew(win, "Various Artists - Summer Compilation Vol. 3 - 07 - unreleased_master_v2_final_FINAL.wav", 95),
+      both(shows(".dialog .wt-found #wt-use"), shows(".dialog #wt-move:disabled"))),
+    // Not available, then its Undo: the track comes back to its place
+    wtDialog("DLG-02h", ["openWorkThrough"],
+      async (win) => {
+        const s = await openWorkThrough(win, false);
+        await win.js(`__pls.saved = DATA; return true;`);
+        const view = await win.js(`return __pls.view(DATA.tracks.map((r) => (r.id === ${JSON.stringify(s.track.id)} ? { ...r, na: true } : r)))`);
+        const back = await win.js(`return DATA`);
+        win.route("POST /api/override", () => ({ json: { ...view, undo_ref: { key: "sample", at: 1 } } }));
+        win.route("POST /api/undo", () => ({ json: { ...back, undo_report: { done: 1 } } }));
+        await win.js(`wtNotAvailable(); return true;`);
+        await win.waitFor(`document.querySelector('.toast .toast-act') && !WT.ids.includes(${JSON.stringify(s.track.id)})`);
+      },
+      both(shows(".toast .toast-act"), async (win) => {
+        const id = JSON.stringify(WT.get(win).track.id);
+        await win.js(`document.querySelector('.toast .toast-act').click(); return true;`);
+        await win.waitFor(`WT.ids[WT.i] === ${id} && document.querySelector('.dialog .wt-title').textContent === wtTrack(${id}).title`);
+        // the toast as it stood, for the frame
+        await win.js(`toast(t('workthrough.parked', { title: wtTrack(${id}).title }), false, 0, { label: t('common.undo'), onclick: () => {} }); return true;`);
+        return true;
+      })),
 
     // ---- Check names ----
     { id: "DLG-03a", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckNames"],

@@ -27,6 +27,9 @@
 .wt-found .txt { overflow-wrap: anywhere; }
 /* the match label (the tag Downloads shows), then MP3 and the zip as text; what does not fit beside the label goes under it */
 .wt-found .wt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); color: var(--text-2); margin-top: 4px; }
+/* a file only offered: what agrees on its own line, then the button */
+.wt-found .wt-why { display: block; margin-top: 2px; }
+.wt-found #wt-use { margin-top: var(--sp-2); }
 .wt-keys { margin-top: 14px; font-size: var(--fs-meta); color: var(--text-3); }
 
 @media (max-width: 640px) {

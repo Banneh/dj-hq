@@ -335,6 +335,11 @@ function statusMenu(anchor, id) {
   const r = DATA.tracks.find(x => x.id === id); if (!r) return;
   showMenu(anchor, statusItems(r));
 }
+/** an Undo button for a toast whose click also runs `after` once the change is taken back; null without refs */
+function undoThen(refs, after) {
+  const a = undoAction(refs);
+  return a && { ...a, onclick: async () => { await a.onclick(); after(); } };
+}
 async function applyStatus(id, status) {
   try {
     const v = await api('/api/override', { id, status });
