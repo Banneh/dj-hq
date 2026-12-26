@@ -97,9 +97,8 @@ async function wtMove(it) {
   WT.busy = true;
   const i = WT.i;
   const b = WT.dlg.querySelector(it === WT.pick ? '#wt-use' : '#wt-move'); if (b) { b.disabled = true; b.innerHTML = spin(t('common.moving')); }
-  // the send Downloads uses (pages/inbox.js ibSend): Upgrade names the file it replaces, and a move the server
-  // would not make without that is asked about first
-  const r = await ibSend(it, { id: tr.id, ...(it.action === 'upgrade' && it.cur_file ? { replace: it.cur_file } : {}) });
+  // the send Downloads uses (pages/inbox.js ibSend): a move that would replace a file shows which one and asks
+  const r = await ibSend(it, { id: tr.id });
   if (r === 'failed' && IB_FAIL.has(ibKey(it))) toast(t('common.moveFailed', { msg: errText(IB_FAIL.get(ibKey(it))) }), true);
   if (!WT) return;
   WT.busy = false;

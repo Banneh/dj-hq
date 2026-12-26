@@ -302,7 +302,8 @@ async function ibMoveTo(it, btn) {
   if (!it) return;
   await ibPickDest({ act: async dest => {
     if (btn) btn.disabled = true;
-    const r = await ibSend(it, { ...(it.action ? { id: it.id } : {}), ...(it.action === 'upgrade' ? { replace: it.cur_file } : {}), dest });
+    // no yes goes with it: a move that would replace a file shows which one and asks (ibSend)
+    const r = await ibSend(it, { ...(it.action ? { id: it.id } : {}), dest });
     if (r === 'moved') toast(t('inbox.dest.moved', { file: it.name, dest: shortPath(dest) }), false, 0, ibUndo());
     await loadInbox();
   } });
@@ -454,7 +455,7 @@ function ibFind(i) {
     const c = r.track, what = `${c.user} - ${c.title}`;
     // the track has a file already: asked first, and Cancel moves nothing and adds nothing
     if (c.cur_file && !await ibAskReplace(it.name, c.cur_file)) return;
-    const sent = await ibSend(it, { track: c, ...(c.cur_file ? { replace: c.cur_key } : {}) });
+    const sent = await ibSend(it, { track: c, ...(c.cur_file ? { replace: c.cur_key, replace_stamp: c.cur_stamp } : {}) });
     if (sent === 'failed') await loadInbox();
     if (sent !== 'moved') return;
     if (c.in_playlist) toast(t('inbox.find.matched', { num: c.in_playlist }), false, 0, ibUndo());
@@ -486,17 +487,22 @@ function ibAskReplace(name, cur) {
     body: `<p>${th('inbox.askReplace.text', { name, cur: curName })}</p><div class="optlist">${file(name)}${file(curName)}</div>`,
     ok: t('inbox.askReplace.ok'), icon: 'arrowUp', safe: true });
 }
+/** what a yes to replacing a listed file sends: the file as the row named it, and what it was then */
+const ibYes = it => ({ replace: it.cur_file, replace_stamp: it.cur_stamp });
 /** one move and its answer: `body` adds to the file in the request. A file that would be replaced without
- *  `replace` naming it is asked about and sent again. Answers 'moved', 'kept' (the user said no) or 'failed'
- *  (the row says why) */
+ *  `replace` naming it as it is now is asked about and sent again. Answers 'moved', 'kept' (the user said no) or
+ *  'failed' (the row says why) */
 async function ibSend(it, body) {
   const send = more => api('/api/inbox-move', { ...ibRef(it), ...body, ...more });
   try {
-    try { DATA = await send(); }
-    catch (e) {
-      if (e.code !== 'would_replace' || !(e.vars && e.vars.key)) throw e;
-      if (!await ibAskReplace(it.name, e.vars.cur)) return 'kept';
-      DATA = await send({ replace: e.vars.key });
+    let yes = {};
+    for (;;) {
+      try { DATA = await send(yes); break; }
+      catch (e) {
+        if (e.code !== 'would_replace' || !(e.vars && e.vars.key)) throw e;
+        if (!await ibAskReplace(it.name, e.vars.cur)) return 'kept';
+        yes = { replace: e.vars.key, replace_stamp: e.vars.stamp };
+      }
     }
   } catch (e) {
     // a file that is gone leaves no row to say it on
@@ -512,7 +518,8 @@ async function inboxMove(i, btn) {
   if (!it) return;
   const up = it.action === 'upgrade';
   if (btn) { btn.disabled = true; btn.innerHTML = spin(t(up ? 'inbox.upgrading' : 'common.moving')); }
-  const r = await ibSend(it, { id: it.id, ...(up ? { replace: it.cur_file } : {}) });
+  // on Downloads the row names the file it replaces; elsewhere the question does (ibSend)
+  const r = await ibSend(it, { id: it.id, ...(up && PAGE === 'inbox' ? ibYes(it) : {}) });
   if (r === 'moved') {
     // the moved file's name (move_report.key is its whole new path; an AIFF made on the way in keeps its .aiff name)
     const movedName = String((DATA.move_report && DATA.move_report.key) || it.name).split(/[\\/]/).pop();
@@ -527,7 +534,7 @@ async function inboxMove(i, btn) {
 async function ibUseSpare(it, btn) {
   if (!await ibAskReplace(it.name, it.cur_file)) return;
   if (btn) btn.disabled = true;
-  if (await ibSend(it, { id: it.id, replace: it.cur_file }) === 'moved') toast(t('inbox.upgraded', { name: it.name }), false, 0, ibUndo());
+  if (await ibSend(it, { id: it.id, ...ibYes(it) }) === 'moved') toast(t('inbox.upgraded', { name: it.name }), false, 0, ibUndo());
   await loadInbox();
 }
 /** several files in one run (/api/inbox-move-many): the count above the lists and in Tasks, then the report
@@ -609,7 +616,7 @@ async function inboxMoveAll() {
   });
   if (!choice) return;
   await ibRunMany((choice === 'exact' ? exact : rows).map(it => ({ ...ibRef(it), id: it.id,
-    ...(it.action === 'upgrade' ? { replace: it.cur_file } : {}) })));
+    ...(it.action === 'upgrade' ? ibYes(it) : {}) })));
 }
 
 PAGES.inbox = {

@@ -376,10 +376,10 @@ test("a move over a file of the track changes nothing without `replace`; with it
   for (const replace of [undefined, path.join(w.music, "another.mp3")]) {
     const r = await refused("/api/inbox-move", { file: it.name, id: it.id, replace }, "would_replace");
     // `key` is the value `replace` takes, so a caller can ask and send the move again
-    assert.deepStrictEqual(r.vars, { name: it.name, cur: "Velour Static - Tide.mp3", key: it.cur_file });
+    assert.deepStrictEqual(r.vars, { name: it.name, cur: "Velour Static - Tide.mp3", key: it.cur_file, stamp: it.cur_stamp });
     assert.deepStrictEqual([shas(w.music), shas(w.inbox)], before);
   }
-  const m = await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file });
+  const m = await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp });
   assert.ok(m.move_report, JSON.stringify(m).slice(0, 300));
   assert.ok(!fs.existsSync(old));
   const [k] = await kept("replaced");
@@ -387,6 +387,26 @@ test("a move over a file of the track changes nothing without `replace`; with it
   await post("/api/undo", { refs: m.move_report.undo });
   assert.deepStrictEqual([shas(w.music), shas(w.inbox)], before);
   assert.deepStrictEqual(await kept("replaced"), []);
+});
+
+test("a yes to replace covers that very file: one changed since is asked about again", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const old = audio(path.join(w.music, "Velour Static - Tide.mp3"));
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  const [it] = (await post("/api/inbox")).items;
+  assert.ok(it.cur_stamp, JSON.stringify(it));
+  // the path alone is no yes
+  await refused("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file }, "would_replace");
+  await sleep(20);
+  audio(old, 31);   // another file at that path now
+  const now = sha(old);
+  const r = await refused("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp }, "would_replace");
+  assert.strictEqual(sha(old), now);
+  assert.notStrictEqual(r.vars.stamp, it.cur_stamp);
+  const many = await post("/api/inbox-move-many", { items: [{ file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp }] });
+  assert.deepStrictEqual([many.inbox_report.done, many.inbox_report.error_items.map((e) => e.code), sha(old)], [0, ["would_replace"], now]);
+  const m = await post("/api/inbox-move", { file: it.name, id: it.id, replace: r.vars.key, replace_stamp: r.vars.stamp });
+  assert.ok(m.move_report && !fs.existsSync(old), JSON.stringify(m).slice(0, 300));
 });
 
 test("moving many: what can go goes, a name taken meanwhile is said, and Undo restores every file", async () => {
@@ -398,7 +418,7 @@ test("moving many: what can go goes, a name taken meanwhile is said, and Undo re
   // the name is taken where the file would land, after the list was read
   fs.mkdirSync(path.join(w.music, "Velour Static - Lantern.wav"));
   const before = [shas(w.music), shas(w.inbox)];
-  const r = await post("/api/inbox-move-many", { items: items.map((x) => ({ file: x.name, id: x.id, ...(x.action === "upgrade" ? { replace: x.cur_file } : {}) })) });
+  const r = await post("/api/inbox-move-many", { items: items.map((x) => ({ file: x.name, id: x.id, ...(x.action === "upgrade" ? { replace: x.cur_file, replace_stamp: x.cur_stamp } : {}) })) });
   const rep = r.inbox_report;
   assert.ok(rep, JSON.stringify(r).slice(0, 300));
   assert.deepStrictEqual([rep.done, rep.replaced, rep.errors.length], [2, 1, 1]);
@@ -423,7 +443,7 @@ test("a replaced file comes back from Restore originals", async () => {
   const was = sha(old);
   audio(path.join(w.inbox, "Velour Static - Tide.wav"));
   const [it] = (await post("/api/inbox")).items;
-  await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file });
+  await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp });
   const [k] = await kept("replaced");
   await post("/api/restore", { ids: [k.id] });
   assert.strictEqual(sha(old), was);
@@ -460,7 +480,7 @@ test("a folder without write permission answers move_denied and keeps every file
   const [it] = (await post("/api/inbox")).items;
   fs.chmodSync(w.music, 0o500);
   try {
-    await refused("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file }, "move_denied");
+    await refused("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp }, "move_denied");
     assert.deepStrictEqual([shas(w.music), shas(w.inbox)], before);
   } finally { fs.chmodSync(w.music, 0o700); }
   const [again] = (await post("/api/inbox")).items;

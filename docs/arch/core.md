@@ -549,11 +549,13 @@ archive's size and time as read (`zip_stamp`): `inboxMoveIn` takes that very ent
 (`zip_changed`), and refuses a bare file name the zip holds twice (`zip_entry_ambiguous`). Marks are kept under
 "<zip>|<file name>", under the entry's path where the name is there twice (`inboxKey`).
 **Replacing** — `replacedBy` names the track's file a move would put into `originals/<lib>/replaced/`;
-`inboxMoveIn` throws `would_replace` before touching anything unless the request's `replace` is that file's key, lands
+`inboxMoveIn` throws `would_replace` before touching anything unless the request's `replace` is that file's key and
+`replace_stamp` its size and time as shown (`cur_stamp` of a listed item; asked again right before the file moves), lands
 a file only where none is (`name_taken`, the old file goes back) and records the replaced one (`notePutAway`). The
 track's own Free DL leaves a file only guessed by name, which needs no `replace`. A folder the system refuses is
-`move_denied` / `move_denied_src` (`moveDenied`). The `would_replace` error carries that key as `vars.key`, so a caller
-can ask and send the move again. A folder picked for a move is not remembered.
+`move_denied` / `move_denied_src` (`moveDenied`). The `would_replace` error carries them as `vars.key` and `vars.stamp`, so a
+caller can ask and send the move again. A page sends a yes with the request only where the file that goes is on
+screen (the Downloads row and the Move all question); everywhere else it lets the error ask. A folder picked for a move is not remembered.
 Each item of `unmatched` and `hidden` carries `dl_track`: the id of the track its download was started for, from the
 record above (null when the download has none), in a playlist's view and in the whole collection alike, so a page
 can show which track a download belongs to although nothing is matched to it.

@@ -834,10 +834,10 @@ test("moves from a track's row (Missing, Have, Your Likes): the waiting file's b
   r = await press(waiting(), rowOf({}), { has: "/music/old.mp3", answer: false });
   assert.strictEqual(r.sent.length, 1, "a no sends nothing more");
   assert.deepStrictEqual(r.failed, [], "a no is not a failure");
-  // Have, an upgrade row: the button names the file it replaces
-  r = await press(waiting({ action: "upgrade", cur_file: "/music/old.mp3" }), rowOf({ have: true, upgrade: true, file: "/music/old.mp3" }), { has: "/music/old.mp3" });
-  assert.deepStrictEqual(r.sent, [{ file: "Velour - Tidewater.wav", id: "7", replace: "/music/old.mp3" }]);
-  assert.deepStrictEqual(r.asked, []);
+  // Have, an upgrade row: the button does not show which file goes, so it is asked about first
+  r = await press(waiting({ action: "upgrade", cur_file: "/music/old.mp3", cur_stamp: "1:2" }), rowOf({ have: true, upgrade: true, file: "/music/old.mp3" }), { has: "/music/old.mp3" });
+  assert.deepStrictEqual(r.sent.map((b) => b.replace), [undefined, "/music/old.mp3"]);
+  assert.strictEqual(r.asked.length, 1);
   // Your Likes: the same button in its own row
   web(`INBOX = { items: [${JSON.stringify(waiting())}] }; 0`);
   const liked = { id: "7", n: 1, url: "https://soundcloud.com/a/t7", title: "Tidewater", artist: "Velour", user: "Velour", have: false, in_playlist: [], in_active: true, links: [], art: "", dur: "5:00" };
@@ -867,8 +867,8 @@ test("moves from Work through: a found file and an offered one ask before they r
     r = await press(waiting(), which, { has: "/music/old.mp3", answer: false });
     assert.deepStrictEqual([r.sent.length, r.failed.length, r.advanced, r.moved, r.busy], [1, 0, 0, 0, false], which);
   }
-  const up = await press(waiting({ action: "upgrade", cur_file: "/music/old.mp3" }), "found", { has: "/music/old.mp3" });
-  assert.deepStrictEqual([up.sent.map((b) => b.replace), up.asked.length], [["/music/old.mp3"], 0]);
+  const up = await press(waiting({ action: "upgrade", cur_file: "/music/old.mp3", cur_stamp: "1:2" }), "found", { has: "/music/old.mp3" });
+  assert.deepStrictEqual([up.sent.map((b) => b.replace), up.asked.length], [[undefined, "/music/old.mp3"], 1]);
   // another refusal is said, and the file stays offered
   const failed = await press(waiting(), "found", { fail: "name_taken" });
   assert.deepStrictEqual([failed.failed.length, failed.advanced, failed.busy], [1, 0, false]);

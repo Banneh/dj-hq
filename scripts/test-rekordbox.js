@@ -21,8 +21,11 @@ process.env.DJHQ_TEST_RB_RUNNING = "yes";
 
 const core = require("../dist/core");
 /** a move that replaces the file its track has: on purpose here, so it names that file */
-const moveIn = async (data) => core.inboxMoveOne({ ...data,
-  replace: (await core.buildView()).tracks.find((t) => String(t.id) === String(data.id))?.file });
+const moveIn = async (data) => {
+  const file = (await core.buildView()).tracks.find((t) => String(t.id) === String(data.id))?.file;
+  const st = file && fs.existsSync(file) ? fs.statSync(file) : null;
+  return core.inboxMoveOne({ ...data, replace: file, ...(st ? { replace_stamp: st.size + ":" + st.mtimeMs } : {}) });
+};
 let rb = require("../dist/rekordbox");
 const ffmpeg = require("ffmpeg-static");
 

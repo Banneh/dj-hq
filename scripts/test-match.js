@@ -1058,7 +1058,8 @@ testAsync("moving a download in matches the active playlist only", async () => {
   // the track has a file already (guessed by its length): the move names it
   const has = (await core.buildView(st.libraries.find((l) => l.id === "lib1"))).tracks.find((t) => String(t.id) === "41").file;
   cache.clear();
-  const r = await core.inboxMoveOne({ file: path.basename(dl), id: 41, replace: has });
+  const hasNow = fs.statSync(has);
+  const r = await core.inboxMoveOne({ file: path.basename(dl), id: 41, replace: has, replace_stamp: hasNow.size + ":" + hasNow.mtimeMs });
   assert.strictEqual(st.assigned["41"], path.join(COLL, "Moss Arden - Slow River.wav"));
   assert.strictEqual(r.track_id, 41);
   assert.deepStrictEqual([...cache.keys()], ["lib1"]);

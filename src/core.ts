@@ -10175,6 +10175,8 @@ export async function inboxView(): Promise<any> {
     if (e && e.size !== inboxSize(dir, f)) { MOVE_ERRORS.delete(k); return undefined; }
     return e?.item;
   };
+  /** what the file a move would replace is now: a yes to replacing it sends this back */
+  const curStamp = (key: string | null | undefined) => key ? { cur_stamp: exactStamp(libPath(lib, key)) } : {};
   const itemOf = (f: InboxFile, t: PlTrack, row: any, score: number, action: string, fromDl: boolean, namePart: number) => {
     // what the list shows is whole seconds; over the 2 s of `exact` it never rounds down to them
     const off = f.dur - t.dur, err = moveError(inboxKey(f), f);
@@ -10182,7 +10184,7 @@ export async function inboxView(): Promise<any> {
     const own = fromDl && (!f.zip || oneInZip(f.zip));
     const sameName = own || inboxSameName(f, t, shownName(shown.get(t.id)!, STATE.edits[String(t.id)]), namePart);
     const it = { name: f.name, ...zipFields(f), dur: fmtDur(Math.round(f.dur)), dur_diff: durDiff, lossy: LOSSY.test(f.fmt[0]),
-                 id: t.id, n: row.n, artist: row.artist, title: row.title, score: Math.min(1, score), action, cur_file: row.file, from_dl: fromDl,
+                 id: t.id, n: row.n, artist: row.artist, title: row.title, score: Math.min(1, score), action, cur_file: row.file, ...curStamp(row.file), from_dl: fromDl,
                  exact: inboxExact(f, t, sameName) && (own || !hasRival(f, t)), same_name: sameName,
                  added: fileAdded(f.zip ? path.join(dir, f.zip) : f.path), ...(err ? { move_error: err } : {}) };
     fileOf.set(it, f);
@@ -10270,7 +10272,7 @@ export async function inboxView(): Promise<any> {
       catch (e: any) { base.move_errors.push(withName(it.name, e.message)); base.move_error_items.push(errItem(it.name, e)); keep.push(it); }
     }
     base.items = keep.filter((it) => !movedTracks.has(it.id));
-    base.spares.push(...keep.filter((it) => movedTracks.has(it.id)).map((it) => ({ ...it, action: "spare", cur_file: movedTracks.get(it.id) })));
+    base.spares.push(...keep.filter((it) => movedTracks.has(it.id)).map((it) => ({ ...it, action: "spare", cur_file: movedTracks.get(it.id), ...curStamp(movedTracks.get(it.id)) })));
     if (base.moved.length)
       notices.add({ kind: "moved_in", tone: "ok", vars: { n: base.moved.length }, items: base.moved.map((text) => ({ text })) });
   }
@@ -10431,12 +10433,17 @@ async function inboxMoveIn(data: any, leases: FileLease[], run: string): Promise
   // a file of the track goes to the backups only when the request names that very file, asked before anything is
   // touched. The track's own Free DL against a file only guessed by name: the guess stays, unmatched
   const replaces = replacedBy(row, fromDl);
-  if (replaces && data.replace !== replaces) {
-    const cur = collDisplay(libPath(lib, replaces));
-    // `key` is what `replace` takes: the page asks with `cur` and sends the move again with it
-    throw appError("would_replace", `${name} would replace ${cur}, so nothing was moved`, { name, cur, key: replaces });
-  }
   const old = replaces ? libPath(lib, replaces) : null;
+  // the yes names the file and what it was (size and time): another one at that path is asked about again
+  const allowed = () => {
+    if (!replaces) return;
+    const stamp = exactStamp(old!);
+    if (data.replace === replaces && data.replace_stamp === stamp) return;
+    const cur = collDisplay(old!);
+    // `key` and `stamp` are what `replace` and `replace_stamp` take: the page asks with `cur` and sends the move again with them
+    throw appError("would_replace", `${name} would replace ${cur}, so nothing was moved`, { name, cur, key: replaces, stamp });
+  };
+  allowed();
   // the WAV would become an AIFF that is there already
   const toAiff = convertRules().wav === "aiff" && path.extname(name).toLowerCase() === ".wav";
   // the file being replaced makes room: its own name is not taken
@@ -10464,7 +10471,7 @@ async function inboxMoveIn(data: any, leases: FileLease[], run: string): Promise
   let kept: [string, string] | null = null;
   if (old) {
     // the replaced file may be in another music folder: its lease too
-    try { const l = await fileLease([old], "move"); leases.push(l); l.check(); } catch (e) { if (staged) doneTmp(staged); throw e; }
+    try { const l = await fileLease([old], "move"); leases.push(l); l.check(); allowed(); } catch (e) { if (staged) doneTmp(staged); throw e; }
     try {
       const keep = replacedName(lib, path.basename(old));
       moveFile(old, keep);
@@ -10602,7 +10609,7 @@ export async function inboxFind(data: any): Promise<any> {
     for (const c of candidates) {
       const fromDl = !!origin && String(heir.get(origin.track) ?? origin.track) === String(c.id);
       const cur = replacedBy(rows.get(c.id), fromDl);
-      if (cur) { c.cur_file = collDisplay(libPath(lib, cur)); c.cur_key = cur; }
+      if (cur) { c.cur_file = collDisplay(libPath(lib, cur)); c.cur_key = cur; c.cur_stamp = exactStamp(libPath(lib, cur)); }
     }
   }
   return { q, candidates };
