@@ -43,6 +43,7 @@ const WRAPPERS = {
   openBackups: { wrapper: false, why: "the run only chooses which conversion's files it opens on" },
   ppConvertAsk: { wrapper: false, why: "the preview only fills its own dialog" },
   uiAddLibrary: { wrapper: false, why: "a failed link only fills the field of its own dialog" },
+  rbTurnOn: { wrapper: false, why: "the argument only says what runs once it is on; it is one question from every caller" },
   stRbResult: { wrapper: false, why: "the result only fills its own dialog" },
   syncWizard: { wrapper: false, why: "the mode chooses which of its own flows it opens (set up or join)" },
   rblNodeMenu: { wrapper: false, why: "the anchor and id only choose which node of the tree the menu is for" },

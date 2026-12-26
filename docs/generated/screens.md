@@ -1063,5 +1063,5 @@ Wrappers and openers with parameters and two or more callers:
 | `stAiffToast` | no | `stAiffConvert`, `stAiffResume` | the report only fills its own toast or dialog |
 | `stRbResult` | no | `stAiffRekordboxGo`, `stAiffRekordboxTyped` | the result only fills its own dialog |
 | `uiAddLibrary` | no | `libraryMenu`, `boot`, `wzAddLater` | a failed link only fills the field of its own dialog |
-| `rbTurnOn` | **unmarked** | `kcTurnOn`, `ppRbTurnOn`, `rbOffAct` |  |
+| `rbTurnOn` | no | `kcTurnOn`, `ppRbTurnOn`, `rbOffAct` | the argument only says what runs once it is on; it is one question from every caller |
 | `syncWizard` | no | `syncSetup`, `syncJoin` | the mode chooses which of its own flows it opens (set up or join) |
