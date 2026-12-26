@@ -68,6 +68,7 @@ const TABLE = {
   "POST /api/clean-backups": P(SANDBOX),
   "POST /api/collection": P(SANDBOX),
   "POST /api/collection/delete": P(SANDBOX),
+  "POST /api/collection/delete/stop": P("sets a flag in memory"),
   "POST /api/collection/view": P(SANDBOX),
   "POST /api/config/export": F(DIALOG + " (the save dialog)"),
   "POST /api/config/export-info": P(SANDBOX),

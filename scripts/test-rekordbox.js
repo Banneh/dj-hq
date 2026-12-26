@@ -621,7 +621,7 @@ test("after Clean up backups no older Undo takes another file's backup of the sa
   assert.deepStrictEqual([r.done, r.errors], [1, []]);
   same(e, bytesE);
 
-  // a file that a download replaced: the move itself can still be undone
+  // a file that a download replaced: Undo can't bring it back any more, so it moves nothing
   const f = w.file(path.join("s1", "v.wav")), g = w.file(path.join("s2", "v.wav"));
   tone(f); const bytesG = tone(g, undefined, 330), download = path.join(w.inbox, "d.wav"), bytesD = tone(download, undefined, 660);
   core.STATE.assigned = { 1: f };
@@ -630,8 +630,8 @@ test("after Clean up backups no older Undo takes another file's backup of the sa
   await core.cleanBackups();
   await core.deleteFiles({ files: [g] });
   r = await undo(move.ref);
-  assert.deepStrictEqual([r.done, r.errors, fs.existsSync(f)], [1, [], false]);
-  same(download, bytesD);
+  assert.deepStrictEqual([r.done, r.error_items.map((e) => e.code), fs.existsSync(f), fs.existsSync(download)], [0, ["undo_no_old"], false, false]);
+  same(move.path, bytesD);
   same(w.replaced("v.wav"), bytesG, "the other file's backup is still its own");
 });
 
@@ -1226,7 +1226,7 @@ rbTest("undoing a move that replaced a file takes the moved file's own rekordbox
       const why = JSON.stringify({ written, both });
       const w = await rbWorld("rb-own-row");
       core.STATE.settings.convert_rules = { v: 2, flac: "aiff" };
-      const a = w.file("m.aif"), src = path.join(w.inbox, "m.flac"), back = path.join(w.inbox, "m.aif");
+      const a = w.file("m.aif"), src = path.join(w.inbox, "m.flac"), back = src;   // back as it came
       const orig = tone(a, ["-c:a", "pcm_s16be"]);
       w.pin(1, a);
       flac(src, 330);
@@ -1242,7 +1242,7 @@ rbTest("undoing a move that replaced a file takes the moved file's own rekordbox
       same(a, orig);
       await write();
       assert.deepStrictEqual([rows().map((r) => r.FolderPath), shows(1000).slice(0, 4), queue()],
-        [both ? [back, a] : [back], fileShows(back, 12).slice(0, 4), EMPTY], why);
+        [both ? [back, a] : [back], fileShows(back, 5).slice(0, 4), EMPTY], why);
     }
   }
 });
@@ -1257,7 +1257,7 @@ rbTest("a row that a save brings to a moved-in file is that file's, also when it
     flac(src, 330);
     masterDb();
     await setup(w, src, a);
-    return { w, a, src, orig, back: path.join(w.inbox, "m.aif"), one: await moveIn({ file: "m.flac", id: 1 }) };
+    return { w, a, src, orig, back: src, one: await moveIn({ file: "m.flac", id: 1 }) };
   };
   const imported = (p) => withDb((db) => db.prepare("INSERT INTO djmdContent (ID, FolderPath, FileNameL, rb_local_deleted) VALUES ('2000', ?, ?, 0)").run(p, path.basename(p)));
   const undone = async (x) => {
