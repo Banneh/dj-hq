@@ -193,13 +193,15 @@ Tests: `scripts/test-tidal.js` (invented fixtures `scripts/fixtures/tidal/`; the
 - `appError(code, text, vars?)` → Error with stable `code`; `errItem(name, e)` → `ErrorItem` for per-file
   error lists (`*_report.error_items`). Every code needs a string in web/lang/{en,pl}/err.js (or an
   area's `code.*`); the UI resolves it with `errText` (see i18n).
-- Settings: `getSettings()`, `setSettings(data)` (POST /api/settings), `convertRules`, `allowedDirs()` (collection roots + inbox: what /api/file may serve).
+- Settings: `getSettings()`, `setSettings(data)` (POST /api/settings; its saving half is `saveSettings`, with `saveDevice` for the player), `convertRules`, `allowedDirs()` (collection roots + inbox: what /api/file may serve).
 - `activeLib()`, `libName()`, `requireLib()` (throws `no_library`). `DEV_MODE` env flag.
 
 **the collection** — `collection()`, `collRoots()`, `rootOf(p)` (deepest root), `rootRelKey(p)` →
 `"@r1/rel/path"` (backup keys), `backupKeyPath`, `collDisplay(p)` (rel path, root name prefixed when >1
 root). Root ops: `collectionOp` (POST /api/collection: add_root, remove_root, subfolders, set_move_target,
-rescan), `addRoot`, `moveTargets`, `moveDest`.
+rescan; `changeRoots` / `saveRoots` are the saving half without a scan), `addRoot`, `moveTargets`, `moveDest`.
+Removing a folder, or turning its subfolders off, leaves the records of the tracks whose files are no longer in the
+collection (`lostUnder`); turning subfolders off names them in `view.subfolders_report` `{lost, lost_count}`.
 
 **soundcloud / account / likes** — `playlistKey(url)` (what names a playlist or likes page whatever the
 link's spelling, null when it can't be told) and `libraryKey` (a library's, from its link or snapshot);

@@ -441,7 +441,6 @@ async function wzSaveRb(w) {
   if (typeof rbStatus === 'function') rbStatus(s);
   return true;
 }
-/** while folders are read: the progress line, asked every 500 ms. Returns what stops it */
 /* The folders are read in the background: Next saves them at once (`later`) and a task reads them, so no later step
    waits. WZ_READ outlives the wizard: Finish does not stop a read, nor the link waiting behind it. */
 const WZ_READ = { tasks: new Set(), timer: null, links: new Set() };

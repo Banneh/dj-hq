@@ -58,8 +58,9 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **`/api/peaks`, `/api/peaks/fine`, `/api/track/grid-detect`, `GET /api/cover`, `GET /api/file`**: only for
   paths under `core.allowedDirs` (collection roots + inbox). `/api/file` streams with Range; `.m4a` goes
   through `core.previewAs` (WAV), AIFF as `audio/wav` via `aifAsWav`.
-- **`/api/reveal`** only reveals `core.rekordboxXmlPath`, `core.cuesXmlPath`, the last saved config, or an
-  existing file under a collection root; else 400 `reveal_not_exported`.
+- **`/api/reveal`** only reveals `core.rekordboxXmlPath`, `core.cuesXmlPath`, the last saved config, the copies of the
+  previous data the last configuration import made (`import_report.backups`), or an existing file under a collection
+  root; else 400 `reveal_not_exported`.
 - **Save dialogs** (`/api/config/export`, `/api/state/raw`): headless answers `{unsupported: true}` and the
   page downloads the GET route of the same name instead. `/api/config/import/plan` takes `{pick: true}` (a
   file dialog) or `{text}` (headless).
