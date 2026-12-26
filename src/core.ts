@@ -7362,8 +7362,9 @@ function putSnap(s: Snap): void {
 
 /** one action on a track ("t:" + id) or a file ("f:" + key): `kind` and `vars` make its line in
  *  the page's language; `undo` is what Undo does (none: the line is only a record); `undone`: when */
-/** `stale`: its Undo was refused because rekordbox changed the same playlists since (the rekordbox page stops offering it) */
-export interface HistEntry { at: number; kind: string; vars?: Record<string, string | number>; undo?: any; undone?: number; stale?: number; }
+/** `stale`: its Undo was refused because rekordbox changed the same playlists since (the rekordbox page stops offering it);
+ *  `named`: its Undo answered once which comments changed in rekordbox since, so the next one closes it */
+export interface HistEntry { at: number; kind: string; vars?: Record<string, string | number>; undo?: any; undone?: number; stale?: number; named?: number; }
 export interface HistRef { key: string; at: number; }
 /** lines an item keeps, and items with lines (those of the last run over many files are not counted) */
 const HISTORY = { max: 10, keys: 5000 };
@@ -7548,7 +7549,14 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
     if (err?.code === "undo_pl_changed") { e.stale = Date.now(); saveState(); }
     throw err;
   });
-  else if (u.type in UNDO_HOOKS) await UNDO_HOOKS[u.type](u);
+  else if (u.type in UNDO_HOOKS) await UNDO_HOOKS[u.type](u).catch((err) => {
+    // comments changed in rekordbox since were not put back (the rest are). Said once, with their names: undone again,
+    // the line closes with them left as they are, so the older lines of the item can be undone
+    if (err?.code !== "undo_comments_left" || !e.named) {
+      if (err?.code === "undo_comments_left") { e.named = Date.now(); saveState(); }
+      throw err;
+    }
+  });
   else if (u.type === "gone") undoForget(u);
   else if (u.type === "set") undoSet(u);
   else if (u.type === "sync" && SYNC.undo) await SYNC.undo(u);

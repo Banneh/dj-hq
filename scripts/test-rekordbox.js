@@ -4005,6 +4005,29 @@ rbTest("Undo of a marked export names the comments changed in rekordbox since, a
   assert.deepStrictEqual(quickCheck(), ["ok"]);
 });
 
+rbTest("Undo once more leaves the comments changed in rekordbox as they are, and the export's older lines can be undone", async () => {
+  const w = await setWorld("set-mark-kept");
+  const id = makeAltSet(w);
+  if (!withDb((db) => db.prepare("PRAGMA table_info(djmdContent)").all().some((c) => c.name === "Commnt"))) withDb((db) => db.exec("ALTER TABLE djmdContent ADD COLUMN Commnt VARCHAR(255)"));
+  const comment = (cid) => withDb((db) => db.prepare("SELECT Commnt FROM djmdContent WHERE ID = ?").get(cid).Commnt);
+  delete require.cache[require.resolve("../dist/setbuilder")];
+  const setbuilder = require("../dist/setbuilder");
+  closed();
+  try {
+    const before = (await tree()).nodes.length;
+    const r = await setbuilder.exportSet({ id, mode: "alts", mark_alts: true });
+    const mark = r.undo[r.undo.length - 1];
+    sql("UPDATE djmdContent SET Commnt = 'mine now' WHERE ID = '1004'");   // typed in rekordbox since
+    const first = (await core.historyUndo({ refs: r.undo })).undo_report;
+    assert.deepStrictEqual([first.done, first.error_items[0].code, first.error_items[0].vars], [0, "undo_comments_left", { n: 1, names: "e.wav" }]);
+    const second = (await core.historyUndo({ refs: r.undo })).undo_report;
+    assert.deepStrictEqual([second.errors, second.done], [[], r.undo.length]);
+    assert.deepStrictEqual([comment("1004"), (await tree()).nodes.length], ["mine now", before]);
+    assert.ok(core.STATE.history[mark.key].find((e) => e.at === mark.at).undone);
+  } finally { opened(); }
+  assert.deepStrictEqual(quickCheck(), ["ok"]);
+});
+
 rbTest("Undo of a playlist edit changes the database and the playlist file together, or neither", async () => {
   const w = await rbWorld("pl-together");
   playlistDb(w);
