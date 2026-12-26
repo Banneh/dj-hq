@@ -3331,7 +3331,7 @@ const transSent = (p) => p.requests.filter((r) => r.url === "/api/sets" && r.bod
 function holdSaves(p) {
   const api = p.ctx.api, waiting = [];
   p.ctx.api = async (url, body) => {
-    if (body && /^trans_/.test(body.op)) await new Promise((release) => waiting.push({ body: copy(body), release }));
+    if (body && /^trans_/.test(body.op)) await new Promise((release, refuse) => waiting.push({ body: copy(body), release: (error) => error ? refuse(error) : release() }));
     return api(url, body);
   };
   return waiting;
@@ -3587,6 +3587,130 @@ test("Undo change: a change still waiting is sent first; one that can't be sent 
   await p.run("sbDeckUndo()");
   await settle();
   assert.deepStrictEqual([p.by("note").value, saveState(p)[0], p.run("SB.drafts.size")], ["go", "stAuto", 0]);
+});
+
+/** a pair with two saved steps behind it: out is at def - 2000, before that def - 1000, before that nothing */
+async function twoSteps() {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  const def = p.deck().out;
+  for (const back of [1000, 2000]) { p.run(`sbDeckPoint('a', ${def - back})`); await autosaved(p); }
+  const out = () => (transOf(p)[0] ? def - transOf(p)[0].out_ms : "none");
+  /** how far back the panel shows */
+  const shown = () => def - p.deck().out;
+  return { p, def, out, shown };
+}
+/** every held save is let go, also those sent meanwhile; `fail`: the numbers (of holding) that are refused */
+async function letGo(waiting, fail = []) {
+  for (let i = 0; ; i++) {
+    await settle();
+    if (i >= waiting.length) return;
+    waiting[i].release(fail.includes(i) ? new Error("the disk is full") : undefined);
+  }
+}
+
+test("Undo change: every click takes back one step, also with clicks while a save is on its way", async () => {
+  for (const [clicks, want] of [[1, 2000], [2, 1000], [3, "none"], [4, "none"]]) {
+    const { p, def, out, shown } = await twoSteps();
+    const waiting = holdSaves(p);
+    p.run(`sbDeckPoint('a', ${def - 3000})`);
+    await p.pass(600);
+    const done = Array.from({ length: clicks }, () => p.run("sbDeckUndo()"));
+    await letGo(waiting);
+    await Promise.all(done);
+    await autosaved(p);
+    assert.deepStrictEqual([out(), shown(), p.run("SB.drafts.size"), p.run("SB.busy.size")], [want, want === "none" ? 0 : want, 0, 0], clicks + " clicks");
+    assert.deepStrictEqual(waiting.map((x) => x.body.op === "trans_remove" ? "none" : def - x.body.out_ms), [3000, 2000, 1000, "none"].slice(0, 1 + Math.min(clicks, 3)), "one save per click, in order");
+  }
+});
+
+test("Undo change: a failed save in the middle loses no click", async () => {
+  // the change on its way fails: the first click drops it, the second takes a step back
+  const one = await twoSteps();
+  let waiting = holdSaves(one.p);
+  one.p.run(`sbDeckPoint('a', ${one.def - 3000})`);
+  await one.p.pass(600);
+  let done = [one.p.run("sbDeckUndo()"), one.p.run("sbDeckUndo()")];
+  await letGo(waiting, [0]);
+  await Promise.all(done);
+  assert.deepStrictEqual([one.out(), one.shown(), one.p.run("SB.drafts.size"), saveState(one.p)[0]], [1000, 1000, 0, "stAuto"]);
+
+  // the first click's save fails: the second goes on from where the panel is, and no step is spent for nothing
+  const two = await twoSteps();
+  waiting = holdSaves(two.p);
+  done = [two.p.run("sbDeckUndo()"), two.p.run("sbDeckUndo()")];
+  await letGo(waiting, [0]);
+  await Promise.all(done);
+  assert.deepStrictEqual([two.out(), two.shown(), two.p.run("SB.drafts.size"), saveState(two.p)], ["none", 0, 0, ["stAuto", false, false]]);
+
+  // the last click's save fails: the values stay, Try again sends them; another click with nothing further keeps them
+  const three = await twoSteps();
+  waiting = holdSaves(three.p);
+  done = [three.p.run("sbDeckUndo()"), three.p.run("sbDeckUndo()")];
+  await letGo(waiting, [1]);
+  await Promise.all(done);
+  assert.deepStrictEqual([three.out(), three.shown(), saveState(three.p)[0]], [1000, 0, "stFailed"]);
+  const again = three.p.run("sbDeckUndo()");
+  await letGo(waiting);
+  await again;
+  assert.deepStrictEqual([three.out(), three.shown(), saveState(three.p)[0]], [1000, 0, "stFailed"], "nothing further back");
+  three.p.run("sbDeckRetry()");
+  await letGo(waiting);
+  await autosaved(three.p);
+  assert.deepStrictEqual([three.out(), three.p.run("SB.drafts.size")], ["none", 0]);
+});
+
+test("Undo change: another pair or set, or a change made, between the click and the answer", async () => {
+  const one = await twoSteps();
+  const other = op({ op: "create", name: "Other" }).id;
+  await one.p.run("sbReload()");
+  let waiting = holdSaves(one.p);
+  one.p.run(`sbDeckPoint('a', ${one.def - 3000})`);
+  await one.p.pass(600);
+  let done = [one.p.run("sbDeckUndo()"), one.p.run("sbDeckUndo()")];
+  await one.p.open(one.p.b, one.p.c);
+  const elsewhere = one.p.deck().out;
+  one.p.run(`sbPick(${JSON.stringify(other)})`);
+  await letGo(waiting);
+  await Promise.all(done);
+  assert.deepStrictEqual([one.out(), one.p.sets().find((s) => s.id === other).trans], [1000, []], "the pair and set of the click");
+  one.p.run(`sbPick(${JSON.stringify(one.p.id)})`);
+  await one.p.open(one.p.b, one.p.c);
+  assert.strictEqual(one.p.deck().out, elsewhere, "the other pair is as it was");
+  await one.p.open(one.p.a, one.p.b);
+  assert.strictEqual(one.shown(), 1000);
+
+  // a change made after the click goes on top of it: it is what the panel shows, and Undo change goes back to the click
+  const two = await twoSteps();
+  waiting = holdSaves(two.p);
+  two.p.run(`sbDeckPoint('a', ${two.def - 3000})`);
+  await two.p.pass(600);
+  done = [two.p.run("sbDeckUndo()")];
+  two.p.run(`sbDeckPoint('a', ${two.def - 5000})`);
+  await two.p.pass(600);
+  await letGo(waiting);
+  await Promise.all(done);
+  assert.deepStrictEqual([two.out(), two.shown(), two.p.run("SB.drafts.size")], [5000, 5000, 0]);
+  done = [two.p.run("sbDeckUndo()")];
+  await letGo(waiting);
+  await Promise.all(done);
+  assert.deepStrictEqual([two.out(), two.shown()], [2000, 2000]);
+});
+
+test("Undo change: the window closed before the clicks are carried out sends where they lead", async () => {
+  for (const [clicks, want] of [[1, 2000], [2, 1000], [3, "none"]]) {
+    const { p, def } = await twoSteps();
+    const waiting = holdSaves(p);
+    p.run(`sbDeckPoint('a', ${def - 3000})`);
+    await p.pass(600);
+    const sent = [];
+    p.ctx.fetch = (url, o) => { sent.push(JSON.parse(o.body)); return Promise.resolve(); };
+    for (let i = 0; i < clicks; i++) p.run("sbDeckUndo()");
+    await settle();
+    p.fireWindow("pagehide");
+    assert.deepStrictEqual(sent.map((x) => x.op === "trans_remove" ? "none" : def - x.out_ms), [want], clicks + " clicks");
+    await letGo(waiting);
+  }
 });
 
 test("Clear drops the waiting change with the transition, and Undo change brings it back", async () => {
