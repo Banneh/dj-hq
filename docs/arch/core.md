@@ -400,7 +400,8 @@ then takes the Undo off history lines that need a deleted file (the copy of a `t
 at keeps its Undo; a tag or cover line, which names no backup, keeps it while any playlist has a backup for its file), because `replacedName` gives the names out again; a move keeps its Undo, without the file it replaced), `libraryOp`
 (POST /api/library ops; a playlist is here once: `add` of a link whose `playlistKey` a library has opens
 that one and answers `library_known` (one without a snapshot is read again; a read that fails names the
-library in the error's `library`), `set_url` to another library's
+library in the error's `library`; a folder that comes with `add` and can't join the collection
+(`rootAt`: `folder_inside`, or what `ROOT_GUARD` refuses) is refused before anything is read), `set_url` to another library's
 playlist throws `playlist_known`), `refresh`, `setDevice`, `setOverride`.
 
 **history / Undo** — `HistEntry {at, kind, vars?, undo?, undone?}`; `logAction(key, kind, vars, undo?)`

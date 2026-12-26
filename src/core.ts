@@ -6806,14 +6806,16 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
     // (no track could be read) adds no folder, no library and leaves the active one as it is
     if (other && listed) await readOf(other.source, url, null, listed);
     // a folder may come along. With drop_failed it is checked now and added only after a good read, so a failed add
-    // leaves nothing behind; one inside a scanned folder is covered already
+    // leaves nothing behind (a folder that can't join is refused before anything is read); one inside a scanned
+    // folder is covered already
     const dir = data.dir ? userDir(data.dir) : "";
     const later = data.drop_failed === true;
-    const addFolder = () => {
+    const withFolder = (run: (d: string) => unknown) => {
       if (!dir) return;
-      try { addRoot(dir); } catch (e: any) { if (!later || e.code !== "folder_inside") throw e; }
+      try { run(dir); } catch (e: any) { if (!later || e.code !== "folder_inside") throw e; }
     };
-    if (!later) addFolder();
+    const addFolder = () => withFolder(addRoot);
+    if (later) withFolder(rootAt); else addFolder();
     const key = other ? other.key : playlistKey(url);
     const source = other ? { source: other.source.id } : {};
     const same = key ? libs.filter((l) => libraryKey(l) === key) : [];
@@ -6928,19 +6930,28 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
   return buildView();
 }
 
+/** The root that is `d` already, or undefined when `d` can become one. Throws when it can't: it is inside a root
+ *  that scans its subfolders, or the guard refuses it. Changes nothing. */
+function rootAt(d: string): CollectionRoot | undefined {
+  const { roots } = collection();
+  const have = roots.find((r) => sameDir(r.path, d));
+  if (have) return have;
+  for (const r of roots)
+    if (r.subfolders && insideDir(d, r.path))
+      throw appError("folder_inside", `${d} is inside ${r.path}, which is scanned with its subfolders already`, { dir: d, parent: r.path });
+  ROOT_GUARD?.(d);
+  return undefined;
+}
+
 /** Add a folder as a collection root (used by collectionOp and the setup flow). A folder
  *  that is a root already is left as it is; one inside a root that scans its subfolders is
  *  refused (it is covered); a root inside the new folder stays (files are listed once).
  *  `uid`: the identity the root has elsewhere (a synced root this computer now has a folder
  *  for); a new one when not given, not a uid, or one another root here has. */
 function addRoot(d: string, subfolders = true, uid?: unknown): CollectionRoot {
-  const coll = collection();
-  const have = coll.roots.find((r) => sameDir(r.path, d));
+  const have = rootAt(d);
   if (have) return have;
-  for (const r of coll.roots)
-    if (r.subfolders && insideDir(d, r.path))
-      throw appError("folder_inside", `${d} is inside ${r.path}, which is scanned with its subfolders already`, { dir: d, parent: r.path });
-  ROOT_GUARD?.(d);
+  const coll = collection();
   const id = "r" + (Math.max(0, ...coll.roots.map((r) => parseInt(/^r(\d+)$/.exec(r.id)?.[1] || "0", 10))) + 1);
   const own = isUid(uid) && !coll.roots.some((r) => r.uid === uid) ? uid : newUid();
   const root: CollectionRoot = { id, uid: own, path: d, ...(subfolders ? { subfolders: true } : {}) };
