@@ -115,6 +115,14 @@ const exports_ = async (win) => {
   await win.click(".dialog .btn-primary");
   await win.idle();
 };
+/** POST /api/sets of a state that puts a track into slot `id` of the first set: the answer holds it there and has an Undo */
+const puts = (id) => (req) => {
+  const { op, path } = req.body;
+  if (op !== "put") return { json: { sets: lib.sets, templates: [], ...(op === "list" ? {} : { unchanged: true }) } };
+  const to = lib.files.find((f) => f.base === String(path).split(/[\\/]/).pop()).path;
+  const sets = lib.sets.map((set, k) => k ? set : { ...set, bank: [...new Set([...set.bank, to])], slots: set.slots.map((s) => s.id === id ? { ...s, main: to, alts: s.main ? [s.main] : [] } : s) });
+  return { json: { sets, templates: [], undo_ref: { key: "set:s1", at: 1 } } };
+};
 const failed = (code, text) => () => ({ status: 500, json: { error: text, code } });
 const written = (more) => () => ({ json: { name: "Friday warm up", added: 4, missing: [], repeated: [], empty: 0, undo: ["u1"], ...more } });
 
@@ -233,7 +241,7 @@ module.exports = {
 
     // ---- menus and name dialogs ----
     state("SBL-04a", "menu", CORE, { covers: ["sbBankMenu"], routes: D.routes(lib), enter: menu("#sbl-bank .sbl-row:nth-child(7) .sbl-acts button", `sbBankMenu(document.querySelector('[data-sbk="bank:more:' + CSS.escape(sbSet().bank[7]) + '"]'), sbSet().bank[7])`),
-      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.bank.newSlot"), says(".menu", "setbuilder.bank.asAlt", { n: 5 }), says(".menu", "setbuilder.bank.remove")) }),
+      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.bank.newSlot"), says(".menu", "setbuilder.bank.asAlt", { n: 1 }), says(".menu", "setbuilder.bank.remove"), count(".menu .menu-item", 4)) }),
     state("SBL-04b", "menu", CORE, { covers: ["sbSetMenu"], routes: D.routes(lib), enter: menu("#sbl-more", "sbSetMenu(document.getElementById('sbl-more'))"),
       assert: both(onPage("setbuilder"), says(".menu", "setbuilder.set.rename"), says(".menu", "setbuilder.set.delete"), says(".menu", "setbuilder.m3u.menu"), says(".menu", "setbuilder.txt.menu")) }),
     state("SBL-04c", "menu", CORE, { covers: ["sbSlotMenu"], routes: D.routes(lib), enter: menu('[data-sbk="slot:l2:more"]', `sbSlotMenu(document.querySelector('[data-sbk="slot:l2:more"]'), 'l2')`),
@@ -281,7 +289,7 @@ module.exports = {
     // 60 slots: the chosen slot's entries come first in a Bank track's menu, without scrolling to them
     state("SBL-04f", "menu", ["stress"], { profile: "stress", covers: ["sbBankMenu"], routes: D.routes(D.big()),
       enter: menu("#sbl-bank .sbl-row:nth-child(3) .sbl-acts button", `sbChoose('l40'); const p = sbSet().bank[2]; sbBankMenu(document.querySelector('[data-sbk="bank:more:' + CSS.escape(p) + '"]'), p)`),
-      assert: both(onPage("setbuilder"), holds("(() => { const a = document.querySelector('.menu .menu-item'), r = a.getBoundingClientRect(); return a.textContent.includes(t('setbuilder.bank.asMain', { n: 40 })) && r.top >= 0 && r.bottom <= innerHeight; })()", "the chosen slot's entries are not first and on screen")) }),
+      assert: both(onPage("setbuilder"), holds("(() => { const a = document.querySelector('.menu .menu-item'), r = a.getBoundingClientRect(); return a.textContent.includes(t('setbuilder.bank.asMain', { n: 40 })) && r.top >= 0 && r.bottom <= innerHeight; })()", "the chosen slot's entries are not first and on screen"), count(".menu .menu-item", 4)) }),
 
     // ---- export ----
     state("SBL-05a", "dialog", CORE, { covers: ["sbExportAsk"], routes: D.routes(lib), enter: opens("void sbExport();", "!!document.querySelector('.dialog')"),
@@ -303,6 +311,16 @@ module.exports = {
         await win.idle();
       },
       assert: both(says(".dialog", "setbuilder.export.modeMain"), holds("document.getElementById('sbl-alt-n').textContent === t('setbuilder.export.alts', { n: 0 })", "alternatives are still counted")) }),
+
+    // a hint became the slot's main track: the toast says where it went, with Undo
+    state("SBL-05g", "toast", CORE, { covers: ["sbPlace#toast"], routes: { ...D.routes(lib), "POST /api/sets": puts("l3") },
+      enter: async (win) => {
+        await opens(slot("l3"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0")(win);
+        await win.click('#sbl-hints .sbl-hbtns button');
+        await until(win, "!!document.querySelector('.toast')");
+        await win.idle();
+      },
+      assert: both(onPage("setbuilder"), says(".toast", "common.undo"), holds("document.querySelector('.toast').textContent.includes(t('setbuilder.slots.setMain', { n: 3, name: sbTrack(sbSet().slots[2].main, sbScale(sbSet())).title }))", "no toast that says where the track went")) }),
 
     // ---- the panel under the columns ----
     // a set opens on its first slot with a main track: its pair is on the decks, nothing plays, the panel is above the columns

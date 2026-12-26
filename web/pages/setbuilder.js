@@ -142,10 +142,27 @@ const sbUndoAct = (ref, back) => ref ? { label: t('common.undo'), onclick: async
   if (unsaved && SB.deck === d) sbDeckFollow(d);
   sbDeckPaint();   // an open preview shows what is saved for its pair
 } } : null;
-/** a removal: no confirmation, a toast with Undo */
-async function sbRemove(op, data, message) {
+/** an edit that says what it did: the toast has its Undo (nothing changed: no toast). Answers as sbOp */
+async function sbPlace(op, data, text) {
   const r = await sbOp(op, data);
-  if (r && r.undo_ref) toast(message, false, 0, sbUndoAct(r.undo_ref));
+  if (r && r.undo_ref) toast(text, false, 0, sbUndoAct(r.undo_ref));
+  return r;
+}
+/** a removal: no confirmation, a toast with Undo */
+const sbRemove = sbPlace;
+/** what a toast says of a track put into a slot of the set shown */
+function sbPutText(slotId, path, as) {
+  const set = sbSet(), n = set.slots.findIndex(s => s.id === slotId) + 1;
+  return t(as === 'alt' ? 'setbuilder.slots.setAlt' : 'setbuilder.slots.setMain', { n, name: sbTrack(path, sbScale(set)).title });
+}
+const sbPut = (slot, path, as) => sbPlace('put', { slot, path, as }, sbPutText(slot, path, as));
+/** a slot goes to place `at`, counted from 0 */
+const sbMove = (slot, at) => sbPlace('slot_move', { slot, at }, t('setbuilder.slots.moved', { n: at + 1 }));
+/** a new slot holding `path`, at `at` (the end of the set without it) */
+function sbAddSlot(path, at) {
+  const set = sbSet(), end = sbSlotCount(set);
+  return sbPlace('slot_add', { path, ...(at != null ? { at } : {}) },
+    t('setbuilder.slots.added', { n: Math.min(at != null ? at : end, end) + 1, name: sbTrack(path, sbScale(set)).title }));
 }
 /** another set is chosen: the pair of the one before goes off the decks */
 function sbRemember(id) {
@@ -262,7 +279,7 @@ const SB_PRESS = [['pointerdown', sbPointerDown], ['pointerup', sbPointerUp], ['
 /** the controls that go with their row once used: "+" in Add tracks (the row says it is in the Bank then) and a
  *  hint's buttons (the hint leaves the list). Answers all of the same kind, in page order; none for another key */
 function sbFocusPeers(key) {
-  const kind = key.startsWith('add:one:') ? ['add:one:', ''] : key.startsWith('hint:') ? ['hint:', key.slice(key.lastIndexOf(':'))] : null;
+  const kind = key.startsWith('add:one:') ? ['add:one:', ''] : key.startsWith('add:end:') ? ['add:end:', ''] : key.startsWith('hint:') ? ['hint:', key.slice(key.lastIndexOf(':'))] : null;
   return kind ? [...document.querySelectorAll('[data-sbk]')].filter(x => x.dataset.sbk.startsWith(kind[0]) && x.dataset.sbk.endsWith(kind[1])) : [];
 }
 /** what a redraw keeps: the scroll places and the focused control with its caret */
@@ -615,12 +632,9 @@ async function sbMakeMain(slotId, p) {
   const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === slotId) : -1;
   if (i < 0) return null;
   const was = set.slots[i].main, fits = sbSlotFits(set, i, sbScale(set));
-  const r = await sbOp('put', { slot: slotId, path: p, as: 'main' });
-  if (!r || !was) return r;
-  const a = fits && fits.by[was], b = fits && fits.by[p];
-  toast(a && b ? t('setbuilder.fit.swapped', { n: i + 1, a: a.score, b: b.score }) : t('setbuilder.fit.swappedPlain', { n: i + 1 }), false, 0,
-    { label: t('common.undo'), onclick: () => sbOp('put', { slot: slotId, path: was, as: 'main' }) });
-  return r;
+  const a = fits && was && fits.by[was], b = fits && fits.by[p];
+  return sbPlace('put', { slot: slotId, path: p, as: 'main' }, !was ? sbPutText(slotId, p, 'main')
+    : a && b ? t('setbuilder.fit.swapped', { n: i + 1, a: a.score, b: b.score }) : t('setbuilder.fit.swappedPlain', { n: i + 1 }));
 }
 /** an alternative used in the transitions of its slot, or the main again when it already is: the rows between this
  *  slot and its neighbours (Preview transition, saved, cleared) and the decks then take it in the main's place */
@@ -703,14 +717,27 @@ function sbChoose(id) {
   sbSlotReveal(id);
 }
 function sbSlotReveal(id) {
-  const el = [...document.querySelectorAll('#sbl-slots .sbl-slot')].find(x => x.dataset.slotid === id);
-  if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+  const box = document.querySelector('#sbl-slots'), el = [...document.querySelectorAll('#sbl-slots .sbl-slot')].find(x => x.dataset.slotid === id);
+  if (box && el) sbScrollIn(box, el);
+}
+/** scrolls `box` alone, by the least that shows `el` whole (its top when it is the taller one); scrollIntoView
+ *  would scroll the page too */
+function sbScrollIn(box, el) {
+  const b = box.getBoundingClientRect(), r = el.getBoundingClientRect(), top = b.top + (box.clientTop || 0);
+  const under = r.bottom - (top + (box.clientHeight || b.height));
+  if (r.top < top) box.scrollTop -= top - r.top;
+  else if (under > 0) box.scrollTop += Math.min(under, r.top - top);
 }
 /** a new slot, at `at` (the end without it), holding `path` when given; it becomes the chosen one */
 async function sbNewSlot(path, at) {
   if (path) sbLeftPin();
-  const r = await sbOp('slot_add', { ...(path ? { path } : {}), ...(at != null ? { at } : {}) });
+  const r = path ? await sbAddSlot(path, at) : await sbOp('slot_add', at != null ? { at } : {});
   if (r && r.id) sbChoose(r.id);
+}
+/** the track goes into a new slot at the end of the set; the chosen slot, the hints and what plays stay */
+function sbToEnd(path) {
+  sbLeftPin();
+  return sbAddSlot(path);
 }
 /** an alternative's More: Make main (its file must be there) and Remove */
 function sbAltMenu(anchor, slotId, p) {
@@ -724,8 +751,8 @@ function sbSlotMenu(anchor, id) {
   const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === id) : -1;
   if (i < 0) return;
   showMenu(anchor, [
-    { label: t('setbuilder.slots.up'), icon: 'arrowUp', disabled: i === 0, onclick: () => sbOp('slot_move', { slot: id, at: i - 1 }) },
-    { label: t('setbuilder.slots.down'), icon: 'arrowDown', disabled: i >= sbSlotCount(set) - 1, onclick: () => sbOp('slot_move', { slot: id, at: i + 1 }) },
+    { label: t('setbuilder.slots.up'), icon: 'arrowUp', disabled: i === 0, onclick: () => sbMove(id, i - 1) },
+    { label: t('setbuilder.slots.down'), icon: 'arrowDown', disabled: i >= sbSlotCount(set) - 1, onclick: () => sbMove(id, i + 1) },
     '-',
     { label: t('setbuilder.plan.aim'), icon: 'sliders', onclick: () => sbAimMenu(anchor, id) },
     '-',
@@ -756,14 +783,14 @@ function sbHintStep(dir) {
   SB.hintSel = p;
   sbListenInto(h.slot.id, p);
   sbPaint(['hints']);
-  const row = document.querySelector('.sbl-row.heard');
-  if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+  const row = document.querySelector('.sbl-row.heard'), box = row && row.closest('.sbl-scroll');
+  if (box) sbScrollIn(box, row);
 }
 /** the hint heard last goes into the chosen slot, as its track or as an alternative */
 function sbHintPut(as) {
   const h = sbHintList();
   if (h.why || !h.ranked.some(x => x.track.path === SB.hintSel)) return;
-  return sbOp('put', { slot: h.slot.id, path: SB.hintSel, as });
+  return sbPut(h.slot.id, SB.hintSel, as);
 }
 /** the pair the keys sb.listen and sb.preview play: the hint heard last into the chosen slot, else the chosen slot's
  *  track and the next slot's, else the slot before's and the chosen one's. Calls `fn(a, b, slot, bslot)` */
@@ -782,7 +809,7 @@ function sbKeyPair(fn) {
 function sbSlotShift(dir) {
   const set = sbSet(), i = set.slots.findIndex(s => s.id === SB.slot), at = i + dir;
   if (i < 0 || sbIsTrail(set, set.slots[i]) || at < 0 || at >= sbSlotCount(set)) return;
-  return sbOp('slot_move', { slot: SB.slot, at });
+  return sbMove(SB.slot, at);
 }
 /** the chosen slot is removed (a toast with Undo, as from its menu) and the one after it is chosen */
 async function sbSlotDrop() {
@@ -951,7 +978,7 @@ function sbHintsBody() {
   const why = (label, fit, isAfter) => fit ? `<div class="sbl-why"><span class="sbl-why-l trunc" title="${esc(label)}">${esc(label)}</span>${sbWhyHtml(fit, isAfter)}</div>` : '';
   return ranked.map(x => {
     const tr = x.track, key = 'hint:' + tr.path;
-    const put = as => `sbOp('put', { slot: ${sbArg(slot.id)}, path: ${sbArg(tr.path)}, as: '${as}' })`;
+    const put = as => `sbPut(${sbArg(slot.id)}, ${sbArg(tr.path)}, '${as}')`;
     const extra = why(prev ? t('setbuilder.hints.after', { name: prev.title }) : '', x.prev, true)
       + why(next ? t('setbuilder.hints.before', { name: next.title }) : '', x.next, false)
       + `<div class="sbl-hbtns">

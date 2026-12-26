@@ -3574,15 +3574,76 @@ test("page SB3: the hints leave out the slot's tracks and both neighbours, and m
   assert.strictEqual(tags.length, 1, "b is used further on, d nowhere");
 });
 
-test("page SB7: a Bank track's menu starts with the chosen slot; without one the order is the slots'", async () => {
+test("page SB7: a Bank track's menu holds the chosen slot, the end of the set and Remove", async () => {
   const p = await pageWorld();
   let items = null;
   p.ctx.showMenu = (_anchor, list) => { items = [...list].map((x) => x === "-" ? "-" : x.label.replace("setbuilder.bank.", "")); };
   const open = () => { p.run(`sbBankMenu(null, ${JSON.stringify(p.b)})`); return items; };
   p.run(`sbChoose(${JSON.stringify(p.s2)})`);
-  assert.deepStrictEqual(open(), ["asMain 2", "asAlt 2", "-", "newSlot", "-", "asMain 1", "asAlt 1", "-", "remove"]);
+  assert.deepStrictEqual(open(), ["asMain 2", "asAlt 2", "-", "newSlot", "-", "remove"]);
   p.run("SB.slot = ''");
-  assert.deepStrictEqual(open(), ["newSlot", "-", "asMain 1", "asAlt 1", "-", "asMain 2", "asAlt 2", "-", "remove"]);
+  assert.deepStrictEqual(open(), ["newSlot", "-", "remove"]);
+});
+
+test("page: every way of putting or moving says where it went, and its Undo gives the set back", async () => {
+  const p = await pageWorld();
+  p.ctx.t = (k, v) => (v ? `${k} ${Object.values(v).join(" | ")}` : k);
+  const S = JSON.stringify, shape = () => { const s = p.sets()[0]; return { bank: s.bank, slots: s.slots.map((x) => [x.main, x.alts]) }; };
+  let menu = [];
+  p.ctx.showMenu = (_anchor, list) => { menu = [...list].filter((x) => x !== "-"); };
+  const item = async (code, label) => { p.run(code); await menu.find((x) => x.label.startsWith(label)).onclick(); };
+  const drag = (path, slot, zone) => { p.ctx.ev = { dataTransfer: { types: ["application/x-djhq-setbuilder"] }, currentTarget: { dataset: { slot, zone }, getBoundingClientRect: () => ({}), querySelectorAll: () => [] }, clientY: 0, preventDefault: () => {}, stopPropagation: () => {} }; p.run(`SB.drag = ${S({ kind: "track", path, from: "bank", slot: "" })}`); };
+  p.ctx.ev = null;
+  p.run(`sbAddSlot(${S(p.c)})`);   // a third slot, to have something to move
+  await settle();
+  const ways = [
+    ["a hint's Main", async () => { p.run(p.by(`hint:${p.b}:main`).getAttribute("onclick")); }, "setbuilder.slots.setMain 2 | b.wav"],
+    ["a hint's Alternative", async () => { p.run(p.by(`hint:${p.b}:alt`).getAttribute("onclick")); }, "setbuilder.slots.setAlt 2 | b.wav"],
+    ["the key of the hint heard", async () => { p.run(`SB.hintSel = ${S(p.b)}; sbHintPut('main')`); }, "setbuilder.slots.setMain 2 | b.wav"],
+    ["the Bank menu, main", () => item(`sbBankMenu(null, ${S(p.b)})`, "setbuilder.bank.asMain"), "setbuilder.slots.setMain 2 | b.wav"],
+    ["the Bank menu, alternative", () => item(`sbBankMenu(null, ${S(p.b)})`, "setbuilder.bank.asAlt"), "setbuilder.slots.setAlt 2 | b.wav"],
+    ["the Bank menu, to the end", () => item(`sbBankMenu(null, ${S(p.b)})`, "setbuilder.bank.newSlot"), "setbuilder.slots.added 4 | b.wav"],
+    ["to the end of the set", async () => { p.run(`sbToEnd(${S(p.b)})`); }, "setbuilder.slots.added 4 | b.wav"],
+    ["a drop on a slot", async () => { drag(p.b, p.s1, "alt"); p.run("sbZoneDrop(ev)"); }, "setbuilder.slots.setAlt 1 | b.wav"],
+    ["a drop between slots", async () => { drag(p.b, "", ""); p.run("sbListDrop(ev)"); }, "setbuilder.slots.added 1 | b.wav"],
+    ["a slot menu's Move down", () => item(`sbSlotMenu(null, ${S(p.s1)})`, "setbuilder.slots.down"), "setbuilder.slots.moved 2"],
+    ["the key that moves a slot", async () => { p.run(`sbChoose(${S(p.s1)}); sbSlotShift(1)`); }, "setbuilder.slots.moved 2"],
+  ];
+  for (const [why, go, text] of ways) {
+    p.run(`sbChoose(${S(p.s2)})`);
+    const before = shape();
+    p.toasts.length = 0;
+    await go();
+    await settle();
+    assert.notDeepStrictEqual(shape(), before, why);
+    assert.deepStrictEqual(p.toasts.map((x) => x.msg), [text], why);
+    await p.toasts[0].action.onclick();
+    await settle();
+    assert.deepStrictEqual(shape(), before, why + ": Undo");
+  }
+  p.toasts.length = 0;
+  await act(p, `sbPut(${S(p.s1)}, ${S(p.a)}, 'main')`);
+  assert.deepStrictEqual(p.toasts, [], "nothing changed, no toast");
+});
+
+test("page: To the end of the set keeps the chosen slot and what plays; Add tracks offers it on every row", async () => {
+  const p = await pageWorld();
+  p.run("sbTab('add')");
+  await settle();
+  p.run(`sbChoose(${JSON.stringify(p.s1)})`);
+  p.run(`SB.hintSel = ${JSON.stringify(p.b)}`);
+  await act(p, `sbToEnd(${JSON.stringify(p.c)})`);
+  assert.deepStrictEqual([p.run("SB.slot"), p.run("SB.hintSel")], [p.s1, p.b]);
+  assert.deepStrictEqual(p.sets()[0].slots.map((x) => x.main), [p.a, null, p.c, null], "after the empty slot the user made, before the one at the end");
+  const keys = [p.a, p.b, p.c].map((x) => !!p.by("add:end:" + x));
+  assert.deepStrictEqual(keys, [true, true, true], "in the Bank or not");
+});
+
+test("page: sbScrollIn moves the list alone, by the least that shows the row", async () => {
+  const p = await pageWorld();
+  const box = { scrollTop: 100, clientTop: 0, clientHeight: 200, getBoundingClientRect: () => ({ top: 50, height: 200 }) };
+  const go = (top, height) => { box.scrollTop = 100; p.ctx.box = box; p.ctx.el = { getBoundingClientRect: () => ({ top, height, bottom: top + height }) }; p.run("sbScrollIn(box, el)"); return box.scrollTop; };
+  assert.deepStrictEqual([go(60, 40), go(20, 40), go(240, 40), go(120, 300), go(40, 300)], [100, 70, 130, 170, 90]);
 });
 
 test("page SB9: Add all shown counts what will be added, and is off when that is nothing", async () => {

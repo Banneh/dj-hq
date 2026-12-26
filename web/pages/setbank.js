@@ -196,14 +196,11 @@ function sbBankMenu(anchor, path) {
   const items = [];
   if (sbFile(path)) {
     const into = (s, i) => [
-      { label: t('setbuilder.bank.asMain', { n: i + 1 }), onclick: () => sbOp('put', { slot: s.id, path, as: 'main' }) },
-      { label: t('setbuilder.bank.asAlt', { n: i + 1 }), onclick: () => sbOp('put', { slot: s.id, path, as: 'alt' }) }];
+      { label: t('setbuilder.bank.asMain', { n: i + 1 }), onclick: () => sbPut(s.id, path, 'main') },
+      { label: t('setbuilder.bank.asAlt', { n: i + 1 }), onclick: () => sbPut(s.id, path, 'alt') }];
     const chosen = set.slots.findIndex(s => s.id === SB.slot);
     if (chosen >= 0) items.push(...into(set.slots[chosen], chosen), '-');
-    items.push({ label: t('setbuilder.bank.newSlot'), icon: 'plus', onclick: () => sbNewSlot(path) });
-    // the empty slot at the end is the new slot itself: listed only when it is the chosen one
-    set.slots.forEach((s, i) => { if (i !== chosen && !sbIsTrail(set, s)) items.push('-', ...into(s, i)); });
-    items.push('-');
+    items.push({ label: t('setbuilder.bank.newSlot'), icon: 'listMusic', onclick: () => sbToEnd(path) }, '-');
   }
   items.push({ label: t('setbuilder.bank.remove'), icon: 'trash', danger: true, onclick: () => sbRemove('bank_remove', { paths: [path] }, tn('setbuilder.bank.removed', 1)) });
   showMenu(anchor, items);
@@ -252,7 +249,8 @@ function sbAddListHtml() {
   return away + `<div class="sbl-line"><button class="btn btn-sm" data-sbk="addall" onclick="sbAddShown()"${fresh ? '' : ' disabled'}>${icon('plus')}${esc(t('setbuilder.add.shown', { n: fresh }))}</button></div>`
     + shown.map(tr => sbRowHtml(tr, {
       col: 'add', drag: { from: 'add' },
-      acts: bank.has(tr.path) ? tag(t('setbuilder.add.inBank'), 'ok') : sbIconBtn('plus', t('setbuilder.add.one'), `sbOp('bank_add', { paths: [${sbArg(tr.path)}] })`, 'add:one:' + tr.path),
+      acts: (bank.has(tr.path) ? tag(t('setbuilder.add.inBank'), 'ok') : sbIconBtn('plus', t('setbuilder.add.one'), `sbOp('bank_add', { paths: [${sbArg(tr.path)}] })`, 'add:one:' + tr.path))
+        + sbIconBtn('listMusic', t('setbuilder.bank.newSlot'), `sbToEnd(${sbArg(tr.path)})`, 'add:end:' + tr.path),
     })).join('') + sbMoreLine(rows.length, 'add');
 }
 async function sbAddShown() {
@@ -400,7 +398,7 @@ function sbZoneDrop(e) {
   sbDragEnd();
   sbLeftPin();
   SB.slot = d.slot;
-  sbOp('put', { slot: d.slot, path, as: d.zone });
+  sbPut(d.slot, path, d.zone);
 }
 /** between the slots: where the pointer is among their middles */
 function sbGap(box, y) {
@@ -432,7 +430,7 @@ function sbListDrop(e) {
   if (from < 0) return;
   if (at > from) at--;   // the server counts the place in the list without the moved slot
   if (!sbIsTrail(set, set.slots[from])) at = Math.min(at, sbSlotCount(set) - 1);   // the empty slot at the end stays last
-  if (at !== from) sbOp('slot_move', { slot: D.slot, at });
+  if (at !== from) sbMove(D.slot, at);
 }
 function sbDragLeave(e) {
   const into = e.relatedTarget;
