@@ -407,11 +407,11 @@ along): `restoreOriginal` restores that one, and without it goes by the newest r
 by the file's place.
 
 **WAV to AIFF** — `wavToAiff` (PCM MD5 `pcmMd5` checked, `aiffSkip`), `aiffAll`/`aiffRun`, `backupMove`
-(rename or cross-volume copy), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
+(`moveNew` into or out of the backups), `replacedName(lib, base)` (free name in replaced/), `restoreEntry`,
 `restoreAll` (/api/restore: all of the active playlist's, or the `ids` of `backupsView`, looked up, never
-made into paths; `restoreEntry` copies a different file in the way to `replaced/` first; each restore that
-changed something gets a `restore` line in the file's history, undone by `undoRestore`, which first copies a
-file edited since to `replaced/`), `cleanBackups({loose?})` (deletes originals/<lib>/ incl. replaced/ and the `former_ids`
+made into paths; `restoreEntry` moves a different file in the way to `replaced/` first; each restore that
+changed something gets a `restore` line in the file's history, undone by `undoRestore`, which keeps a
+file edited since in `replaced/`), `cleanBackups({loose?})` (deletes originals/<lib>/ incl. replaced/ and the `former_ids`
 folders, but for `unplaced`; with `loose` it empties `originals/_loose/` instead, which no playlist's clean up touches; `forgetBackups`
 then takes the Undo off history lines that need a deleted file (the copy of a `tags` line too), also when the clean up failed half way (one it only can't look
 at keeps its Undo; a tag or cover line, which names no backup, keeps it while any playlist has a backup for its file), because `replacedName` gives the names out again; a move keeps its Undo, without the file it replaced), `libraryOp`
@@ -503,6 +503,13 @@ paths are compared in NFC).
 **track analysis** — `trackOf` (/api/track), `setTrackCues`, `setTrackGrid`, `setTrackPhraseBar`, `rbWriteCues`, `rbWritePhrases`,
 `exportCuesXml` (→ `<DATA_DIR>/rekordbox-cues.xml`, `cuesXmlPath`), `peaks(p, round?)` (3-band waveform, ≤2400
 columns, base64, LRU 40; `round` picks the rounded or exact guessed grid, default the setting), `peaksFine`, `detectGrid`, `guessGrid`. See [track-analysis.md](track-analysis.md).
+
+**placing files** — every move and copy to a place claims the name instead of checking it first: `moveNew` and
+`copyNew` use a hard link or an exclusive copy, so a file that came there in between is never written over
+(`name_taken`). `renameNew` is the part that copies no audio (`syncmusic.moveAcross` copies off the app's thread
+when it says it must). Across volumes and where the volume has no hard links the source goes only once the copy
+holds the same bytes and the source is unchanged (`move_changed`). `restoreEntry` and `undoRestore` move what is at
+the place to `replaced/` first and then claim the free name.
 
 **rekordbox xml** — `exportRekordboxXml` → `<DATA_DIR>/rekordbox.xml` (`rekordboxXmlPath`), `rbLocation`.
 

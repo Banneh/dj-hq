@@ -3819,6 +3819,69 @@ async function writePicture(p: string, pic: Picture): Promise<void> {
   await refreshCache(p);
 }
 
+// ---------------- placing files: never over another one ----------------
+// A check for a free name and then a rename writes over whatever came there in between (a cloud
+// client, another app). Every move and copy into a place claims it instead: a hard link or an
+// exclusive copy, which the file system refuses when the name is taken.
+
+const takenError = (dst: string) => appError("name_taken", `${path.basename(dst)}: a file with this name is already there, so nothing was written over it`, { name: path.basename(dst) });
+function copyExclusive(src: string, dst: string): void {
+  try { fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL); }
+  catch (e: any) { if (e?.code === "EEXIST") throw takenError(dst); throw e; }
+  const st = fs.statSync(src);
+  fs.utimesSync(dst, st.atime, st.mtime);
+}
+/** the file at `src` under the name `dst` as well, or why the file system can't: another volume ("EXDEV"),
+ *  or one without hard links (exFAT, some network disks) */
+function linkNew(src: string, dst: string): string {
+  try { fs.linkSync(src, dst); return ""; }
+  catch (e: any) {
+    if (e?.code === "EEXIST") throw takenError(dst);
+    if (e?.code === "ENOENT") throw e;
+    return String(e?.code || "ENOTSUP");
+  }
+}
+/** A copy of `src` with its times at `dst`, whole, and only while nothing is there: "<dst>.tmp.<ext>" first
+ *  (the folder scan skips such names), so a cloud client never sees half a file under the real name. Where the
+ *  volume has no hard links the copy is made straight to the name, which it claims as it starts. */
+function copyNew(src: string, dst: string): void {
+  const tmp = staleGone(dst + ".tmp" + path.extname(dst));
+  try {
+    copyExclusive(src, tmp);
+    if (linkNew(tmp, dst)) copyExclusive(src, dst);
+  } finally { doneTmp(tmp); }
+}
+/** Move a file without copying its audio, only while nothing is at `dst`. False when this volume takes a
+ *  copy for that (another volume, or one without hard links): nothing has changed then. */
+export function renameNew(src: string, dst: string): "" | string {
+  const link = fs.lstatSync(src).isSymbolicLink() ? fs.readlinkSync(src) : null;
+  if (link !== null) {   // a link is moved as the link it is, not as what it leads to
+    try { fs.symlinkSync(link, dst); } catch (e: any) { if (e?.code === "EEXIST") throw takenError(dst); return String(e?.code || "ENOTSUP"); }
+  } else {
+    const why = linkNew(src, dst);
+    if (why) return why;
+    // the name was given to another file meanwhile: that one stays, and the file asked for is at `dst`
+    const a = fs.lstatSync(src, { bigint: true }), b = fs.lstatSync(dst, { bigint: true });
+    if (a.ino !== b.ino || a.dev !== b.dev) return "";
+  }
+  try { fs.unlinkSync(src); } catch (e) { try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e; }
+  return "";
+}
+/** Move a file to `dst`, only while nothing is there. Across volumes and where there are no hard links it is
+ *  copied, and the source goes only once the copy holds the same bytes and the source is the same file still. */
+export function moveNew(src: string, dst: string): void {
+  const was = fs.lstatSync(src, { bigint: true });
+  const why = renameNew(src, dst);
+  if (!why) return;
+  if (why === "EXDEV") copyNew(src, dst); else copyExclusive(src, dst);
+  try {
+    const now = fs.lstatSync(src, { bigint: true });
+    if (now.ino !== was.ino || now.size !== was.size || now.mtimeNs !== was.mtimeNs || !sameBytes(src, dst))
+      throw appError("move_changed", `${path.basename(src)} changed while it was being moved, so it was left where it was`, { name: path.basename(src) });
+    fs.unlinkSync(src);
+  } catch (e) { try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e; }
+}
+
 /** Copy a file with its times, whole or not at all: "<dst>.tmp.<ext>" next to dst first (the
  *  folder scan skips such names), then renamed into place, so a cloud client syncing the folder
  *  never sees half a file under the real name. */
@@ -6367,8 +6430,8 @@ async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt:
     if (exact && (await pcmMd5(src)) !== (await pcmMd5(tmp))) throw bad("audio");
     if (t.key && readKeyInfo(tmp).key !== t.key) throw bad("tag");
     await keepFileMeta(src, tmp, dst);
-    if (fs.existsSync(dst)) throw appError("aiff_exists", `a ${label} file with this name is already there, so the file was left alone`);
-    fs.renameSync(tmp, dst);
+    try { moveNew(tmp, dst); }
+    catch (e: any) { if (e?.code !== "name_taken") throw e; throw appError("aiff_exists", `a ${label} file with this name is already there, so the file was left alone`); }
   } catch (e) {
     doneTmp(tmp);
     throw e;
@@ -6459,15 +6522,9 @@ function aiffFormatError(codec: string): Error {
 }
 const aiffExistsError = () => appError("aiff_exists", "an AIFF file with this name is already there, so the WAV was left alone");
 
-/** Move a file into the backups (or out of them): a rename, or on another volume a copy with
- *  its times kept and then the source removed (the copy is removed again when that fails). */
+/** Move a file into the backups (or out of them), never over one (moveNew). */
 function backupMove(src: string, dst: string): void {
-  try { fs.renameSync(src, dst); }
-  catch (e: any) {
-    if (e?.code !== "EXDEV") throw e;
-    copyPreservingTimes(src, dst);
-    try { fs.unlinkSync(src); } catch (e2) { try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e2; }
-  }
+  moveNew(src, dst);
   COLL_DIRTY = true;
 }
 /** A free name in originals/<lib>/replaced/ for `base` (" (2)", " (3)" … when taken), the folder made. */
@@ -6536,8 +6593,8 @@ export async function wavToAiff(lib: Library, key: string, o: { from?: string; m
     const k1 = readKeyInfo(src), k2 = readKeyInfo(tmp);
     if ((wrote && k2.ver !== 3) || k1.key !== k2.key || !!k1.pic !== !!k2.pic || k1.pn !== k2.pn) throw fail("tag");
     await keepFileMeta(src, tmp, dst);
-    if (fs.existsSync(dst)) throw appError("aiff_exists", "an AIFF file with this name is already there, so the WAV was left alone");
-    fs.renameSync(tmp, dst);
+    try { moveNew(tmp, dst); }
+    catch (e: any) { if (e?.code !== "name_taken") throw e; throw aiffExistsError(); }
   } catch (e) {
     doneTmp(tmp);
     throw e;
@@ -6681,17 +6738,19 @@ function restoreEntry(lib: Library, [, src, dst, aiff]: [string, string, string,
   let copy = "", set = "", wrote = false;
   try {
     if (!same) {
-      if (had) { const to = replacedName(lib, path.basename(dst)); copyPreservingTimes(dst, to); copy = to; }
-      copyPreservingTimes(src, dst);
+      if (had) { const to = replacedName(lib, path.basename(dst)); moveNew(dst, to); copy = to; }
+      copyNew(src, dst);
       wrote = true;
     }
     if (aiff) { const to = replacedName(lib, path.basename(aiff[1])); backupMove(aiff[1], to); set = to; }
   } catch (e) {
     try {
-      if (wrote && had) copyPreservingTimes(copy, dst);
-      else if (wrote) fs.unlinkSync(dst);
-      if (copy) fs.unlinkSync(copy);
-    } catch { /* the copy in replaced/ stays */ }
+      if (wrote) fs.unlinkSync(dst);
+      if (copy) moveNew(copy, dst);
+    } catch {   // another file is at its place by now: what was moved aside is listed in Restore originals
+      if (copy && fs.existsSync(copy)) notePutAway(copy, { kind: "replaced", run: newRun("move"), from: dst });
+      saveState();
+    }
     throw e;
   }
   if (!same) { delete STATE.dur_cache[dst]; COLL_DIRTY = true; }
@@ -6715,24 +6774,25 @@ function undoRestore(u: any): void {
   if (!fs.existsSync(dst)) throw appError("undo_file_gone", `${name}: no longer in the collection`, { name });
   if ([u.was, u.set].some((p) => p && !fs.existsSync(p))) throw appError("undo_no_backup", `${name}: there is no backup of it`, { name });
   if (aiff && fs.existsSync(aiff)) throw appError("name_taken", `${path.basename(aiff)}: a file with this name is already in the collection`, { name: path.basename(aiff) });
-  if (aiff) copyPreservingTimes(u.set, aiff);
-  let edited = "";
+  if (aiff) copyNew(u.set, aiff);
+  let aside = "";   // what was at `dst`, moved to replaced/
   try {
     if (u.was) {
-      if (!fs.existsSync(u.orig) || !sameBytes(u.orig, dst)) { const to = replacedName(lib, name); copyPreservingTimes(dst, to); edited = to; }
-      copyPreservingTimes(u.was, dst);
+      const to = replacedName(lib, name);
+      moveNew(dst, to); aside = to;
+      copyNew(u.was, dst);
     } else if (u.made) {
       // the restore made this file: it goes again (into replaced/ when it is not the kept original any more)
       if (fs.existsSync(u.orig) && sameBytes(u.orig, dst)) fs.unlinkSync(dst); else backupMove(dst, replacedName(lib, name));
     }
   } catch (e) {
-    if (edited) try {
-      if (!fs.existsSync(dst) || !sameBytes(edited, dst)) copyPreservingTimes(edited, dst);
-      fs.unlinkSync(edited);
-    } catch { /* the copy in replaced/ stays */ }
+    if (aside) try { moveNew(aside, dst); }
+    catch { notePutAway(aside, { kind: "replaced", run: newRun("move"), from: dst }); saveState(); }
     if (aiff) try { fs.unlinkSync(aiff); } catch { /* the backup holds it */ }
     throw e;
   }
+  // the kept original's own duplicate goes; one edited since stays in replaced/
+  if (aside && fs.existsSync(u.orig) && sameBytes(u.orig, aside)) try { fs.unlinkSync(aside); } catch { /* it stays: a spare copy */ }
   for (const p of [u.was, u.set]) if (p) try { fs.unlinkSync(p); } catch { /* it stays: a spare copy */ }
   delete STATE.dur_cache[dst];
   COLL_DIRTY = true;
@@ -7930,11 +7990,10 @@ function renameCase(from: string, to: string): void {
   let tmp: string;
   do tmp = path.join(path.dirname(from), `${require("crypto").randomBytes(2).toString("hex")}.djhq-rename`); while (fs.existsSync(tmp));
   fs.renameSync(from, tmp);
-  try {
-    if (fs.existsSync(to)) throw appError("name_taken", `${path.basename(to)}: a file with this name is already in the collection`, { name: path.basename(to) });
-    fs.renameSync(tmp, to);
-  } catch (e) {
-    if (!fs.existsSync(from)) fs.renameSync(tmp, from);
+  try { moveNew(tmp, to); }
+  catch (e) {
+    // back under its own name; when another file has that one by now, beside it under a numbered one
+    try { moveNew(tmp, from); } catch { moveNew(tmp, freeName(path.dirname(from), path.basename(from))); }
     throw e;
   }
 }
@@ -7952,7 +8011,7 @@ function renameOne(from: string, to: string, others: OtherBackups): void {
   let parked: [key: string, entry: RemovedLib, some: boolean, own: boolean][] = [];
   // the backups first, the file last: when any of it fails, what was moved goes back and nothing has changed
   const moved: [string, string][] = [];
-  const move: MoveFile = (a, b) => { fs.renameSync(a, b); moved.push([a, b]); };
+  const move: MoveFile = (a, b) => { moveNew(a, b); moved.push([a, b]); };
   // whose conversion records go along (renameConversions): the ids playlists here have, and those whose
   // backups are surely of this file
   const sure = new Set([...live, ...stampedIds(from)]);
@@ -7969,7 +8028,7 @@ function renameOne(from: string, to: string, others: OtherBackups): void {
     if (caseOnly) renameCase(from, to);   // (the last step: it puts the file back itself when it fails)
     else move(from, to);
   } catch (e) {
-    for (const [a, b] of moved.reverse()) try { fs.renameSync(b, a); } catch { /* it stays where it is: nothing is lost */ }
+    for (const [a, b] of moved.reverse()) try { moveNew(b, a); } catch { /* it stays where it is: nothing is lost */ }
     throw e;
   }
   const ids = new Set(STATE.libraries.flatMap((l) => keptIds(l.playlist?.tracks || [])));
@@ -10108,13 +10167,7 @@ export async function inboxView(): Promise<any> {
 }
 
 function moveFile(src: string, dst: string): void {
-  try { fs.renameSync(src, dst); }
-  catch (e: any) {
-    if (e.code !== "EXDEV") throw e;
-    // other volume: a whole copy (temp name, then renamed into place), then the original removed
-    copyPreservingTimes(src, dst);
-    try { fs.unlinkSync(src); } catch (e2) { try { fs.unlinkSync(dst); } catch { /* ignore */ } throw e2; }
-  }
+  moveNew(src, dst);
   COLL_DIRTY = true;
 }
 
@@ -10326,9 +10379,8 @@ async function inboxMoveIn(data: any, leases: FileLease[], run: string): Promise
     } finally { if (landed && staged) LIVE_TMP.delete(staged); }
   }
   if (!landed) try {
-    // a file that came there while this one waited is never written over
-    if (fs.existsSync(dst)) throw appError("name_taken", `${name}: a file with this name is already in the collection`, { name });
-    if (staged) fs.renameSync(staged, dst);
+    // (a file that came there while this one waited is never written over)
+    if (staged) moveFile(staged, dst);
     else { moveFile(src, dst); delete STATE.dur_cache[src]; if (STATE.dl_origin) delete STATE.dl_origin[originKey ?? src]; }
   } catch (e) {
     const failed = moveDenied(e, dest.dir, old);

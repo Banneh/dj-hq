@@ -103,6 +103,7 @@ I18N.add('en', 'err', {
   no_file: 'no file given',
   name_taken: '{name}: a file with this name is already in the collection',
   would_replace: '{name} would replace {cur}, so nothing was moved',
+  move_changed: '{name} changed while it was being moved, so it was left where it was',
   move_denied: 'DJ HQ is not allowed to write in {dir}. Check the folder’s permissions in your system or choose another folder.',
   move_denied_src: 'DJ HQ is not allowed to take the file out of {dir}. Check the folder’s permissions in your system.',
   track_not_in_playlist: 'the track is not in the playlist',
