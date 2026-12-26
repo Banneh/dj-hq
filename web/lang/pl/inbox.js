@@ -13,7 +13,7 @@ I18N.add('pl', 'inbox', {
   fromZipTip: 'W archiwum zip w folderze Pobrane; utwór zostanie rozpakowany do kolekcji, a archiwum zostanie na miejscu',
   replaces: 'Zastępuje {file}. Poprzedni plik trafi do kopii zapasowej.',
   closeMatch: 'Bliskie dopasowanie · {diff}',
-  closeMatchTip: 'Nazwa i długość podobne w {pct}%; długość w porównaniu z utworem na SoundCloud',
+  closeMatchTip: 'Nazwa i długość podobne w {pct}%; długość w porównaniu z utworem z playlisty',
   nameDiffers: 'inna nazwa',
   zip: 'zip',
   oldKeptTip: 'Twój obecny plik MP3 zostanie przeniesiony do folderu kopii zapasowych, a nie usunięty',

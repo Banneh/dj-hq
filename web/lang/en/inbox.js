@@ -13,7 +13,7 @@ I18N.add('en', 'inbox', {
   fromZipTip: 'Inside a zip in your Downloads folder; the track is unpacked into your collection and the zip stays where it is',
   replaces: 'Replaces {file}. The previous file will be backed up.',
   closeMatch: 'Close match · {diff}',
-  closeMatchTip: 'Name and length {pct}% alike; length compared to the SoundCloud track',
+  closeMatchTip: 'Name and length {pct}% alike; length compared to the playlist track',
   nameDiffers: 'name differs',
   zip: 'zip',
   oldKeptTip: 'The MP3 you have now is moved to the backup folder, not deleted',
