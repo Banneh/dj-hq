@@ -201,8 +201,9 @@ Each flow in brief; function-level detail in [arch/core.md](arch/core.md).
   `core.knownLink` (a listed track's link, or one of the track playing in Discover, `core.scPlaying`) →
   `directdl.download` or the extension's `download` hook → `core.noteDownload` (keeps the track) → inbox
   reload. Stop: `/api/free-download/stop` → `dlstop.stopAll`.
-- **Inbox → library:** `core.inboxView` (scan, zips, matcher, optional auto-move) → `core.inboxMoveOne`
-  (move, records follow, history, then the rekordbox hook → `rekordbox.queueAdd`). In the whole collection
+- **Inbox → library:** `core.inboxView` (scan, zips, matcher, optional auto-move of exact matches) → `core.inboxMoveOne`
+  (asks before it replaces the track's file, move, records follow, history, then the rekordbox hook →
+  `rekordbox.queueAdd`); many at once: `core.inboxMoveMany`. In the whole collection
   nothing is matched to a playlist: every download goes to the collection's move target, and a Free DL keeps
   its track (`STATE.found`).
 - **Tagging / converting:** `core.tagAll`, `core.convertAll`, `core.aiffAll`: temp file → verify → rename,

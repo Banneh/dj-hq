@@ -33,7 +33,7 @@ a whole new state without them keeps the old one's, `replaceState`; one whose `r
 was emptied, and stays so; `AppState.setup_removed` the same: the uids the wizard took out as the last playlist, this computer's own,
 carried by `replaceState`, ended by `reconcileDoc` once the playlist is back), `AppState` (all maps documented inline: `assigned`, `by_hand`,
 `rejected`, `match_ok`, `overrides`, `edits`, `found`, `na`, `no_sc`, `sc_look`, `dl_origin`, `dl_dead`,
-`inbox_hidden`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …).
+`inbox_hidden`, `inbox_marks`, `history`, `bandcamp`, `sc_card`, `settings`, `acquired`, `dur_cache`, `zip_cache` …).
 Key conventions: track maps keyed by track id; local-file records keyed `"x:" + absolute path`;
 history keys `"t:" + id` / `"f:" + file name`. File keys/names are absolute paths since the collection
 model (`libPath` still resolves old relative keys via `legacyLibPath`).
@@ -490,8 +490,8 @@ columns, base64, LRU 40; `round` picks the rounded or exact guessed grid, defaul
 **rekordbox xml** — `exportRekordboxXml` → `<DATA_DIR>/rekordbox.xml` (`rekordboxXmlPath`), `rbLocation`.
 
 **downloads inbox** — `scanInbox`, `scanInboxZips`, `inboxMatcher`, `inboxView`, `inboxMove`,
-`inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveAll`, `inboxFind`,
-`setInboxHidden`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen`,
+`inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveMany` (/api/inbox-move-many: the listed files,
+`inbox_report`), `inboxMoveAll`, `inboxFind`, `setInboxHidden`, `setInboxNot`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen`,
 `setEdit` (/api/edit: a track id, or a file name found among the view's `loose` rows; `lib` names the
 playlist whose row Collection shows, so that name saved as it is changes nothing).
 A download with a `dl_origin` record (`dlOriginKey`: the scanned path, either Unicode form) belongs to that
@@ -502,6 +502,21 @@ with its `dl_track`, and `inboxMoveIn` moves it in as "<name> (2)" when the name
 track; any other download with a taken name stays `name_taken`. A 3.x record has no `of` (the track as it was): in the
 collection scope `inboxMoveIn` resolves it from the playlists, the Likes and the playing track, else the record
 moves with the file (`dl_origin` under its new path) so the found record can still be made later.
+**What the list says of a matched file** (`items`): `exact` (`inboxExact`: the length within 2 s and the track's own
+Free DL, from a zip only when it holds one audio file, or the score's name part is full and `versionSig` of both names
+agrees (`sameVersion`), and a file whose name and tags name other artists is not it), `best` (per track: exact first,
+then `betterFile`, then the newer `added`), `rivals`, `added` (`fileAdded`), `move_error` (`MOVE_ERRORS`, in memory).
+Auto-move and `inboxMoveAll` take `exact && best` with `action === "move"` only. After a move for a track the other
+files listed for it (`LAST_INBOX`) are marked `spare` and answered in `spares` while the track has a file.
+`STATE.inbox_marks` (`InboxMark`: `spare`, and `not`, the tracks `setInboxNot` said the file is not) is local, pruned
+like `inbox_hidden`, part of `SNAP_MAPS`. `setInboxHidden` with an `id` keeps a matched file in `hidden`.
+
+**Replacing** — `replacedBy` names the track's file a move would put into `originals/<lib>/replaced/`;
+`inboxMoveIn` throws `would_replace` before touching anything unless the request's `replace` is that file's key, lands
+a file only where none is (`name_taken`, the old file goes back) and records the replaced one (`notePutAway`). The
+track's own Free DL leaves a file only guessed by name, which needs no `replace`. A folder the system refuses is
+`move_denied` / `move_denied_src` (`moveDenied`). A folder picked for a move is not remembered.
+
 Each item of `unmatched` and `hidden` carries `dl_track`: the id of the track its download was started for, from the
 record above (null when the download has none), in a playlist's view and in the whole collection alike, so a page
 can show which track a download belongs to although nothing is matched to it.

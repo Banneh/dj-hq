@@ -133,6 +133,7 @@ I18N.add('en', 'common', {
     dl_dead: 'Undo Free DL mark', dl_alive: 'Undo Free DL mark', found: 'Undo SoundCloud match', found_forget: 'Undo SoundCloud match',
     no_sc: 'Undo SoundCloud mark', no_sc_off: 'Undo SoundCloud mark', delete: 'Undo delete',
     conflict_keep_original: 'Undo copy choice', conflict_keep_copy: 'Undo copy choice',
+    inbox_not: 'Undo',
   },
   rename: {
     title: 'Rename files',
@@ -191,6 +192,7 @@ I18N.add('en', 'common', {
       name_reset: 'Name back to the SoundCloud one',
       name_ok: 'Name kept as it is',
       move: 'Moved into the collection: {file}',
+      inbox_not: 'Not this track: {name}',
       dl_dead: 'Free DL marked as not working ({host})',
       dl_alive: 'Free DL marked as working again ({host})',
       tags: 'Tags written: {artist} - {title}',

@@ -130,6 +130,7 @@ I18N.add('pl', 'common', {
     dl_dead: 'Cofnij oznaczenie Free DL', dl_alive: 'Cofnij oznaczenie Free DL', found: 'Cofnij dopasowanie z SoundCloud', found_forget: 'Cofnij dopasowanie z SoundCloud',
     no_sc: 'Cofnij oznaczenie SoundCloud', no_sc_off: 'Cofnij oznaczenie SoundCloud', delete: 'Cofnij usunięcie',
     conflict_keep_original: 'Cofnij wybór kopii', conflict_keep_copy: 'Cofnij wybór kopii',
+    inbox_not: 'Cofnij',
   },
   rename: {
     title: 'Zmień nazwy plików',
@@ -188,6 +189,7 @@ I18N.add('pl', 'common', {
       name_reset: 'Przywrócono nazwę z SoundCloud',
       name_ok: 'Zostawiono nazwę bez zmian',
       move: 'Przeniesiono do kolekcji: {file}',
+      inbox_not: 'To nie ten utwór: {name}',
       dl_dead: 'Oznaczono, że Free DL nie działa ({host})',
       dl_alive: 'Oznaczono, że Free DL znowu działa ({host})',
       tags: 'Zapisano tagi: {artist} - {title}',

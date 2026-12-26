@@ -744,6 +744,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // Don't show / Show again on a download that matches nothing: {file, zip?, hidden}
           case "/api/inbox/hide":     return route(() => core.setInboxHidden(data));
           case "/api/inbox-move-all": return route(() => core.inboxMoveAll());
+          case "/api/inbox-move-many": return fileRun("move", (run) => core.inboxMoveMany(data, run));
+          case "/api/inbox/not":      return route(() => core.setInboxNot(data));
           case "/api/export-xml":     return route(() => core.exportRekordboxXml());
           case "/api/cue-fix":        return route(() => cueFixRoute(!!data.apply));
           // configuration export / import (see config.ts)

@@ -326,6 +326,8 @@ export interface Conversion { run: string; at: number; kind: "player" | "rules" 
  *  `lib`: whose originals folder holds it, `from`: where it was. `snap`: what DJ HQ remembered of a deleted file. */
 export interface PutAway { kind: "deleted" | "replaced"; at: number; run: string; lib: string; from: string; snap?: Snap; }
 
+export interface InboxMark { size: number; at: number; not?: TrackId[]; spare?: TrackId; }
+
 export interface AppState {
   libraries: Library[];
   active: string | null;
@@ -390,7 +392,11 @@ export interface AppState {
   /** "Don't show" on a download that matches nothing (setInboxHidden): its key in the downloads folder
    *  (inboxKey) -> its size then (the zip's, for audio inside a zip). It stays off Not in the playlist
    *  and shows under Hidden; the entry goes when the file leaves the folder or changes size. */
-  inbox_hidden?: Record<string, { size: number; at: number }>;
+  inbox_hidden?: Record<string, { size: number; at: number; id?: TrackId }>;
+  /** what was said of downloads, by their key in the folder (inboxKey): the tracks a file is not (`not`), and the
+   *  track another file was moved in for while this one stayed (`spare`); forgotten like inbox_hidden. Of this
+   *  computer only, never synced */
+  inbox_marks?: Record<string, InboxMark>;
   /** "Free DL doesn't work now": track id -> the free links hidden for it (setDlDead) */
   dl_dead?: Record<string, { urls: string[]; at: number }>;
   /** "Not on SoundCloud" on a collection file in no playlist (setNoSc): "x:" + its path -> when.
@@ -704,6 +710,7 @@ export function replaceState(next: AppState, ownSets = false): () => void {
   if (!next.backups_of && prev.backups_of) next.backups_of = prev.backups_of;
   if (!next.conversions && prev.conversions) next.conversions = prev.conversions;   // the originals stay on this computer
   if (!next.put_away && prev.put_away) next.put_away = prev.put_away;   // as do the files put away
+  if (!next.inbox_marks && prev.inbox_marks) next.inbox_marks = prev.inbox_marks;   // and what was said of downloads
   if (!next.loose_aiff_from && prev.loose_aiff_from) next.loose_aiff_from = prev.loose_aiff_from;
   if (!next.sc_look && prev.sc_look) next.sc_look = prev.sc_look;   // what Find all saw is this computer's (pruned by the next view where a file is gone)
   if (prev.sets && !ownSets) next.sets = prev.sets;   // neither an import nor a sync brings sets (an import that moved folders brings them remapped: ownSets)
@@ -7125,7 +7132,7 @@ export async function setOverride(data: any): Promise<any> {
 /** What an action changed in the saved records, as it was before: [STATE map, key, the value or
  *  null when there was none]. Undo writes these back. Only these maps can be named. */
 export type Snap = [string, string, any][];
-const SNAP_MAPS = new Set(["assigned", "by_hand", "overrides", "na", "rejected", "match_ok", "edits", "dl_dead", "found", "dl_origin", "no_sc", "sc_look"]);
+const SNAP_MAPS = new Set(["assigned", "by_hand", "overrides", "na", "rejected", "match_ok", "edits", "dl_dead", "found", "dl_origin", "no_sc", "sc_look", "inbox_marks"]);
 const TRACK_MAPS = ["assigned", "by_hand", "overrides", "na", "rejected", "match_ok", "edits", "dl_dead"];
 function snapOf(pairs: [string, string][]): Snap {
   const out: Snap = [];
@@ -7231,7 +7238,7 @@ async function answerWith(ref: HistRef | null): Promise<any> {
 /** the change a row offers Undo for right on it: the newest one of these items (a track and its
  *  file) that can be undone now, made in the last day. Runs over many files (tags, cover art,
  *  convert) stay in the history only: their Undo on every row would hide the ones that matter. */
-const ROW_UNDO_KINDS = new Set(["rename", "pin", "nofile", "auto", "reject", "confirm", "status_have", "status_missing", "status_na", "status_auto",
+const ROW_UNDO_KINDS = new Set(["rename", "pin", "nofile", "auto", "reject", "confirm", "status_have", "status_missing", "status_na", "status_auto", "inbox_not",
   "name", "name_reset", "name_ok", "move", "dl_dead", "dl_alive", "found", "found_forget", "no_sc", "no_sc_off"]);
 const ROW_UNDO_MS = 24 * 3600 * 1000;
 export function lastUndo(keys: string[]): { key: string; at: number; kind: string; vars: Record<string, string | number> } | null {
@@ -9116,8 +9123,9 @@ const dlOriginAt = (orig: Record<string, DlOrigin>, p: string): DlOrigin | undef
 };
 /** The inbox's track finder: a file a Free DL brought in goes to its track (score 1); of a zip
  *  only the entry whose name fits that track best does, the others are matched by name as before.
- *  Records of files that are gone are dropped. */
-function inboxMatcher(dir: string, files: InboxFile[], all: PlTrack[]): (f: InboxFile) => [PlTrack | null, number, boolean] {
+ *  A track the file was said not to be (`marks`) is left out for it. Answers the track, the score, whether a Free DL
+ *  says so and the score's name part. Records of files that are gone are dropped. */
+function inboxMatcher(dir: string, files: InboxFile[], all: PlTrack[], marks: Record<string, InboxMark> = {}): (f: InboxFile) => [PlTrack | null, number, boolean, number] {
   const orig = STATE.dl_origin || {};
   let dirty = false;
   const gone = (k: string) => ![k, k.normalize("NFC"), k.normalize("NFD")].some((p) => fs.existsSync(p));
@@ -9127,31 +9135,102 @@ function inboxMatcher(dir: string, files: InboxFile[], all: PlTrack[]): (f: Inbo
   const { tracks, names: tnames } = forMatching(all, heir);
   const byId = new Map(tracks.map((t) => [t.id, t]));
   const zipPick = new Map<string, [string, number]>();   // zip path -> [entry path, score] for its track
+  const notOf = (f: InboxFile) => new Set((marks[inboxKey(f)]?.not || []).map(String));
   for (const f of files) {
     if (!f.zip) continue;
     const o = dlOriginAt(orig, path.join(dir, f.zip)), t = o && byId.get(heir.get(o.track) ?? o.track);
-    if (!t) continue;
+    if (!t || notOf(f).has(String(t.id))) continue;
     const [, s] = bestTrackNames(f.matchNames, f.dur, [t], tnames);
     const prev = zipPick.get(f.zip);
     if (!prev || s > prev[1]) zipPick.set(f.zip, [f.path, s]);
   }
   return (f) => {
+    const not = notOf(f);
     const o = dlOriginAt(orig, f.zip ? path.join(dir, f.zip) : f.path), t = o && byId.get(heir.get(o.track) ?? o.track);
-    if (t && (!f.zip || zipPick.get(f.zip)?.[0] === f.path)) return [t, f.zip ? Math.max(0.6, zipPick.get(f.zip)![1]) : 1, true];
-    const [bt, s] = bestTrackNames(f.matchNames, f.dur, tracks, tnames);
-    return [bt, s, false];
+    if (t && !not.has(String(t.id)) && (!f.zip || zipPick.get(f.zip)?.[0] === f.path))
+      return [t, f.zip ? Math.max(0.6, zipPick.get(f.zip)![1]) : 1, true, bestTrackNames(f.matchNames, f.dur, [t], tnames)[2]];
+    const [bt, s, name] = bestTrackNames(f.matchNames, f.dur, not.size ? tracks.filter((x) => !not.has(String(x.id))) : tracks, tnames);
+    return [bt, s, false, name];
   };
 }
 
 /** the track a file's names fit best, scored like matchFiles; `tnames`: trackMatchNames of the
  *  tracks (built once by the caller; a track missing from it is built here) */
-function bestTrackNames(names: string[], dur: number, tracks: PlTrack[], tnames?: Map<TrackId, string[]>): [PlTrack | null, number] {
-  let best: PlTrack | null = null, bestS = 0;
+function bestTrackNames(names: string[], dur: number, tracks: PlTrack[], tnames?: Map<TrackId, string[]>): [PlTrack | null, number, number] {
+  let best: PlTrack | null = null, bestS = 0, bestName = 0;
   for (const t of tracks) {
-    const s = nameScore(names, tnames?.get(t.id) || trackMatchNames([t]).get(t.id)!) + durBonus(dur, t.dur);
-    if (s > bestS) { best = t; bestS = s; }
+    const name = nameScore(names, tnames?.get(t.id) || trackMatchNames([t]).get(t.id)!), s = name + durBonus(dur, t.dur);
+    if (s > bestS) { best = t; bestS = s; bestName = name; }
   }
-  return [best, Math.round(bestS * 100) / 100];
+  return [best, Math.round(bestS * 100) / 100, bestName];
+}
+
+// ---- whether a download is surely its track's recording ----
+
+/** words that name another version of a recording: a file and a track must name the same ones */
+const VERSION_STRICT = new Set(["remix", "edit", "bootleg", "rework", "flip", "refix", "vip", "dub", "live", "acoustic", "instrumental", "acapella", "radio"]);
+/** words for the plain version: fine when only one side names one, not when the two name different ones */
+const VERSION_PLAIN = new Set(["original", "extended", "club"]);
+const VERSION_FILLER = new Set(["the", "a", "mix", "version", "ver", "feat", "ft", "featuring", "x", "vs", "and", "free", "dl", "download", "master"]);
+interface VersionSig { strict: string; plain: string; who: Set<string>; all: Set<string>; }
+/** what a name says about its version. `artists`: their names outside brackets are no version words ("Radio Slave") */
+function versionSig(name: string, artists: string[]): VersionSig {
+  const s = cleanTitle(name.replace(/\.(wav|mp3|aiff?|flac|m4a|ogg)$/i, "")).toLowerCase()
+    .replace(/\bv\.i\.p\b\.?/g, "vip").replace(/\bre[\s-]?(edit|fix|work)\b/g, (_, w) => w === "edit" ? "edit" : "re" + w)
+    .replace(/\b(rmx|remixed)\b/g, "remix").replace(/\ba[\s-]?cap{1,2}el{1,2}a\b/g, "acapella");
+  const brackets: string[] = [];
+  const plain = s.replace(/[\[(]([^\])]*)[\])]/g, (_, x) => { brackets.push(x); return " - "; });
+  const byArtist = artists.map(nameTokens).filter((a) => a.some((w) => VERSION_STRICT.has(w) || VERSION_PLAIN.has(w) || w === "mix"));
+  const without = (tokens: string[]) => {
+    for (const a of byArtist)
+      for (let i = 0; i + a.length <= tokens.length; i++)
+        if (a.every((w, j) => tokens[i + j] === w)) { tokens.splice(i, a.length); i--; }
+    return tokens;
+  };
+  const strict = new Set<string>(), plainOnes = new Set<string>(), who = new Set<string>(), all = new Set<string>();
+  const read = (tokens: string[], bracket: boolean) => {
+    tokens.forEach((w) => all.add(w));
+    const named = tokens.filter((w) => VERSION_STRICT.has(w));
+    named.forEach((w) => strict.add(w));
+    // outside brackets "Club" or "Original" is a version only as "… Mix" or at the end
+    const base = tokens.filter((w, i) => VERSION_PLAIN.has(w) && (bracket || i === tokens.length - 1 || ["mix", "version", "edit"].includes(tokens[i + 1])));
+    base.forEach((w) => plainOnes.add(w));
+    const rest = tokens.filter((w) => !VERSION_STRICT.has(w) && !VERSION_PLAIN.has(w) && !VERSION_FILLER.has(w));
+    if (tokens.includes("mix") && !base.length && !named.length) {
+      if (rest.length) strict.add("mix");   // "Kobana Mix": somebody's mix
+      else plainOnes.add("mix");
+    }
+    if (bracket && (named.length || base.length || tokens.includes("mix"))) rest.forEach((w) => who.add(w));
+  };
+  for (const part of plain.split(/\s+[-–—|]+\s+/)) read(without(nameTokens(part)), false);
+  for (const b of brackets) read(nameTokens(b), true);
+  return { strict: [...strict].sort().join(" "), plain: [...plainOnes].sort().join(" "), who, all };
+}
+function sameVersion(a: VersionSig, b: VersionSig): boolean {
+  if (a.strict !== b.strict || (a.plain && b.plain && a.plain !== b.plain)) return false;
+  // whose version: both name the same, or the other name has the words somewhere
+  if (a.who.size && b.who.size) return a.who.size === b.who.size && [...a.who].every((w) => b.who.has(w));
+  return [...a.who].every((w) => b.all.has(w)) && [...b.who].every((w) => a.all.has(w));
+}
+
+/** A download that may go in without a question: the length within 2 seconds, and the track's own Free DL or a name
+ *  that is the track's in full (`namePart`) with the same version; a title alone counts only when the file names no
+ *  other artist in its tags. */
+function inboxExact(f: InboxFile, t: PlTrack, shown: { artist: string; title: string }, namePart: number, durDiff: number, ownDl: boolean): boolean {
+  if (!(f.dur > 0 && t.dur > 0) || Math.abs(durDiff) > 2) return false;
+  if (ownDl) return true;
+  if (namePart < 0.999) return false;
+  const artists = [shown.artist, ...nameParts(shown.artist), ...(t.pub_artist ? [t.pub_artist, ...nameParts(t.pub_artist)] : [])].filter((a) => compact(a));
+  const title = STATE.edits[String(t.id)]?.title || (sourceOfId(t.id) === "youtube" ? ytTitle(t.title) : t.title);
+  if (!sameVersion(versionSig(title, artists), versionSig(f.base, artists))) return false;
+  if (artists.some((a) => nameIn(a, f.base))) return true;
+  const tagged = [f.tags?.[0], f.id3?.[0], f.info?.[0]].map((v) => (v || "").trim()).filter(Boolean);
+  return !tagged.length || tagged.some((v) => artists.some((a) => nameIn(a, v)));
+}
+
+/** when a download came: its creation date, else (a system that gives none) its change date */
+function fileAdded(p: string): number {
+  try { const st = fs.statSync(p); return Math.round(st.birthtimeMs || st.mtimeMs); } catch { return 0; }
 }
 
 /** Fresh downloads that belong to this playlist: each audio file (and each audio
@@ -9171,10 +9250,23 @@ const inboxKey = (f: { name: string; zip?: string | null }): string => f.zip ? f
 function inboxSize(dir: string, f: { name: string; zip?: string | null }): number {
   try { return fs.statSync(path.join(dir, f.zip || f.name)).size; } catch { return -1; }
 }
+/** the marks of downloads still in the folder; the others are forgotten */
+function inboxMarks(dir: string, files: InboxFile[]): Record<string, InboxMark> {
+  const marks = STATE.inbox_marks;
+  if (!marks) return {};
+  const byKey = new Map(files.map((f) => [inboxKey(f), f]));
+  let dirty = false;
+  for (const [k, v] of Object.entries(marks)) {
+    const f = byKey.get(k);
+    if (!f || inboxSize(dir, f) !== v.size) { delete marks[k]; dirty = true; }
+  }
+  if (dirty) saveState();
+  return marks;
+}
 /** the hidden downloads still in the folder, as they were hidden; the others are forgotten */
-function inboxHidden(dir: string, files: InboxFile[]): Set<string> {
+function inboxHidden(dir: string, files: InboxFile[]): NonNullable<AppState["inbox_hidden"]> {
   const hid = STATE.inbox_hidden;
-  if (!hid) return new Set();
+  if (!hid) return {};
   const byKey = new Map(files.map((f) => [inboxKey(f), f]));
   let dirty = false;
   for (const [k, v] of Object.entries(hid)) {
@@ -9182,12 +9274,12 @@ function inboxHidden(dir: string, files: InboxFile[]): Set<string> {
     if (!f || inboxSize(dir, f) !== v.size) { delete hid[k]; dirty = true; }
   }
   if (dirty) { if (!Object.keys(hid).length) delete STATE.inbox_hidden; saveState(); }
-  return new Set(Object.keys(STATE.inbox_hidden || {}));
+  return STATE.inbox_hidden || {};
 }
 
-/** "Don't show" / "Show again" on a download that matches nothing in the playlist:
- *  {file, zip?, hidden} → {key, hidden}. Hiding only keeps it off Not in the playlist: a file
- *  that matches a track later shows under its match as usual. */
+/** "Don't show" / "Show again" on a download: {file, zip?, id?, hidden} → {key, hidden}. Without `id` hiding only
+ *  keeps it off Not in the playlist: a file that matches a track later shows under its match as usual. With `id` (a
+ *  file hidden from its match) it stays hidden, and is never moved, while that track is its match. */
 export async function setInboxHidden(data: any): Promise<any> {
   const name = path.basename(String(data.file || ""));
   const zip = data.zip ? path.basename(String(data.zip)) : "";
@@ -9204,16 +9296,46 @@ export async function setInboxHidden(data: any): Promise<any> {
   }
   const f = (await scanInbox(dir)).files.find((x) => x.name === name && (x.zip || "") === zip);
   if (!f) throw appError("download_gone", `${name}: no longer in the downloads folder`, { name });
-  (STATE.inbox_hidden || (STATE.inbox_hidden = {}))[key] = { size: inboxSize(dir, f), at: Date.now() };
+  const id = data.id != null && data.id !== "" ? reqTrackId(data.id) : undefined;
+  (STATE.inbox_hidden || (STATE.inbox_hidden = {}))[key] = { size: inboxSize(dir, f), at: Date.now(), ...(id !== undefined ? { id } : {}) };
   saveState();
   return { key, hidden: true };
+}
+
+/** "Not this track" on a download: {file, zip?, id, on} → the view. With `on` the file is matched without that track
+ *  from now on (history of the track, with Undo); without, it may be it again. */
+export async function setInboxNot(data: any): Promise<any> {
+  const name = path.basename(String(data.file || ""));
+  const zip = data.zip ? path.basename(String(data.zip)) : "";
+  if (!name) throw appError("no_file", "no file given");
+  const id = reqTrackId(data.id);
+  const key = inboxKey({ name, zip });
+  const size = inboxSize(inboxDir(), { name, zip });
+  if (size < 0) throw appError("download_gone", `${zip || name}: no longer in the downloads folder`, { name: zip || name });
+  const cur = STATE.inbox_marks?.[key]?.size === size ? STATE.inbox_marks[key] : undefined;
+  const has = !!cur?.not?.some((x) => String(x) === String(id));
+  const put = (not: TrackId[]) => {
+    (STATE.inbox_marks || (STATE.inbox_marks = {}))[key] = { size, at: Date.now(), ...(not.length ? { not } : {}),
+                                                             ...(cur?.spare !== undefined ? { spare: cur.spare } : {}) };
+    saveState();
+  };
+  if (data.on === false) {
+    if (!has) return { ...(await buildView()), unchanged: true };
+    put(cur!.not!.filter((x) => String(x) !== String(id)));
+    return buildView();
+  }
+  if (has) return { ...(await buildView()), unchanged: true };
+  const ref = logSnap("t:" + id, "inbox_not", { name }, snapOf([["inbox_marks", key]]));
+  put([...(cur?.not || []), id]);
+  return answerWith(ref);
 }
 
 export async function inboxView(): Promise<any> {
   const lib = workLib();   // the whole collection: nothing is matched to tracks
   const dir = inboxDir();
-  // hidden: downloads that match nothing and were hidden with Don't show (setInboxHidden)
-  const base = { dir, exists: fs.existsSync(dir), items: [] as any[], unmatched: [] as any[], hidden: [] as any[], others: 0, already: 0,
+  // hidden: downloads hidden with Don't show (setInboxHidden); spares: the files that stayed when another one was
+  // moved in for their track
+  const base = { dir, exists: fs.existsSync(dir), items: [] as any[], unmatched: [] as any[], hidden: [] as any[], spares: [] as any[], others: 0, already: 0,
                  moved: [] as string[], moved_undo: [] as HistRef[], move_errors: [] as string[], zip_errors: [] as string[],
                  move_error_items: [] as ErrorItem[], zip_error_items: [] as ErrorItem[], aiff_kept: [] as ErrorItem[] };
   if (!base.exists || (!lib.playlist && !isLooseLib(lib))) return base;
@@ -9228,10 +9350,47 @@ export async function inboxView(): Promise<any> {
   const scan = await scanInbox(dir);
   base.zip_errors = scan.errors;
   base.zip_error_items = scan.error_items;
-  const trackFor = inboxMatcher(dir, scan.files, lib.playlist?.tracks || []);
+  const tracks = lib.playlist?.tracks || [];
+  const marks = inboxMarks(dir, scan.files);
+  const trackFor = inboxMatcher(dir, scan.files, tracks, marks);
   const hidden = inboxHidden(dir, scan.files);
   const orig = STATE.dl_origin || {};
+  const shown = libraryNames(tracks);
+  const fileOf = new Map<any, InboxFile>();   // a listed item's file, for which copy is the better one
+  const zipCount = new Map<string, number>();
+  const oneInZip = (zip: string): boolean => {
+    let n = zipCount.get(zip);
+    if (n === undefined) {
+      try { n = listEntries(path.join(dir, zip)).filter(zipEntryAudio).length; } catch { n = 0; }
+      zipCount.set(zip, n);
+    }
+    return n === 1;
+  };
+  const moveError = (key: string, f: InboxFile) => {
+    const k = path.join(dir, key), e = MOVE_ERRORS.get(k);
+    if (e && e.size !== inboxSize(dir, f)) { MOVE_ERRORS.delete(k); return undefined; }
+    return e?.item;
+  };
+  const itemOf = (f: InboxFile, t: PlTrack, row: any, score: number, action: string, fromDl: boolean, namePart: number) => {
+    const durDiff = Math.round(f.dur - t.dur), err = moveError(inboxKey(f), f);
+    const it = { name: f.name, zip: f.zip || null, dur: fmtDur(Math.round(f.dur)), dur_diff: durDiff, lossy: LOSSY.test(f.fmt[0]),
+                 id: t.id, n: row.n, artist: row.artist, title: row.title, score: Math.min(1, score), action, cur_file: row.file, from_dl: fromDl,
+                 exact: inboxExact(f, t, shownName(shown.get(t.id)!, STATE.edits[String(t.id)]), namePart, durDiff, fromDl && (!f.zip || oneInZip(f.zip))),
+                 added: fileAdded(f.zip ? path.join(dir, f.zip) : f.path), ...(err ? { move_error: err } : {}) };
+    fileOf.set(it, f);
+    return it;
+  };
   for (const f of scan.files) {
+    const key = inboxKey(f), mark = marks[key];
+    // another file was moved in for this one's track: it stays listed as the other one, whatever its name says
+    if (mark?.spare !== undefined) {
+      const [t, score, fromDl, namePart] = trackFor(f);
+      const row = t && rows.get(t.id);
+      if (t && row?.have && row.file && score >= 0.6 && String(mark.spare) === String(t.id)) {
+        base.spares.push(itemOf(f, t, row, score, "spare", fromDl, namePart));
+        continue;
+      }
+    }
     // a track's own Free DL is that track's file even when another track's library file has its
     // name ("Master.wav", an uploader's misspelt title): a name alone says "already there" only
     // when the file is no Free DL, or its track holds a file of that name itself (a Free DL whose track
@@ -9245,43 +9404,65 @@ export async function inboxView(): Promise<any> {
       if (libNames.has(f.name)) { base.already++; continue; } // copied in already
       if (libStems.get(stemKey(f.name)) || (libStems.has(stemKey(f.name)) && LOSSY.test(f.fmt[0]))) { base.already++; continue; } // in another format
     }
-    const [t, score, fromDl] = hit || trackFor(f);
+    const [t, score, fromDl, namePart] = hit || trackFor(f);
     const row = t && rows.get(t.id);
     const lossy = LOSSY.test(f.fmt[0]);
-    if (!t || !row || score < 0.6) {   // not in the playlist: can still be moved in, or looked up on SoundCloud first
+    const off = hidden[key];
+    const plain = (list: any[]) => {
       const [artist, title] = extraArtistTitle(f);
-      const list = hidden.has(inboxKey(f)) ? base.hidden : base.unmatched;
+      const not = (mark?.not || []).map((id) => {
+        const r = rows.get(id);
+        return { id, name: r ? [r.artist, r.title].filter(Boolean).join(" - ") : tracks.find((x) => x.id === id)?.title || "" };
+      });
+      const err = moveError(key, f);
       // dl_track: the track the download was made for, as recorded when it was started (null: no record)
       list.push({ name: f.name, zip: f.zip || null, dur: fmtDur(Math.round(f.dur)), lossy, artist, title, n: list.length + 1,
-                  dl_track: isTrackId(rec?.track) ? rec.track : null });
+                  dl_track: isTrackId(rec?.track) ? rec.track : null, added: fileAdded(f.zip ? path.join(dir, f.zip) : f.path),
+                  ...(not.length ? { not } : {}), ...(err ? { move_error: err } : {}) });
+    };
+    if (!t || !row || score < 0.6) {   // not in the playlist: can still be moved in, or looked up on SoundCloud first
+      plain(off ? base.hidden : base.unmatched);
       continue;
     }
+    if (off?.id !== undefined && String(off.id) === String(t.id)) { plain(base.hidden); base.hidden[base.hidden.length - 1].id = t.id; continue; }
     let action: "move" | "upgrade" | null = null;
     if (!row.have) action = "move";
     // the track's Free DL brought this file: it is the file for the track, the auto-matched one was a guess
     else if (fromDl && !row.pinned) action = "move";
     else if (row.lossy && !lossy) action = "upgrade";
     if (!action) { base.already++; continue; } // we already hold an equal or better file
-    base.items.push({ name: f.name, zip: f.zip || null, dur: fmtDur(Math.round(f.dur)), dur_diff: Math.round(f.dur - t.dur), lossy,
-                      id: t.id, n: row.n, artist: row.artist, title: row.title, score: Math.min(1, score),
-                      action, cur_file: row.file, from_dl: fromDl });
+    base.items.push(itemOf(f, t, row, score, action, fromDl, namePart));
   }
   base.others = base.unmatched.length;
-  // auto-move: exact matches (same name, same length) of tracks we don't have yet
+  // of the files for one track, `best` is the one to take: an exact one, then the better file, then the newer one
+  const byTrack = new Map<TrackId, any[]>();
+  for (const it of base.items) byTrack.set(it.id, [...(byTrack.get(it.id) || []), it]);
+  for (const list of byTrack.values()) {
+    const best = list.reduce((a, b) => {
+      if (a.exact !== b.exact) return a.exact ? a : b;
+      const x = fileOf.get(a)!, y = fileOf.get(b)!, better = betterFile(x, y);
+      if (better === betterFile(y, x)) return better === x ? a : b;
+      return b.added > a.added ? b : a;
+    });
+    for (const it of list) { it.best = it === best; it.rivals = list.length; }
+  }
+  LAST_INBOX = { dir, byTrack: new Map([...byTrack].map(([id, list]) => [String(id), list.map((it) => inboxKey(it))])) };
+  // auto-move: the best exact file of each track we don't have yet
   if (STATE.settings?.auto_move && base.items.length && !collRoots().some((r) => sameDir(r.path, dir))) {
-    const movedTracks = new Set<TrackId>();
+    const movedTracks = new Map<TrackId, string>();   // track -> where its file is now
     const keep: any[] = [];
+    const run = newRun("move");
     for (const it of base.items) {
-      const exact = it.action === "move" && it.score >= 0.999 && Math.abs(it.dur_diff) <= 2 && !movedTracks.has(it.id);
-      if (!exact) { keep.push(it); continue; }
+      if (!(it.exact && it.best && it.action === "move")) { keep.push(it); continue; }
       try {
-        const r = await inboxMoveOne({ file: it.name, id: it.id, zip: it.zip });
-        base.moved.push(it.name); base.moved_undo.push(r.ref); movedTracks.add(it.id);
+        const r = await inboxMoveOne({ file: it.name, id: it.id, zip: it.zip }, run);
+        base.moved.push(it.name); base.moved_undo.push(r.ref); movedTracks.set(it.id, r.key);
         if (r.aiff && !r.aiff.ok) base.aiff_kept.push(r.aiff.item!);
       }
       catch (e: any) { base.move_errors.push(withName(it.name, e.message)); base.move_error_items.push(errItem(it.name, e)); keep.push(it); }
     }
-    base.items = keep;
+    base.items = keep.filter((it) => !movedTracks.has(it.id));
+    base.spares.push(...keep.filter((it) => movedTracks.has(it.id)).map((it) => ({ ...it, action: "spare", cur_file: movedTracks.get(it.id) })));
     if (base.moved.length)
       notices.add({ kind: "moved_in", tone: "ok", vars: { n: base.moved.length }, items: base.moved.map((text) => ({ text })) });
   }
@@ -9370,17 +9551,48 @@ export function rbOwnRow(p: string, from?: string[]): void {
 let RB_BACK_HOOK: ((at: string, to: string | null, restored: string | null) => void) | null = null;
 export function setRbBackHook(fn: ((at: string, to: string | null, restored: string | null) => void) | null): void { RB_BACK_HOOK = fn; }
 
-type MoveResult = { key: string; path: string; track_id: number | string | null; ref: HistRef; aiff?: { ok: boolean; item?: ErrorItem } };
-/** inboxMoveIn inside the lease of the folder the file goes into (and of the one a replaced file leaves) */
-export async function inboxMoveOne(data: any): Promise<MoveResult> {
+type MoveResult = { key: string; path: string; track_id: number | string | null; ref: HistRef; replaced: boolean; aiff?: { ok: boolean; item?: ErrorItem } };
+/** the downloads whose move failed, by their path (a zip's entry: "<dir>/<zip>|<entry>"), for the list's rows */
+const MOVE_ERRORS = new Map<string, { size: number; item: ErrorItem }>();
+/** the files the last inboxView listed for each track: after a move for it, the others are its spares */
+let LAST_INBOX: { dir: string; byTrack: Map<string, string[]> } = { dir: "", byTrack: new Map() };
+/** inboxMoveIn inside the lease of the folder the file goes into (and of the one a replaced file leaves).
+ *  `run`: the request the move is one of, for Restore originals */
+export async function inboxMoveOne(data: any, run = newRun("move")): Promise<MoveResult> {
   const lib = workLib();
   const name = path.basename(String(data.file || ""));
   if (!name) throw appError("no_file", "no file given");
-  const leases = [await fileLease([path.join(resolveMoveDest(lib, data.dest).dir, name)], "move")];
-  try { leases[0].check(); return await inboxMoveIn(data, leases); }
-  finally { for (const l of leases) l.release(); }
+  const item = { name, zip: data.zip ? path.basename(String(data.zip)) : "" };
+  const at = path.join(inboxDir(), inboxKey(item));
+  try {
+    const leases = [await fileLease([path.join(resolveMoveDest(lib, data.dest).dir, name)], "move")];
+    try {
+      leases[0].check();
+      const r = await inboxMoveIn(data, leases, run);
+      MOVE_ERRORS.delete(at);
+      return r;
+    } finally { for (const l of leases) l.release(); }
+  } catch (e: any) {
+    // a question (would_replace) and a file that is gone are no failure to show on the row
+    if (e?.code !== "would_replace" && e?.code !== "download_gone") MOVE_ERRORS.set(at, { size: inboxSize(inboxDir(), item), item: errItem(name, e) });
+    throw e;
+  }
 }
-async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> {
+/** the file of the track a move would put into the backups (null: none): not the guess a track's own Free DL
+ *  leaves in the collection */
+const replacedBy = (row: any, fromDl: boolean): string | null => row?.have && row.file && !(fromDl && !row.pinned) ? row.file : null;
+/** a move the system refused: which folder it was, found by trying to write in them */
+function moveDenied(e: any, destDir: string, replaced: string | null): any {
+  if (!["EACCES", "EPERM", "EROFS"].includes(e?.code)) return e;
+  const writable = (dir: string): boolean => {
+    const p = path.join(dir, `.djhq-${process.pid}-${Date.now()}.tmp`);
+    try { fs.closeSync(fs.openSync(p, "wx")); fs.unlinkSync(p); return true; } catch { return false; }
+  };
+  const denied = [destDir, ...(replaced ? [path.dirname(replaced)] : [])].find((d) => !writable(d));
+  if (denied) return appError("move_denied", `DJ HQ is not allowed to write in ${collDisplay(denied)}`, { dir: collDisplay(denied) });
+  return appError("move_denied_src", `DJ HQ is not allowed to take the file out of ${inboxDir()}`, { dir: inboxDir() });
+}
+async function inboxMoveIn(data: any, leases: FileLease[], run: string): Promise<MoveResult> {
   const lib = workLib();
   const name = path.basename(String(data.file || ""));
   const zip = data.zip ? path.basename(String(data.zip)) : "";
@@ -9398,9 +9610,24 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   const origin = originKey !== undefined ? STATE.dl_origin![originKey] : null;
   // a Free DL of the old upload is the new one's too (standIns)
   const fromDl = !!tid && !!origin && (standIns(lib.playlist?.tracks || []).heir.get(origin.track) ?? origin.track) === tid;
+  // with `lib`: only this playlist is matched. The view without it also looks for the files in no playlist
+  // (every playlist matched), which a lookup made for each moved file has no use for
+  const row = tid ? (await buildView(lib)).tracks.find((r: any) => String(r.id) === tid) : null;
+  const lent = tid ? lentPin(lib, tid) : undefined;
+  // a file of the track goes to the backups only when the request names that very file, asked before anything is
+  // touched. The track's own Free DL against a file only guessed by name: the guess stays, unmatched
+  const replaces = replacedBy(row, fromDl);
+  if (replaces && data.replace !== replaces) {
+    const cur = collDisplay(libPath(lib, replaces));
+    throw appError("would_replace", `${name} would replace ${cur}, so nothing was moved`, { name, cur });
+  }
+  const old = replaces ? libPath(lib, replaces) : null;
   // the WAV would become an AIFF that is there already
   const toAiff = convertRules().wav === "aiff" && path.extname(name).toLowerCase() === ".wav";
-  const taken = (p: string) => fs.existsSync(p) || (toAiff && aiffThere(p));
+  // the file being replaced makes room: its own name is not taken
+  const isOld = (p: string) => !!old && path.resolve(p).toLowerCase() === path.resolve(old).toLowerCase();
+  const taken = (p: string) => (fs.existsSync(p) && !(old && path.resolve(p) === path.resolve(old)))
+    || (toAiff && [".aif", ".aiff", ".AIF", ".AIFF"].some((x) => { const a = p.replace(/\.wav$/i, x); return fs.existsSync(a) && !isOld(a); }));
   let dst = path.join(dest.dir, name);
   if (taken(dst)) {
     // another file has the name: a Free DL (a track's own, or one with a record and no playlist track) goes in
@@ -9419,26 +9646,20 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
     if (!entry) throw appError("zip_entry_missing", `${name}: not found inside ${zip}`, { name, zip });
     // "X.wav.tmp.wav": the folder scan ignores *.tmp.<ext>, and its sweep removes one a kill left behind
     staged = staleGone(dst + ".tmp" + path.extname(dst));
-    try { extractEntry(src, entry, staged); } catch (e) { doneTmp(staged); throw e; }
+    try { extractEntry(src, entry, staged); } catch (e) { doneTmp(staged); throw moveDenied(e, dest.dir, null); }
   }
-  // with `lib`: only this playlist is matched. The view without it also looks for the files in no playlist
-  // (every playlist matched), which a lookup made for each moved file has no use for
-  const row = tid ? (await buildView(lib)).tracks.find((r: any) => String(r.id) === tid) : null;
-  const lent = tid ? lentPin(lib, tid) : undefined;
-  // the track's own Free DL against a file only guessed by name: the guess stays in the collection, unmatched
   let kept: [string, string] | null = null;
-  if (row?.have && row.file && !(fromDl && !row.pinned)) {
-    const rdir = path.join(backupDir(lib), "replaced");
-    const old = libPath(lib, row.file);
+  if (old) {
     // the replaced file may be in another music folder: its lease too
     try { const l = await fileLease([old], "move"); leases.push(l); l.check(); } catch (e) { if (staged) doneTmp(staged); throw e; }
-    const base = path.basename(old);
-    fs.mkdirSync(rdir, { recursive: true });
-    let keep = path.join(rdir, base);
-    for (let i = 2; fs.existsSync(keep); i++) keep = path.join(rdir, base.replace(/(\.[^.]+)$/, ` (${i})$1`));
-    moveFile(old, keep);
-    kept = [old, keep];
+    try {
+      const keep = replacedName(lib, path.basename(old));
+      moveFile(old, keep);
+      kept = [old, keep];
+    } catch (e) { if (staged) doneTmp(staged); throw moveDenied(e, dest.dir, old); }
     delete STATE.dur_cache[old];
+    notePutAway(kept[1], { kind: "replaced", run, from: old });
+    saveState();   // where the old file is, before the new one lands
   }
   // a cloud folder (finishFirst): a file an "always" rule converts goes in as the finished file, never
   // as the download first (the other computers would get the download, then the converted file)
@@ -9466,14 +9687,22 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
     } finally { if (landed && staged) LIVE_TMP.delete(staged); }
   }
   if (!landed) try {
+    // a file that came there while this one waited is never written over
+    if (fs.existsSync(dst)) throw appError("name_taken", `${name}: a file with this name is already in the collection`, { name });
     if (staged) fs.renameSync(staged, dst);
     else { moveFile(src, dst); delete STATE.dur_cache[src]; if (STATE.dl_origin) delete STATE.dl_origin[originKey ?? src]; }
   } catch (e) {
-    if (kept) try { moveFile(kept[1], kept[0]); } catch {}   // put the replaced file back
+    const failed = moveDenied(e, dest.dir, old);
+    // put the replaced file back; when something is at its place by now, Restore originals keeps it
+    if (kept && !fs.existsSync(kept[0])) try {
+      moveFile(kept[1], kept[0]);
+      const back = backupId(kept[1]);
+      dropPutAway((id) => id === back);
+      saveState();
+    } catch {}
     if (staged) try { fs.unlinkSync(staged); } catch {}
-    throw e;
+    throw failed;
   } finally { if (staged) LIVE_TMP.delete(staged); }
-  if (dest.chosen) { collection().last_target = dest.dir; }
   if (first) { /* converted on the way in, or moved as it is after a conversion that failed */ }
   else if (toAiff) {
     try { key = await wavToAiff(lib, dst, { moving: true }); at = key; aiff = { ok: true }; }
@@ -9496,8 +9725,19 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   // the file the row used was pinned to the old upload: Undo brings that pin back with the file
   if (lent !== undefined) pairs.push(["assigned", lent], ["by_hand", lent]);
   for (const a of Object.keys(STATE.assigned)) if (STATE.assigned[a] === key) pairs.push(["assigned", a], ["by_hand", a]);
+  // the other files listed for the track are its spares from now on; Undo takes the marks back too
+  const mine = inboxKey({ name, zip });
+  const spares = tid && sameDir(LAST_INBOX.dir, inboxDir())
+    ? (LAST_INBOX.byTrack.get(tid) || []).filter((k) => k !== mine) : [];
+  for (const k of [mine, ...spares]) pairs.push(["inbox_marks", k]);
   const snap = snapOf(pairs);
   snap.push(["dl_origin", src, origin]);
+  for (const k of spares) {
+    const [a, b] = k.split(ZIP_SEP), size = inboxSize(inboxDir(), b === undefined ? { name: a } : { name: b, zip: a });
+    if (size < 0) continue;
+    const cur = STATE.inbox_marks?.[k];
+    (STATE.inbox_marks || (STATE.inbox_marks = {}))[k] = { ...(cur?.size === size ? cur : {}), size, at: Date.now(), spare: tid };
+  }
   const undo: any = { type: "move", lib: lib.id, at, src, zip: !!zip, origin, kept, snap, stamp: fileStamp(at) };
   const ref = logAction(tid ? "t:" + tid : "f:" + key, "move", { file: path.basename(at), ...(zip ? { zip } : {}) }, undo);
   for (const a of Object.keys(STATE.assigned)) if (STATE.assigned[a] === key) { delete STATE.assigned[a]; delete STATE.by_hand[a]; }
@@ -9526,7 +9766,7 @@ async function inboxMoveIn(data: any, leases: FileLease[]): Promise<MoveResult> 
   // a row rekordbox gets at `at` from now on is this file's, not the one's it replaced: Undo takes it along
   if (RB_HOOK) try { if (RB_HOOK(at, zip ? undefined : src, kept?.[0] === at) && kept && !zip) undo.rb_own = true; } catch { /* never the move's problem */ }
   saveState();
-  return { key, path: at, track_id: tid ? idOut(tid) : null, ref, ...(aiff ? { aiff } : {}) };
+  return { key, path: at, track_id: tid ? idOut(tid) : null, ref, replaced: !!kept, ...(aiff ? { aiff } : {}) };
 }
 
 /** Search SoundCloud for a download that matches nothing in the playlist:
@@ -9538,7 +9778,19 @@ export async function inboxFind(data: any): Promise<any> {
   const f = (await scanInbox(inboxDir())).files.find((x) => x.name === name && (x.zip || "") === zip);
   if (!f) throw appError("download_gone", `${name}: no longer in the downloads folder`, { name });
   const q = String(data.q || "").trim() || extraQuery(f);
-  return { q, candidates: await searchCandidates(lib, f, q) };
+  const candidates: any[] = await searchCandidates(lib, f, q);
+  // a candidate of the playlist whose track has a file: which file a move for it would replace
+  if (candidates.some((c) => c.in_playlist)) {
+    const rows = new Map<TrackId, any>((await buildView(lib)).tracks.map((r: any) => [r.id, r]));
+    const origin = dlOriginAt(STATE.dl_origin || {}, path.join(inboxDir(), zip || name));
+    const { heir } = standIns(lib.playlist?.tracks || []);
+    for (const c of candidates) {
+      const fromDl = !!origin && String(heir.get(origin.track) ?? origin.track) === String(c.id);
+      const cur = replacedBy(rows.get(c.id), fromDl);
+      if (cur) { c.cur_file = collDisplay(libPath(lib, cur)); c.cur_key = cur; }
+    }
+  }
+  return { q, candidates };
 }
 
 export async function inboxMoveAll(): Promise<any> {
@@ -9547,9 +9799,11 @@ export async function inboxMoveAll(): Promise<any> {
   const errors: string[] = [...scan.move_errors], error_items: ErrorItem[] = [...scan.move_error_items];
   const aiff_kept: ErrorItem[] = [...scan.aiff_kept];
   const undo: HistRef[] = [...scan.moved_undo];
+  const run = newRun("move");
   for (const it of scan.items) {
+    if (!(it.exact && it.best && it.action === "move")) continue;   // the others wait for the user
     try {
-      const r = await inboxMoveOne({ file: it.name, id: it.id, zip: it.zip }); done++;
+      const r = await inboxMoveOne({ file: it.name, id: it.id, zip: it.zip }, run); done++;
       undo.push(r.ref);
       if (r.aiff && !r.aiff.ok) aiff_kept.push(r.aiff.item!);
     } catch (e: any) { errors.push(withName(it.name, e.message)); error_items.push(errItem(it.name, e)); }
@@ -9557,6 +9811,37 @@ export async function inboxMoveAll(): Promise<any> {
   const view = await buildView();
   view.inbox_report = { done, errors, error_items, aiff_kept, undo };
   return view;
+}
+
+/** The files the page lists, moved in one request: {items: [{file, zip?, id?, replace?}], dest?}. Each goes like a
+ *  single move; one that can't stays where it is and the others go on. */
+export function inboxMoveMany(data: any, run = newRun("move")): Promise<any> {
+  const items: any[] = Array.isArray(data.items) ? data.items.filter((x: any) => x && typeof x === "object" && x.file) : [];
+  if (!items.length) throw appError("no_file", "no file given");
+  resolveMoveDest(workLib(), data.dest);   // a folder that can't take them is said once, before the first file
+  return historyRun(async () => {
+    let done = 0, replaced = 0;
+    const moved: string[] = [], errors: string[] = [], error_items: any[] = [], aiff_kept: ErrorItem[] = [], undo: HistRef[] = [];
+    fileRunTotal(run, items.length);
+    for (const x of items) {
+      const name = path.basename(String(x.file));
+      await new Promise<void>((next) => setImmediate(next));   // the count is polled while the run goes
+      try {
+        const r = await inboxMoveOne({ file: name, zip: x.zip, id: x.id, replace: x.replace, dest: data.dest }, run);
+        done++; moved.push(name); undo.push(r.ref);
+        if (r.replaced) replaced++;
+        if (r.aiff && !r.aiff.ok) aiff_kept.push(r.aiff.item!);
+      } catch (e: any) {
+        errors.push(withName(name, e.message));
+        error_items.push({ ...errItem(name, e), file: name, zip: x.zip || null });
+      }
+      fileRunStep(run);
+    }
+    saveState();
+    const view = await buildView();
+    view.inbox_report = { done, replaced, moved, errors, error_items, aiff_kept, undo, run };
+    return view;
+  });
 }
 
 /** "<file>: <message>", unless the message names the file already */

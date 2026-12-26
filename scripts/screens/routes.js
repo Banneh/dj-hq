@@ -91,6 +91,8 @@ const TABLE = {
   "POST /api/inbox-find": F(NET),
   "POST /api/inbox-move": P(SANDBOX),
   "POST /api/inbox-move-all": P(SANDBOX),
+  "POST /api/inbox-move-many": P(SANDBOX),
+  "POST /api/inbox/not": P(SANDBOX),
   "POST /api/inbox/hide": P(SANDBOX),
   "POST /api/keys": P(SANDBOX + "; rekordbox's database path points into the sandbox, where no file exists"),
   "POST /api/keys/set": P("writes a key tag into a sandbox file"),

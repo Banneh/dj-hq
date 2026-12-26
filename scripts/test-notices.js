@@ -692,7 +692,7 @@ gtest("U1: a download that replaces the file the re-upload used leaves the pin t
     const { f } = await reupload("replace-pin", { file: "some other name.wav", before: byHand });
     const inbox = core.STATE.inbox_dir = folder("replace-downloads");
     wav(inbox, "Velour Static - Song 2.wav");
-    const moved = await core.inboxMove({ file: "Velour Static - Song 2.wav", id: 9 });
+    const moved = await core.inboxMove({ file: "Velour Static - Song 2.wav", id: 9, replace: f });
     assert.ok(!fs.existsSync(f) && rowOf(moved, 9).file !== f);
     const undone = await core.historyUndo({ refs: moved.move_report.undo });
     assert.deepStrictEqual([undone.undo_report.done, undone.undo_report.errors, rowOf(undone, 9).file, core.STATE.assigned, core.STATE.by_hand], [1, [], f, { 2: f }, { 2: true }]);
