@@ -391,7 +391,8 @@ module.exports = {
         await win.press("ArrowUp");
         await step("↑ did not open the menu on its last command", `MENU && document.activeElement === ${ITEMS}.pop()`);
         await win.press("Tab");
-        await step("Tab did not close the menu and go on to the control after its button", `!MENU && window.__next && document.activeElement === window.__next`);
+        // the list is one Tab stop plus the current row's own controls, so ⋯ can be the page's last stop: Tab then stays on it
+        await step("Tab did not close the menu and go on to the control after its button", `!MENU && document.activeElement === (window.__next || [...document.querySelectorAll('[onclick]')].find((x) => x.getAttribute('onclick') === window.__mb))`);
         await win.js(`const b = [...document.querySelectorAll('[onclick]')].find((x) => x.getAttribute('onclick') === window.__mb); b.focus(); return true;`);
         await win.press("ArrowDown");
         await win.js(`render(); return true;`);   // the list drawn again under the open menu: its button is a new element
