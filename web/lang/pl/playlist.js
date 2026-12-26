@@ -64,6 +64,7 @@ I18N.add('pl', 'playlist', {
     other: 'Wybierz inny…',
     otherTip: 'Wybierz plik dla tego utworu ze swojej kolekcji',
     yesDone: 'Potwierdzono dopasowanie',
+    noDone: 'Usunięto dopasowanie: {name}',
     why: {
       file: 'Inny plik pasuje do tego utworu prawie tak samo: {other}.',
       track: 'Ten plik pasuje prawie tak samo do innego utworu z playlisty: {other}.',

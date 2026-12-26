@@ -462,7 +462,8 @@ async function applyAssign(id, body, msg) {
     const v = await api('/api/assign', { id, ...body });
     const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
     DATA = v; render(); inboxChanged();
-    if (!same) toast(msg, false, 0, undoAction(ref));   // changed nothing: no toast, no Undo
+    // changed nothing: no toast, no Undo. An open Check file shows what Undo brought back
+    if (!same) toast(msg, false, 0, undoThen(ref, () => { if (typeof CF !== 'undefined' && CF) cfRender(); }));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 const rejectFile = (id, file) => applyAssign(id, { reject: file }, t('playlist.assign.rejectDone'));

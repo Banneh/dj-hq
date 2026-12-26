@@ -169,6 +169,11 @@ const SUGGESTIONS = `go('proposals');
   return true;`;
 
 /** three missing tracks, the first with six near misses (three are shown, the rest folded), the second with two, the third with one */
+const SUGGESTIONS_LONG = `go('proposals');
+  const title = 'Northern Lights Over The Old Harbour (Sunrise Session Rework) [Unreleased Dubplate Version] featuring Ida Lennox and The Orbit Choir (Extended Mix)';
+  const P = (i, o) => ({ src: 'soundcloud', why: 'version', score: 1 - i / 10, url: 'https://soundcloud.com/sample-artist/long-' + i, dur: 402, by: 'A Sample Uploader With A Very Long Display Name That Has To Be Cut', title, ...o });
+  __pls.put(__pls.flag(DATA.tracks, (r) => !r.have && !r.na && !r.file, 1, () => ({ links: [], dead_links: [],
+    proposals: [P(1, { link: { kind: 'buy', url: 'https://label.bandcamp.com/track/long', title: 'Buy the WAV' } }), P(2, { link: null, why: 'length' })] })));`;
 const SUGGESTIONS_MANY = `go('proposals');
   const P = (i, o) => ({ src: i % 2 ? 'soundcloud' : 'bandcamp', why: ['version', 'uploader', 'length', 'name'][i % 4], score: 1 - i / 10,
     url: 'https://' + (i % 2 ? 'soundcloud.com/sample-artist/near-' : 'label.bandcamp.com/track/near-') + i, title: 'Near miss ' + i, by: 'Sample Uploader ' + i, dur: 300 + i * 7,
@@ -446,6 +451,14 @@ module.exports = {
       both(onPage("missing"), shows(`${GET} button[onclick^="bandcampFind"]`), shows(`${GET} button[onclick^="prpShow"]`),
         shows("#page-body .ib-pending .tags .tag"), shows(`${GET} .btn-own`), shows(`${GET} .btn-get`))),
 
+    // Suggestions (2) on a row: that track's group unfolded, the focus on its header
+    st("MIS-08d", "page", DLG_EMPTY, ["page:proposals"], BUTTONS_C,
+      async (win) => (await win.js(`const id = DATA.tracks.find((r) => (r.proposals || []).length).id;
+        PREFS.prpFolded = [String(id)];
+        document.querySelector('#page-body .get button[onclick^="prpShow"]').click();
+        const g = document.querySelector('.prp-track[data-track="' + id + '"]');
+        return PAGE === 'proposals' && !!g && !g.classList.contains('folded') && document.activeElement === g.querySelector('.prp-fold');`)) || "Suggestions did not open the track's group"),
+
     // ---- Have ----
     page("PRP-01a", "proposals", { layers: ["core", "min", "stress"], async enter(win) { await win.js(SUGGESTIONS); },
       assert: both(onPage("proposals"), key("#page-body .table", "proposals.why.version")), leave: reset }),
@@ -456,6 +469,13 @@ module.exports = {
       assert: both(onPage("proposals"), async (win) => (await win.js(`const g = document.querySelector('#page-body .prp-track'); return !!g && g.querySelectorAll('.prp-item').length === 6`)) || "the unfolded track does not show all 6 suggestions"), leave: resetFold }),
     page("PRP-01e", "proposals", { layers: DLG_EMPTY, async enter(win) { await win.js(SUGGESTIONS_MANY + ` PREFS.prpFolded = [String(DATA.tracks[0].id)]; render(); return true;`); },
       assert: both(onPage("proposals"), async (win) => (await win.js(`const g = document.querySelector('#page-body .prp-track'); return !!g && g.classList.contains('folded') && g.querySelectorAll('.prp-item').length === 0 && !!g.querySelector('.prp-count')`)) || "the folded group shows suggestions or no count"), leave: resetFold }),
+    // a title of two lines; one suggestion with all three buttons, one without "Use this link"
+    page("PRP-01g", "proposals", { layers: ["core", "min", "stress"], async enter(win) { await win.js(SUGGESTIONS_LONG + ` return true;`); },
+      assert: both(onPage("proposals"), async (win) => (await win.js(`const rows = [...document.querySelectorAll('#page-body .prp-item')].slice(0, 2), title = rows[0].querySelector('.prp-title');
+        const shown = rows.map((row) => [...row.querySelectorAll('.prp-acts .btn')].filter((x) => x.offsetParent));
+        return Math.round(title.getBoundingClientRect().height / parseFloat(getComputedStyle(title).lineHeight)) === 2 && shown[0].length === 3 && shown[1].length === 2
+          && shown.every((b) => new Set(b.map((x) => Math.round(x.getBoundingClientRect().top))).size === 1)`))
+        || "the title is not on two lines, or the buttons are not on one line"), leave: reset }),
     // a narrow window (below the window's minimum): Open on … and Not this track are in the row's ⋯ menu
     { id: "PRP-01f", kind: "menu", profile: "typical", layers: ["zoom"], covers: ["prpMenu"],
       async enter(win) { await win.js(SUGGESTIONS.replace(/return true;$/, "") + clickJs("#page-body .prp-compact") + " return true;"); },
@@ -676,6 +696,32 @@ module.exports = {
     { id: "DLG-04c", kind: "toast", profile: "typical", layers: DLG_EMPTY, covers: ["openCheckMatch#noneLeft"],
       async enter(win) { await win.js(`go('have'); __pls.put(DATA.tracks.map((r) => ({ ...r, check_match: false }))); openCheckMatch(); return true;`); },
       assert: toastShows("playlist.check.noneLeft"), leave: resetToast },
+
+    // a long file name in a folder two levels deep: whole, the folder under it
+    { id: "DLG-04d", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckMatch#modal"],
+      async enter(win) { await win.js(`go('have'); __pls.put(__pls.matches(DATA.tracks, (r) => r.have && r.file, 1).map((r) => r.check_match
+        ? { ...r, file_disp: 'Bought tracks/Summer compilations 2026/Various Artists - Northern Lights Over The Old Harbour (Sunrise Session Rework) [Unreleased Dubplate Version] (Extended Mix).wav' } : r));
+        openCheckMatch(); return true;`); },
+      assert: both(shows(".dialog .cf-dir"), async (win) => (await win.js(`return [...document.querySelectorAll('.dialog .cf-val, .dialog .cf-name, .dialog .cf-dir')].every((e) => e.scrollWidth <= e.clientWidth + 1)`)) || "a name or a folder is cut"), leave: reset },
+    // Not this file, then its Undo: the queue goes back to that track
+    { id: "DLG-04e", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckMatch#modal"],
+      async enter(win) {
+        await win.js(`go('have'); __pls.put(__pls.matches(DATA.tracks, (r) => r.have && r.file, 3)); return true;`);
+        const back = await win.js(`return DATA`);
+        const first = back.tracks.find((r) => r.check_match);
+        const view = await win.js(`return __pls.view(DATA.tracks.map((r) => (r.id === ${JSON.stringify(first.id)} ? { ...r, have: false, file: null, check_match: false } : r)))`);
+        win.route("POST /api/assign", () => ({ json: { ...view, undo_ref: { key: "sample", at: 1 } } }));
+        win.route("POST /api/undo", () => ({ json: { ...back, undo_report: { done: 1 } } }));
+        await win.js(`openCheckMatch(); cfNo(); return true;`);
+        await win.waitFor(`document.querySelector('.toast .toast-act') && CF.i === 1`);
+      },
+      assert: both(shows(".toast .toast-act"), async (win) => {
+        await win.js(`window.__said = document.querySelector('.toast span').textContent; document.querySelector('.toast .toast-act').click(); return true;`);
+        await win.waitFor(`CF.i === 0 && !!cfRow(CF.ids[0]).check_match`);
+        // the toast as it stood, for the frame
+        await win.js(`toast(window.__said, false, 0, { label: t('common.undo'), onclick: () => {} }); return true;`);
+        return true;
+      }), leave: reset },
 
     // ---- Questions before a write ----
     { id: "DLG-05a", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["tagAllAsk"],

@@ -65,6 +65,7 @@ I18N.add('en', 'playlist', {
     other: 'Pick another…',
     otherTip: 'Choose the file for this track from your collection',
     yesDone: 'Match confirmed',
+    noDone: 'Match removed: {name}',
     why: {
       file: 'Another file fits this track almost as well: {other}.',
       track: 'This file fits another track in the playlist almost as well: {other}.',
