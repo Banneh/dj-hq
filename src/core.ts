@@ -8757,12 +8757,19 @@ const rbSwitchOn = (): boolean => !!(STATE.settings as any)?.rekordbox?.on;
  *  waits, also when the switch is on again */
 let RB_OFFS = 0;
 export const rbOffs = (): number => RB_OFFS;
-/** `rbOffs()` as it was when what runs now was asked for. The server takes it as a request comes in, so it holds through
- *  the request's wait in the queue; rekordbox.ts refuses every write once the count has moved on (mustBeOn). */
-const RB_ASKED = new AsyncLocalStorage<number>();
-export const rbAskedOffs = (): number => RB_ASKED.getStore() ?? RB_OFFS;
+/** drafts are not queued (server.ts): a write that had to wait, or is on its way, tells one that came after it was
+ *  asked for by this count of the edits kept, and leaves it */
+let EDITS = 0;
+const EDITED = new Map<string, number>();
+const edited = (kind: "cues" | "phr", p: string): void => { EDITED.set(kind + ":" + p, ++EDITS); };
+const editedSince = (kind: "cues" | "phr", p: string, since: number): boolean => (EDITED.get(kind + ":" + p) || 0) > since;
+/** the two counts as they were when what runs now was asked for. The server takes them as a request comes in, so they
+ *  hold through the request's wait in the queue; rekordbox.ts refuses every write once `offs` has moved on (mustBeOn). */
+const RB_ASKED = new AsyncLocalStorage<{ offs: number; edits: number }>();
+export const rbAskedOffs = (): number => RB_ASKED.getStore()?.offs ?? RB_OFFS;
+const askedEdits = (): number => RB_ASKED.getStore()?.edits ?? EDITS;
 /** runs `fn` as asked for now: a request as it comes in, a timer's round (a timer keeps what its maker was asked at) */
-export const rbAskedNow = <T>(fn: () => T): T => RB_ASKED.run(RB_OFFS, fn);
+export const rbAskedNow = <T>(fn: () => T): T => RB_ASKED.run({ offs: RB_OFFS, edits: EDITS }, fn);
 /** runs `fn` as asked for now, unless what calls it was asked for earlier */
 export const rbAsked = <T>(fn: () => T): T => RB_ASKED.getStore() === undefined ? rbAskedNow(fn) : fn();
 const rbOffSince = (since: number): void => {
@@ -8917,6 +8924,7 @@ function keepDraft(p: string, cues: TrackCue[], seen: TrackCue[] | null): void {
  *  `take`: "rb" sets the draft aside (rekordbox's cues show), "back" brings it back. `cues: null` drops everything. */
 export function setTrackCues(data: any): any {
   const p = trackFile(data);
+  edited("cues", p);
   checkWait(p);   // before this change: a list that came from elsewhere is not confirmed by an edit of it
   if (data.take === "rb") {
     if (cueMap()[p]) {
@@ -8954,6 +8962,7 @@ function phraseEdits(list: unknown): PhraseDraft["edits"] {
 /** keep the phrases being edited of a file (`edits` null: none); `sha` is rekordbox's analysis as the page read it */
 export function setPhraseDraft(data: any): any {
   const p = trackFile(data);
+  edited("phr", p);
   if (data.edits === null) { delete phraseDraftMap()[p]; dropWait(p, "phr"); }
   else {
     const sha = String(data.sha || "");
@@ -9094,7 +9103,7 @@ export async function suggestCues(data: any): Promise<{ suggestions: RuleSuggest
 export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after: TrackCue[]; base?: TrackCue[] }, since = rbAskedOffs(), row?: string): Promise<any> {
   if (!RB_TRACK) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   const p = trackFile(data);
-  const cues = cleanCues(data.cues), seen = data.seen == null ? null : cleanCues(data.seen);
+  const cues = cleanCues(data.cues), seen = data.seen == null ? null : cleanCues(data.seen), asked = askedEdits();
   RB_TRACK.fresh?.();
   const now = RB_TRACK.info(p);
   if (now.error) throw appError(now.error, "the rekordbox database could not be read");
@@ -9116,8 +9125,9 @@ export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after
   catch (e: any) {
     if (data.wait !== true || (e?.code !== "rb_running" && e?.code !== "rb_check_failed")) throw e;
     rbOffSince(since);
-    keepDraft(p, cues, cleanCues(seen || now.cues));
-    delete prevMap()[p];
+    // an edit that came meanwhile is the one that waits (followWait)
+    const newer = editedSince("cues", p, asked) && !sameCues(cueMap()[p] || [], cues);
+    if (!newer) { keepDraft(p, cues, cleanCues(seen || now.cues)); delete prevMap()[p]; }
     putWait(p, "cues", seen || now.cues);
     saveState();
     return { waiting: true };
@@ -9134,9 +9144,14 @@ export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after
     return mine && mine.color && rbColorIndex(mine.color) === (c.rb_color ? c.rb_color[1] : -1) ? { ...c, color: mine.color } : c;
   });
   const oldBase = baseMap()[p] || null;
-  cueMap()[p] = draft ? draft.after : after;
-  baseMap()[p] = cleanCues(draft?.base || held);
-  delete prevMap()[p];
+  // a draft that came while the write waited its turn or was on its way stays, with the base it came with. `draft` was
+  // made from the draft as the write found it, so there only what changed since counts
+  const newer = draft ? !sameCues(cueMap()[p] || [], draft.before) : editedSince("cues", p, asked) && !sameCues(cueMap()[p] || [], cues);
+  if (!newer) {
+    cueMap()[p] = draft ? draft.after : after;
+    baseMap()[p] = cleanCues(draft?.base || held);
+    delete prevMap()[p];
+  }
   dropWait(p, "cues");
   if (!r.undo) { saveState(); return { unchanged: true }; }
   const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) },
@@ -9225,7 +9240,9 @@ export async function rbWritePhrases(data: any, since = rbAskedOffs(), row?: str
   const list = Array.isArray(data.phrases) ? data.phrases : null;
   if (!list || !list.length) throw appError("bad_request", "no phrases");
   const edits = list.map((x: any) => ({ beat: Math.round(Number(x?.beat)), from: Math.round(Number(x?.from)), ...(x?.kind != null ? { kind: Math.round(Number(x.kind)) } : {}) }));
-  const sha = String(data.sha || "");
+  const sha = String(data.sha || ""), asked = askedEdits();
+  /** phrase edits kept after this write was asked for, others than what it writes */
+  const newer = () => editedSince("phr", p, asked) && !!phraseDraftMap()[p] && JSON.stringify(phraseDraftMap()[p].edits) !== JSON.stringify(edits);
   rbOffSince(since);
   rbOwnedRow(p, row);
   let r: { unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string };
@@ -9236,12 +9253,12 @@ export async function rbWritePhrases(data: any, since = rbAskedOffs(), row?: str
     const read = RB_TRACK.info(p);
     if (!read.error && read.in_rb && read.phrases && read.phrases.sha !== sha)
       throw appError("rb_phrases_changed", "rekordbox changed the phrases of {name} since they were read; open the file again", { name: path.basename(p) });
-    phraseDraftMap()[p] = { edits, sha };
+    if (!newer()) phraseDraftMap()[p] = { edits, sha };
     putWait(p, "phr");
     saveState();
     return { waiting: true };
   }
-  delete phraseDraftMap()[p];
+  if (!newer()) delete phraseDraftMap()[p];
   dropWait(p, "phr");
   const now = RB_TRACK.info(p);
   if (r.unchanged) { saveState(); return { unchanged: true, phrases: now.phrases || null }; }
@@ -9278,7 +9295,6 @@ async function undoRbCues(u: any): Promise<boolean> {
   if (now.error) throw appError(now.error, "the rekordbox database could not be read");
   const changed = () => appError("undo_cues_changed", "the cues of {name} were changed in rekordbox since, so they stay", { name: path.basename(String(u.file)) });
   if (!sameCues(now.cues, u.after || [])) throw changed();
-  const newer = newerDraft(u);
   // the row-level record brings back exactly what was there; an older record writes the cues back. Either write asks the
   // database itself for `after` too (a record made before `rows` kept it gets it here), so a copy that could not be
   // made again changes nothing
@@ -9286,7 +9302,7 @@ async function undoRbCues(u: any): Promise<boolean> {
   else await RB_TRACK.write(String(u.file), u.before || [], undefined, u.after || []).catch((e) => { throw e?.code === "rb_cues_changed" ? changed() : e; });
   const file = String(u.file), read = rbCuesIn(RB_TRACK.info(file));
   dropWait(file, "cues");
-  if (newer) return true;
+  if (newerDraft(u)) return true;   // asked now: an edit can come while the write is on its way
   cueMap()[file] = cleanCues(u.draft || u.before || []);
   // what rekordbox holds now is the base; a draft brought back gets the one it had
   if (!u.draft) baseMap()[file] = cleanCues(read || u.before || []);
@@ -9390,12 +9406,15 @@ export async function rbSaveAll(since = rbAskedOffs()): Promise<any> {
   if (!rbSwitchOn()) throw appError("rb_off", "the rekordbox connection is off in Settings");
   rbOffSince(since);
   RB_TRACK?.fresh?.();
-  const { map, changed } = draftStates(draftPaths());
-  if (changed) saveState();
   const running = RB_TRACK?.running ? await RB_TRACK.running() : null;
   rbOffSince(since);
+  const asked = askedEdits(), { map, changed } = draftStates(draftPaths());
+  if (changed) saveState();
   const out = { saved: 0, waiting: 0, ask: 0, failed: [] as { name: string; code: string; message: string }[], undo: [] as string[] };
-  for (const [p, f] of map) {
+  for (const [p, first] of map) {
+    // an edit can come while the files before are written: then this one is looked at again
+    const f = editedSince("cues", p, asked) || editedSince("phr", p, asked) ? draftStates([p]).map.get(p) : first;
+    if (!f) continue;
     const w = waitMap()[p], doCues = f.cues === "unsaved" || !!w?.cues, doPhr = f.phr === "unsaved" || !!w?.phr;
     let asks = (f.cues === "ask" && !w?.cues) || (f.phr === "ask" && !w?.phr);
     if (doCues || doPhr) {

@@ -109,8 +109,11 @@ waits for rekordbox to close, `seen` = rekordbox's cues as the page showed them 
 confirmed (changes made here go with it). A draft that is no longer `list`, such as one sync brought, waits no more
 (`checkWait`, before every read and write of the entry).
 Nothing held back is lost with the window: a reload posts the edits DJ HQ has not confirmed (`kcPagehide`, a
-`keepalive` request), and a close or quit waits up to 3 s for `flushEdits` (src/main.ts), which also runs a scheduled
-autosave. A version 1 configuration import keeps every record kept by path but the waiting list
+`keepalive` request), and a close, a quit and an update's install wait up to 3 s for `flushEdits` (`src/pageflush.ts`;
+a quit then up to 3 s more for the sync folder), which also runs a scheduled autosave and sends an edit held back by a
+save on its way. The edit routes (`/api/track/cues`, `phrase-draft`, `grid`, `phrase-bar`) are not queued, so a long
+job does not hold them; a write that waits its turn, or is on its way, leaves a draft that came after it was asked for
+(`core.EDITED`), with the base that draft came with. A version 1 configuration import keeps every record kept by path but the waiting list
 (`core.keepPathRecords`).
 `core.cueState(draft, base, rb)` says where a draft stands, lists compared by what rekordbox would hold (`cueSig`:
 kind, pad, time, loop end, comment, palette colour, auto loop):

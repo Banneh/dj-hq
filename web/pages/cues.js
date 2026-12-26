@@ -305,7 +305,9 @@ function flushEdits() {
   const sent = [];
   if (KC.autoT) { clearTimeout(KC.autoT); KC.autoT = null; KC.autoSay = ''; sent.push(kcAutoRun(KC.path)); }
   for (const [p, f] of KC_F) {
-    sent.push(kcFlush(p));
+    const next = kcFlush(p);
+    // a save on its way holds the draft back (kcWrite), and may wait long for its turn: the edit goes now as well
+    sent.push(f.wrote && kcDirty(f) ? api('/api/track/cues', { path: p, cues: f.cues, base: f.writingCues }).catch(() => {}) : next);
     if (f.pTimer) sent.push(kphSend(p)); else if (f.pSent) sent.push(f.pSent);
   }
   return Promise.all(sent).then(() => true);

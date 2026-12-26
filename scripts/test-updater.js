@@ -40,7 +40,7 @@ function fakeUpdater(answers, current = "3.8.0") {
 }
 
 /** src/updater.ts createUpdater with stand-in electron + electron-updater */
-function loadUpdater(au, env = {}, beforeInstall = async () => {}) {
+function loadUpdater(au, env = {}, beforeInstall = async () => {}, installFailed = () => {}) {
   const orig = Module._load;
   Module._load = function (req, parent, isMain) {
     if (req === "electron") return { app: { isPackaged: true } };
@@ -51,7 +51,7 @@ function loadUpdater(au, env = {}, beforeInstall = async () => {}) {
   Object.assign(process.env, env);
   const file = require.resolve("../dist/updater");
   delete require.cache[file];
-  try { return require(file).createUpdater(beforeInstall); }
+  try { return require(file).createUpdater(beforeInstall, installFailed); }
   finally {
     Module._load = orig;
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
@@ -204,6 +204,62 @@ test("updater: what the page holds back is saved before the windows close, and a
     await new Promise((r) => setTimeout(r, 400));
     assert.deepStrictEqual(log, ["saved", "install"]);
   }
+});
+test("updater: an install that fails or throws is said, so the app saves its edits again next time", async () => {
+  for (const how of ["error", "throw"]) {
+    const au = fakeUpdater({ [DJHQ]: "3.9.0" });
+    au.quitAndInstall = () => { if (how === "throw") throw new Error("no installer"); au.emit("error", new Error("could not install")); };
+    let failed = 0;
+    const { out: up } = await captured(() => loadUpdater(au, {}, async () => {}, () => failed++));
+    await captured(() => up.check());
+    au.emit("update-downloaded", { version: "3.9.0" });
+    await captured(async () => { up.install(); await new Promise((r) => setTimeout(r, 400)); });
+    assert.strictEqual(failed, 1, how);
+  }
+});
+
+// ---------------- pageflush.ts: the page's edits before the window goes ----------------
+const { createPageFlush } = require("../dist/pageflush");
+/** a page that saves when `done()` is called, and what was held back or asked again */
+function page(ms) {
+  const log = [];
+  let done;
+  const flush = createPageFlush(() => new Promise((r) => { log.push("asked"); done = () => { log.push("saved"); r(); }; }), ms);
+  const event = (name) => ({ preventDefault: () => log.push("held " + name) });
+  return { flush, log, done: () => done(), close: () => flush.close(event("close"), () => log.push("close")),
+    quit: () => flush.quit(event("quit"), () => log.push("after"), () => log.push("quit")) };
+}
+const tick = () => new Promise((r) => setTimeout(r, 10));
+
+test("page flush: a second close or quit while the page saves does not cut it short", async () => {
+  const c = page();
+  c.close(); await tick(); c.close(); await tick();
+  assert.deepStrictEqual(c.log, ["held close", "asked", "held close"]);
+  c.done(); await tick();
+  assert.deepStrictEqual(c.log.slice(3), ["saved", "close", "close"]);
+  c.close();
+  assert.strictEqual(c.log.length, 6, "a close after the save goes through");
+  const q = page();
+  q.quit(); await tick(); q.quit(); q.close(); await tick();
+  assert.deepStrictEqual(q.log, ["held quit", "asked", "held quit", "held close"]);
+  q.done(); await tick();
+  assert.deepStrictEqual(q.log.slice(4).sort(), ["after", "close", "quit", "saved"]);
+  q.quit();
+  assert.strictEqual(q.log.length, 8, "the quit asked again goes through");
+});
+test("page flush: a page that never answers holds a close and a quit no longer than the limit", async () => {
+  const c = page(30);
+  c.close(); c.quit();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.deepStrictEqual(c.log, ["held close", "held quit", "asked", "close", "after", "quit"]);
+});
+test("page flush: after an update that did not install, the next close asks the page again", async () => {
+  const c = page();
+  const update = c.flush.flush(); await tick(); c.done(); await update;
+  c.flush.again();
+  c.close(); await tick();
+  assert.deepStrictEqual(c.log, ["asked", "saved", "held close", "asked"]);
+  c.done();
 });
 
 (async () => {

@@ -143,12 +143,12 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/tidal/lists` | direct | `core.libraryKey`, `core.playlistKey` |
 | `/api/tidal/status` | direct |  |
 | `/api/track` | direct | `core.trackOf` |
-| `/api/track/cues` | route | `core.setTrackCues` |
-| `/api/track/grid` | route | `core.setTrackGrid` |
+| `/api/track/cues` | direct | `core.setTrackCues` |
+| `/api/track/grid` | direct | `core.setTrackGrid` |
 | `/api/track/grid-detect` | direct | `core.peaksFine`, `core.detectGrid`, `core.peaks` |
 | `/api/track/pending` | idle / route / direct | `core.rbSaveAll`, `core.rbCancelWait`, `core.rbPending` |
-| `/api/track/phrase-bar` | route | `core.setTrackPhraseBar` |
-| `/api/track/phrase-draft` | route | `core.setPhraseDraft` |
+| `/api/track/phrase-bar` | direct | `core.setTrackPhraseBar` |
+| `/api/track/phrase-draft` | direct | `core.setPhraseDraft` |
 | `/api/track/phrases` | idle | `core.rbWritePhrases` |
 | `/api/track/rb-write` | idle | `core.rbWriteCues` |
 | `/api/track/suggest` | direct | `core.suggestCues` |

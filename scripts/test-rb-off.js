@@ -437,16 +437,16 @@ test("switched off and on again while a request waits its turn: what it asked fo
   for (const [name, url, body] of asked) await (name === "undo of a playlist edit" ? (fn) => asNewest(u("add"), fn) : (fn) => fn())(async () => {
     // a job ahead of it in the queue, until the switch has gone off and on
     let release;
-    const real = core.setTrackCues;
-    core.setTrackCues = () => new Promise((r) => { release = r; });
-    const ahead = post("/api/track/cues", { path: made.a, cues: [] });
+    const real = core.historyOf;
+    core.historyOf = () => new Promise((r) => { release = r; });
+    const ahead = post("/api/history", {});
     while (!release) await sleep(10);
-    core.setTrackCues = real;
+    core.historyOf = real;
     const p = post(url, body);
     await sleep(100);
     await rbx({ op: "set", on: false });
     await rbx({ op: "set", on: true });
-    release({ ok: true });
+    release({ entries: [] });
     await ahead;
     const r = await p;
     const code = r.body.code || r.body.undo_report?.error_items?.[0]?.code;

@@ -9,8 +9,9 @@ import { app } from "electron";
 import type { UpdState, Updater } from "./server";
 import { checkFeeds, feedsFor } from "./updatefeed";
 
-/** `beforeInstall`: what the page still holds back, saved before the windows are closed */
-export function createUpdater(beforeInstall: () => Promise<unknown>): Updater | null {
+/** `beforeInstall`: what the page still holds back, saved before the windows are closed; `installFailed`: the install
+ *  asked for did not happen, so the app stays */
+export function createUpdater(beforeInstall: () => Promise<unknown>, installFailed: () => void = () => {}): Updater | null {
   const feed = process.env.DJHQ_UPDATE_FEED || "";
   if (!app.isPackaged) return null;
   let au: import("electron-updater").AppUpdater;
@@ -31,7 +32,10 @@ export function createUpdater(beforeInstall: () => Promise<unknown>): Updater | 
   au.on("download-progress", (p) => { st.state = "downloading"; st.percent = Math.max(0, Math.min(100, Math.round(p.percent || 0))); });
   au.on("update-downloaded", (i) => { st.state = "ready"; st.version = i.version; st.percent = 100; });
   let quiet = false;   // a feed that failed while another one is still to be asked: not an error yet
+  let installing = false;
+  const stayed = () => { if (!installing) return; installing = false; installFailed(); };
   au.on("error", (e) => {
+    stayed();
     if (quiet) return;   // checkFeeds logs it and asks the next feed
     console.error("[update]", e);
     if (st.state === "ready") return;   // a late error after the download keeps the ready update
@@ -53,7 +57,10 @@ export function createUpdater(beforeInstall: () => Promise<unknown>): Updater | 
     install() {
       if (st.state !== "ready") return false;
       // after the answer has gone out: quitAndInstall closes the windows and quits
-      setTimeout(() => void beforeInstall().catch(() => {}).then(() => au.quitAndInstall(false, true)), 300);
+      setTimeout(() => void beforeInstall().catch(() => {}).then(() => {
+        installing = true;
+        try { au.quitAndInstall(false, true); } catch (e) { console.error("[update]", e); stayed(); }
+      }), 300);
       return true;
     },
   };

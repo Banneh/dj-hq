@@ -675,13 +675,15 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // Track analysis: one file's cues and grids (DJ HQ's and rekordbox's), keep cues / grid,
           // write the cues into rekordbox's database (closed rekordbox, backup first), export xml
           case "/api/track": return direct(async () => core.trackOf(data));
-          case "/api/track/cues": return route(async () => core.setTrackCues(data));
-          case "/api/track/phrase-draft": return route(async () => core.setPhraseDraft(data));
+          // edits are not queued: they are on disk at once, also while a long job holds the queue (a quit waits for them
+          // only a few seconds). A write that waits its turn leaves one that came after it was asked for (core.ts)
+          case "/api/track/cues": return direct(async () => core.setTrackCues(data));
+          case "/api/track/phrase-draft": return direct(async () => core.setPhraseDraft(data));
           case "/api/track/pending":   // {op: "state" | "save" | "cancel"}; the state is not queued: the page asks it while other work runs
             return data.op === "save" ? idle(() => core.rbSaveAll())
               : data.op === "cancel" ? route(async () => core.rbCancelWait(data)) : direct(() => core.rbPending());
-          case "/api/track/grid": return route(async () => core.setTrackGrid(data));
-          case "/api/track/phrase-bar": return route(async () => core.setTrackPhraseBar(data));
+          case "/api/track/grid": return direct(async () => core.setTrackGrid(data));
+          case "/api/track/phrase-bar": return direct(async () => core.setTrackPhraseBar(data));
           case "/api/track/suggest": return direct(async () => core.suggestCues(data));
           case "/api/track/rb-write": return idle(() => core.rbWriteCues(data));
           case "/api/track/phrases": return idle(() => core.rbWritePhrases(data));
