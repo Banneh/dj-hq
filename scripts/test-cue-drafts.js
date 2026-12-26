@@ -732,6 +732,25 @@ test("Undo of an export's cues brings back the draft the file had, also for a re
   }
 });
 
+test("Undo of a record from an earlier version keeps a draft that is not exactly what that write left", async () => {
+  const [A, B, C] = [mem(100), mem(300), mem(500)];
+  for (const [then, kept] of [[[A, B], true], [[A, B, C], true], [[], false], [[A], false]]) {
+    const a = track(), b = track();
+    await save(a, [A, B, C]);
+    await draft(a, [A]);
+    const r = await core.setMemoryCues({ a, b, out_ms: 900, in_ms: 100 });
+    const ref = r.undo.find((x) => x.key === "f:" + a);
+    delete core.STATE.history[ref.key].find((e) => e.at === ref.at).undo.draft_after;   // as 4.1.0 wrote it
+    // `then`: what the draft became since, on top of what the write left (A and its own cue); none: left as it is
+    const M = (await view(a)).cues.find((c) => c.ms === 900);
+    if (then.length) await ok("/api/track/cues", { path: a, cues: then.length === 1 ? then : [...then, M], base: (await view(a)).rb.cues });
+    const before = (await view(a)).cues.map((c) => c.ms);
+    const got = await undo([ref]);
+    assert.deepStrictEqual([got.done, got.kept || [], (await view(a)).cues.map((c) => c.ms), times(a)],
+      [1, kept ? [path.basename(a)] : [], kept ? before : [100], "100,300,500"], JSON.stringify(before));
+  }
+});
+
 test("Undo of an old record reads rekordbox as it is now, not the copy of the periodic sync", async () => {
   const a = track(), b = track();
   await ok("/api/rekordbox", { op: "sync_set", min: 30 });

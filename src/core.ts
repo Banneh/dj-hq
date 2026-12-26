@@ -9278,14 +9278,21 @@ async function undoRbPhrases(u: any): Promise<void> {
   if (!RB_TRACK || !RB_TRACK.phrasesUndo) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   await RB_TRACK.phrasesUndo(u);
 }
-/** the file's draft holds changes made after the write that `u` undoes: it is none of the lists the write knew. A record
- *  made before `draft_after` was kept: the draft it had, with cues of the write added */
+/** The file's draft holds changes made after the write that `u` undoes: it is neither exactly what that write left nor
+ *  what the Undo would put there. `draft`, when the record has it, is the file's own draft as the write found it (only a
+ *  transition's memory cues keep one), and `draft_after` what the write left. A record made before `draft_after` was kept
+ *  tells that only for the usual case: its draft with the memory cues rekordbox got, those it had none at yet. Anything
+ *  else counts as a change since, and stays. */
 function newerDraft(u: any): boolean {
   const draft = cueMap()[String(u.file)];
-  if (!draft || [u.after, u.before, u.draft, u.draft_after].some((l) => l && sameCues(draft, l))) return false;
-  if (!u.draft || u.draft_after) return true;
-  const has = (list: TrackCue[]) => { const keys = new Set(cleanCues(list).map(cueKey)); return (c: TrackCue) => keys.has(cueKey(c)); };
-  return !(cleanCues(u.draft).every(has(draft)) && cleanCues(draft).every(has([...u.draft, ...(u.after || [])])));
+  if (!draft) return false;
+  let left: TrackCue[] = u.draft ? u.draft_after : u.after;
+  if (!left) {
+    const had = cleanCues(u.draft), was = new Set(cleanCues(u.before || []).map(cueKey));
+    left = cleanCues([...had, ...cleanCues(u.after || []).filter((c) => c.kind === "memory" && !was.has(cueKey(c))
+      && !had.some((h) => h.kind === "memory" && Math.abs(h.ms - c.ms) <= 50))]);
+  }
+  return !sameCues(draft, left || []) && !sameCues(draft, u.draft || u.before || []);
 }
 /** true when the file's draft was newer than the write: rekordbox goes back and the draft stays, to be decided */
 async function undoRbCues(u: any): Promise<boolean> {
@@ -9302,7 +9309,9 @@ async function undoRbCues(u: any): Promise<boolean> {
   else await RB_TRACK.write(String(u.file), u.before || [], undefined, u.after || []).catch((e) => { throw e?.code === "rb_cues_changed" ? changed() : e; });
   const file = String(u.file), read = rbCuesIn(RB_TRACK.info(file));
   dropWait(file, "cues");
-  if (newerDraft(u)) return true;   // asked now: an edit can come while the write is on its way
+  // asked now: an edit can come while the write is on its way. Kept without a base, it asks, also when it equals what
+  // the write left in rekordbox
+  if (newerDraft(u)) { delete baseMap()[file]; return true; }
   cueMap()[file] = cleanCues(u.draft || u.before || []);
   // what rekordbox holds now is the base; a draft brought back gets the one it had
   if (!u.draft) baseMap()[file] = cleanCues(read || u.before || []);

@@ -153,7 +153,8 @@ left out) answers `rb_other_track`, and the draft loses its base, so it asks. `r
 the rest waiting; `rb_cues_changed` or `rb_phrases_changed` takes the entry off (the file then asks); another error
 stays in `error` and the file waits no longer. An edit of a waiting file goes with it, an emptied draft cancels the
 wait, and switching the connection off empties the list (`core.rbWaitClear`). Undo of a cue write keeps a draft that holds
-changes made since (`newerDraft`): rekordbox goes back, the draft stays and asks, and the answer's
+changes made since (`newerDraft`: the draft is neither exactly what that write left nor what Undo would put there; a
+record without `draft_after` tells the former for the usual case only, and anything else counts as changed): rekordbox goes back, the draft stays and asks, and the answer's
 `undo_report.kept` names the file. It reads rekordbox as it is now
 (`fresh`, not the periodic sync's copy) and has the write ask the database for the cues it left, also for records made
 before they were kept in `rows`. A save asked for before that (in flight,
