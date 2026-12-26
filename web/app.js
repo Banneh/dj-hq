@@ -684,9 +684,11 @@ async function tagOne(key) {
 /** Convert one file for the target player (Collection's row menu, Prepare's rows for files in no playlist): the
  *  original is kept, the toast offers Undo. The server decides what happens by the conversion rules. */
 async function convertOne(key) {
+  if (typeof ppTrying === 'function') ppTrying([key]);   // Prepare marks a failed file until the next attempt
   try {
     DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', oneFile(key)));
     const rep = DATA.convert_report || {};
+    if (typeof ppNoteFails === 'function') ppNoteFails(rep);
     if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
     render();
     if ((rep.error_items || []).length) toast(t('common.error', { msg: errText(rep.error_items[0]) }), true);
@@ -1645,7 +1647,7 @@ function applyLang(redraw) {
 /* A filled (accent) count waits for you: New, Missing, Downloads, Prepare. A plain count is a
    total: All tracks, Have, Collection. In the narrow rail only the waiting ones keep a dot. */
 /** the files Prepare lists (pages/prepare.js), for its count in the sidebar */
-const prepareCount = () => typeof ppAttention === 'function' && DATA.tracks ? ppAttention().length : 0;
+const prepareCount = () => typeof ppAttention === 'function' && DATA.tracks ? ppAttention().filter(r => !r.kept).length : 0;
 const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is drawn
   { id: 'new', label: 'app.nav.new', icon: 'listMusic', count: () => DATA.new_count, kind: () => DATA.new_count ? 'accent' : '', when: () => !scopeAll() },
   { sec: 'app.nav.secDig', n: 1, when: () => integration('soundcloud').on() },
@@ -2373,7 +2375,8 @@ async function boot() {
   renderSidebarFoot();
   document.addEventListener('keydown', e => {
     if (kbIs(e, 'app.search') && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && !document.querySelector('.overlay')) {
-      e.preventDefault(); const q = $('#q'); if (!q.hidden) q.focus();
+      // the header's search, else the field a page marks as its own
+      e.preventDefault(); const q = $('#q'), own = q.hidden ? $('#page-body [data-page-search]') : q; if (own) own.focus();
     }
     pageKey(e);
   });

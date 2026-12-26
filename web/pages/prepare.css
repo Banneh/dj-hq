@@ -50,7 +50,7 @@
 .pp-scope { margin-left: var(--sp-1); min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-control); font-weight: 400; color: var(--text-3); }
 .pp-stale { margin-left: 4px; padding: 2px 8px; border-radius: var(--r-sm); background: var(--amber-soft); color: var(--amber); font-size: var(--fs-meta); font-weight: 600; }
 .pp-check { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3) 2px 0; font-size: var(--fs-control); color: var(--text-2); }
-.pp-steps ~ .note { margin: var(--sp-3) 0 0; }
+#pp-steps-box ~ .note { margin: var(--sp-3) 0 0; }
 .pp-table { margin-top: 0; }
 .pp-table .thead.pp-tr, .pp-table .tr.pp-tr { grid-template-columns: 32px minmax(0, 1fr) minmax(200px, 340px) 48px; }   /* no track sized by its content: the tags start under their header in every row */
 .pp-table .tr.pp-tr { min-height: 44px; padding-top: 3px; padding-bottom: 2px; }
@@ -65,13 +65,18 @@
 @media (max-width: 980px) {
   .pp-table .thead.pp-tr, .pp-table .tr.pp-tr { grid-template-columns: 32px minmax(0, 1fr) minmax(150px, 280px) 48px; }
 }
-/* the whole collection: what the runs take (the folder list, the count) and the boxes of the rows */
+/* above the list: the Show button at the left, the search at the right */
+.pp-controls { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-2); }
+.pp-search { margin-left: auto; }
+.pp-table .thead.pp-tr .sort-b { justify-self: start; }
+.pp-table .thead.pp-tr .r .sort-b { justify-self: end; }
+.pp-table .thead.pp-tr .r { display: flex; justify-content: flex-end; }
+/* the whole collection: what the runs take (the folder list) and the boxes of the rows */
 .pp-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); font-size: var(--fs-control); color: var(--text-2); }
 .pp-pick-hint { flex: 1 0 100%; }
 .pp-pick-folder { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .pp-pick-folder select { max-width: 320px; }
-.pp-pick-n { font-weight: 600; color: var(--text); }
-.pp-ck, .pp-ck-all { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.pp-ck-c { display: flex; align-items: center; }
 .pp-table.pp-picks .thead.pp-tr, .pp-table.pp-picks .tr.pp-tr { grid-template-columns: 16px 32px minmax(0, 1fr) minmax(200px, 340px) 48px; }
 @media (max-width: 980px) {
   .pp-table.pp-picks .thead.pp-tr, .pp-table.pp-picks .tr.pp-tr { grid-template-columns: 16px 32px minmax(0, 1fr) minmax(150px, 280px) 48px; }

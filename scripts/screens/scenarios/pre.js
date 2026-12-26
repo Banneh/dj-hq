@@ -181,7 +181,7 @@ const WHOLE = `${SAVE} ${WHOLE_COLLECTION} {
   }`;
 const whole = async (win) => { await win.js(`go('prepare'); ${WHOLE} PP_PICK.clear(); render(); return true;`); };
 /** tick the first row's box, then shift+click the third one: the range */
-const pickRange = `const box = i => document.querySelectorAll('.pp-ck')[i]; box(0).click();
+const pickRange = `const box = i => document.querySelectorAll('.pp-tr .pick-ck[data-pick-key]')[i]; box(0).click();
   box(2).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true, view: window })); return true;`;
 async function leaveWhole(win) {
   await closeDialogs(win);
@@ -222,12 +222,12 @@ const wholeStates = [
       "the page speaks of a playlist")), leave: leaveWhole },
   { id: "PRE-08b", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) { await whole(win); await win.js(pickRange); },
-    assert: both(stepButtons(false), inPage(`PP_PICK.size === 3 && document.querySelector('.pp-pick-n').textContent === tn('prepare.scope.selected', 3)`, "the range is not picked")),
+    assert: both(stepButtons(false), inPage(`PP_PICK.size === 3 && document.querySelector('.sel-bar b').textContent === tn('common.sel.files', 3)`, "the range is not picked")),
     leave: leaveWhole },
   // the box in the list head: every row shown is picked, and the box shows it
   { id: "PRE-08j", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
-    async enter(win) { await whole(win); await win.js(`document.getElementById('pp-ck-all').click(); return true;`); },
-    assert: both(stepButtons(false), inPage(`PP_PICK.size === document.querySelectorAll('.pp-ck').length && PP_PICK.size > 0 && document.getElementById('pp-ck-all').checked`,
+    async enter(win) { await whole(win); await win.js(`document.getElementById('pick-prepare-all').click(); return true;`); },
+    assert: both(stepButtons(false), inPage(`PP_PICK.size === document.querySelectorAll('.pp-tr .pick-ck[data-pick-key]').length && PP_PICK.size > 0 && document.getElementById('pick-prepare-all').checked`,
       "the head's box did not pick every row")), leave: leaveWhole },
   // a folder of the list: its files and its subfolders' files; a collection folder itself is not offered
   { id: "PRE-08c", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
@@ -254,7 +254,7 @@ const wholeStates = [
       await confirmDialog(win);
       await win.waitFor("#toast.show");
     },
-    assert: sentPicked("files", "ppPicked().map(r => r.path)", 1), leave: leaveWhole },
+    assert: sentPicked("files", "ppStepRows('format').map(r => r.path)", 1), leave: leaveWhole },
   { id: "PRE-08f", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) {
       await whole(win); await win.js(pickRange);
@@ -273,7 +273,7 @@ const wholeStates = [
   { id: "PRE-08i", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) {
       await wholeAiff(win);
-      await win.js(`const box = [...document.querySelectorAll('.pp-ck')].find(c => c.dataset.path.includes('Covered 0')); box.click(); return true;`);
+      await win.js(`const box = [...document.querySelectorAll('.pp-tr .pick-ck[data-pick-key]')].find(c => c.dataset.pickKey.includes('Covered 0')); box.click(); return true;`);
       await capture(win, "POST /api/aiff", { convert: 1, wav: 1, originals: 'keep', bytes: 1000, backup_dir: BACKUP_DIR }, { aiff_report: { done: 1, errors: [] } });
       await win.js(`document.getElementById('pp-aiff').click(); return true;`);
       await confirmDialog(win);
@@ -286,6 +286,58 @@ const wholeStates = [
     assert: inPage(`(() => { const items = [...document.querySelectorAll('.menu button')], says = k => items.find(b => b.textContent.includes(t(k)));
       return !says('prepare.tags.all') && !says('prepare.tags.art') && !!says('prepare.rename.pattern') && says('prepare.rename.pattern').disabled; })()`,
       "the menu offers a run that takes no picked files"), leave: leaveWhole },
+];
+
+// ---------- the list: selection bar, Show and search, the files a run failed on or the rules leave ----------
+/** a row of a file in no playlist */
+const LOOSE_ROW = `const row = (p, more) => ({ id: null, name: p, file: p, base: p, disp: p, file_disp: p, path: p, dur: '5:18', tagged: true, check_name: false, rename: '', lossy: false, in: [], incompat: null, can_convert: false, ...more });`;
+/** the whole collection with five files without tags, two of them to convert */
+const FIVE = `${SAVE} ${WHOLE_COLLECTION} {
+    ${LOOSE_ROW}
+    const root = DATA.collection.roots[0].path.replace(/\\/+$/, '') + '/Trance/';
+    const file = (artist, title, ext, dur, more) => { const x = row(root + artist + ' - ' + title + '.' + ext, { artist, title, dur, tagged: false, ...more }); x.disp = x.file_disp = 'Trance/' + artist + ' - ' + title + '.' + ext; return x; };
+    DATA.loose = [file('Aurelia Kane', 'Glasshouse', 'wav', '5:18'),
+      file('Castellan', 'Orbital Drift (Club Mix)', 'wav', '8:04', { incompat: '24-bit', can_convert: true }),
+      file('Kessler & Monroe', 'Half Light', 'wav', '6:10', { incompat: '24-bit', can_convert: true }),
+      file('Luma District', 'Northern Sky', 'mp3', '6:27', { lossy: true }),
+      file('Unknown', 'Live Jam 03', 'wav', '8:12')];
+    DATA.local_count = 8; DATA.loose_untagged = 5; DATA.loose_renames = 0; DATA.loose_names = 0; DATA.incompatible_loose = 2;
+  }`;
+/** the playlist: a file the last attempt failed on, one only your rules leave, and one in another folder */
+const FAILED_KEPT = `${NOTHING_OPEN} {
+    ${LOOSE_ROW}
+    const own = DATA.tracks.find(x => x.file); own.incompat = '24-bit'; own.can_convert = true; DATA.incompatible = 1;
+    DATA.loose = [row('test artist - lossless.flac', { artist: 'Test Artist', title: 'Lossless', incompat: 'FLAC unsupported', can_convert: false }),
+      row('other folder - long mix.wav', { artist: 'Other Folder', title: 'Long Mix', incompat: '24-bit', can_convert: true, near: false })];
+    PP_FAILED.set(own.file, errText({ code: 'name_taken', vars: { name: 'Long Mix.aif' } }));
+  } render(); return true;`;
+/** leave of the list states: the search, the Show choice and the failures go too */
+const CLEAR_LIST = `PP_Q = ''; PP_SHOW.set([]); PP_FAILED.clear(); PP_PICK.clear(); return true;`;
+async function leaveList(win) {
+  await win.js(CLEAR_LIST);
+  await leaveWhole(win);
+}
+const listStates = [
+  { id: "PRE-09a", kind: "page", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: [],
+    async enter(win) {
+      await win.js(`go('prepare'); ${FIVE} PP_PICK.clear(); render(); return true;`);
+      await win.js(`[0, 1, 2].forEach(i => document.querySelectorAll('.pp-tr .pick-ck[data-pick-key]')[i].click()); return true;`);
+    },
+    assert: inPage(`document.querySelector('.sel-bar .btn-primary') && document.querySelectorAll('.pp-steps .btn-primary').length === 0
+      && document.getElementById('pp-step-tags').textContent === t('prepare.step.selected', { n: I18N.num(3), m: I18N.num(5) })`,
+      "the bar of three picked files of five, with the one main button"), leave: leaveList },
+  { id: "PRE-09b", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) {
+      await win.js(`go('prepare'); ${SAVE} PP_SHOW.set(['tags']); render(); return true;`);
+      await win.js(`const q = document.getElementById('pp-q'); q.focus(); q.value = 'a'; q.dispatchEvent(new Event('input', { bubbles: true })); return true;`);
+    },
+    assert: inPage(`document.querySelector('.list-n') && document.querySelector('.show-btn.on') && !document.querySelector('.pp-table .pick-ck')
+      && document.activeElement.id === 'pp-q'`, "the filtered and searched list of a playlist, the caret kept in the search"), leave: leaveList },
+  { id: "PRE-09c", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) { await win.js(`go('prepare'); ${FAILED_KEPT}`); },
+    assert: inPage(`document.querySelector('.pp-others button') && document.querySelector('.pp-issues .tag-bad')
+      && document.querySelector('.pp-issues').closest('.pp-table').textContent.includes(t('prepare.list.kept'))`,
+      "a failed file, a file your rules leave and the line about other folders"), leave: leaveList },
 ];
 
 module.exports = {
@@ -624,6 +676,7 @@ module.exports = {
       assert: both(onPage("prepare"), shows(".pp-table .pp-tr .pp-issues"), async (win) => (await win.js(`return document.querySelectorAll('.pp-table .tr .pp-issues .tag, .pp-table .tr .pp-issues [class*=tag]').length >= 3`)) || "the list shows too few labels"),
       leave: leaveView },
     ...wholeStates,
+    ...listStates,
   ],
   missing: [],
 };

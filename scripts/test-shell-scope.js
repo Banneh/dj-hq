@@ -390,6 +390,12 @@ test('U-108: the time waits while the pointer or the focus is in the toast, and 
 
 // ---------------- U34: WAV to AIFF in Prepare, whole collection ----------------
 
+/** the steps as the page draws them: the rows on screen read first, as body() does */
+const steps = P => P.run('ppVisible(); ppStepsHtml(PP_ROWS, ppFiles())');
+/** pick those files, as their check boxes do */
+const pick = (P, ...paths) => P.run(`ppVisible(); PP_PICK.set(${JSON.stringify(paths)})`);
+const aiffButton = html => /<button[^>]*id="pp-aiff"[^>]*>/.exec(html);
+
 test('U34: Prepare lists the WAV files the AIFF rule covers, with check boxes; others are not', () => {
   const P = page(VIEW_ALL());
   const rows = plain(P.run('ppAttention()'));
@@ -397,53 +403,97 @@ test('U34: Prepare lists the WAV files the AIFF rule covers, with check boxes; o
   assert.deepStrictEqual(names, ['one.wav', 'two.wav'], 'the cloud-only WAV and the mp3 are not covered');
   assert.ok(rows.every(r => r.aiff));
   const html = P.run('ppRow(ppAttention()[0])');
-  assert.ok(/class="pp-ck"/.test(html) && /Conversion rule/.test(html), 'a check box and the tag');
+  assert.ok(/class="pick-ck"/.test(html) && /Conversion rule/.test(html) && /data-key="/.test(html), 'a check box, the tag and the row\'s key');
 });
 
 test('Prepare, whole collection: the box in the list head picks every row shown, and again none', () => {
   const P = page(VIEW_ALL());
   const paths = plain(P.run('ppAttention()')).map(r => r.path);
   assert.ok(paths.length >= 2);
-  const head = () => P.run('ppPickAllHtml(ppAttention())');
-  assert.ok(/id="pp-ck-all"/.test(head()) && !/ checked/.test(head()) && /data-some=""/.test(head()), 'nothing picked: empty');
-  P.run(`PP_PICK.add(${JSON.stringify(paths[0])})`);
-  assert.ok(/data-some="1"/.test(head()) && !/ checked/.test(head()), 'some picked: half');
-  P.run(`document.querySelectorAll = (s) => s === '.pp-ck' ? ${JSON.stringify(paths)}.map(p => ({ dataset: { path: p } })) : []; render = () => {}`);
-  P.run('ppPickAll()');
-  assert.deepStrictEqual(plain(P.run('[...PP_PICK]')).sort(), [...paths].sort(), 'all picked');
-  assert.ok(/ checked/.test(head()) && /data-some=""/.test(head()));
-  P.run('ppPickAll()');
-  assert.deepStrictEqual(plain(P.run('[...PP_PICK]')), [], 'all picked: the box clears them');
-  assert.ok(/<div class="thead pp-tr" role="row"><input type="checkbox" class="pp-ck-all"/.test(P.run('PAGES.prepare.body()')), 'the box is in the head');
+  const body = () => P.run('PAGES.prepare.body()');
+  assert.ok(/role="columnheader"><input type="checkbox" class="pick-ck" id="pick-prepare-all"/.test(body()), 'the box is in the head');
+  assert.ok(!/id="pick-prepare-all"[^>]* checked/.test(body()), 'nothing picked: empty');
+  P.run('PP_PICK.all()');
+  assert.deepStrictEqual(plain(P.run('PP_PICK.list()')).sort(), [...paths].sort(), 'all picked');
+  assert.ok(/id="pick-prepare-all"[^>]* checked/.test(body()));
+  P.run('PP_PICK.all()');
+  assert.deepStrictEqual(plain(P.run('PP_PICK.list()')), [], 'all picked: the box clears them');
+});
+
+test('Prepare: the bar of the picks carries a button per step with files to do, and counts only rows on screen', () => {
+  const P = page(VIEW_ALL());
+  P.run('PAGES.prepare.body()');
+  assert.strictEqual(P.run('PAGES.prepare.selbar()'), '', 'nothing picked: no bar');
+  pick(P, HOME + '/Music/one.wav', HOME + '/Music/two.wav');
+  let bar = P.run('PAGES.prepare.selbar()');
+  assert.ok(/Apply rules \(2\)/.test(bar) && !/Write tags|Rename \(|Convert \(/.test(bar), bar);
+  assert.strictEqual((bar.match(/btn-primary/g) || []).length, 1);
+  assert.ok(!/btn-primary/.test(steps(P)), 'no step button is the main one while the bar shows');
+  P.run(`ppSearch('two')`);
+  bar = P.run('PAGES.prepare.selbar()');
+  assert.ok(/Apply rules \(1\)/.test(bar), 'the hidden pick is not taken: ' + bar);
+  P.run(`ppSearch('')`);
+  assert.ok(/Apply rules \(2\)/.test(P.run('PAGES.prepare.selbar()')), 'it is picked still');
+});
+
+test('Prepare: the Show menu and the search narrow the list; in a playlist the steps take what is shown', async () => {
+  const view = VIEW_PL();
+  view.loose = [loose('a.wav', { tagged: false }), loose('b.wav', { tagged: false }), loose('c.wav', { rename: 'C.wav' })];
+  const P = page(view);
+  let body = P.run('PAGES.prepare.body()');
+  assert.ok(/id="show-prepare"/.test(body) && /id="pp-q"/.test(body) && !/class="pick-ck"/.test(body), 'a Show button and a search; no selection in a playlist');
+  P.run(`ppSearch('a.wav')`);
+  body = P.run('PAGES.prepare.body()');
+  assert.ok(/Shown: 1 of 2/.test(body) && /class="list-n"/.test(body), body);
+  P.run(`qTask = (l, fn) => fn(); ppRun = () => {}; writeTagsAsking = async (all, progress, loose, files) => { __P.wrote = files; return null; }`);
+  await P.run('ppTag()');
+  assert.deepStrictEqual(plain(P.wrote), ['a.wav'], 'the files shown');
+  P.run(`ppSearch('no such file')`);
+  assert.ok(/No file matches\./.test(P.run('PAGES.prepare.body()')));
+  P.run(`ppSearch(''); PP_SHOW.set(['rename'])`);
+  body = P.run('PAGES.prepare.body()');
+  assert.ok(/data-key="[^"]*c\.wav"/.test(body) && !/data-key="[^"]*a\.wav"/.test(body), body);
+  P.run('PP_SHOW.set([])');
+});
+
+test('Prepare: a file only your rules leave gets a plain tag, comes last and is not counted', () => {
+  const view = VIEW_PL();
+  view.loose = [loose('kept.flac', { incompat: 'FLAC', can_convert: false }), loose('a.wav', { tagged: false })];
+  const P = page(view);
+  assert.deepStrictEqual(plain(P.run('ppAttention()')).map(r => [r.name, r.kept]), [['a.wav', false], ['kept.flac', true]]);
+  assert.strictEqual(P.run('prepareCount()'), 1);
+  const body = P.run('PAGES.prepare.body()');
+  assert.ok(/Left by your rules/.test(body) && /class="badge[^"]*">1</.test(body), body);
 });
 
 test('U34: with the rule off, or in a playlist, nothing is listed for AIFF', () => {
   const off = page(VIEW_ALL());
   off.run(`DATA.convert_rules.wav = 'keep'; DATA.loose.forEach(r => { delete r.rule; })`);   // (the server names no rule for a file no rule covers)
   assert.deepStrictEqual(plain(off.run('ppAttention()')), []);
-  assert.ok(!/pp-aiff/.test(off.run('ppStepsHtml(ppAttention(), ppFiles())')));
+  assert.ok(!/pp-aiff/.test(steps(off)));
   const pl = page(VIEW_PL());
   assert.deepStrictEqual(plain(pl.run('ppAttention()')), []);
-  assert.ok(!/pp-aiff/.test(pl.run('ppStepsHtml(ppAttention(), ppFiles())')));
+  assert.ok(!/pp-aiff/.test(steps(pl)));
 });
 
 test('U34: the step has its button, disabled until files are picked', () => {
   const P = page(VIEW_ALL());
-  let html = P.run('ppStepsHtml(ppAttention(), ppFiles())');
-  const btn = /<button[^>]*id="pp-aiff"[^>]*>/.exec(html);
-  assert.ok(btn, 'a Convert to AIFF button');
-  assert.ok(/disabled/.test(btn[0]), 'nothing picked: disabled');
-  assert.ok(/Covered by your conversion rules: 2/.test(html), 'the count of files covered');
-  P.run(`PP_PICK.add(${JSON.stringify(HOME + '/Music/one.wav')})`);
-  html = P.run('ppStepsHtml(ppAttention(), ppFiles())');
-  assert.ok(!/disabled/.test(/<button[^>]*id="pp-aiff"[^>]*>/.exec(html)[0]), 'a file picked: enabled');
+  let html = steps(P);
+  assert.ok(aiffButton(html), 'a Convert to AIFF button');
+  assert.ok(/disabled/.test(aiffButton(html)[0]), 'nothing picked: disabled');
+  assert.ok(/Selected: 0 of 2/.test(html), 'none of the two files covered');
+  pick(P, HOME + '/Music/one.wav');
+  html = steps(P);
+  assert.ok(!/disabled/.test(aiffButton(html)[0]), 'a file picked: enabled');
+  assert.ok(/Selected: 1 of 2/.test(html));
 });
 
 test('U34: the run sends exactly the picked files the rule covers, to /api/aiff with `files`', async () => {
   const P = page(VIEW_ALL());
   const one = HOME + '/Music/one.wav', mp3 = HOME + '/Music/three.mp3';
   P.answers['/api/aiff'] = b => b && b.preview ? { convert: 1, wav: 1, originals: 'keep', bytes: 10, backup_dir: HOME + '/b' } : { ...JSON.parse(JSON.stringify(VIEW_ALL())), aiff_report: { done: 1 } };
-  P.run(`uiConfirm = async () => true; qTask = (l, fn) => fn(); followRun = () => () => {}; PP_PICK.add(${JSON.stringify(one)}); PP_PICK.add(${JSON.stringify(mp3)});`);
+  P.run(`uiConfirm = async () => true; qTask = (l, fn) => fn(); followRun = () => () => {};`);
+  pick(P, one, mp3);
   await P.run('ppAiff()');
   await tick();
   const sent = plain(P.sent('/api/aiff').map(c => c.body));
@@ -457,11 +507,12 @@ test('U34: AIFF to WAV (no WAV rule) is offered too: the step lists the AIFF fil
   view.loose = [loose('one.aif', { rule: 'wav' }), loose('plain.wav'), loose('cloud.aif', { cloud_only: true })];
   const P = page(view);
   assert.deepStrictEqual(plain(P.run('ppAttention()')).map(r => r.name), ['one.aif']);
-  const html = P.run('ppStepsHtml(ppAttention(), ppFiles())');
-  assert.ok(/id="pp-aiff"/.test(html) && /Covered by your conversion rules: 1/.test(html), 'the rules step is there without a WAV rule');
+  const html = steps(P);
+  assert.ok(/id="pp-aiff"/.test(html) && /Selected: 0 of 1/.test(html), 'the rules step is there without a WAV rule');
   const one = HOME + '/Music/one.aif';
   P.answers['/api/aiff'] = b => b && b.preview ? { convert: 1, wav: 1, originals: 'keep', bytes: 10, backup_dir: HOME + '/b' } : { ...JSON.parse(JSON.stringify(view)), aiff_report: { done: 1 } };
-  P.run(`uiConfirm = async () => true; qTask = (l, fn) => fn(); followRun = () => () => {}; PP_PICK.add(${JSON.stringify(one)}); PP_PICK.add(${JSON.stringify(HOME + '/Music/plain.wav')});`);
+  P.run(`uiConfirm = async () => true; qTask = (l, fn) => fn(); followRun = () => () => {};`);
+  pick(P, one, HOME + '/Music/plain.wav');
   await P.run('ppAiff()');
   await tick();
   assert.deepStrictEqual(plain(P.sent('/api/aiff').map(c => c.body)), [{ preview: true, files: [one] }, { files: [one] }]);
@@ -473,14 +524,14 @@ test('U34: a FLAC or ALAC rule ("always AIFF") shows the step as well', () => {
   view.convert_rules = { wav: 'keep', aiff: 'keep', flac: 'aiff', alac: 'auto', other: 'aiff' };
   view.loose = [loose('a.flac', { rule: 'aiff' })];
   const P = page(view);
-  assert.ok(/id="pp-aiff"/.test(P.run('ppStepsHtml(ppAttention(), ppFiles())')));
+  assert.ok(/id="pp-aiff"/.test(steps(P)));
   P.run(`DATA.convert_rules.flac = 'auto'; DATA.loose.forEach(r => { delete r.rule; })`);
-  assert.ok(!/pp-aiff/.test(P.run('ppStepsHtml(ppAttention(), ppFiles())')), '"auto" and "keep" are no rule to apply');
+  assert.ok(!/pp-aiff/.test(steps(P)), '"auto" and "keep" are no rule to apply');
 });
 
 test('U34: with no covered file picked no request is made', async () => {
   const P = page(VIEW_ALL());
-  P.run(`PP_PICK.add(${JSON.stringify(HOME + '/Music/three.mp3')})`);
+  pick(P, HOME + '/Music/three.mp3');
   await P.run('ppAiff()');
   assert.deepStrictEqual(P.sent('/api/aiff'), []);
   assert.strictEqual(P.toasts.length, 1);
@@ -495,7 +546,8 @@ test('U34: Settings still sends the every-file run without `files`', async () =>
 });
 
 test('U34: every new string exists in both languages', () => {
-  const keys = ['prepare.ops.aiff', 'prepare.ops.aiffTip', 'prepare.step.aiff', 'prepare.step.aiffTodo', 'prepare.list.aiff', 'prepare.list.aiffTip', 'prepare.scope.noneAiff'];
+  const keys = ['prepare.ops.aiff', 'prepare.ops.aiffTip', 'prepare.step.aiff', 'prepare.step.selected', 'prepare.step.shown', 'prepare.sel.aiff', 'prepare.list.aiff', 'prepare.list.aiffTip', 'prepare.scope.noneAiff',
+    'prepare.show.name', 'prepare.show.noTags', 'prepare.show.rename', 'prepare.show.incompat', 'prepare.show.rule', 'prepare.show.failed', 'prepare.show.kept', 'prepare.search.ph', 'prepare.sort.base', 'prepare.list.noMatch', 'prepare.list.kept', 'prepare.list.failed', 'prepare.others', 'prepare.othersPick'];
   const P = page(VIEW_ALL());
   for (const lang of ['en', 'pl']) {
     P.run(`I18N.init('${lang}')`);

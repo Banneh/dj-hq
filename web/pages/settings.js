@@ -1019,11 +1019,13 @@ async function stAiffConvert(files) {
   finally { ST_AIFF_ASKING = false; if (!ok) render(); }
   if (!ok) return;
   stAiffShow({ done: 0, total: 0 });
+  if (typeof ppTrying === 'function') ppTrying(files);
   stAiffFollow(true);
   const stop = followRun(p => stAiffShow(p));   // pages/playlist.js: GET /api/tag/progress
   try {
     DATA = await qTask(t('app.queue.aiff'), () => api('/api/aiff', files ? { files } : {}), { run: true });
     stAiffFollow(false);
+    if (typeof ppNoteFails === 'function') ppNoteFails(DATA.aiff_report);
     stAiffToast(DATA.aiff_report);
   } catch (e) { stAiffFollow(false); toast(t('settings.aiff.failed', { msg: errText(e) }), true); }
   finally { stop(); ST_AIFF = null; render(); }
@@ -1084,6 +1086,7 @@ function stAiffResume() {
     ST_AIFF = null;
     stAiffFollow(false);
     try { DATA = await api('/api/rescan', {}); } catch {}
+    if (typeof ppNoteFails === 'function') ppNoteFails(p.report);
     render();
     if (p.report) stAiffToast(p.report);
   }, () => {});

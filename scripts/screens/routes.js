@@ -141,6 +141,7 @@ const TABLE = {
   "POST /api/sync/roots/map": P(SANDBOX),
   "POST /api/sync/status": P(SANDBOX),
   "POST /api/tag": P("writes tags into sandbox files"),
+  "POST /api/tag/stop": P("stops the conversion of the run going in the run's own server, in memory"),
   "POST /api/tidal/cancel": F(TIDAL),
   "POST /api/tidal/connect": F(TIDAL),
   "POST /api/tidal/disconnect": F(TIDAL),
