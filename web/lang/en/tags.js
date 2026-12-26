@@ -25,6 +25,7 @@ I18N.add('en', 'tags', {
     find: 'Find link',
     findDeadTip: 'The free download on {host} doesn’t work. Look for another link.',
     browser: 'opens in the browser',
+    none: 'No link',
   },
   noFileByHand: 'Set to “no file” by hand',
   noFileByHandTip: 'Click to match a file',

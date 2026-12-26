@@ -1020,7 +1020,9 @@ const heldPage = (p, where, file) => {
   const { pg, said } = kaSetup(p, undefined, where, "cue", { real: true }), asked = [];
   // what the page only tells the SoundCloud side (dcUndoTell) is answered at once: no read or write of these tests
   pg.ctx.held = (url) => url === "/api/sc/undokey" ? Promise.resolve({ ok: true }) : new Promise((answer) => asked.push({ url, answer }));
-  if (file) vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), pg.ctx, { filename: file });
+  // a page draws its list with the shared parts (web/listkit.js)
+  const files = file ? [...(pg.run("typeof showFilter") === "undefined" ? ["web/listkit.js"] : []), file] : [];
+  for (const f of files) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), pg.ctx, { filename: f });
   pg.run(`SC.me = { id: 1 };
     var STATUS = (inList, liked = false) => ({ available: true, session: 'in', signed_in: true, me: { id: 1 }, can: { ok: true },
       now: { url: 'u', in_playlist: inList, liked, track: {} } });
@@ -2272,7 +2274,7 @@ test("lkChanged on a Likes library: the removed track's row goes, with its count
 testAsync("a removal on Your Likes keeps the other rows on screen while the new read is out, and so does its Undo", async () => {
   for (const p of OSES) {
     const h = likesPage(p);
-    h.pg.run("var DRAWN = []; render = () => DRAWN.push(lkRows().length); lkRemove('u', { detail: 1 }); 0");
+    h.pg.run("var DRAWN = []; render = () => DRAWN.push(lkRows().length); scRemoveUrl('u'); 0");
     await h.answer("/api/sc/remove", { ...LIKES_VIEW, sc_result: { title: "T" } });
     assert.deepStrictEqual(h.asked.map((a) => a.url), ["/api/sc/likes"], p + ": the list is read again");
     assert.deepStrictEqual(clone(h.pg.run("DRAWN")), [2], p + ": drawn once, with both rows");
@@ -2281,6 +2283,32 @@ testAsync("a removal on Your Likes keeps the other rows on screen while the new 
     h.pg.run(`dcKey(${JSON.stringify(PRIM[p] + "+KeyZ")}, false); 0`);
     await h.answer("/api/sc/add", { ...LIKES_VIEW, sc_result: { title: "T" } });
     assert.deepStrictEqual(likesState(h).rows[0], ["u", true, ["Other", "Mine"]], p + ": back");
+  }
+});
+
+testAsync("on Your Likes an Add or a heart keeps the list, reads it behind, and an Add can be undone", async () => {
+  for (const p of OSES) {
+    // Add from the bar or its key (dcSet) on a track the list has
+    const h = likesPage(p, likesRead({ tracks: [likesRow("u", false), likesRow("v", true, { lib: "Mine" })] }));
+    h.pg.run("var TOASTS = []; toast = (msg, isErr, ms, action) => TOASTS.push([msg, action ? action.label : null, action]); 0");
+    h.pg.run("dcSet('u', true); 0");
+    await h.answer("/api/sc/add", { ...LIKES_VIEW, sc_result: { title: "T" } });
+    assert.deepStrictEqual(h.asked.map((a) => a.url), ["/api/sc/likes"], p + ": read again behind the list");
+    assert.deepStrictEqual(likesState(h).rows[0], ["u", true, ["Other", "Mine"]], p);
+    assert.strictEqual(h.pg.run("LIKES.tracks[0].kept"), true, p + ": the row stays until the read is drawn");
+    assert.deepStrictEqual(clone(h.pg.run("TOASTS.map((x) => x.slice(0, 2))")), [["Added “T” to Mine", "Undo"]], p);
+    await h.answer("/api/sc/likes", likesRead());
+    // its Undo takes the track off the playlist it was added to
+    h.pg.run("TOASTS[0][2].onclick(); 0");
+    await h.settle();
+    assert.deepStrictEqual(h.asked.map((a) => a.url), ["/api/sc/remove"], p);
+    await h.answer("/api/sc/remove", { ...LIKES_VIEW, sc_result: { title: "T" } });
+    // the heart keeps the list too
+    const g = likesPage(p);
+    g.pg.run("toast = () => {}; dcLike('u', true); 0");
+    await g.answer("/api/sc/like", { sc_like: { title: "T" } });
+    assert.ok(g.pg.run("!!LIKES && LIKES.tracks.length === 2"), p + ": the list is gone");
+    assert.deepStrictEqual(g.asked.map((a) => a.url), ["/api/sc/likes"], p);
   }
 });
 
@@ -2307,18 +2335,23 @@ testAsync("scRemoveUrl while a write or a check is under way writes nothing and 
 
 testAsync("Your Likes offers Add or Remove only on a list read for the active playlist, and reads another one again", async () => {
   const h = likesPage("win32");
-  h.pg.run("tag = artHtml = viaHtml = waitingBtn = linkBtn = titleLink = () => ''; 0");
+  h.pg.run("tag = artHtml = viaHtml = waitingBtn = linkBtn = titleLink = idArg = () => ''; waitingFile = () => null; 0");
   const row = (o, list = "LIKES") => h.pg.run(`lkRow({ ...LIKES.tracks[0], ...${JSON.stringify(o)} }, ${list})`);
-  assert.ok(row({}).includes("lkRemove('u', event)") && !row({}).includes("lkAdd"), row({}));
-  assert.ok(row({ in_active: false }).includes("lkAdd('u')") && !row({ in_active: false }).includes("lkRemove"));
-  assert.ok(row({ in_active: false }, "{ ...LIKES, likes_lib: true }").includes("lkRemove"), "a Likes library: every like is in it");
+  assert.ok(row({}).includes("lkMenu(this, ") && !row({}).includes("lkAdd"), row({}));
+  assert.ok(row({ in_active: false }).includes("lkAdd('u')"));
+  assert.ok(!row({ in_active: false }, "{ ...LIKES, likes_lib: true }").includes("lkAdd"), "a Likes library: every like is in it");
   for (const inActive of [true, false]) {
     const html = row({ in_active: inActive }, "{ ...LIKES, lib: 'b' }");
-    assert.ok(!html.includes("lkRemove") && !html.includes("lkAdd"), html);
+    assert.ok(!html.includes("lkAdd"), html);
   }
-  // the second click of a double click on Add lands on Remove
-  h.pg.run("lkRemove('u', { detail: 2 }); 0");
-  assert.deepStrictEqual(h.asked, []);
+  // Remove is in the row's ⋯ menu, on the same terms
+  h.pg.run("var MENUS = []; showMenu = (a, items) => MENUS.push(items.map((x) => x.label || x)); scMenuItems = () => []; LIKES.tracks[0].id = 1; 0");
+  const menu = (change) => { h.pg.run(`MENUS.length = 0; ${change}; lkMenu(null, 1); 0`); return clone(h.pg.run("MENUS[0]")); };
+  assert.deepStrictEqual(menu(""), ["-", "Remove from the playlist on SoundCloud"]);
+  assert.deepStrictEqual(menu("LIKES.tracks[0].in_active = false"), []);
+  // a Likes library: every like is in it, and Remove names the Likes
+  assert.deepStrictEqual(menu("LIKES.likes_lib = true; SC.can = { ok: true, likes: true }"), ["-", "Remove from your Likes on SoundCloud"]);
+  h.pg.run("LIKES.likes_lib = false; SC.can = { ok: true }; LIKES.tracks[0].in_active = true; 0");
   h.pg.run("PAGES.likes.onShow(); 0");
   assert.deepStrictEqual(h.asked, [], "the list of the active playlist is kept");
   h.pg.run("LIKES.lib = 'b'; PAGES.likes.onShow(); 0");

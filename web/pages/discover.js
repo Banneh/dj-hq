@@ -564,7 +564,7 @@ const dcTarget = () => ({ lib: DATA.active, link: ((DATA.libraries || []).find(l
  *  any other write drops that offer */
 async function dcSet(url, add, meant, o = {}) {
   if (DC.busy || !DATA.active) return;
-  const undo = o.undo || null;
+  const undo = o.undo || null, target = meant || dcTarget();
   const likesLib = () => !!(SC.can && SC.can.likes);
   const body = { url, ...meant };
   if (o.playing) body.playing = o.playing;
@@ -581,12 +581,14 @@ async function dcSet(url, add, meant, o = {}) {
     if (typeof inboxChanged === 'function') inboxChanged();   // Downloads: a track in the playlist or not is matched or not (app.js)
     const redraw = !add || !!undo;   // the list changed under a page that shows it
     // the Your Likes page reloads when shown; after a removal or its undo a likes read still out is old too and writes
-    // nothing. On the page itself the row changes in place meanwhile, so the list keeps its rows and its place
-    if (redraw && PAGE === 'likes' && typeof lkChanged === 'function') lkChanged(url, add);
+    // nothing. On the page itself the row changes in place meanwhile (an add too), so the list keeps its rows and its place
+    const onLikes = PAGE === 'likes' && typeof lkChanged === 'function';
+    if (onLikes) lkChanged(url, add);
     else if (redraw && typeof lkForget === 'function') lkForget();
     else if (typeof LIKES !== 'undefined' && LIKES) LIKES = null;
-    // counts changed: Discover keeps its page so the view keeps playing; after a removal or its undo other pages redraw from the returned view
-    if (redraw && PAGE !== 'discover') {
+    // counts changed: Discover keeps its page so the view keeps playing; after a removal, its undo or an add on Your
+    // Likes the page redraws from the returned view
+    if ((redraw || onLikes) && PAGE !== 'discover') {
       render();
       // it draws from its own snapshot, not from the view
       if (PAGE === 'likes' && typeof loadLikes === 'function') loadLikes({ quiet: typeof lkList === 'function' && !!lkList() });
@@ -595,13 +597,15 @@ async function dcSet(url, add, meant, o = {}) {
     if (redraw && typeof loadCollection === 'function' && (PAGE === 'collection' || COLL_BUSY)) loadCollection({ quiet: true });
     if (undo && r.unchanged) toast(t(likesLib() ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist'));   // put back meanwhile, where it is
     else if (undo) toast(dcTitled(r, 'discover.toast.restored', 'discover.toast.restoredTrack'));
-    else if (add && r.like_error) dcSay(dcTitled(r, 'discover.toast.likeFailed', 'discover.toast.likeFailedTrack', { msg: errText({ code: r.like_error_code, vars: r.like_error_vars, text: r.like_error }) }), true);
+    else if (add && r.like_error) dcSay(dcTitled(r, 'discover.toast.likeFailed', 'discover.toast.likeFailedTrack', { msg: errText({ code: r.like_error_code, vars: r.like_error_vars, text: r.like_error }) }), true, 0,
+      onLikes && !r.unchanged ? dcAddedUndo(url, target) : undefined);
+    else if (add && onLikes && !r.unchanged) toast(dcAddedText(r, target), false, 0, dcAddedUndo(url, target));
     else if (add && r.liked) dcSay(dcTitled(r, 'discover.toast.addedLiked', 'discover.toast.addedLikedTrack'));
     else if (add && r.unchanged) dcSay(t(likesLib() ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist'));
     else if (add) dcSay(dcTitled(r, 'discover.toast.added', 'discover.toast.addedTrack'));
     else if (r.unchanged) toast(t(likesLib() ? 'discover.toast.notInLikes' : 'discover.toast.notInPlaylist'));   // nothing was there to remove: no Undo
     else if (r.unsure) toast(dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'));   // an Undo could like a track that never was
-    else dcUndoOffer({ id: ++DC.undoSeq, url, meant: meant || dcTarget(), at: r.at, back: r.undo, who: scWho(), title: r.title },
+    else dcUndoOffer({ id: ++DC.undoSeq, url, meant: target, at: r.at, back: r.undo, who: scWho(), title: r.title },
       dcTitled(r, 'discover.toast.removed', 'discover.toast.removedTrack'));
   } catch (e) {
     DC.busy = false;
@@ -720,8 +724,10 @@ async function dcLike(url, on) {
     DC.epoch = (DC.epoch || 0) + 1;   // as in dcSet
     const r = DATA.sc_like || {};
     if (SC.now && SC.now.url === url) { SC.now.liked = on; if (r.id && SC.can && SC.can.likes) SC.now.in_playlist = on; }
-    if (typeof LIKES !== 'undefined' && LIKES) LIKES = null;
     DC.busy = false;
+    // on Your Likes the list stays and is read again behind it (a read still out is older than this like)
+    if (PAGE === 'likes' && typeof lkList === 'function' && lkList()) { LK_BUSY = null; loadLikes({ quiet: true }); }
+    else if (typeof LIKES !== 'undefined' && LIKES) LIKES = null;
     renderSidebar();
     dcSay(on ? dcTitled(r, 'discover.toast.liked', 'discover.toast.likedTrack') : dcTitled(r, 'discover.toast.unliked', 'discover.toast.unlikedTrack'));
   } catch (e) {
@@ -733,16 +739,22 @@ async function dcLike(url, on) {
 }
 /** one-click add from other pages (Not in playlist); falls back to opening SoundCloud */
 async function scAddUrl(url) {
-  if (!scCan()) return dcOpen(url);
+  if (!scCan()) { dcOpen(url); return { ok: false }; }
+  const meant = dcTarget();
   try {
     DATA = await api('/api/sc/add', { url });
     const r = DATA.sc_result || {};
     if (!r.unchanged) dcUndoDrop();   // as in dcLike; an add that changed nothing leaves the last removal undoable
     render();
-    toast(r.unchanged ? t(SC.can && SC.can.likes ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist')
-      : dcTitled(r, 'discover.toast.addedTo', 'discover.toast.addedToTrack'));
-  } catch (e) { toast(t('discover.toast.addFailed', { msg: errText(e) }), true); dcPoll(); }
+    if (r.unchanged) toast(t(SC.can && SC.can.likes ? 'discover.toast.alreadyLikes' : 'discover.toast.alreadyPlaylist'));
+    else if (PAGE === 'likes') toast(dcAddedText(r, meant), false, 0, dcAddedUndo(url, meant));
+    else toast(dcTitled(r, 'discover.toast.addedTo', 'discover.toast.addedToTrack'));
+    return { ok: true, unchanged: !!r.unchanged };
+  } catch (e) { toast(t('discover.toast.addFailed', { msg: errText(e) }), true); dcPoll(); return { ok: false }; }
 }
+/** an Add made on Your Likes is said with the playlist's name and can be taken back */
+const dcAddedText = (r, meant) => dcTitled(r, 'likes.added', 'likes.addedTrack', { playlist: ((DATA.libraries || []).find(l => l.id === meant.lib) || {}).name || '' });
+const dcAddedUndo = (url, meant) => ({ label: t('common.undo'), onclick: () => scRemoveUrl(url, meant) });
 /** open a SoundCloud URL on Discover; with play, the track on it starts playing right where you
  *  are (the bottom bar shows it; meta = {title, artist, art} from the list, for the bar while it loads) */
 function dcOpen(url, play, meta) {

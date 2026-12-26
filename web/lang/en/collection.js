@@ -68,7 +68,6 @@ I18N.add('en', 'app', {
   },
   nav: { secDig: 'Dig', secGet: 'Get', secCrate: 'Crate', secReady: 'Ready' },
 });
-I18N.add('en', 'tags', { link: { none: 'No link yet' } });
 I18N.add('en', 'tags', {
   inInbox: 'In the downloads folder: {name}',
   inInboxTip: 'A fresh download for this track is waiting in the downloads folder. Open Downloads to move it into the collection',

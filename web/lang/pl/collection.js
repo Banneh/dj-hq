@@ -67,7 +67,6 @@ I18N.add('pl', 'app', {
   },
   nav: { secDig: 'Dig', secGet: 'Get', secCrate: 'Crate', secReady: 'Ready' },
 });
-I18N.add('pl', 'tags', { link: { none: 'Brak linku' } });
 I18N.add('pl', 'tags', {
   inInbox: 'W folderze pobranych: {name}',
   inInboxTip: 'Świeżo pobrany plik tego utworu czeka w folderze pobranych. Otwórz Pobrane, żeby przenieść go do kolekcji',

@@ -23,6 +23,7 @@ I18N.add('pl', 'tags', {
     find: 'Znajdź link',
     findDeadTip: 'Darmowe pobieranie z {host} nie działa. Poszukaj innego linku.',
     browser: 'otwiera przeglądarkę',
+    none: 'Brak linku',
   },
   noFileByHand: 'Ręcznie ustawiono „bez pliku”',
   noFileByHandTip: 'Kliknij, aby dopasować plik',

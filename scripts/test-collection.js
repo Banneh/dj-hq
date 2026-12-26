@@ -1177,6 +1177,23 @@ async function likesHave(id) {
 const likedIds = (...ids) => (outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
   ? { collection: ids.map((id) => ({ track: apiTrack(id) })), next_href: null } : soundcloud(u, init));
 
+test("Your Likes says how many likes were checked, only when there are more than a list is read to", async () => {
+  /** the stand-in account likes n tracks; more: SoundCloud has a further page */
+  const likes = (n, more) => (outside = (u, init) => u.hostname === "api-v2.soundcloud.com" && u.pathname === "/users/7/likes"
+    ? { collection: Array.from({ length: n }, (_, i) => ({ track: apiTrack(5000 + i) })),
+        next_href: more ? "https://api-v2.soundcloud.com/users/7/likes?offset=next" : null }
+    : soundcloud(u, init));
+  try {
+    for (const [n, more, capped] of [[1000, true, 1000], [1001, false, 1000], [1000, false, 0], [3, false, 0], [0, false, 0]]) {
+      likes(n, more);
+      assert.strictEqual((await post("/api/sc/likes", { force: true })).capped, capped, `${n} likes${more ? " and more" : ""}`);
+    }
+  } finally {
+    outside = soundcloud;
+    await post("/api/sc/likes", { force: true });
+  }
+});
+
 test("the bar and Likes do not call a doubted playlist match owned: a length that is off, a near tie (U77)", async () => {
   // playlist L lists 112 (30 s) and 113: the file named like 112 is 100 s long, and 113's two files fit it as well
   const long = audio("Glass Lantern - Cut Longer.wav", [], 100);

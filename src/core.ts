@@ -2179,6 +2179,8 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
   return { user: me, fetched_at: likesSnap?.at || Date.now(), total: rows.length,
            have: rows.filter((r) => r.have).length, missing: rows.filter((r) => !r.have).length,
            likes_lib: !!(active && likesUser(active.url)?.toLowerCase() === me.permalink.toLowerCase()),
+           // how many of the newest likes were read, when there are more than the 1000 a list is cut at; else 0
+           capped: likesSnap && !likesSnap.complete && likesSnap.ids.length >= 1000 ? likesSnap.ids.length : 0,
            tracks: rows };
 }
 
