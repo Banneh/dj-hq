@@ -148,7 +148,9 @@ is passed over and keeps waiting. `rb_running` leaves
 the rest waiting; `rb_cues_changed` or `rb_phrases_changed` takes the entry off (the file then asks); another error
 stays in `error` and the file waits no longer. An edit of a waiting file goes with it, an emptied draft cancels the
 wait, and switching the connection off empties the list (`core.rbWaitClear`). Undo of a cue write is refused (`undo_cues_changed`) also when the draft holds changes made
-since (`newerDraft`), so it never replaces them. A save asked for before that (in flight,
+since (`newerDraft`), so it never replaces them. It reads rekordbox as it is now
+(`fresh`, not the periodic sync's copy) and has the write ask the database for the cues it left, also for records made
+before they were kept in `rows`. A save asked for before that (in flight,
 or still in the server's queue) neither writes nor waits afterwards, also with the switch on again: `rbWaitClear` counts
 (`core.rbOffs`), the routes take the count when the request arrives and the save answers `rb_off`. After a write or its Undo the base is
 what rekordbox holds then; `setMemoryCues` leaves a draft in conflict in conflict. Export XML writes rekordbox's cues

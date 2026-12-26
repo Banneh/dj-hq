@@ -712,6 +712,25 @@ test("Undo of an export's cues brings back the draft the file had, also for a re
   }
 });
 
+test("Undo of an old record reads rekordbox as it is now, not the copy of the periodic sync", async () => {
+  const a = track(), b = track();
+  await ok("/api/rekordbox", { op: "sync_set", min: 30 });
+  try {
+    for (const [f, record] of [[a, "with rows"], [b, "without rows"]]) {
+      const r = await save(f, [hot(0, 1000)]);
+      const u = core.STATE.history[r.undo[0].key].find((e) => e.at === r.undo[0].at).undo;
+      // as an earlier version wrote it: nothing about the cues right after the write but `after` itself
+      delete u.rows.after;
+      delete u.rows.written;
+      if (record === "without rows") delete u.rows;
+      const cid = contentId(f);
+      withDb((db) => db.prepare("UPDATE djmdCue SET InMsec = 1500 WHERE ContentID = ?").run(cid));   // moved in rekordbox
+      const got = await undo(r.undo);
+      assert.deepStrictEqual([got.done, got.error_items[0]?.code, times(f)], [0, "undo_cues_changed", "1500"], record);
+    }
+  } finally { await ok("/api/rekordbox", { op: "sync_set", min: 0 }); }
+});
+
 // ---------------- the list on the page ----------------
 
 /** Track analysis' list as the app loads it (web/pages/keys.js with its editors), against this run's server */

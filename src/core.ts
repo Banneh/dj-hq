@@ -9235,13 +9235,16 @@ function newerDraft(u: any): boolean {
 }
 async function undoRbCues(u: any): Promise<void> {
   if (!RB_TRACK) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
+  RB_TRACK.fresh?.();   // the periodic sync's copy may be older than a change made in rekordbox
   const now = RB_TRACK.info(String(u.file));
   if (now.error) throw appError(now.error, "the rekordbox database could not be read");
   const changed = () => appError("undo_cues_changed", "the cues of {name} were changed since, so they stay", { name: path.basename(String(u.file)) });
   if (!sameCues(now.cues, u.after || []) || newerDraft(u)) throw changed();
-  // the row-level record brings back exactly what was there; an older record writes the cues back
-  if (u.rows) await RB_TRACK.undo(String(u.file), u.rows);
-  else await RB_TRACK.write(String(u.file), u.before || []);
+  // the row-level record brings back exactly what was there; an older record writes the cues back. Either write asks the
+  // database itself for `after` too (a record made before `rows` kept it gets it here), so a copy that could not be
+  // made again changes nothing
+  if (u.rows) await RB_TRACK.undo(String(u.file), u.rows.after ? u.rows : { ...u.rows, after: u.after || [] });
+  else await RB_TRACK.write(String(u.file), u.before || [], undefined, u.after || []).catch((e) => { throw e?.code === "rb_cues_changed" ? changed() : e; });
   const file = String(u.file), read = rbCuesIn(RB_TRACK.info(file));
   cueMap()[file] = cleanCues(u.draft || u.before || []);
   // what rekordbox holds now is the base; a draft brought back gets the one it had
