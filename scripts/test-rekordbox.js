@@ -2218,6 +2218,90 @@ const CUE_COLS = ["ID", "ContentID", "InMsec", "InFrame", "InMpegFrame", "InMpeg
   "Color", "ColorTableIndex", "ActiveLoop", "Comment", "BeatLoopSize", "CueMicrosec", "InPointSeekInfo", "OutPointSeekInfo", "ContentUUID", "UUID",
   "rb_data_status", "rb_local_data_status", "rb_local_deleted", "rb_local_synced", "usn", "rb_local_usn", "created_at", "updated_at"];
 
+rbTest("Undo of a cue write takes out or brings back only what still is as written, else nothing at all", async () => {
+  const w = await world("rb-undo-rows");
+  await rb.op({ op: "set", on: true });
+  const a = w.file("a.wav");
+  tone(a);
+  masterDb([a]);
+  withDb((db) => db.exec(`ALTER TABLE djmdContent ADD COLUMN AnalysisDataPath; CREATE TABLE djmdCue (${CUE_COLS.map((c) => `"${c}"`).join(", ")})`));
+  const table = () => withDb((db) => db.prepare("SELECT * FROM djmdCue ORDER BY InMsec, ID").all());
+  const write = async (cues) => JSON.parse(JSON.stringify((await rb.writeCues(a, cues, [])).undo));   // as the history keeps it
+  const refusedUndo = async (undo, why) => {
+    const before = table();
+    await assert.rejects(rb.undoCues(a, undo), code("undo_cues_changed"), why);
+    assert.deepStrictEqual(table(), before, why + ": nothing changed");
+  };
+  const memory = { kind: "memory", ms: 1000, comment: "one" }, hot = { kind: "hot", slot: 0, ms: 2000, comment: "A" };
+  closed();
+  try {
+    const added = await write([memory, hot]);
+    const theirs = async (set, back, why) => { sql(`UPDATE djmdCue SET ${set} WHERE Comment = 'one'`); await refusedUndo(added, why); sql(`UPDATE djmdCue SET ${back} WHERE InMsec IN (1000, 1500)`); };
+    await theirs("InMsec = 1500", "InMsec = 1000", "a cue moved in rekordbox");
+    await theirs("Comment = 'mine'", "Comment = 'one'", "a cue renamed there");
+    await theirs("OutMsec = 4000", "OutMsec = -1", "a cue made a loop there");
+    await theirs("ColorTableIndex = 7", "ColorTableIndex = 0", "a cue coloured there");
+    // a later write of ours, taken back again, leaves the first one as it was written
+    const later = await write([{ ...memory, color: "#ff0000" }, hot]);
+    await rb.undoCues(a, later);
+    await rb.undoCues(a, added);
+    assert.deepStrictEqual(table(), []);
+
+    await write([hot]);
+    const gone = await write([]);
+    sql("INSERT INTO djmdCue (ID, ContentID, InMsec, OutMsec, Kind, Color, ColorTableIndex, Comment, rb_local_deleted) VALUES ('rb-new', '1000', 9000, -1, 1, -1, 0, '', 0)");
+    await refusedUndo(gone, "rekordbox has another cue on that pad");
+    sql("DELETE FROM djmdCue WHERE ID = 'rb-new'");
+    await rb.undoCues(a, gone);
+    assert.deepStrictEqual(table().map((r) => [r.Kind, r.InMsec, r.Comment]), [[1, 2000, "A"]]);
+  } finally { opened(); }
+});
+
+/** an analysis file (.EXT) with only its phrases (PSSI): where each starts and of which kind, the track ending at beat 65 */
+function anlzExt(starts) {
+  const s = Buffer.alloc(32 + 24 * starts.length);
+  s.write("PSSI", 0, "latin1"); s.writeUInt32BE(32, 4); s.writeUInt32BE(s.length, 8); s.writeUInt32BE(24, 12);
+  s.writeUInt16BE(starts.length, 16); s.writeUInt16BE(2, 18); s.writeUInt16BE(65, 26);
+  starts.forEach(([beat, kind], i) => { const o = 32 + i * 24; s.writeUInt16BE(i + 1, o); s.writeUInt16BE(beat, o + 2); s.writeUInt16BE(kind, o + 4); });
+  const head = Buffer.alloc(28); head.write("PMAI", 0, "latin1"); head.writeUInt32BE(28, 4); head.writeUInt32BE(28 + s.length, 8);
+  return Buffer.concat([head, s]);
+}
+
+rbTest("phrases go to the analysis of the row rekordbox has for the file now, never to the one an older copy names", async () => {
+  const w = await world("rb-phrase-row");
+  rb.init();
+  await rb.op({ op: "set", on: true });
+  const a = w.file("a.wav");
+  tone(a);
+  masterDb([a]);
+  const at = (name) => ({ rel: `PIONEER/USBANLZ/${name}/ANLZ0000.DAT`, ext: path.join(path.dirname(dbFile), "share", "PIONEER", "USBANLZ", name, "ANLZ0000.EXT") });
+  const first = at("one"), other = at("two"), bytes = anlzExt([[1, 1], [33, 2]]);
+  for (const x of [first, other]) { fs.mkdirSync(path.dirname(x.ext), { recursive: true }); fs.writeFileSync(x.ext, bytes); }   // the same phrases: only the row tells them apart
+  withDb((db) => {
+    db.exec(`ALTER TABLE djmdContent ADD COLUMN AnalysisDataPath; CREATE TABLE djmdCue (${CUE_COLS.map((c) => `"${c}"`).join(", ")})`);
+    db.prepare("UPDATE djmdContent SET AnalysisDataPath = ?").run(first.rel);
+  });
+  const edits = [{ beat: 1, from: 1 }, { beat: 37, from: 2 }];
+  closed();
+  try {
+    await rb.op({ op: "sync_set", min: 30 });   // DJ HQ now reads from a copy
+    const sha = rb.trackInfo(a).phrases.sha;
+    // in rekordbox the track moves away and another one is registered at its path; the copy has not followed yet
+    withDb((db) => {
+      db.prepare("UPDATE djmdContent SET FolderPath = ? WHERE ID = '1000'").run(w.file("moved.wav"));
+      db.prepare("INSERT INTO djmdContent (ID, UUID, FolderPath, FileNameL, rb_local_deleted, AnalysisDataPath) VALUES ('2000', 'uuid-2000', ?, 'a.wav', 0, ?)").run(a, other.rel);
+    });
+    await assert.rejects(rb.writePhrases(a, edits, sha), code("rb_phrases_changed"));
+    same(first.ext, bytes, "the analysis of the track that moved");
+    same(other.ext, bytes, "the analysis of the track there now");
+    // the refusal brought the copy up to date: opened again, the page reads the track that is there, and writes to it
+    const again = rb.trackInfo(a).phrases.sha;
+    assert.strictEqual((await rb.writePhrases(a, edits, again)).ext, other.ext);
+    same(first.ext, bytes, "still");
+    assert.ok(!fs.readFileSync(other.ext).equals(bytes), "written");
+  } finally { await rb.op({ op: "sync_set", min: 0 }); opened(); }
+});
+
 rbTest("beatLoopSize: rekordbox's own number for a loop of 8, 16, 32 or 64 beats of its grid, 0 for any other loop", () => {
   const grid = Array.from({ length: 300 }, (_, i) => ({ ms: Math.round(130 + i * 60000 / 126), n: i % 4 + 1, bpm: 126 }));
   const T = (i) => grid[i].ms;
@@ -3891,6 +3975,71 @@ rbTest("an export can mark the alternatives: ALT in front of their rekordbox com
   try { await core.historyUndo({ refs: again.undo }); await core.historyUndo({ refs: r.undo }); await core.historyUndo({ refs: main.undo }); } finally { opened(); }
   assert.deepStrictEqual(comments(), before, "Undo takes ALT out");
   assert.deepStrictEqual(quickCheck(), ["ok"]);
+});
+
+rbTest("Undo of a marked export names the comments changed in rekordbox since, and its line stays until they are all back", async () => {
+  const w = await setWorld("set-mark-left");
+  const id = makeAltSet(w);
+  if (!withDb((db) => db.prepare("PRAGMA table_info(djmdContent)").all().some((c) => c.name === "Commnt"))) withDb((db) => db.exec("ALTER TABLE djmdContent ADD COLUMN Commnt VARCHAR(255)"));
+  withDb((db) => db.prepare("UPDATE djmdContent SET Commnt = 'warm' WHERE ID = '1004'").run());   // e
+  const comment = (cid) => withDb((db) => db.prepare("SELECT Commnt FROM djmdContent WHERE ID = ?").get(cid).Commnt);
+  delete require.cache[require.resolve("../dist/setbuilder")];
+  const setbuilder = require("../dist/setbuilder");
+  closed();
+  try {
+    const before = (await tree()).nodes.length;
+    const r = await setbuilder.exportSet({ id, mode: "alts", mark_alts: true });
+    const line = (ref) => core.STATE.history[ref.key].find((e) => e.at === ref.at);
+    const mark = r.undo[r.undo.length - 1];
+    assert.strictEqual(line(mark).undo.type, "rbcomment");
+    sql("UPDATE djmdContent SET Commnt = 'ALT warm, opener' WHERE ID = '1004'");   // typed in rekordbox since
+    const first = (await core.historyUndo({ refs: r.undo })).undo_report;
+    assert.deepStrictEqual([first.done, first.error_items[0].code, first.error_items[0].vars], [0, "undo_comments_left", { n: 1, names: "e.wav" }]);
+    assert.ok(!line(mark).undone, "not marked as undone");
+    assert.deepStrictEqual([comment("1003"), comment("1005"), comment("1004")], [null, null, "ALT warm, opener"], "the others are back, the changed one stays");
+    assert.ok((await tree()).nodes.length > before, "the playlist of the export is still there");
+    // the comment as DJ HQ wrote it again: the Undo goes through, the rows already back are no obstacle
+    sql("UPDATE djmdContent SET Commnt = 'ALT warm' WHERE ID = '1004'");
+    const second = (await core.historyUndo({ refs: r.undo })).undo_report;
+    assert.deepStrictEqual([second.errors, second.done], [[], r.undo.length]);
+    assert.deepStrictEqual([comment("1004"), (await tree()).nodes.length], ["warm", before]);
+    assert.ok(line(mark).undone);
+  } finally { opened(); }
+  assert.deepStrictEqual(quickCheck(), ["ok"]);
+});
+
+rbTest("Undo of a playlist edit changes the database and the playlist file together, or neither", async () => {
+  const w = await rbWorld("pl-together");
+  playlistDb(w);
+  const state = () => [tables().pl.map(({ rb_local_usn, updated_at, ...x }) => x), fs.readFileSync(xmlFile).toString("hex")];
+  const before = state();
+  await doEdit({ op: "create", parent: "root", name: "New" });
+  const u = lines()[lines().length - 1].undo, after = state();
+  assert.notStrictEqual(after[1], before[1], "the playlist file has the new list");
+
+  // the database refuses at the commit
+  withDb((db) => db.exec(`CREATE TABLE t_p (id PRIMARY KEY); CREATE TABLE t_c (p REFERENCES t_p (id) DEFERRABLE INITIALLY DEFERRED);
+    CREATE TRIGGER t_late AFTER DELETE ON djmdPlaylist BEGIN INSERT INTO t_c VALUES (1); END`));
+  closed();
+  try { await assert.rejects(rb.undoPlaylists(u), /FOREIGN KEY/); } finally { opened(); }
+  assert.deepStrictEqual(state(), after, "the commit failed: both as they were");
+  withDb((db) => db.exec("DROP TRIGGER t_late"));
+
+  // the database can't be opened at the second look at the process list, however many looks the write takes
+  const childProcess = require("child_process"), real = childProcess.execFile, realSync = childProcess.execFileSync;
+  let looks = 0;
+  childProcess.execFile = (cmd, args, opts, done) => setImmediate(() => done(cmd === "tasklist" ? null : Object.assign(new Error("no match"), { code: 1 }), ""));
+  childProcess.execFileSync = (cmd, ...rest) => {
+    if (cmd !== "pgrep" && cmd !== "tasklist") return realSync(cmd, ...rest);
+    if (++looks > 1) return Buffer.from(cmd === "pgrep" ? "4711\n" : "rekordbox.exe 4711\n");
+    if (cmd === "tasklist") return Buffer.from("INFO: No tasks\n");
+    throw Object.assign(new Error("no match"), { status: 1 });
+  };
+  delete process.env.DJHQ_TEST_RB_RUNNING;
+  let answer;
+  try { answer = await rb.undoPlaylists(u).then(() => "done", (e) => e.code); }
+  finally { childProcess.execFile = real; childProcess.execFileSync = realSync; opened(); }
+  assert.deepStrictEqual(state(), answer === "done" ? before : after, "answered " + answer);
 });
 
 // ---------------- the header's Undo on the rekordbox page: the tree's last_undo ----------------
