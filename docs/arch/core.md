@@ -299,14 +299,19 @@ and the put-away files in `replaced/`; the rest of `replaced/` only counted), `k
 of a removed playlist are listed with the files in no playlist) → `backupsView` (/api/backups: per playlist, grouped by
 conversion, and by request for deleted and replaced files).
 **put away (deleted and replaced files)** — `STATE.put_away` (`PutAway {kind: deleted|replaced, at, run, lib, from,
-snap?}`, keyed by `backupId` of the file in `replaced/`): `notePutAway` writes one as soon as `deleteRun` or a move
-has moved a file there; `dropPutAway` removes it when the file goes back (`putBack`, `undoDelete`, `undoMove`), when
+snap?, pending?}`, keyed by `backupId` of the file in `replaced/`): `putAway` writes one for every file that goes
+there (a delete, a move that replaces, what Restore originals sets aside); `dropPutAway` removes it when the file goes back (`putBack`, `undoDelete`, `undoMove`), when
 the backups are emptied (`forgetBackups`) and when `replacedName` gives the name out again. No limit of the history
 applies. `buildPutAway` (in `init`) makes the records once from history lines of an older version. `putItem` says
 whether the file can go back: `can`, `taken` (something is at `from`; nothing is ever written over) or `folder` (its
 music folder is gone; a missing subfolder is made again). `putBack` (part of `restoreAll` with `ids`) applies `snap`
 for a deleted file, never pins a replaced one again, and takes the Undo off the history line that moved it.
-Never synced or exported (`replaceState` keeps it). `FILE_RUN` (`claimFileRun`, claimed by the route) is the one
+Never synced or exported (`replaceState` keeps it).
+**the record first, then the disk** — a move into or out of the backups saves its record (put-away or conversion)
+before the file moves (`putAway`, `takeOut`, `conversionFirst`; while nothing can be saved, `store_blocked` and no
+move), with `pending`: the move's other file. `settlePending` (in `init`) finishes what a kill cut off: no backup, no
+record; a file left half copied or twice keeps only the whole one; else the file is listed in Restore originals.
+`FILE_RUN` (`claimFileRun`, claimed by the route) is the one
 delete or bulk move going now, `GET /api/run/progress`.
 
 **rule E** (extension does not matter) — `stemKey(key)` (extension-less NFC lowercase — "X.wav" ≡ "x.AIF"),

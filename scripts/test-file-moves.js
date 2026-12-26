@@ -235,6 +235,92 @@ test("a delete run stops after the file it is on, and says so", async () => {
   assert.strictEqual((await post("/api/collection/delete/stop")).files.running, false);
 });
 
+/** `op`, with the database remembered as it is on disk right after the first file lands in a backup's place; then the
+ *  app is opened on that database, as after a kill at that moment (`undo`: put the files back to that moment too) */
+async function killedAfterBackup(op, undo = () => {}) {
+  const snap = path.join(tmp, "killed.db"), real = fs.linkSync;
+  fs.rmSync(snap, { force: true });
+  fs.linkSync = (from, to) => {
+    real(from, to);
+    if (!fs.existsSync(snap) && to.split(path.sep).includes("replaced")) core.backupDb(snap);
+  };
+  try { await op(); } finally { fs.linkSync = real; }
+  assert.ok(fs.existsSync(snap), "the premise: a file went to the backups");
+  await close();
+  for (const f of fs.readdirSync(world.data)) if (/\.(db|sqlite)($|-)/.test(f)) fs.rmSync(path.join(world.data, f));
+  fs.copyFileSync(snap, path.join(world.data, "djhq.db"));
+  undo();
+  await open();
+}
+
+test("a kill right after a delete moved the file: it shows in Restore originals", async () => {
+  const w = await fresh();
+  const a = audio(path.join(w.music, "Velour Static - Kill.wav")), was = sha(a);
+  await rows();
+  await killedAfterBackup(() => post("/api/collection/delete", { files: [a] }));
+  const [k] = await kept("deleted");
+  assert.ok(k && k.state === "can", JSON.stringify((await post("/api/backups")).libs));
+  await post("/api/restore", { ids: [k.id] });
+  assert.strictEqual(sha(a), was);
+});
+
+test("a kill right after a replaced file was moved aside: it shows in Restore originals", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const old = audio(path.join(w.music, "Velour Static - Tide.mp3")), was = sha(old);
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  const [it] = (await post("/api/inbox")).items;
+  await killedAfterBackup(() => post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp }));
+  const [k] = await kept("replaced");
+  assert.ok(k, JSON.stringify((await post("/api/backups")).libs));
+  await post("/api/restore", { ids: [k.id] });
+  assert.strictEqual(sha(old), was);
+});
+
+test("a kill right after a converted WAV was moved aside: it shows in Restore originals", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings: { aiff_auto: true } });
+  // the track's backup is taken already, so this original goes to replaced/, where only a record says what it is
+  const a = audio(path.join(w.music, "Velour Static - Tide.wav"));
+  await rows();
+  assert.strictEqual((await post("/api/aiff", { files: [a] })).aiff_report.done, 1);
+  const b = audio(a), was = sha(b);
+  fs.rmSync(a.replace(/wav$/, "aif"));
+  core.collDirty();
+  await killedAfterBackup(() => post("/api/aiff", { files: [a] }), () => fs.rmSync(a.replace(/wav$/, "aif"), { force: true }));
+  const all = (await post("/api/backups")).libs.flatMap((l) => l.groups.flatMap((g) => g.files));
+  assert.ok(all.some((k) => /replaced/.test(k.id)), JSON.stringify(all));
+});
+
+test("a file left half copied by a kill is cleared away, and the whole one stays", async () => {
+  const w = await fresh();
+  const a = audio(path.join(w.music, "Velour Static - Half.wav")), was = sha(a);
+  await rows();
+  await killedAfterBackup(() => post("/api/collection/delete", { files: [a] }), () => {
+    // the copy to the backups had got half way, and the file had not left
+    const at = path.join(w.data, "originals", "_loose", "replaced", path.basename(a));
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+    const [copy] = walk(path.join(w.data, "originals")).filter((p) => p.endsWith(path.basename(a)));
+    void at;
+    fs.copyFileSync(copy, a);
+    fs.truncateSync(copy, fs.statSync(copy).size >> 1);
+  });
+  assert.strictEqual(sha(a), was);
+  assert.deepStrictEqual(await kept("deleted"), []);
+  const left = (await post("/api/backups")).libs.reduce((n, l) => n + (l.other ? l.other.files : 0), 0);
+  assert.strictEqual(left, 0, "the half copy is gone");
+});
+
+test("nothing is moved while DJ HQ can't save the record of it", async () => {
+  const w = await fresh();
+  const a = audio(path.join(w.music, "Velour Static - Unsaved.wav")), was = sha(a);
+  await rows();
+  const real = core.backupDb;
+  void real;
+  const store = require("../dist/store"), save = store.save;
+  store.save = () => { throw new Error("disk full"); };
+  try { await post("/api/collection/delete", { files: [a] }); } finally { store.save = save; }
+  assert.strictEqual(sha(a), was, "still where it was");
+});
+
 test("Undo of a delete leaves no record behind, and emptying the backups drops them", async () => {
   const w = await fresh();
   const a = audio(path.join(w.music, "Velour Static - One.wav")), b = audio(path.join(w.music, "Velour Static - Two.wav"));

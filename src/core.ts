@@ -318,13 +318,14 @@ type RemovedLib = { ids: string[]; aiff_from?: Record<string, string> };
 /** One kept original (AppState.conversions): the run that made it (`run`; a file converted on its
  *  way into the collection: "move-<day>"), when, what asked for it (Prepare's Convert for a player,
  *  the conversion rules, a move), the player it was for, and the file's path before (`from`: where
- *  the original goes back to) and after (`to`) */
-export interface Conversion { run: string; at: number; kind: "player" | "rules" | "move"; device?: string; from: string; to: string; root?: string; }
+ *  the original goes back to) and after (`to`). `pending`: see PutAway */
+export interface Conversion { run: string; at: number; kind: "player" | "rules" | "move"; device?: string; from: string; to: string; root?: string; pending?: string; }
 
 /** A file DJ HQ put away into originals/<lib>/replaced/ (AppState.put_away): one a delete took out of the collection,
  *  or one a file from the downloads folder replaced. `run`: the request that did it (Restore originals groups by it),
- *  `lib`: whose originals folder holds it, `from`: where it was. `snap`: what DJ HQ remembered of a deleted file. */
-export interface PutAway { kind: "deleted" | "replaced"; at: number; run: string; lib: string; from: string; snap?: Snap; }
+ *  `lib`: whose originals folder holds it, `from`: where it was. `snap`: what DJ HQ remembered of a deleted file.
+ *  `pending`: set while a file is being moved into or out of this backup, to the move's other file (settlePending) */
+export interface PutAway { kind: "deleted" | "replaced"; at: number; run: string; lib: string; from: string; snap?: Snap; pending?: string; }
 
 export interface InboxMark { size: number; at: number; not?: TrackId[]; spare?: TrackId; }
 
@@ -513,6 +514,8 @@ export function init(dataDir: string, canPick: boolean, canReveal = false): void
   catch (e: any) { console.error("DJ HQ could not migrate to the collection model: " + String(e?.message || e)); }
   try { if (buildPutAway()) saveState(); }
   catch (e: any) { console.error("DJ HQ could not list the files it put away: " + String(e?.message || e)); }
+  try { if (canSave() && settlePending()) saveState(); }
+  catch (e: any) { console.error("DJ HQ could not finish a move it was stopped in: " + String(e?.message || e)); }
   // roots and libraries saved before they had uids get theirs now (no schema change: both
   // live in JSON rows). While nothing may be saved they exist in memory only, so nothing that
   // needs them to last (sync) may run then.
@@ -3935,12 +3938,89 @@ const backupIdOf = (p: string): string[] => {
 };
 /** the conversion run under way (convertRun, aiffRun); none: a file converted on its way in */
 let CONV: { run: string; kind: "player" | "rules"; device?: string } | null = null;
-/** a conversion succeeded and `backup` holds its original (the caller saves the state) */
-function noteConversion(backup: string, from: string, to: string): void {
+/** `backup` holds the original of a conversion (the caller saves the state). `pending`: see PutAway */
+function noteConversion(backup: string, from: string, to: string, pending?: string): void {
   const d = new Date(), z = (n: number) => String(n).padStart(2, "0");
   const c = CONV || { run: `move-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`, kind: "move" as const };
   const root = rootOf(from)?.uid;   // whose folder it is: the number in a backup's key can pass to another
-  STATE.conversions = { ...(STATE.conversions || {}), [backupId(backup)]: { ...c, at: Date.now(), from, to, ...(root ? { root } : {}) } };
+  STATE.conversions = { ...(STATE.conversions || {}), [backupId(backup)]: { ...c, at: Date.now(), from, to, ...(root ? { root } : {}), ...(pending ? { pending } : {}) } };
+}
+
+// ---- the record first, then the disk ----
+// What happens to a file in the backups is saved before it happens, so one the app was killed over still shows in
+// Restore originals.
+
+/** saves what `note` wrote down; where that can't be done nothing may happen to the file */
+function recordFirst(note: () => void, takeBack: () => void): () => void {
+  if (!canSave()) throw appError("store_blocked", "DJ HQ can't save right now");
+  note();
+  const undo = () => { takeBack(); try { saveState(); } catch { /* the first failure is the one to say */ } };
+  try { saveState(); } catch (e) { takeBack(); throw e; }
+  return undo;
+}
+/** noteConversion, saved before the disk changes; answers how to take it back when the change then fails */
+function conversionFirst(backup: string, from: string, to: string, pending?: string): () => void {
+  const id = backupId(backup), was = STATE.conversions?.[id];
+  return recordFirst(() => noteConversion(backup, from, to, pending),
+    () => { if (was) STATE.conversions = { ...STATE.conversions, [id]: was }; else dropConversions((x) => x === id); });
+}
+/** `src` goes to `backup` in replaced/ (`move`) */
+function putAway(src: string, backup: string, rec: Omit<PutAway, "at" | "lib" | "pending">, move: (from: string, to: string) => void = backupMove): void {
+  const id = backupId(backup);
+  const takeBack = recordFirst(() => notePutAway(backup, { ...rec, pending: src }), () => dropPutAway((x) => x === id));
+  try { move(src, backup); } catch (e) { takeBack(); throw e; }
+  notePutAway(backup, rec);
+}
+/** `backup` goes back to `to` (`move`), and its record goes */
+function takeOut(backup: string, to: string, move: () => void): void {
+  const id = backupId(backup), rec = STATE.put_away?.[id];
+  const mark = (pending?: string) => { if (rec) STATE.put_away = { ...STATE.put_away, [id]: { ...rec, pending } }; };
+  const takeBack = recordFirst(() => mark(to), () => mark(rec?.pending));
+  try { move(); } catch (e) { takeBack(); throw e; }
+  dropPutAway((x) => x === id);
+}
+/** `short` is the beginning of `long`, all of it */
+function beginsWith(long: string, short: string): boolean {
+  const size = fs.statSync(short).size;
+  if (size > fs.statSync(long).size) return false;
+  const fa = fs.openSync(long, "r"), fb = fs.openSync(short, "r");
+  try {
+    const a = Buffer.alloc(1 << 20), b = Buffer.alloc(1 << 20);
+    for (let at = 0; at < size;) {
+      const n = fs.readSync(fb, b, 0, Math.min(b.length, size - at), at);
+      if (!n || fs.readSync(fa, a, 0, n, at) !== n || !a.subarray(0, n).equals(b.subarray(0, n))) return false;
+      at += n;
+    }
+    return true;
+  } finally { fs.closeSync(fa); fs.closeSync(fb); }
+}
+/** At start: the moves into or out of the backups that were cut off (`pending`: the move's other file). A record
+ *  whose backup isn't there goes. Of a file left half copied, or twice, the whole one stays. Else the record stays,
+ *  so Restore originals lists the file. While the other file's folder is away it is looked at again next time. */
+function settlePending(): boolean {
+  let changed = false;
+  const settle = <T extends { pending?: string }>(all: Record<string, T> | undefined): Record<string, T> | undefined => {
+    if (!all || !Object.values(all).some((r) => r.pending)) return all;
+    return Object.fromEntries(Object.entries(all).flatMap(([id, rec]): [string, T][] => {
+      if (!rec.pending) return [[id, rec]];
+      const backup = backupPath(id), other = rec.pending;
+      try { fs.unlinkSync(backup + ".tmp" + path.extname(backup)); } catch { /* none */ }
+      if (!fs.existsSync(backup)) { changed = true; return []; }
+      if (!fs.existsSync(path.dirname(other))) return [[id, rec]];
+      try {
+        if (fs.existsSync(other)) {
+          if (beginsWith(other, backup)) { fs.unlinkSync(backup); changed = true; return []; }   // `other` has all of it
+          if (beginsWith(backup, other)) fs.unlinkSync(other);   // half a copy on its way out of the backups
+        }
+      } catch { return [[id, rec]]; }
+      const { pending: _done, ...done } = rec;
+      changed = true;
+      return [[id, done as T]];
+    }));
+  };
+  STATE.put_away = settle(STATE.put_away);
+  STATE.conversions = settle(STATE.conversions);
+  return changed;
 }
 /** forget the records of the backups `gone` picks by id */
 function dropConversions(gone: (id: string) => boolean): void {
@@ -6288,6 +6368,7 @@ async function convertRun(only?: string, files?: string[], picked?: boolean): Pr
     // `kept`: the backup that holds this original; `extra`: the copy made because the backup there
     // already is another file (it goes again when the conversion fails)
     let kept = "", extra = "", made = false, converted = false;
+    let forget = () => {};   // takes back the record of `extra`
     try {
       const had = backupThere(lib, f.path);
       if (!had) {
@@ -6298,8 +6379,9 @@ async function convertRun(only?: string, files?: string[], picked?: boolean): Pr
       } else if (sameBytes(had, f.path)) { takeTimes(f.path, had); kept = had; }
       else {
         const copy = replacedName(lib, path.basename(f.path));
-        copyPreservingTimes(f.path, copy);
+        forget = conversionFirst(copy, f.path, f.path, f.path);   // in replaced/ only a record says what it is
         kept = extra = copy;
+        copyPreservingTimes(f.path, copy);
       }
       if (why === "WAV header") {
         // only the header: the samples and every chunk byte for byte
@@ -6347,7 +6429,7 @@ async function convertRun(only?: string, files?: string[], picked?: boolean): Pr
       done++; if (isLoose) loose++;
     } catch (e: any) {
       if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
-      if (extra && !converted) try { fs.unlinkSync(extra); } catch { /* it stays: a spare copy */ }
+      if (extra && !converted) { try { fs.unlinkSync(extra); } catch { /* it stays: a spare copy */ } forget(); }
       fail(f.name, e);
     } finally { LIVE_TMP.delete(tmp); }
   } } finally { CONV = null; lease.release(); }
@@ -6493,7 +6575,8 @@ async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt:
       const bpath = path.join(backupDir(lib), ...backupKeyFor(at).split("/")), had = backupThere(lib, at);
       fs.mkdirSync(path.dirname(bpath), { recursive: true });
       const to = had ? replacedName(lib, path.basename(at)) : bpath;
-      backupMove(src, to);
+      const forget = conversionFirst(to, at, dst, src);
+      try { backupMove(src, to); } catch (e) { forget(); throw e; }
       kept = to;
       if (!had) made = [lib.id];
     }
@@ -6658,24 +6741,39 @@ export async function wavToAiff(lib: Library, key: string, o: { from?: string; m
   const was = stampedIds(src);
   let made: string[] = [];
   let kept = "";   // the file that holds this WAV's original afterwards ("": it was not kept)
+  /** the WAV to `to` in the backups, recorded first */
+  const into = (to: string) => {
+    const forget = conversionFirst(to, at, dst, src);
+    try { backupMove(src, to); } catch (e) { forget(); throw e; }
+  };
   try {
     const bpath = path.join(backupDir(lib), ...backupKeyFor(at).split("/")), had = backupThere(lib, at);
     if (originalsPolicy() !== "keep") await dropOriginal(src);
     else if (!had) {
       fs.mkdirSync(path.dirname(bpath), { recursive: true });
-      backupMove(src, bpath);
+      into(bpath);
       kept = bpath; made = [lib.id];
-    } else if (sameBytes(had, src)) { takeTimes(src, had); fs.unlinkSync(src); kept = had; }
-    else if (lib.aiff_from?.[key]) {
+    } else if (sameBytes(had, src)) {
+      const forget = conversionFirst(had, at, dst);
+      try { takeTimes(src, had); fs.unlinkSync(src); } catch (e) { forget(); throw e; }
+      kept = had;
+    } else if (lib.aiff_from?.[key]) {
+      // the older original goes to replaced/, listed there by its record (one is made if it had none)
       const keep = replacedName(lib, path.basename(had));
-      backupMove(had, keep);
-      try { fs.mkdirSync(path.dirname(bpath), { recursive: true }); backupMove(src, bpath); }
-      catch (e) { try { backupMove(keep, had); } catch { /* ignore */ } throw e; }
-      moveConversion(had, keep);
+      const forget = recordFirst(() => {
+        if (STATE.conversions?.[backupId(had)]) moveConversion(had, keep); else noteConversion(keep, at, at, had);
+      }, () => { moveConversion(keep, had); });
+      try {
+        backupMove(had, keep);
+        try { fs.mkdirSync(path.dirname(bpath), { recursive: true }); into(bpath); }
+        catch (e) { try { backupMove(keep, had); } catch { /* ignore */ } throw e; }
+      } catch (e) { forget(); throw e; }
+      const older = STATE.conversions?.[backupId(keep)];
+      if (older) delete older.pending;
       kept = bpath; made = [lib.id];
     } else {
       const to = replacedName(lib, path.basename(at));
-      backupMove(src, to);
+      into(to);
       kept = to;
     }
   } catch (e: any) {
@@ -6779,6 +6877,12 @@ async function aiffRun(preview: boolean, files?: string[], only?: string): Promi
 /** what a restore set aside, and whether it made the file: `was` the copy of the file that was in the
  *  original's place, `set` the converted file it moved out ("" for none), `made`: nothing was there */
 interface Restored { was: string; set: string; made: boolean; }
+/** the records restoreEntry wrote for what it set aside, forgotten once something else holds those files (a history
+ *  line, or the caller's word that they are not wanted) */
+function forgetAsides(left: { was: string; set: string }): void {
+  const ids = [left.was, left.set].filter(Boolean).map(backupId);
+  dropPutAway((id) => ids.includes(id));
+}
 /** one backup back into the library (restoreAll, or a file's history). A file there with the
  *  original's size and time is left as it is; any other file in its place is copied to replaced/
  *  first, and that copy goes again when restoring fails */
@@ -6788,19 +6892,16 @@ function restoreEntry(lib: Library, [, src, dst, aiff]: [string, string, string,
   let copy = "", set = "", wrote = false;
   try {
     if (!same) {
-      if (had) { const to = replacedName(lib, path.basename(dst)); moveNew(dst, to); copy = to; }
+      if (had) { const to = replacedName(lib, path.basename(dst)); putAway(dst, to, { kind: "replaced", run: newRun("move"), from: dst }, moveNew); copy = to; }
       copyNew(src, dst);
       wrote = true;
     }
-    if (aiff) { const to = replacedName(lib, path.basename(aiff[1])); backupMove(aiff[1], to); set = to; }
+    if (aiff) { const to = replacedName(lib, path.basename(aiff[1])); putAway(aiff[1], to, { kind: "replaced", run: newRun("move"), from: aiff[1] }); set = to; }
   } catch (e) {
     try {
       if (wrote) fs.unlinkSync(dst);
-      if (copy) moveNew(copy, dst);
-    } catch {   // another file is at its place by now: what was moved aside is listed in Restore originals
-      if (copy && fs.existsSync(copy)) notePutAway(copy, { kind: "replaced", run: newRun("move"), from: dst });
-      saveState();
-    }
+      if (copy) takeOut(copy, dst, () => moveNew(copy, dst));
+    } catch { /* another file is at its place by now: what was moved aside stays listed in Restore originals */ }
     throw e;
   }
   if (!same) { delete STATE.dur_cache[dst]; COLL_DIRTY = true; }
@@ -6830,20 +6931,20 @@ function undoRestore(u: any): void {
   try {
     if (u.was) {
       const to = replacedName(lib, name);
-      moveNew(dst, to); aside = to;
+      putAway(dst, to, { kind: "replaced", run: newRun("move"), from: dst }, moveNew); aside = to;
       copyNew(u.was, dst);
     } else if (u.made) {
       // the restore made this file: it goes again (into replaced/ when it is not the kept original any more)
-      if (fs.existsSync(u.orig) && sameBytes(u.orig, dst)) fs.unlinkSync(dst); else backupMove(dst, replacedName(lib, name));
+      if (fs.existsSync(u.orig) && sameBytes(u.orig, dst)) fs.unlinkSync(dst); else putAway(dst, replacedName(lib, name), { kind: "replaced", run: newRun("move"), from: dst });
     }
   } catch (e) {
-    if (aside) try { moveNew(aside, dst); }
-    catch { notePutAway(aside, { kind: "replaced", run: newRun("move"), from: dst }); saveState(); }
+    if (aside) try { takeOut(aside, dst, () => moveNew(aside, dst)); }
+    catch { /* another file is at its place by now: Restore originals lists what was moved aside */ }
     if (aiff) try { fs.unlinkSync(aiff); } catch { /* the backup holds it */ }
     throw e;
   }
   // the kept original's own duplicate goes; one edited since stays in replaced/
-  if (aside && fs.existsSync(u.orig) && sameBytes(u.orig, aside)) try { fs.unlinkSync(aside); } catch { /* it stays: a spare copy */ }
+  if (aside && fs.existsSync(u.orig) && sameBytes(u.orig, aside)) try { fs.unlinkSync(aside); forgetAsides({ was: aside, set: "" }); } catch { /* it stays: a spare copy */ }
   for (const p of [u.was, u.set]) if (p) try { fs.unlinkSync(p); } catch { /* it stays: a spare copy */ }
   delete STATE.dur_cache[dst];
   COLL_DIRTY = true;
@@ -6893,8 +6994,11 @@ export async function restoreAll(ids?: unknown): Promise<any> {
       if (aiff) aiff_undone++;
       done++;
       // what it set aside can come back from the file's history
-      if (left.was || left.set || left.made)
+      if (left.was || left.set || left.made) {
         logAction("f:" + dst, "restore", { file: path.basename(dst) }, { type: "restore", lib: job.lib.id, file: dst, orig, aiff: aiff?.[1], ...left, stamp: fileStamp(dst) });
+        forgetAsides(left);
+        saveState();
+      }
     } catch (e: any) {
       errors.push(`${job.name}: ${e.message}`);
       error_items.push(errItem(job.name, e));
@@ -6916,7 +7020,6 @@ function putBack(it: BackupItem): boolean {
   backInPlace(it.src, to);
   delete STATE.dur_cache[to];
   if (it.put!.kind === "deleted" && it.put!.snap) putSnap(it.put!.snap);
-  dropPutAway((id) => id === it.id);
   const was = path.resolve(it.src);
   for (const list of Object.values(STATE.history || {}))
     for (const e of list) {
@@ -7819,12 +7922,12 @@ function restoreOriginal(file: string, backup?: string): void {
     const owner = backupLibs().find((l) => backupDirs(l).some((d) => newest.src.startsWith(d + path.sep))) || lib;
     const { dst, aiff, state } = backupItem(owner, newest.src, null, newest.rec);
     if (state === "folder" || state === "twin") throw gone();
-    restoreEntry(owner, ["", newest.src, dst!, aiff]);
+    forgetAsides(restoreEntry(owner, ["", newest.src, dst!, aiff]));
     return;
   }
   const e = mirrored(restorable(lib), file, p);
   if (!e) throw gone();
-  restoreEntry(lib, e);
+  forgetAsides(restoreEntry(lib, e));
 }
 
 /** Undo of a Write tags that copied the file first (tagCopyPath): the copy takes the file's
@@ -8609,8 +8712,7 @@ async function deleteRun(data: any, run: string): Promise<any> {
       const p: string = r.path, key = "x:" + p;
       const snap = snapOf([["found", key], ["edits", key], ["no_sc", key], ["sc_look", key], ["dl_origin", p]]);
       const at = replacedName(lib, path.basename(p));
-      backupMove(p, at);
-      notePutAway(at, { kind: "deleted", run, from: p, snap });
+      putAway(p, at, { kind: "deleted", run, from: p, snap });
       delete STATE.found[key]; delete STATE.edits[key];
       if (STATE.no_sc) delete STATE.no_sc[key];
       if (STATE.sc_look) { delete STATE.sc_look[key]; if (!Object.keys(STATE.sc_look).length) delete STATE.sc_look; }
@@ -8638,7 +8740,7 @@ function backInPlace(from: string, to: string): void {
   checkGoesBack(to);
   fs.mkdirSync(path.dirname(to), { recursive: true });
   checkWritable(to);
-  backupMove(from, to);
+  takeOut(from, to, () => backupMove(from, to));
 }
 /** Undo of a delete: the file back where it was, and what DJ HQ remembered of it */
 function undoDelete(u: any): void {
@@ -8647,7 +8749,6 @@ function undoDelete(u: any): void {
   if (fs.existsSync(from)) throw appError("undo_taken", `${path.basename(from)}: a file of that name is there again`, { name: path.basename(from) });
   backInPlace(at, from);
   putSnap(u.snap as Snap);
-  dropPutAway((id) => id === backupId(at));
 }
 
 /** files a Find all run looks up at most (`cap`; a test lowers it) */
@@ -10553,11 +10654,10 @@ async function inboxMoveIn(data: any, leases: FileLease[], run: string): Promise
     try { const l = await fileLease([old], "move"); leases.push(l); l.check(); allowed(); } catch (e) { if (staged) doneTmp(staged); throw e; }
     try {
       const keep = replacedName(lib, path.basename(old));
-      moveFile(old, keep);
+      putAway(old, keep, { kind: "replaced", run, from: old }, moveFile);
       kept = [old, keep];
     } catch (e) { if (staged) doneTmp(staged); throw moveDenied(e, dest.dir, old); }
     delete STATE.dur_cache[old];
-    notePutAway(kept[1], { kind: "replaced", run, from: old });
     saveState();   // where the old file is, before the new one lands
   }
   // a cloud folder (finishFirst): a file an "always" rule converts goes in as the finished file, never
@@ -10597,9 +10697,8 @@ async function inboxMoveIn(data: any, leases: FileLease[], run: string): Promise
     const failed = moveDenied(e, dest.dir, old);
     // put the replaced file back; when something is at its place by now, Restore originals keeps it
     if (kept && !fs.existsSync(kept[0])) try {
-      moveFile(kept[1], kept[0]);
-      const back = backupId(kept[1]);
-      dropPutAway((id) => id === back);
+      const [was, backup] = kept;
+      takeOut(backup, was, () => moveFile(backup, was));
       saveState();
     } catch {}
     if (staged) try { fs.unlinkSync(staged); } catch {}
