@@ -514,7 +514,8 @@ columns, base64, LRU 40; `round` picks the rounded or exact guessed grid, defaul
 **placing files** — every move and copy to a place claims the name instead of checking it first: `moveNew` and
 `copyNew` use a hard link or an exclusive copy, so a file that came there in between is never written over
 (`name_taken`). `renameNew` is the part that copies no audio (`syncmusic.moveAcross` copies off the app's thread
-when it says it must). Across volumes and where the volume has no hard links the source goes only once the copy
+when it says it must). It takes a change of letter case as a plain rename, and first renames the source to itself,
+so a file another program holds is refused before it has a second name. Across volumes and where the volume has no hard links the source goes only once the copy
 holds the same bytes and the source is unchanged (`move_changed`). `restoreEntry` and `undoRestore` move what is at
 the place to `replaced/` first and then claim the free name.
 

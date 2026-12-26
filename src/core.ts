@@ -3854,10 +3854,20 @@ function copyNew(src: string, dst: string): void {
     if (linkNew(tmp, dst)) copyExclusive(src, dst);
   } finally { doneTmp(tmp); }
 }
+/** `dst` is `src` itself under other letter case (a file system that ignores it): nothing else can be in the way */
+function sameFileOtherCase(src: string, dst: string): boolean {
+  if (src === dst || path.dirname(src) !== path.dirname(dst) || src.normalize("NFC").toLowerCase() !== dst.normalize("NFC").toLowerCase()) return false;
+  try { const a = fs.lstatSync(src, { bigint: true }), b = fs.lstatSync(dst, { bigint: true }); return a.ino === b.ino && a.dev === b.dev; }
+  catch { return false; }
+}
 /** Move a file without copying its audio, only while nothing is at `dst`. False when this volume takes a
  *  copy for that (another volume, or one without hard links): nothing has changed then. */
 export function renameNew(src: string, dst: string): "" | string {
   const link = fs.lstatSync(src).isSymbolicLink() ? fs.readlinkSync(src) : null;
+  if (sameFileOtherCase(src, dst)) { fs.renameSync(src, dst); return ""; }
+  // a file another program holds (Windows) is refused here, before it has a second name: the new one could
+  // not be taken back then
+  fs.renameSync(src, src);
   if (link !== null) {   // a link is moved as the link it is, not as what it leads to
     try { fs.symlinkSync(link, dst); } catch (e: any) { if (e?.code === "EEXIST") throw takenError(dst); return String(e?.code || "ENOTSUP"); }
   } else {
