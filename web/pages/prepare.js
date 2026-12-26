@@ -431,6 +431,10 @@ function ppStepsHtml(rows, f) {
   const nothing = s => (s.id !== 'names' || ppPicking()) && (all || narrowed) && !taken(s.id);
   // while the selection bar shows, its button is the one main action
   const bar = all && (PP_PICK.size || PP_PICK.hidden);
+  /** why a step's button is off: the filter or the search shows no file of it, nothing is picked, or nothing
+   *  picked needs it */
+  const why = id => t(!all || (ppNarrowed() && !rows.some(r => PP_STEPS[id](r) && PP_KEYS.includes(r.path))) ? 'prepare.scope.filtered'
+    : PP_PICK.size ? 'prepare.scope.notNeeded' : 'prepare.scope.none');
   const first = busy || bar ? null : steps.find(s => s.btn && !nothing(s));
   const li = (s, i, button) => `<li class="pp-step" data-step="${s.id}">
     <span class="pp-step-n${s.ok ? ' ok' : ''}" aria-hidden="true">${s.ok ? icon('check') : num(i + 1)}</span>
@@ -438,7 +442,7 @@ function ppStepsHtml(rows, f) {
     <span class="pp-step-v" id="pp-step-${s.id}">${esc(s.text)}</span>
     <span class="pp-step-acts">${button}</span></li>`;
   const button = s => !s.btn ? '' : `<button class="btn btn-sm${s === first ? ' btn-primary' : ''}" id="${s.btn.id}" onclick="${s.btn.run}" aria-describedby="pp-step-${s.id}" ${
-    busy ? `disabled title="${busyTip}"` : nothing(s) ? (all ? `disabled title="${esc(t('prepare.scope.none'))}"` : 'disabled') : s.btn.tip ? `title="${esc(s.btn.tip)}"` : ''}>${s.btn.html || `${icon(s.btn.icon)}${esc(s.btn.label)}`}</button>`;
+    busy ? `disabled title="${busyTip}"` : nothing(s) ? `disabled title="${esc(why(s.id))}"` : s.btn.tip ? `title="${esc(s.btn.tip)}"` : ''}>${s.btn.html || `${icon(s.btn.icon)}${esc(s.btn.label)}`}</button>`;
   const rb = ppRbStep();
   return `<ol class="pp-steps" aria-label="${esc(t('prepare.step.label'))}">${steps.map((s, i) => li(s, i, button(s))).join('')}${
     rb ? li({ id: 'rekordbox', name: 'rekordbox', text: rb.text }, steps.length, rb.btns) : ''}</ol>`;

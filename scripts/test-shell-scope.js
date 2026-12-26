@@ -865,6 +865,28 @@ test('Check names: opened for some files, both lists and their counts hold just 
   assert.deepStrictEqual(keys(), ['b.wav', 'c.wav']);
 });
 
+test('Prepare: a step button that is off says why: the filter, nothing picked, or nothing picked needing it', () => {
+  const tip = (P, id) => (new RegExp(`<button[^>]*id="${id}"[^>]* disabled title="([^"]*)"`).exec(steps(P)) || [])[1];
+  const FILTERED = 'The filter or the search shows no file for this step';
+  const pl = VIEW_PL();
+  pl.loose = [loose('a.wav', { tagged: false }), loose('c.wav', { rename: 'C.wav' })];
+  let P = page(pl);
+  assert.strictEqual(tip(P, 'pp-tag'), undefined, 'on');
+  P.run(`ppSearch('c.wav')`);
+  assert.strictEqual(tip(P, 'pp-tag'), FILTERED);
+  P.run(`ppSearch('')`);
+  const all = VIEW_ALL();
+  all.loose = [loose('a.wav', { tagged: false }), loose('c.wav', { rename: 'C.wav' })];
+  P = page(all);
+  assert.strictEqual(tip(P, 'pp-tag'), 'Pick files or a folder first');
+  pick(P, HOME + '/Music/c.wav');
+  assert.strictEqual(tip(P, 'pp-tag'), 'None of the selected files needs this step');
+  P.run(`ppSearch('c.wav')`);
+  assert.strictEqual(tip(P, 'pp-tag'), FILTERED);
+  P.run(`ppSearch(''); I18N.init('pl')`);
+  assert.strictEqual(tip(P, 'pp-tag'), 'Żaden z zaznaczonych plików nie wymaga tego kroku');
+});
+
 test('rekordbox step, whole collection without a pick: the button is off and says why', () => {
   const P = page(VIEW_ALL());
   P.run(`DATA.rb = { on: true, waiting: 0 }; PAGE = 'prepare'; ppVisible()`);
