@@ -671,7 +671,8 @@ module.exports = {
           && document.getElementById('nc-title').selectionStart === 5 && document.getElementById('nc-title').selectionEnd === 5`;
         await win.js(`go('have'); const T = __pls.names(DATA.tracks, (r) => r.have && r.file, 4);
           T[0] = { ...T[0], sc_title: T[0].sc_title + ' (' + 'Extended Club Mix With A Very Long Name '.repeat(4).trim() + ')' };
-          __pls.put(T); openCheckNames('check', T[0].id); ncEdit(); return true;`);
+          __pls.put(T); openCheckNames('check', { id: T[0].id }); ncEdit(); return true;`);
+        await step("the edit form did not open on the track asked for", `NC && ncCurrent().sc_title.includes('Extended Club Mix With A Very Long Name') && document.getElementById('nc-title')`);
         await win.js(`const a = document.getElementById('nc-artist'), ti = document.getElementById('nc-title');
           a.value = 'Typed Artist'; ti.value = 'Typed Title (Own Edit)'; ti.setSelectionRange(5, 5);
           document.getElementById('nc-full').focus(); return true;`);
@@ -695,7 +696,7 @@ module.exports = {
     // asked to start at a file this playlist doesn't have (a Collection row of another playlist): no dialog
     // on some other name, a toast says where to check it
     { id: "DLG-03h", kind: "toast", profile: "typical", layers: ["core", "min"], covers: ["openCheckNames#elsewhere"],
-      async enter(win) { await win.js(`go('have'); openCheckNames('check', 'elsewhere.wav'); return true;`); },
+      async enter(win) { await win.js(`go('have'); openCheckNames('check', { name: 'elsewhere.wav' }); return true;`); },
       assert: both(key("#toast.show", "names.elsewhere"), holds(`!NC && !document.querySelector('.dialog')`, "a dialog opened")),
       leave: reset },
 
