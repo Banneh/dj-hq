@@ -853,6 +853,31 @@ test('Prepare, whole collection: Check names opens only the picked files on scre
   P.run(`ppSearch('')`);
 });
 
+test('Prepare, a narrowed playlist: Check names and More’s name pattern take only the files on screen', async () => {
+  const view = VIEW_PL();
+  view.loose = [loose('a.wav', { check_name: true }), loose('b.wav', { check_name: true }), loose('c.wav', { tagged: false })];
+  const P = page(view);
+  P.run(`var NAMES = [], SENT = []; openCheckNames = async (scope, start, opts) => { NAMES.push(opts); }; openRename = async (keys, opts) => { SENT.push([keys, opts]); }; ppFocusStep = () => {}; PAGE = 'prepare'`);
+  const names = async () => { P.run('NAMES.length = 0'); await P.run('ppNames()'); return plain(P.run('NAMES.map(o => o.only ? [...o.only] : null)')); };
+  const pattern = async () => { P.run('SENT.length = 0'); await P.run('ppRename()'); return plain(P.run('SENT')); };
+  const button = () => /<button[^>]*id="pp-names"[^>]*>/.exec(steps(P))[0];
+  // the whole list: everything, as before
+  steps(P);
+  assert.deepStrictEqual(await names(), [null]);
+  assert.deepStrictEqual(await pattern(), [[null, { loose: true }]]);
+  P.run(`ppSearch('b.wav')`);
+  assert.deepStrictEqual(await names(), [['b.wav']]);
+  assert.deepStrictEqual(await pattern(), [[['b.wav'], {}]]);
+  // a file on screen with no name to check: the step's button is off, the pattern still goes to it
+  P.run(`ppSearch('c.wav')`);
+  assert.ok(/disabled/.test(button()), button());
+  assert.deepStrictEqual(await names(), []);
+  assert.deepStrictEqual(await pattern(), [[['c.wav'], {}]]);
+  P.run(`ppSearch('nothing at all')`);
+  assert.deepStrictEqual(await pattern(), [], 'no file on screen: no dialog');
+  P.run(`ppSearch('')`);
+});
+
 test('Check names: opened for some files, both lists and their counts hold just those', () => {
   const view = VIEW_ALL();
   view.loose = [loose('a.wav', { check_name: true }), loose('b.wav', { check_name: true }), loose('c.wav')];
