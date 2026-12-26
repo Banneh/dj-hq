@@ -72,7 +72,7 @@ test("a page gives its rows in order: title, artists, length, link and cover", a
   assert.deepStrictEqual(asked.map((a) => a.url), [URL_]);
   assert.strictEqual(asked[0].init.headers["User-Agent"], "DJ-HQ (https://github.com/Banneh/dj-hq)");
   assert.deepStrictEqual([r.playlist.title, r.playlist.url, r.unreadable, r.playlist.cut, r.ids], ["Made-up night", URL_, 0, undefined, ["apple:11", "apple:12", "apple:13"]]);
-  assert.deepStrictEqual(r.playlist.tracks[0], { id: "apple:11", title: "Glasshouse (Extended Mix)", user: "Mira Vale", pub_artist: "Mira Vale", dur: 372,
+  assert.deepStrictEqual(r.playlist.tracks[0], { id: "apple:11", title: "Glasshouse (Extended Mix)", user: "Mira Vale", pub_artist: "Mira Vale", dur: 372, dur_ms: 372400,
     url: "https://music.apple.com/pl/song/11", art: "https://is1-ssl.mzstatic.com/image/thumb/Music/v4/aa/11.jpg/400x400bb.jpg", added: 0 });
   assert.deepStrictEqual(r.playlist.tracks.slice(1).map((t) => [t.user, t.pub_artist]), [["Kora Lind", "Kora Lind, Nox Arden, Sela"], ["Salt & Stone", "Salt & Stone"]]);
 });

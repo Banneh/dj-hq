@@ -10,7 +10,7 @@ lists them. Each paragraph below is one section, in file order.
 **ffmpeg binaries** — `FFMPEG`/`FFPROBE` (ffmpeg-static/ffprobe-static, asarUnpack'd), `run()` with
 timeouts, `CHILDREN` and `LIVE_TMP` (killed/removed in `shutdown`).
 
-**state** — interfaces `PlTrack` (`dur` whole seconds, `dur_ms` SoundCloud's own length; `was`: `Former`, the old uploads a row stands in for, see rule E), `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
+**state** — interfaces `PlTrack` (`dur` whole seconds, `dur_ms` the source's own length, from SoundCloud, Apple Music and a TIDAL fraction; `was`: `Former`, the old uploads a row stands in for, see rule E), `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
 `Collection {roots, last_target?, move_target?}`, `Library` (one SoundCloud playlist; `dir/dirs/subfolders`
 are legacy pre-collection fields; `former_ids`: libraries joined into this one, or removed copies of its
 playlist, whose originals it reads (sync's `unjoinLate` moves a joined one's back with its playlist); `AppState.retired_ids`

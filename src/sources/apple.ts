@@ -109,7 +109,8 @@ function entryOf(it: any, store: string): Entry {
   // the credit reads "A, B & C": the artists' own links name each, so a "&" inside one name splits nothing
   const names = (Array.isArray(it.subtitleLinks) ? it.subtitleLinks : []).map((l: any) => text(l?.title)).filter(Boolean);
   const all = names.length > 1 && names.every((n: string) => credit.includes(n)) ? names : [credit];
-  return { id, row: { id, title, user: all[0], pub_artist: all.join(", "), dur: Math.round((Number(it.duration) || 0) / 1000),
+  const ms = Number(it.duration) || 0;
+  return { id, row: { id, title, user: all[0], pub_artist: all.join(", "), dur: Math.round(ms / 1000), ...(ms > 0 ? { dur_ms: ms } : {}),
     url: songUrl(store, song), art: coverOf(it.artwork) } };
 }
 
