@@ -31,5 +31,9 @@ I18N.add('pl', 'notices', {
       title: { one: '{n} pobrany plik przeniesiony do kolekcji', few: '{n} pobrane pliki przeniesione do kolekcji', many: '{n} pobranych plików przeniesionych do kolekcji', other: '{n} pobranego pliku przeniesiono do kolekcji' },
       text: 'Przeniesiono automatycznie.',
     },
+    originals_local: {
+      title: 'Oryginały są znów zachowywane na tym komputerze',
+      text: 'Co dzieje się z oryginałami po konwersji, ustawiasz teraz na każdym komputerze osobno. Poprzedni wybór mógł przyjść z innego komputera, więc DJ HQ wrócił do ich zachowywania. Zmienisz to w Ustawieniach.',
+    },
   },
 });

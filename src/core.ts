@@ -442,6 +442,8 @@ export interface AppState {
                 *  Convert for a player always keeps it): "keep" (the backups; the default), "trash"
                 *  (the system's trash) or "delete" */
                originals?: string;
+               /** `originals` was chosen or checked on this computer (it is never shared or exported) */
+               originals_local?: boolean;
                /** look for missing tracks on Bandcamp in the background; on unless false */
                bandcamp?: boolean;
                /** days until a track not found there is looked up again; 0 = never (default 14) */
@@ -870,7 +872,7 @@ export function saveSettings(data: any): void {
   if (s.convert_rules?.aiff === "wav" && s.aiff_auto) {
     if (data.convert_rules?.aiff === "wav") s.aiff_auto = false; else s.convert_rules.aiff = "keep";
   }
-  if ("originals" in data && ["keep", "trash", "delete"].includes(data.originals)) s.originals = data.originals;
+  if ("originals" in data && ["keep", "trash", "delete"].includes(data.originals)) { s.originals = data.originals; s.originals_local = true; }
   if ("bandcamp_days" in data) {
     const n = Number(data.bandcamp_days);
     if (!BANDCAMP_DAYS.includes(n)) throw appError("bad_request", "the Bandcamp interval must be one of " + BANDCAMP_DAYS.join(", ") + " days");

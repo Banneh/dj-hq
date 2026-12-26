@@ -950,7 +950,6 @@ test("the guide says a player conversion always keeps the original, and names th
     assert.ok(!gone.test(convert), lang + ": " + convert);
     assert.ok(convert.includes(lang === "en" ? "always kept" : "zawsze zostaje"), lang + ": " + convert);
     assert.ok(guide.settings.s1.i9.text.includes(dict(lang, "settings").conv.originals), lang + ": the setting's name");
-    assert.strictEqual(dict(lang, "sync").label.setting.originals, dict(lang, "settings").conv.originals, lang + ": on the sync screen too");
   }
 });
 

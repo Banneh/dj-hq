@@ -365,6 +365,7 @@ I18N.add('en', 'settings', {
     opt: { keep: 'Leave as it is', alwaysAiff: 'Always to AIFF', alwaysWav: 'Always to WAV', autoAiff: 'To AIFF when the player can’t read it', autoWav: 'To WAV when the player can’t read it' },
     saved: 'Rule saved',
     originals: 'Originals after conversion by these rules',
+    origLocal: 'Only for this computer.',
     origHint: 'Converting for a player always keeps the originals.',
     orig: { keep: 'Keep in the backups (Undo works)', trash: 'Move to the trash', delete: 'Delete' },
     origSaved: { keep: 'Originals will be kept in the backups', trash: 'Originals will go to the trash', delete: 'Originals will be deleted after conversion.' },

@@ -635,6 +635,17 @@ function withPages(P) {
   return P;
 }
 
+test('Originals after conversion: Settings says it is for this computer only while sync is on', () => {
+  for (const lang of ['en', 'pl']) {
+    const P = withPages(page(lang));
+    P.run(read('pages/inbox.js'));
+    const body = (sync) => { P.run(`DATA = Object.assign({}, __P.view, { sync: ${JSON.stringify(sync)}, settings: { originals: 'keep' }, devices: [] })`); return P.run(`PAGES.settings.body()`); };
+    const line = lang === 'en' ? 'Only for this computer.' : 'Tylko na tym komputerze.';
+    assert.ok(body({ enabled: true, state: 'synced', conflicts: 0 }).includes(line));
+    assert.ok(!body(null).includes('st-orig-local'), 'nothing to say with sync off');
+  }
+});
+
 test('files only in the cloud: a label on rows, reports and previews say what was left out, a stopped run says why', async () => {
   for (const lang of ['en', 'pl']) {
     const P = withPages(page(lang));

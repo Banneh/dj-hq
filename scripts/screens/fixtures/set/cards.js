@@ -217,6 +217,9 @@ const states = [
   card("SET-06b", { has: "#st-originals" }, { has: "#st-aiff-convert:not(:disabled)", text: "tn('settings.conv.todo', 7)", prep: "DATA.aiff = { on: false, wav: 12, todo: 7 }; render(); return true;" }),
   card("SET-06c", { has: "#st-originals" }, { has: "#st-aiff-convert:disabled", text: "stAiffText()", prep: "DATA.aiff = { on: false, wav: 12, todo: 7 }; ST_AIFF = { done: 3, total: 7, run: 'run-held' }; render(); return true;" }),
 
+  // while sync is on, the rule for the originals says it is this computer's own
+  card("SET-06e", { has: "#st-originals" }, { has: "#st-orig-local", text: "t('settings.conv.origLocal')", prep: "DATA.sync = { state: 'synced', gen: 0, conflicts: 0 }; DATA.aiff = { on: false, wav: 0, todo: 0 }; render(); return true;" }),
+
   card("SET-06d", { has: "[onclick='openBackups()']" }, { has: "[onclick='openBackups()']", text: "t('backups.open')", prep: "DATA.backup_bytes = 1.8e9; render(); return true;" }),
 
   // ---- SET-07: the shortcuts card, three keys changed ----

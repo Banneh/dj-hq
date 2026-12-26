@@ -105,7 +105,7 @@ I18N.add('pl', 'sync', {
     sub: 'Wybierz, co twoje komputery mają wspólne. To, co wyłączysz, zostaje na każdym komputerze takie, jakie jest.',
     shared: 'Takie samo na każdym komputerze',
     localTitle: 'Tylko na tym komputerze',
-    local: 'Położenie folderów z muzyką i folderu Pobrane, połączenie z rekordboxem, automatyczny zapis cue, historia z Cofnij oraz oryginały zachowane przez DJ HQ.',
+    local: 'Położenie folderów z muzyką i folderu Pobrane, połączenie z rekordboxem, automatyczny zapis cue, historia z Cofnij, oryginały zachowane przez DJ HQ oraz to, co dzieje się z oryginałami po konwersji.',
     music: 'DJ HQ nie kopiuje plików muzycznych. Jeśli folder z muzyką też jest na dysku w chmurze, dysk przenosi pliki na każdy komputer, a DJ HQ je tam znajduje.',
     offTag: 'wyłączone',
     needOne: 'Wybierz co najmniej jedną grupę.',
@@ -208,7 +208,7 @@ I18N.add('pl', 'sync', {
     setting: {
       auto_move: 'Samo przenoś dokładne dopasowania', refresh_min: 'Częstotliwość odświeżania', like_on_add: 'Dodawaj też do polubień dodawane utwory',
       sc_open: 'Otwieranie linków SoundCloud', aiff_auto: 'Konwertuj nowe pliki WAV do AIFF', convert_rules: 'Reguły konwersji plików',
-      originals: 'Oryginały po konwersji według tych reguł', bandcamp: 'Szukanie linków', bandcamp_days: 'Ponowne szukanie linków',
+      bandcamp: 'Szukanie linków', bandcamp_days: 'Ponowne szukanie linków',
       key_format: 'Format klucza w tagach', key_names: 'Nazwy nut', wave_style: 'Waveform', cue_view: 'Kolory hot cue',
       cue_colors: 'Kolory padów A–H', grid_round: 'Zaokrąglaj tempo do pełnych BPM',
       cue_templates: 'Szablony cue', cue_template: 'Używany szablon cue', cue_template_libs: 'Szablony cue playlist',

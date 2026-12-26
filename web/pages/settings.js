@@ -68,7 +68,8 @@ PAGES.settings = {
        <div class="st-path-row st-wide st-rule st-rule-orig"><span>${esc(t('settings.conv.originals'))}</span>
          <div class="select-wrap st-select"><select id="st-originals" aria-label="${esc(t('settings.conv.originals'))}" onchange="stOriginals(this)" ${ST_AIFF ? 'disabled' : ''}>${
            ['keep', 'trash', 'delete'].filter(v => v !== 'trash' || S.can_trash || S.originals === 'trash').map(v => `<option value="${v}"${(S.originals || 'keep') === v ? ' selected' : ''}>${esc(t('settings.conv.orig.' + v))}</option>`).join('')}</select></div>
-         <span class="faint" id="st-orig-status" role="status"></span></div>
+         <span class="faint" id="st-orig-status" role="status"></span></div>${DATA.sync ? `
+       <div class="st-path-row st-wide"><span class="faint" id="st-orig-local">${esc(t('settings.conv.origLocal'))}</span></div>` : ''}
        <div class="st-path-row st-wide"><span class="faint">${esc(t('settings.conv.origHint'))}</span></div>
        ${scopeAll() && !ST_AIFF ? `<div class="st-path-row st-wide"><span class="faint">${esc(t('settings.aiff.pickOnPrepare'))}</span></div>`
          : `<div class="st-path-row st-wide"><span class="faint" id="st-aiff-count">${esc(A.todo ? tn('settings.conv.todo', A.todo) : t('settings.conv.todoNone'))}</span></div>

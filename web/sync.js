@@ -552,7 +552,7 @@ function syncCfLabel(x) {
 const SYNC_SET_WORDS = {
   'setting.key_format': 'settings.keys.formats.', 'setting.key_names': 'settings.keys.nameOpts.', 'setting.wave_style': 'keys.wstyle.',
   'setting.cue_view': 'keys.cue.view.', 'setting.refresh_min': 'settings.interval.label.', 'setting.bandcamp_days': 'settings.bandcamp.days.',
-  'setting.sc_open': 'settings.links.', 'setting.originals': 'settings.conv.orig.', 'pref.lang': 'common.lang.', 'pref.theme': 'common.theme.',
+  'setting.sc_open': 'settings.links.', 'pref.lang': 'common.lang.', 'pref.theme': 'common.theme.',
   'pref.updateEvery': 'settings.about.everyOpts.h',
 };
 function syncSettingWord(lk, v) {
@@ -1191,7 +1191,7 @@ function syncBlocked() {
 function syncViewSig(v, prefs) {
   if (!v) return '';
   const s = v.settings || {}, p = prefs || {};
-  const shared = ['auto_move', 'refresh_min', 'like_on_add', 'sc_enabled', 'sc_open', 'aiff_auto', 'convert_rules', 'originals', 'bandcamp', 'bandcamp_days',
+  const shared = ['auto_move', 'refresh_min', 'like_on_add', 'sc_enabled', 'sc_open', 'aiff_auto', 'convert_rules', 'bandcamp', 'bandcamp_days',
     'key_format', 'key_names', 'wave_style', 'cue_view', 'cue_colors', 'grid_round'];
   return JSON.stringify([(v.libraries || []).map(l => [l.id, l.name, l.url, l.target]), v.device, shared.map(k => s[k]),
     ['theme', 'palette', 'lang', 'updateEvery', 'keys'].map(k => p[k]), v.tracks ? v.tracks.length : 0, v.have, v.missing, v.new_count]);
