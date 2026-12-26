@@ -2,7 +2,7 @@
  *  and opens the UI in a window. External links open in the default browser.
  *  The Discover page embeds soundcloud.com in a WebContentsView that keeps its
  *  own session (persist:soundcloud), so the user signs in once and stays in. */
-import { app, BrowserWindow, dialog, Menu, nativeTheme, safeStorage, session, shell, WebContentsView } from "electron";
+import { app, BrowserWindow, dialog, Menu, nativeTheme, safeStorage, screen, session, shell, WebContentsView } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import * as core from "./core";
@@ -21,6 +21,7 @@ import { IN_USE_TEXT, PickKind, ScRect, ScView, startServer } from "./server";
 import { Lang, mainLang, mt } from "./lang";
 import { menuRolesFreed, freeMenuItems, MenuTplItem } from "./shortcuts";
 import { createUpdater } from "./updater";
+import { fitBounds, windowSize } from "./winsize";
 
 // Packaged app keeps its data (djhq.db) in the OS user-data dir; running from source uses
 // the project folder (same place the Python version kept state.json). Keep it on a local
@@ -771,6 +772,29 @@ function accessStoreAt(dir: string): access.Store {
 }
 
 
+/** the minimum and the size follow the display the window is on (moved to another one, displays changed); returns the undo of its listeners */
+function keepOnDisplay(w: BrowserWindow): () => void {
+  let timer: NodeJS.Timeout | null = null;
+  const fit = () => {
+    if (w.isDestroyed() || w.isFullScreen() || w.isMaximized() || w.isMinimized()) return;
+    const bounds = w.getBounds();
+    const work = screen.getDisplayMatching(bounds).workArea;
+    const { minWidth, minHeight } = windowSize(work);
+    w.setMinimumSize(minWidth, minHeight);
+    if (bounds.width > work.width || bounds.height > work.height) w.setBounds(fitBounds(bounds, work));
+  };
+  w.on("move", () => { if (timer) clearTimeout(timer); timer = setTimeout(fit, 300); });
+  screen.on("display-metrics-changed", fit);
+  screen.on("display-added", fit);
+  screen.on("display-removed", fit);
+  return () => {
+    if (timer) clearTimeout(timer);
+    screen.removeListener("display-metrics-changed", fit);
+    screen.removeListener("display-added", fit);
+    screen.removeListener("display-removed", fit);
+  };
+}
+
 app.whenReady().then(async () => {
   watchNet();
   let server: Awaited<ReturnType<typeof startServer>>;
@@ -838,11 +862,12 @@ app.whenReady().then(async () => {
   buildMenu();
 
   const mac = process.platform === "darwin";
+  const work = screen.getPrimaryDisplay().workArea;
+  const size = windowSize(work);
   win = new BrowserWindow({
-    width: 1240,
-    height: 840,
-    minWidth: 900,
-    minHeight: 600,
+    ...size,
+    x: work.x + Math.floor((work.width - size.width) / 2),
+    y: work.y + Math.floor((work.height - size.height) / 2),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0c0c0e" : "#f2f2ef",   // Cue, so no flash of other colors
     title: "DJ HQ",
     icon: path.join(__dirname, "..", "web", "icon.png"),   // Windows; macOS uses build/icon.png
@@ -857,7 +882,8 @@ app.whenReady().then(async () => {
   // the page follows the system language (Settings → Language: Automatic); navigator.language may only be the app's locale
   const q = new URLSearchParams({ ...(mac ? { titlebar: "inset" } : {}), syslang: sysLocale() });
   win.loadURL(`http://127.0.0.1:${port}/?${q}`);
-  win.on("closed", () => { win = null; scShown = false; scView = null; });
+  const unfit = keepOnDisplay(win);
+  win.on("closed", () => { unfit(); win = null; scShown = false; scView = null; });
   // back to DJ HQ: what another computer changed meanwhile comes in
   win.on("focus", () => sync.pull("focus"));
 });

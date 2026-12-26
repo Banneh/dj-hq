@@ -148,7 +148,7 @@ const states = [
     assert: statusIs(`t('app.fresh.linkMissing')`, "amber") }),
   // the whole window with a failed refresh and an update at once: the sidebar's line and card, or in the
   // narrow window the strip under the page head with both buttons on one line
-  { id: "SHL-02e", kind: "page", profile: "typical", layers: CM, covers: ["paintStatus"], leave: async (win) => { await updateLeave(win); await statusLeave(win); },
+  { id: "SHL-02e", kind: "page", profile: "typical", layers: [...CM, "zoom"], covers: ["paintStatus"], leave: async (win) => { await updateLeave(win); await statusLeave(win); },
     async enter(win) {
       win.route("POST /api/refresh", () => ({ json: { error: "SoundCloud did not answer (HTTP 503)" } }));
       await win.js(`${GO_MISSING} await refreshPlaylist(); return true;`);
@@ -165,7 +165,7 @@ const states = [
       return r.oneLine || "the strip takes more than one line";
     } },
   // "Playlist status" after the failed refresh: the reason and Try again; the focus is inside
-  { id: "SHL-02f", kind: "popover", profile: "typical", layers: [...CM, "focus"], covers: ["plStatusPop"], leave: statusLeave,
+  { id: "SHL-02f", kind: "popover", profile: "typical", layers: [...CM, "zoom", "focus"], covers: ["plStatusPop"], leave: statusLeave,
     async enter(win) {
       win.route("POST /api/refresh", () => ({ json: { error: "SoundCloud did not answer (HTTP 503)" } }));
       await win.js(`${GO_MISSING} await refreshPlaylist(); return true;`);
@@ -212,12 +212,12 @@ const states = [
   sidebar("SHL-06d", { covers: ["updShow"], leave: updateLeave, enter: updater("ready", 100),
     assert: cardShows(`t('app.update.restart')`, "button.btn-primary") }),
   // the narrow window: the strip's update button opens "DJ HQ update", with the card's action and Not now
-  { id: "SHL-06e", kind: "popover", profile: "typical", layers: ["min"], covers: ["updPop"], leave: updateLeave,
+  { id: "SHL-06e", kind: "popover", profile: "typical", layers: ["zoom"], covers: ["updPop"], leave: updateLeave,
     async enter(win) { await win.js(`${GO_MISSING} return true;`); await found(true)(win); await calm(win); await win.js(`shownOf('[data-stat="upd"]').click(); return true;`); },
     assert: both(shows(".pls-pop .upd-body a.btn-primary"), shows(".pls-pop [data-a=later]"),
       async (win) => (await ask(win, `!!document.activeElement && !!document.activeElement.closest('.pls-pop')`)) || "the focus is not in the popover") },
   // a check asked for that failed: the card (the strip's button in the narrow window) says so and offers to try again
-  { id: "SHL-06f", kind: "page", profile: "typical", layers: CM, covers: ["renderUpdate"], leave: updateLeave,
+  { id: "SHL-06f", kind: "page", profile: "typical", layers: [...CM, "zoom"], covers: ["renderUpdate"], leave: updateLeave,
     async enter(win) {
       win.route("GET " + RELEASES_APIS[0], () => ({ status: 503, json: { message: "Service Unavailable" } }));
       if (RELEASES_APIS[1]) win.route("GET " + RELEASES_APIS[1], () => ({ status: 503, json: { message: "Service Unavailable" } }));

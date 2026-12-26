@@ -418,8 +418,8 @@ module.exports = {
       assert: both(onPage("proposals"), async (win) => (await win.js(`const g = document.querySelector('#page-body .prp-track'); return !!g && g.querySelectorAll('.prp-item').length === 6`)) || "the unfolded track does not show all 6 suggestions"), leave: resetFold }),
     page("PRP-01e", "proposals", { layers: DLG_EMPTY, async enter(win) { await win.js(SUGGESTIONS_MANY + ` PREFS.prpFolded = [String(DATA.tracks[0].id)]; render(); return true;`); },
       assert: both(onPage("proposals"), async (win) => (await win.js(`const g = document.querySelector('#page-body .prp-track'); return !!g && g.classList.contains('folded') && g.querySelectorAll('.prp-item').length === 0 && !!g.querySelector('.prp-count')`)) || "the folded group shows suggestions or no count"), leave: resetFold }),
-    // a narrow window: Open on … and Not this track are in the row's ⋯ menu
-    { id: "PRP-01f", kind: "menu", profile: "typical", layers: ["min"], covers: ["prpMenu"],
+    // a narrow window (below the window's minimum): Open on … and Not this track are in the row's ⋯ menu
+    { id: "PRP-01f", kind: "menu", profile: "typical", layers: ["zoom"], covers: ["prpMenu"],
       async enter(win) { await win.js(SUGGESTIONS.replace(/return true;$/, "") + clickJs("#page-body .prp-compact") + " return true;"); },
       assert: both(onPage("proposals"), shows(".menu"), key(".menu", "proposals.no"), inWindow(".menu")), leave: reset },
     st("PRP-01b", "page", DLG_EMPTY, ["page:proposals"],

@@ -107,6 +107,7 @@ jobs:
       # the rekordbox page's drag and drop and playlist editing, on synthetic events (web/pages/rbldrag.js, web/pages/rblib.js)
       - run: npm run test:rbl-drag
       - run: npm run test:listkit
+      - run: npm run test:winsize
 
       # the page shell's scope and SoundCloud switch, and Prepare's WAV to AIFF in the whole collection
       - run: npm run test:shell-scope

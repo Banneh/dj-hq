@@ -125,7 +125,10 @@ hidden Electron worker per profile (`scripts/screens/worker.js`): the guards, th
 app's own server of `dist/server.js` on the profile, then up to four hidden windows, each with its own
 session, no Dock icon and no focus. Workers run with `TZ=UTC`, and their Node clock starts at the
 profile's instant. A frame is one state in one variant of one layer (`scripts/screens/plan.js`
-`LAYERS`); the language, mode and palette come from the window's answer to `GET /api/prefs`.
+`LAYERS`); the language, mode and palette come from the window's answer to `GET /api/prefs`. The
+sizes follow the app window (`src/winsize.ts`): `core` 1440x900, `min`, `stress-min` and `sheets` its
+minimum 1440x800, `large` 1680x1050 and 1920x1080. `zoom` (1024x640) is below the minimum, what a small
+display or page zoom gives: a state for the 64 px rail or a narrow layout belongs there.
 
 Every frame starts in a new document, so its page clock does not depend on earlier states. After each
 load the worker captures one pixel: a hidden window's later documents otherwise get animation frames at
@@ -365,7 +368,7 @@ The trust rule above applies first: run only a file you would run as a script.
   capture's; otherwise the state is listed as `attribution failed`.
 - **Text sheets** (group `txt`, layer `sheets`, `scripts/screens/scenarios/txt.js`): every in-scope
   `err.*` text and the `common.*` toast
-  texts, each in a toast, a note and a task row, at 900×600, in both languages.
+  texts, each in a toast, a note and a task row, at 1440×800, in both languages.
 
 ### Output
 

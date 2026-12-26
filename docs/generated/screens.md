@@ -290,7 +290,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | pls | PRP-01c | page | typical | core, min, stress, stress-min | `page:proposals` |
 | pls | PRP-01d | page | typical | core, min | `page:proposals` |
 | pls | PRP-01e | page | typical | core, min | `page:proposals` |
-| pls | PRP-01f | menu | typical | min | `prpMenu` |
+| pls | PRP-01f | menu | typical | zoom | `prpMenu` |
 | pls | PRP-01b | page | typical | core, min | `page:proposals` |
 | pls | HAV-01a | page | typical | core, min, stress, stress-min, large, palettes, plain-titlebar | `page:have` |
 | pls | HAV-01b | page | typical | core, min, stress, stress-min, large | `page:have` |
@@ -416,8 +416,8 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | sbl | SBL-01j | page | stress | stress, min | `page:setbuilder` |
 | sbl | SBL-01l | page | typical | core, min | `page:setbuilder` |
 | sbl | SBL-01k | page | typical | core, min | `page:setbuilder` |
-| sbl | SBL-01g | page | typical | core, min | `page:setbuilder` |
-| sbl | SBL-01h | page | typical | core, min | `page:setbuilder` |
+| sbl | SBL-01g | page | typical | core, min, zoom | `page:setbuilder` |
+| sbl | SBL-01h | page | typical | core, min, zoom | `page:setbuilder` |
 | sbl | SBL-01c | page | stress | stress | `page:setbuilder` |
 | sbl | SBL-01d | page | typical | core, min | `page:setbuilder`, `playFile` |
 | sbl | SBL-01e | page | typical | core, min | `page:setbuilder` |
@@ -582,8 +582,8 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | shl | SHL-02c | part | typical | core, min | `refreshPlaylist` |
 | shl | SHL-02g | toast | typical | core, min | `refreshPlaylist` |
 | shl | SHL-02d | part | typical | core, min | `refreshPlaylist` |
-| shl | SHL-02e | page | typical | core, min | `paintStatus` |
-| shl | SHL-02f | popover | typical | core, min, focus | `plStatusPop` |
+| shl | SHL-02e | page | typical | core, min, zoom | `paintStatus` |
+| shl | SHL-02f | popover | typical | core, min, zoom, focus | `plStatusPop` |
 | shl | SHL-03a | part | typical | core, min, stress, stress-min | `renderSidebar` |
 | shl | SHL-03b | part | typical | core, min, stress, stress-min | `renderSidebar` |
 | shl | SHL-03c | part | typical | core, min | `renderSidebar` |
@@ -594,8 +594,8 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | shl | SHL-06b | part | typical | core, min | `renderUpdate` |
 | shl | SHL-06c | part | typical | core, min | `updShow` |
 | shl | SHL-06d | part | typical | core, min | `updShow` |
-| shl | SHL-06e | popover | typical | min | `updPop` |
-| shl | SHL-06f | page | typical | core, min | `renderUpdate` |
+| shl | SHL-06e | popover | typical | zoom | `updPop` |
+| shl | SHL-06f | page | typical | core, min, zoom | `renderUpdate` |
 | shl | SHL-07a | popover | typical | core, min, stress, stress-min | `qToggle` |
 | shl | SHL-07b | popover | typical | core, min | `qToggle` |
 | shl | SHL-07c | popover | typical | core, min, stress, stress-min | `qToggle` |

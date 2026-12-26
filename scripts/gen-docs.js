@@ -45,6 +45,7 @@ const NOTES = {
   "test:shell-scope": "the page shell's scope menu, the SoundCloud switch's key bindings and Prepare's WAV to AIFF in the whole collection, in a node vm",
   "test:rbl-drag": "the rekordbox page's drag and drop, buttons, tree menu and strings, on synthetic events",
   "test:listkit": "the shared list parts (web/listkit.js): the Show menu, counts, sorting, arrow keys, selection, on a fake DOM",
+  "test:winsize": "the main window's size per display (`src/winsize.ts`): default, minimum and the fit inside a smaller work area",
   "test:shortcuts": "stored shortcut format (`Mod`), matching, recording, editor warnings, per injected OS",
   "test:sources": "YouTube playlists by link on a stand-in client (links, continuations, titles, the radio edit); nothing leaves the computer",
   "test:apple": "public Apple Music playlists by link on made-up pages (links, rows, what is refused, the cut at 300 tracks); nothing leaves the computer",

@@ -21,14 +21,16 @@ const RESERVED = [...REPO_GROUPS, "ci", "native", "review", "thumbs", "compare"]
 const LAYERS = {
   core: { windows: ["1440x900"], langs: ["en", "pl"], modes: ["light", "dark"], palettes: ["cue"] },
   stress: { profile: "stress", windows: ["1440x900"], langs: ["en", "pl"], modes: ["light", "dark"], palettes: ["cue"] },
-  min: { windows: ["900x600"], langs: ["en", "pl"], modes: ["light"], palettes: ["cue"] },
-  large: { windows: ["1920x1080"], langs: ["en", "pl"], modes: ["light"], palettes: ["cue"] },
-  "stress-min": { profile: "stress", windows: ["900x600"], langs: ["en", "pl"], modes: ["light"], palettes: ["cue"] },
+  min: { windows: ["1440x800"], langs: ["en", "pl"], modes: ["light"], palettes: ["cue"] },
+  large: { windows: ["1680x1050", "1920x1080"], langs: ["en", "pl"], modes: ["light"], palettes: ["cue"] },
+  "stress-min": { profile: "stress", windows: ["1440x800"], langs: ["en", "pl"], modes: ["light"], palettes: ["cue"] },
+  // below the window's minimum: a small display or page zoom, where the rail and the narrow layouts are
+  zoom: { windows: ["1024x640"], langs: ["en", "pl"], modes: ["light"], palettes: ["cue"] },
   palettes: { windows: ["1440x900"], langs: ["en"], modes: ["light", "dark"], palettes: ["wave", "uv"] },
   focus: { windows: ["1440x900"], langs: ["en"], modes: ["light", "dark"], palettes: ["cue"] },
   "plain-titlebar": { windows: ["1440x900"], langs: ["en", "pl"], modes: ["light"], palettes: ["cue"], titlebar: "plain" },
   control: { windows: ["1440x900"], langs: ["en"], modes: ["system"], palettes: ["cue"] },
-  sheets: { windows: ["900x600"], langs: ["en", "pl"], modes: ["light"], palettes: ["cue"] },
+  sheets: { windows: ["1440x800"], langs: ["en", "pl"], modes: ["light"], palettes: ["cue"] },
 };
 const LAYER_ORDER = Object.keys(LAYERS);
 
