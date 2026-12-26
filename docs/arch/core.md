@@ -10,7 +10,7 @@ lists them. Each paragraph below is one section, in file order.
 **ffmpeg binaries** — `FFMPEG`/`FFPROBE` (ffmpeg-static/ffprobe-static, asarUnpack'd), `run()` with
 timeouts, `CHILDREN` and `LIVE_TMP` (killed/removed in `shutdown`).
 
-**state** — interfaces `PlTrack` (`was`: `Former`, the old uploads a row stands in for, see rule E), `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
+**state** — interfaces `PlTrack` (`dur` whole seconds, `dur_ms` SoundCloud's own length; `was`: `Former`, the old uploads a row stands in for, see rule E), `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
 `Collection {roots, last_target?, move_target?}`, `Library` (one SoundCloud playlist; `dir/dirs/subfolders`
 are legacy pre-collection fields; `former_ids`: libraries joined into this one, or removed copies of its
 playlist, whose originals it reads (sync's `unjoinLate` moves a joined one's back with its playlist); `AppState.retired_ids`
@@ -550,8 +550,10 @@ moves with the file (`dl_origin` under its new path) so the found record can sti
 holds one audio file, or `inboxSameName`: the score's name part is full; the title is in the name word for word
 (`exactWords`: any alphabet, signs over letters kept, only "Original" / "Extended Mix" left out) with nothing
 beside it but the track's artists (`onlyArtists`); `versionSig` of both names agrees (`sameVersion`); no tag of
-the file names another artist or version), `exact` (`inboxExact`: `same_name` and the unrounded length within 2 s,
-and, but for a Free DL's own file, no other track it could be; of tracks the score cannot tell apart the matcher
+the file names another artist or version; a tag names an artist as a whole name among the track's, never a part of
+one), `exact` (`inboxExact`: `same_name` and the file's unrounded length surely within 2 s of the track's (`dur_ms`,
+SoundCloud's own; a row with whole seconds only may be up to a second longer, so the second is unsure),
+and, but for a Free DL's own file, no other track it could be (`couldBeExact`); of tracks the score cannot tell apart the matcher
 takes the one the name is surely of; `dur_diff` over 2 s is rounded up), `best` (per track: exact first,
 then `betterFile`, then the newer `added`), `rivals`, `added` (`fileAdded`), `move_error` (`MOVE_ERRORS`, in memory).
 Auto-move and `inboxMoveAll` take `exact && best` with `action === "move"` only. After a move for a track the other

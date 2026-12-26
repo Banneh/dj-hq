@@ -91,6 +91,7 @@ export function checkPlaylist(v: any, what: string): Playlist | null {
     if (t.buy_title !== undefined && !strOrNull(t.buy_title)) throw invalid(w + ".buy_title");
     if (t.sc_dl !== undefined && typeof t.sc_dl !== "boolean") throw invalid(w + ".sc_dl");
     if (t.added !== undefined && !isNum(t.added)) throw invalid(w + ".added");
+    if (t.dur_ms !== undefined && !isNum(t.dur_ms)) throw invalid(w + ".dur_ms");
     if (t.gone !== undefined && !isNum(t.gone)) throw invalid(w + ".gone");
     if (t.priv !== undefined && typeof t.priv !== "boolean") throw invalid(w + ".priv");
     if (t.desc_links !== undefined && !(Array.isArray(t.desc_links) && t.desc_links.length <= 1000
@@ -102,6 +103,7 @@ export function checkPlaylist(v: any, what: string): Playlist | null {
     if (t.sc_dl !== undefined) r.sc_dl = t.sc_dl;
     if (t.desc_links !== undefined) r.desc_links = t.desc_links.map((x: string[]) => [x[0], x[1], x[2]] as [string, string, string]);
     if (t.added !== undefined) r.added = t.added;
+    if (t.dur_ms !== undefined) r.dur_ms = t.dur_ms;
     if (t.gone !== undefined) r.gone = t.gone;
     if (t.priv !== undefined) r.priv = t.priv;
     if (t.was !== undefined) r.was = t.was.map((x: any) => ({ id: scNumIn(x.id)!, at: x.at, names: [...x.names], ...(x.free ? { free: true } : {}) }));

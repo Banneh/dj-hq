@@ -93,6 +93,9 @@ export interface PlTrack {
   /** text: a SoundCloud track's bare digits, another source's "<source>:<id>" (src/trackid.ts) */
   id: TrackId; title: string; user: string; pub_artist: string | null;
   dur: number; url: string; art: string;
+  /** SoundCloud's own length in ms (`dur` is whole seconds, cut down); absent on rows saved by older versions and
+   *  of other sources */
+  dur_ms?: number;
   /** SoundCloud "Buy"/"Free DL" link set by the uploader; undefined on snapshots
    *  fetched by older versions, null when the track has none */
   buy_url?: string | null; buy_title?: string | null;
@@ -1502,6 +1505,7 @@ export function trackFromApi(t: any, added: number): PlTrack {
     user: t.user?.username || "",
     pub_artist: t.publisher_metadata?.artist || null,
     dur: Math.floor((t.full_duration || t.duration || 0) / 1000),
+    ...(t.full_duration || t.duration ? { dur_ms: t.full_duration || t.duration } : {}),
     url: t.permalink_url || "",
     art: t.artwork_url || t.user?.avatar_url || "",
     buy_url: t.purchase_url || null,
@@ -10316,10 +10320,20 @@ function exactName(file: string, title: string, artists: string[]): boolean {
   return false;
 }
 
-/** A download that may go in without a question: the length within 2 seconds (before any rounding), and the
- *  track's own Free DL or a name that is surely the track's (inboxSameName). */
+/** the track's length in seconds, and the most it may really be: whole seconds were cut down */
+function trackSecs(t: PlTrack): [number, number] {
+  return t.dur_ms ? [t.dur_ms / 1000, t.dur_ms / 1000] : [t.dur, t.dur + 1];
+}
+/** A download that may go in without a question: the length surely within 2 seconds of the track's (before any
+ *  rounding), and the track's own Free DL or a name that is surely the track's (inboxSameName). */
 function inboxExact(f: InboxFile, t: PlTrack, sameName: boolean): boolean {
-  return f.dur > 0 && t.dur > 0 && Math.abs(f.dur - t.dur) <= 2 && sameName;
+  const [least, most] = trackSecs(t);
+  return f.dur > 0 && t.dur > 0 && f.dur >= most - 2 && f.dur <= least + 2 && sameName;
+}
+/** may the file be within 2 seconds of this track too? (it is then no other track's without a question) */
+function couldBeExact(f: InboxFile, t: PlTrack, sameName: boolean): boolean {
+  const [least, most] = trackSecs(t);
+  return f.dur > 0 && t.dur > 0 && f.dur >= least - 2 && f.dur <= most + 2 && sameName;
 }
 /** is the download's name surely the track's? The score's name part (`namePart`) is full, the title is there word
  *  for word with nothing but the track's artists beside it, both name the same version, and no tag of the file
@@ -10334,8 +10348,9 @@ function inboxSameName(f: InboxFile, t: PlTrack, shown: { artist: string; title:
   const names = f.zip ? f.matchNames.slice(0, f.matchNames.length > 2 ? 2 : 1) : [f.base];
   if (!names.some((n) => exactName(n, shown.title, artists) || exactName(n, title, artists))) return false;
   const said = (i: 0 | 1) => [f.tags?.[i], f.id3?.[i], f.info?.[i]].map((v) => (v || "").trim()).filter(Boolean);
-  const by = said(0);
-  if (by.length && !by.some((v) => artists.some((a) => nameIn(a, v)))) return false;
+  // a tag names the artist as a whole, or as one of the names it joins: "Justice System" is not "Justice"
+  const by = said(0), whole = new Set(artists.map(compact));
+  if (by.length && !by.some((v) => [v, ...v.split(/[;/\0]/).flatMap(nameParts)].some((n) => whole.has(compact(n))))) return false;
   return !said(1).some((v) => { const s = versionSig(v, artists); return !!(s.strict || s.plain) && !sameVersion(version, s); });
 }
 
@@ -10495,7 +10510,7 @@ export async function inboxView(): Promise<any> {
   /** another track the file could as surely be: then neither is taken without asking */
   const hasRival = (f: InboxFile, t: PlTrack): boolean => tracks.some((x) => x.id !== t.id && !stoodIn.has(x.id)
     && !(marks[inboxKey(f)]?.not || []).some((id) => String(id) === String(x.id))
-    && inboxExact(f, x, inboxSameName(f, x, shownName(shown.get(x.id)!, STATE.edits[String(x.id)]), 1)));
+    && couldBeExact(f, x, inboxSameName(f, x, shownName(shown.get(x.id)!, STATE.edits[String(x.id)]), 1)));
   const moveError = (key: string, f: InboxFile) => {
     const k = path.join(dir, key), e = MOVE_ERRORS.get(k);
     if (e && e.size !== inboxSize(dir, f)) { MOVE_ERRORS.delete(k); return undefined; }
@@ -10505,7 +10520,7 @@ export async function inboxView(): Promise<any> {
   const curStamp = (key: string | null | undefined) => key ? { cur_stamp: exactStamp(libPath(lib, key)) } : {};
   const itemOf = (f: InboxFile, t: PlTrack, row: any, score: number, action: string, fromDl: boolean, namePart: number) => {
     // what the list shows is whole seconds; over the 2 s of `exact` it never rounds down to them
-    const off = f.dur - t.dur, err = moveError(inboxKey(f), f);
+    const off = f.dur - trackSecs(t)[0], err = moveError(inboxKey(f), f);
     const durDiff = Math.abs(off) > 2 ? Math.sign(off) * Math.ceil(Math.abs(off)) : Math.round(off);
     const own = fromDl && (!f.zip || oneInZip(f.zip));
     const sameName = own || inboxSameName(f, t, shownName(shown.get(t.id)!, STATE.edits[String(t.id)]), namePart);

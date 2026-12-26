@@ -449,8 +449,9 @@ test("one delete or bulk move at a time, and its count is read while it goes", a
 // ---------------- Downloads: what counts as the same recording ----------------
 
 /** one track, one download of the same length: is it exact? */
-async function exactOf(title, file, { secs = 30, fileSecs = 30, tags = [], user = "Velour Static", origin = false } = {}) {
+async function exactOf(title, file, { secs = 30, ms, fileSecs = 30, tags = [], user = "Velour Static", origin = false } = {}) {
   const w = await fresh([[1, user, title, secs]]);
+  if (ms) core.STATE.libraries[0].playlist.tracks[0].dur_ms = ms;
   const p = audio(path.join(w.inbox, file), fileSecs, tags);
   if (origin) core.STATE.dl_origin = { [p]: { track: "1", url: "https://example.com/dl", at: Date.now() } };
   const [it] = (await post("/api/inbox")).items;
@@ -536,6 +537,34 @@ test("2 seconds are counted before the length is rounded", async () => {
   audio(path.join(w.inbox, "Velour Static - Tide.wav"), 32.4);
   const v = await post("/api/inbox");
   assert.deepStrictEqual([v.moved, v.items[0].exact, v.items[0].dur_diff], [[], false, 3]);
+});
+
+test("a tag's artist is a whole name among the track's artists, not a part of one", async () => {
+  const exact = (user, said) => exactOf("Tide", "Tide.wav", { user, tags: ["-metadata", `artist=${said}`] });
+  assert.strictEqual(await exact("Justice", "Justice System"), false);
+  assert.strictEqual(await exact("Justice System", "Justice"), false);
+  for (const [user, said] of [["Justice", "Justice & Simian"], ["Justice", "Simian, Justice"], ["Justice", "Simian feat. Justice"],
+    ["Justice", "Simian; Justice"], ["Justice & Simian", "Simian"], ["Justice & Simian", "justice & simian"], ["AC/DC", "AC/DC"]])
+    assert.strictEqual(await exact(user, said), true, `${user} / ${said}`);
+});
+
+test("a SoundCloud length is compared to the fraction; one saved as whole seconds leaves a second of doubt", async () => {
+  const api = core.trackFromApi({ id: 1, full_duration: 32900, title: "Tide" }, 0);
+  assert.deepStrictEqual([api.dur, api.dur_ms], [32, 32900]);
+  const { checkPlaylist } = require("../dist/doccheck");
+  assert.strictEqual(checkPlaylist({ title: "t", url: "", tracks: [{ ...api, url: "" }] }, "p").tracks[0].dur_ms, 32900);
+  const exact = (fileSecs, ms) => exactOf("Tide", "Velour Static - Tide.wav", { secs: 32, ms, fileSecs });
+  // 32.9 s: within 2 s of it
+  for (const [file, yes] of [[30, false], [31, true], [34.8, true], [35, false]]) assert.strictEqual(await exact(file, 32900), yes, `32.9 / ${file}`);
+  // "32" may be anything up to 33: within 2 s of all of it
+  for (const [file, yes] of [[30, false], [31, true], [32, true], [34, true], [34.4, false]]) assert.strictEqual(await exact(file), yes, `32 / ${file}`);
+});
+
+test("a track that could be the file by the unsure second still keeps another from being exact", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 35], [2, "Velour Static", "Tide", 32]]);
+  core.STATE.libraries[0].playlist.tracks[0].dur_ms = 35000;
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"), 34.5);
+  assert.deepStrictEqual((await post("/api/inbox")).items.map((i) => i.exact), [false]);
 });
 
 test("of a WAV and an MP3 for one track the WAV is best; the other stays as a spare until Undo", async () => {
