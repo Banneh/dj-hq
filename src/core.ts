@@ -7079,7 +7079,7 @@ function forgetBackups(lib: Library): void {
         : u.type === "tags" ? gone(u.before)
         : u.type === "restore" ? gone(u.was) || gone(u.set) || gone(u.orig)
         : (u.type === "deleted" || u.type === "sync") && gone(u.at)) delete e.undo;
-      else if (u.type === "move" && Array.isArray(u.kept) && gone(u.kept[1])) delete u.kept;
+      else if (u.type === "move" && Array.isArray(u.kept) && gone(u.kept[1])) { delete u.kept; u.lost = true; }   // said when it is asked
     }
   }
 }
@@ -7885,33 +7885,76 @@ function undoSet(u: any): void {
 
 /** Undo of a move out of the downloads folder: the file goes back there (a file taken out of a
  *  zip goes to the backups' replaced/, the zip still has it), a file it replaced comes back, and
- *  the records are as before. A WAV that became an AIFF on the way goes back as the AIFF. */
+ *  the records are as before. A file converted on the way in (`wav`: the backup of what came) goes back as it came,
+ *  the converted one to replaced/. All of it or nothing: everything is looked at before anything moves, and what
+ *  moved goes back when a later step fails. */
 function undoMove(u: any): void {
   const lib = STATE.libraries.find((l) => l.id === u.lib) || (u.lib === LOOSE_ID ? looseLib() : workLib());
-  const at = String(u.at);
+  const at = String(u.at), name = path.basename(at);
+  if (!fs.existsSync(at)) throw appError("undo_file_gone", `${name}: no longer in the collection`, { name });
+  const kept: [old: string, backup: string] | null = Array.isArray(u.kept) ? [String(u.kept[0]), String(u.kept[1])] : null;
+  const noOld = (n: string) => appError("undo_no_old", `${n}: the file that was replaced is no longer in the backups, so nothing was moved`, { name: n });
+  if (u.lost) throw noOld(name);
+  if (kept) {
+    const [old, backup] = kept, n = path.basename(old);
+    if (!fs.existsSync(backup)) throw noOld(n);
+    // (the new file may have the old one's very name: it moves out first)
+    if (fs.existsSync(old) && path.resolve(old) !== path.resolve(at) && !sameFileOtherCase(at, old))
+      throw appError("undo_old_taken", `${n}: another file is at its place now, so nothing was moved`, { name: n });
+    checkGoesBack(old);
+  }
+  const src = String(u.src);
+  // what came, when the move converted it: by the line, for one from before that was written down by the record
+  // of the conversion that made this file out of a download of another type
+  const input = typeof u.wav === "string" ? u.wav
+    : u.wav === undefined && !u.zip && path.extname(src).toLowerCase() !== path.extname(at).toLowerCase()
+      ? Object.entries(STATE.conversions || {}).filter(([, c]) => c.to === at && c.from !== c.to).sort((a, b) => b[1].at - a[1].at)[0]?.[0] : undefined;
+  if (input && !fs.existsSync(backupPath(input))) throw appError("undo_no_backup", `${path.basename(src)}: there is no backup of it`, { name: path.basename(u.zip ? at : src) });
   let to: string | null = null;   // where the file is in the downloads folder again (not for a zip)
-  if (!fs.existsSync(at)) throw appError("undo_file_gone", `${path.basename(at)}: no longer in the collection`, { name: path.basename(at) });
-  if (u.zip) backupMove(at, replacedName(lib, path.basename(at)));
-  else {
-    const dir = path.dirname(String(u.src));
+  if (!u.zip) {
+    const dir = path.dirname(src);
     if (!fs.existsSync(dir)) throw appError("download_gone", `${dir}: the downloads folder is not there`, { name: dir });
-    let back = path.join(dir, path.basename(at));
-    const ext = path.extname(back), stem = back.slice(0, back.length - ext.length);
-    for (let i = 2; fs.existsSync(back); i++) back = `${stem} (${i})${ext}`;
-    moveFile(at, back);
-    to = back;
-    if (u.origin) { const o = STATE.dl_origin || (STATE.dl_origin = {}); delete o[String(u.src)]; o[back] = u.origin; }
+    to = path.join(dir, input ? path.basename(src) : name);
+    const ext = path.extname(to), stem = to.slice(0, to.length - ext.length);
+    for (let i = 2; fs.existsSync(to); i++) to = `${stem} (${i})${ext}`;
   }
+  const undone: (() => void)[] = [];
+  try {
+    if (u.zip || input) {
+      // the file itself leaves the collection for replaced/: listed there when it was changed since the move
+      const aside = replacedName(lib, name);
+      if (typeof u.stamp === "string" && fileStamp(at) !== u.stamp) putAway(at, aside, { kind: "replaced", run: newRun("move"), from: at });
+      else backupMove(at, aside);
+      undone.push(() => { moveNew(aside, at); dropPutAway((id) => id === backupId(aside)); });
+    }
+    if (to) {
+      const from = input ? backupPath(input) : at, back = to;
+      moveFile(from, back);
+      undone.push(() => moveFile(back, from));
+    }
+    if (kept) {
+      const [old, backup] = kept;
+      fs.mkdirSync(path.dirname(old), { recursive: true });
+      checkWritable(old);
+      takeOut(backup, old, () => moveFile(backup, old));
+    }
+  } catch (e) {
+    for (const back of undone.reverse()) try { back(); } catch { /* what stays in the backups is listed there */ }
+    throw e;
+  }
+  if (to && input) {   // the original is out of the backups again: nothing says it was converted
+    dropConversions((id) => id === input);
+    const was = lib.aiff_from;
+    if (was) lib.aiff_from = Object.fromEntries(Object.entries(was).filter(([, now]) => libPath(lib, now) !== at));
+    if (lib.aiff_from && !Object.keys(lib.aiff_from).length) { if (isLooseLib(lib)) STATE.loose_aiff_from = undefined; else delete lib.aiff_from; }
+  }
+  if (to && u.origin) { const o = STATE.dl_origin || (STATE.dl_origin = {}); delete o[src]; o[to] = u.origin; }
   delete STATE.dur_cache[at];
-  let restored = false;   // the file this move had replaced is at `at` again, and rekordbox's row there is its
-  if (Array.isArray(u.kept) && fs.existsSync(u.kept[1]) && !fs.existsSync(u.kept[0])) {
-    moveFile(u.kept[1], u.kept[0]);
-    dropPutAway((id) => id === backupId(u.kept[1]));   // (place taken: the record stays, and Restore originals has the file)
-    restored = u.kept[0] === at && !u.rb_own;
-  }
-  putSnap((u.snap as Snap).filter(([m, k]) => !(m === "dl_origin" && !u.zip && k === String(u.src))));
+  // the file this move had replaced is at `at` again, and rekordbox's row there is its
+  const restored = !!kept && kept[0] === at && !u.rb_own;
+  putSnap((u.snap as Snap).filter(([m, k]) => !(m === "dl_origin" && !u.zip && k === src)));
   COLL_DIRTY = true;
-  if (RB_BACK_HOOK) try { RB_BACK_HOOK(at, to, restored ? String(u.src) : null); } catch { /* never the undo's problem */ }
+  if (RB_BACK_HOOK) try { RB_BACK_HOOK(at, to, restored ? src : null); } catch { /* never the undo's problem */ }
 }
 
 /** of a playlist's `restorable` originals, the one a file's history means by the file's own place */
@@ -10749,7 +10792,10 @@ async function inboxMoveIn(data: any, leases: FileLease[], run: string): Promise
     const cur = STATE.inbox_marks?.[k];
     (STATE.inbox_marks || (STATE.inbox_marks = {}))[k] = { ...(cur?.size === size ? cur : {}), size, at: Date.now(), spare: tid };
   }
-  const undo: any = { type: "move", lib: lib.id, at, src, zip: !!zip, origin, kept, snap, stamp: fileStamp(at) };
+  // converted on the way in: the backup of what came ("": originals are not kept)
+  const wav = at === dst ? undefined
+    : Object.entries(STATE.conversions || {}).filter(([, c]) => c.from === dst && c.to === at).sort((a, b) => b[1].at - a[1].at)[0]?.[0] || "";
+  const undo: any = { type: "move", lib: lib.id, at, src, zip: !!zip, ...(entry ? { entry: entry.name } : {}), ...(wav !== undefined ? { wav } : {}), origin, kept, snap, stamp: fileStamp(at) };
   const ref = logAction(tid ? "t:" + tid : "f:" + key, "move", { file: path.basename(at), ...(zip ? { zip } : {}) }, undo);
   for (const a of Object.keys(STATE.assigned)) if (STATE.assigned[a] === key) { delete STATE.assigned[a]; delete STATE.by_hand[a]; }
   delete STATE.found["x:" + at];

@@ -440,6 +440,11 @@ way only after `undo_file_changed` is confirmed), `rename` (`renameOne` back), `
 (`undoDelete`), `key` (`undoKey`), `rbcues` (`undoRbCues`), `rbphrases` (`undoRbPhrases`), `gone` (`undoForget`: the forgotten row back, with the
 records pruned since), `sync` (syncmusic hook). History kind labels: `common.history.kind.<kind>` and
 `common.undoShort.<kind>` in web/lang/*/common.js — add both languages for a new kind.
+`undoMove` does all of it or nothing: it looks at everything first (the file, the replaced one's backup and its
+place, the downloads folder; `undo_no_old`, `undo_old_taken`, `undo_no_folder`), makes a missing subfolder again, and
+puts back what it moved when a later step fails. A file converted on the way in goes back as it came: the line's
+`wav` names that backup (for a line from before, the conversion record does), the converted file goes to
+`replaced/`. Emptying the backups marks a line `lost`, which refuses.
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern, `renameTo`; the playlist's files,

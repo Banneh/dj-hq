@@ -187,6 +187,8 @@ I18N.add('pl', 'err', {
   files_running: 'trwa przenoszenie lub usuwanie plików; poczekaj, aż się skończy',
   find_running: 'wyszukiwanie na SoundCloud już trwa',
   undo_taken: 'Plik o nazwie {name} znów tam jest, więc usuniętego nie przywrócono',
+  undo_no_old: '{name}: zastąpionego pliku nie ma już w kopiach, więc niczego nie przeniesiono',
+  undo_old_taken: '{name}: na jego miejscu jest teraz inny plik, więc niczego nie przeniesiono',
   undo_file_gone: '{name} nie ma już w kolekcji',
   undo_no_backup: 'nie ma kopii zapasowej pliku {name}',
   // synchronizacja między komputerami; stany samego folderu synchronizacji są w sync.js (sync.folder.*)

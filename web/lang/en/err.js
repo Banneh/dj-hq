@@ -188,6 +188,8 @@ I18N.add('en', 'err', {
   files_running: 'files are being moved or deleted; wait until that is done',
   find_running: 'a search on SoundCloud is already running',
   undo_taken: 'A file named {name} is there again, so the deleted one was not put back',
+  undo_no_old: '{name}: the file that was replaced is no longer in the backups, so nothing was moved',
+  undo_old_taken: '{name}: another file is at its place now, so nothing was moved',
   undo_file_gone: '{name} is no longer in the collection',
   undo_no_backup: 'there is no backup of {name}',
   // sync between computers (src/sync*.ts, src/cloudroots.ts, src/store.ts); the sync folder's own

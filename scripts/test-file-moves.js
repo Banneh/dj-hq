@@ -321,6 +321,78 @@ test("nothing is moved while DJ HQ can't save the record of it", async () => {
   assert.strictEqual(sha(a), was, "still where it was");
 });
 
+/** a download that replaces the track's file and becomes an AIFF on the way in: the world before, and after */
+async function replacedByAiff(oldName = "Velour Static - Tide.mp3", extra = {}) {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings: { aiff_auto: true, ...extra } });
+  const old = audio(path.join(w.music, ...oldName.split("/")));
+  const dl = audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  const [it] = (await post("/api/inbox")).items;
+  const world = () => [shas(w.music), shas(w.inbox)];
+  const before = world();
+  const m = await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp });
+  assert.ok(m.move_report && !fs.existsSync(dl), JSON.stringify(m).slice(0, 300));
+  const ref = m.move_report.undo[0];
+  const undone = () => core.STATE.history[ref.key].find((e) => e.at === ref.at).undone;
+  return { w, old, before, world, ref, undone };
+}
+
+test("Undo of a replacement brings back both files, the WAV a move made an AIFF of too", async () => {
+  const { before, world, ref, w } = await replacedByAiff();
+  assert.ok(fs.existsSync(path.join(w.music, "Velour Static - Tide.aif")), "the premise");
+  const r = (await post("/api/undo", { refs: [ref] })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items], [1, []]);
+  assert.deepStrictEqual(world(), before);
+  assert.deepStrictEqual((await post("/api/backups")).libs.flatMap((l) => l.groups), [], "nothing left to restore");
+});
+
+test("Undo of such a move made before the backup was written down finds it by the conversion's record", async () => {
+  const { before, world, ref } = await replacedByAiff();
+  const u = core.STATE.history[ref.key].find((e) => e.at === ref.at).undo;
+  delete u.wav; delete u.converted;
+  assert.strictEqual((await post("/api/undo", { refs: [ref] })).undo_report.done, 1);
+  assert.deepStrictEqual(world(), before);
+});
+
+test("Undo makes the replaced file's folder again", async () => {
+  const { before, world, ref, old } = await replacedByAiff("Old/Velour Static - Tide.mp3");
+  fs.rmdirSync(path.dirname(old));
+  const r = (await post("/api/undo", { refs: [ref] })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items], [1, []]);
+  assert.deepStrictEqual(world(), before);
+});
+
+test("Undo does all or nothing: another file at the old place, emptied backups, a failing second move", async () => {
+  // another file is where the replaced one was
+  let t = await replacedByAiff();
+  const stranger = audio(t.old);
+  const all = () => [shas(t.w.music), shas(t.w.inbox), shas(path.join(t.w.data, "originals"))];
+  let now = all();
+  let r = (await post("/api/undo", { refs: [t.ref] })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items.map((e) => e.code), t.undone()], [0, ["undo_old_taken"], undefined]);
+  assert.deepStrictEqual(all(), now);
+  fs.rmSync(stranger);
+  assert.strictEqual((await post("/api/undo", { refs: [t.ref] })).undo_report.done, 1);
+  assert.deepStrictEqual(t.world(), t.before);
+  // the backups were emptied: the replaced file and the WAV are gone
+  t = await replacedByAiff();
+  await post("/api/clean-backups");
+  now = all();
+  r = (await post("/api/undo", { refs: [t.ref] })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items.map((e) => e.code), t.undone()], [0, ["undo_no_old"], undefined]);
+  assert.deepStrictEqual(all(), now);
+  // the second half can't be done: what was moved goes back
+  t = await replacedByAiff();
+  now = all();
+  const real = fs.linkSync, copy = fs.copyFileSync, fail = () => { throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" }); };
+  fs.linkSync = (from, to) => to === t.old ? fail() : real(from, to);
+  fs.copyFileSync = (from, to, ...rest) => to === t.old ? fail() : copy(from, to, ...rest);
+  try { r = (await post("/api/undo", { refs: [t.ref] })).undo_report; } finally { fs.linkSync = real; fs.copyFileSync = copy; }
+  assert.deepStrictEqual([r.done, r.error_items.length, t.undone()], [0, 1, undefined]);
+  assert.deepStrictEqual(all(), now);
+  assert.strictEqual((await post("/api/undo", { refs: [t.ref] })).undo_report.done, 1);
+  assert.deepStrictEqual(t.world(), t.before);
+});
+
 test("Undo of a delete leaves no record behind, and emptying the backups drops them", async () => {
   const w = await fresh();
   const a = audio(path.join(w.music, "Velour Static - One.wav")), b = audio(path.join(w.music, "Velour Static - Two.wav"));
