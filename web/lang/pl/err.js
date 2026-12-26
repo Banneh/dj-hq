@@ -195,6 +195,7 @@ I18N.add('pl', 'err', {
   undo_no_old: '{name}: zastąpionego pliku nie ma już w kopiach, więc niczego nie przeniesiono',
   undo_old_taken: '{name}: na jego miejscu jest teraz inny plik, więc niczego nie przeniesiono',
   undo_file_gone: '{name} nie ma już w kolekcji',
+  undo_backup_changed: '{name}: w miejscu kopii zapasowej jest teraz inny plik, więc niczego nie zmieniono',
   undo_no_backup: 'nie ma kopii zapasowej pliku {name}',
   // synchronizacja między komputerami; stany samego folderu synchronizacji są w sync.js (sync.folder.*)
   sync_invalid: 'dokument w folderze synchronizacji jest uszkodzony albo nie zapisał go DJ HQ ({doc}: {what})',

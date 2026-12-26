@@ -195,6 +195,7 @@ I18N.add('en', 'err', {
   undo_no_old: '{name}: the file that was replaced is no longer in the backups, so nothing was moved',
   undo_old_taken: '{name}: another file is at its place now, so nothing was moved',
   undo_file_gone: '{name} is no longer in the collection',
+  undo_backup_changed: '{name}: another file is in place of its backup now, so nothing was changed',
   undo_no_backup: 'there is no backup of {name}',
   // sync between computers (src/sync*.ts, src/cloudroots.ts, src/store.ts); the sync folder's own
   // states are in sync.js (sync.folder.*)

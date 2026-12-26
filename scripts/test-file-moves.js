@@ -174,6 +174,35 @@ test("nothing is put back over a file; a subfolder that is gone is made again", 
   assert.strictEqual(sha(a), was);
 });
 
+/** another file under the name of a kept one, as after the backups were emptied and the name taken again */
+const takeName = (p) => { assert.ok(fs.existsSync(p), "the premise: a backup is at " + p); fs.writeFileSync(p, Buffer.concat([fs.readFileSync(p), Buffer.from("another")])); };
+
+test("Undo does not use another file that is under a backup's name by now, and says why", async () => {
+  for (const which of ["the file that came", "the file that was replaced"]) {
+    const { world, ref, w } = await replacedByAiff();
+    const u = core.STATE.history[ref.key].find((e) => e.at === ref.at).undo;
+    takeName(which === "the file that came" ? path.join(w.data, "originals", ...u.wav.split("/")) : u.kept[1]);
+    const now = world();
+    const r = (await post("/api/undo", { refs: [ref] })).undo_report;
+    assert.deepStrictEqual([r.done, r.error_items.map((e) => e.code)], [0, ["undo_backup_changed"]], which + " " + JSON.stringify(r));
+    assert.deepStrictEqual(world(), now, which);
+  }
+  const w = await fresh();
+  const a = audio(path.join(w.music, "Velour Static - Alone.wav")), was = sha(a);
+  const d = await post("/api/collection/delete", { files: [a] });
+  const ref = d.delete_report.undo[0], line = () => core.STATE.history[ref.key].find((e) => e.at === ref.at);
+  const at = line().undo.at, bytes = fs.readFileSync(at), times = fs.statSync(at);
+  takeName(at);
+  const r = (await post("/api/undo", { refs: [ref] })).undo_report;
+  assert.deepStrictEqual(r.error_items.map((e) => e.code), ["undo_backup_changed"], JSON.stringify(r));
+  assert.ok(!fs.existsSync(a));
+  // a line from 4.1.0 names no size and time: it is taken as before
+  fs.writeFileSync(at, bytes); fs.utimesSync(at, times.atime, times.mtime);
+  delete line().undo.kf;
+  assert.strictEqual((await post("/api/undo", { refs: [ref] })).undo_report.done, 1);
+  assert.strictEqual(sha(a), was);
+});
+
 test("delete unmatched copies never takes the last copy", async () => {
   const w = await fresh();
   const [a, b, c] = await copies(w);

@@ -4121,7 +4121,11 @@ function sameBytes(a: string, b: string): boolean {
 /** a backup that holds the same bytes as `file` takes its dates, so that putting it back brings the
  *  file back as it was */
 function takeTimes(file: string, backup: string): void {
+  const was = fileStamp(backup);
   try { const st = fs.statSync(file); fs.utimesSync(backup, st.atime, st.mtime); } catch { /* it keeps its own */ }
+  // still the same file for the history lines that name it
+  const now = fileStamp(backup);
+  if (now !== was) for (const list of Object.values(STATE.history || {})) for (const e of list) if (e.undo?.kf?.[backup] === was) e.undo.kf[backup] = now;
 }
 /** the same size and (within a second) the same date: a backup and the file it was copied from or to */
 function sameStamp(a: string, b: string): boolean {
@@ -7650,6 +7654,9 @@ function logAction(key: string, kind: string, vars: Record<string, string | numb
   let at = Date.now();
   const last = list[list.length - 1];
   if (last && last.at >= at) at = last.at + 1;   // unique within the item: Undo names a line by it
+  // (`kf`: size and time of the kept files the line's Undo would use; lines of 4.1.0 have none)
+  const kf = undo ? keptNamed(undo).map((p) => [p, fileStamp(p)]).filter(([, stamp]) => stamp) : [];
+  if (kf.length) undo.kf = Object.fromEntries(kf);
   list.push({ at, kind, vars, ...(undo ? { undo } : {}) });
   if (list.length > HISTORY.max) list.splice(0, list.length - HISTORY.max);
   delete h[key]; h[key] = list;   // the items touched last stay, the oldest go first
@@ -7659,6 +7666,15 @@ function logAction(key: string, kind: string, vars: Record<string, string | numb
   return { key, at };
 }
 let histSave: ReturnType<typeof setTimeout> | null = null;
+/** the files in the backups whose content the Undo of a line would use */
+function keptNamed(u: any): string[] {
+  const of: Record<string, unknown[]> = {
+    move: [Array.isArray(u.kept) && u.kept[1], typeof u.wav === "string" && u.wav && backupPath(u.wav)],
+    deleted: [u.at], sync: [u.at], restore: [u.was, u.set], tags: [u.before],
+    original: [typeof u.backup === "string" && backupPath(u.backup)],
+  };
+  return (of[u.type] || []).filter((p): p is string => typeof p === "string" && !!p);
+}
 /** for syncmusic.ts: a history line, a snapshot of records and putting one back */
 /** Undo of a history line whose type another module handles (registered at its load) */
 const UNDO_HOOKS: Record<string, (u: any) => Promise<void>> = {};
@@ -7795,6 +7811,9 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<string | voi
     if (now && now !== u.stamp)
       throw appError("undo_file_changed", `${path.basename(watch)} was changed since (maybe on another computer); undo it anyway?`, { name: path.basename(watch) });
   }
+  // another file may have taken the place of a backup since (the backups emptied, the name used again)
+  for (const p of keptNamed(u)) if (u.kf?.[p] && fs.existsSync(p) && fileStamp(p) !== u.kf[p])
+    throw appError("undo_backup_changed", `${path.basename(p)}: another file is in place of its backup now, so nothing was changed`, { name: path.basename(p) });
   if (u.type === "snap") { putSnap(u.snap); if (u.freed) setFreed(u.freed, false); }
   else if (u.type === "move") undoMove(u);
   else if (u.type === "original") restoreOriginal(String(u.file), typeof u.backup === "string" ? u.backup : undefined);

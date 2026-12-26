@@ -438,7 +438,8 @@ edits, dl_dead, found, dl_origin, no_sc, sc_look) can be restored by `putSnap`. 
 no playlist; the copy goes back when the audio is still the same, and a file changed since in any other
 way only after `undo_file_changed` is confirmed), `rename` (`renameOne` back), `deleted`
 (`undoDelete`), `key` (`undoKey`), `rbcues` (`undoRbCues`), `rbphrases` (`undoRbPhrases`), `gone` (`undoForget`: the forgotten row back, with the
-records pruned since), `sync` (syncmusic hook). History kind labels: `common.history.kind.<kind>` and
+records pruned since), `sync` (syncmusic hook). A line that names kept files (`keptNamed`) holds their size and time
+(`kf`); another file under such a name refuses the Undo (`undo_backup_changed`; lines of 4.1.0 have no `kf`). History kind labels: `common.history.kind.<kind>` and
 `common.undoShort.<kind>` in web/lang/*/common.js — add both languages for a new kind.
 `undoMove` does all of it or nothing: it looks at everything first (the file, the replaced one's backup and its
 place, the downloads folder; `undo_no_old`, `undo_old_taken`, `undo_no_folder`), makes a missing subfolder again, and
