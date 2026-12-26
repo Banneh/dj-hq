@@ -552,7 +552,7 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
 .sb-row { display: flex; align-items: center; }
 .sb-row .btn-icon { flex-shrink: 0; }
 .sb-row #btn-addlib:not(.btn-icon) { min-width: 0; padding-inline: var(--sp-1); }
-.sb-row #btn-addlib .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-row #btn-addlib .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: var(--lh-control); }
 .sb-update { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-md); background: var(--accent-soft); border: 1px solid var(--accent-soft-2); font-size: var(--fs-meta); }
 .sb-update .row1 { display: flex; align-items: center; gap: var(--sp-1); }
 .sb-update .row1 > .ic { color: var(--accent-text); flex-shrink: 0; }

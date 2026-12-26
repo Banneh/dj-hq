@@ -534,7 +534,7 @@ function rblPaneHtml(pane) {
   const searchable = !tgt || (n && (n.kind === 'playlist' || n.kind === 'other'));
   const find = `<input class="input" type="text" id="rbl-q-${pane}" value="${esc(RBL_Q[pane])}" placeholder="${esc(t('rblib.search'))}" aria-label="${esc(t('rblib.search'))}" oninput="rblSearch('${pane}', this.value)">`;
   const q = !searchable ? '' : tgt ? `<div class="rbl-pq">${find}<span class="faint rbl-pc" id="rbl-c-tgt">${rblPaneCount(pane)}</span></div>`
-    : `<div class="rbl-pq">${RBL_SHOW.button()}${find}</div><div class="rbl-pn" id="rbl-c-src">${rblPaneCount(pane)}</div>`;
+    : `<div class="rbl-pq">${find}${RBL_SHOW.button()}</div><div class="rbl-pn" id="rbl-c-src">${rblPaneCount(pane)}</div>`;
   const drop = tgt ? ' ondragenter="rblDragOver(event)" ondragover="rblDragOver(event)" ondrop="rblDragDrop(event)" ondragleave="rblDragLeave(event)"' : '';
   const wait = tgt && RBL_EDIT ? ' rbl-wait' : '';
   return `<section class="rbl-p rbl-p-${pane}" aria-label="${esc(t(tgt ? 'rblib.tgt.title' : 'rblib.src.from'))}" data-rbl-pane="${pane}" onpointerdown="RBL_ACT = '${pane}'" onfocusin="RBL_ACT = '${pane}'">${head}${q}
