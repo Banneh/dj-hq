@@ -88,7 +88,11 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   null meanwhile, the next poll has it) and tried again 3 s after a failure.
 - **`/api/sets`** (`core.setsOp`) is `direct`: each edit of a set is one synchronous change in memory, so editing never
   waits behind a tag run. `{op: "list"}` answers `{sets, templates}`; every other op answers `{sets, templates, id?, skipped?, unchanged?, undo_ref?}`
-  (not a view); a removal's Undo is `POST /api/undo`, refused once the set was changed since (`undo_set_changed`).
+  (not a view). The removals and `put`, `slot_add`, `slot_move` (`UNDOABLE`) answer an `undo_ref` for `POST /api/undo`,
+  refused once the set was changed since (`undo_set_changed`); only the set's newest such line keeps its snapshot.
+  `{op: "trans_set"}` alone raises no `rev` (the page saves a transition while it is being tuned), so an Undo keeps the
+  transitions the set has then and only brings back those of pairs it has none for; the Undo of `trans_remove` is
+  refused once the pair has a transition again.
   `{op: "tempo_set", id, bpm}` stores the set tempo (60 to 200, rounded to 0.5) or, with `null`, goes back to the median
   of the main tracks (`applySetOp`; a set without `bpm` reads as `null`); no Undo.
   `{op: "aim_set", id, aims: {slot id: 1..10 | null}}` stores each named slot's own target energy (rounded to a whole

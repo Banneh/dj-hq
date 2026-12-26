@@ -14,7 +14,7 @@ export interface TransLoop { bars: number; n: number; }
  *  `loop_a`: a loop from A's exit, `loop_b` one from B's entry (absent: none). Each is stored only when set */
 export interface SetTrans { a: string; b: string; out_ms: number; in_ms: number; note: string; nudge_a?: number; nudge_b?: number;
   lap?: number; loop_a?: TransLoop; loop_b?: TransLoop; }
-/** `at`: when it was made; `rev`: raised by every change (Undo of a removal is refused past it); `bpm`: the set
+/** `at`: when it was made; `rev`: raised by every change but a saved transition (an Undo is refused past it); `bpm`: the set
  *  tempo typed by the user, null (or absent, in an older set) for the median of the main tracks */
 export interface SetRec { id: string; name: string; at: number; rev: number; bank: string[]; slots: SetSlot[]; trans: SetTrans[]; bpm?: number | null; plan?: SetPlan; }
 /** an energy band [low, high] */
@@ -56,8 +56,8 @@ export const PHASES_MAX = 20;
 export const PHASE_REL_MAX = 9;
 export const TEMPLATES_MAX = 100;
 
-/** the operations that take something away: each has an Undo (core.setsOp) */
-export const REMOVALS = new Set(["delete", "bank_remove", "slot_remove", "alt_remove", "trans_remove"]);
+/** the operations that have an Undo (core.setsOp): the removals, and placing or moving a track or a slot */
+export const UNDOABLE = new Set(["delete", "bank_remove", "slot_remove", "alt_remove", "trans_remove", "put", "slot_add", "slot_move"]);
 
 export interface SetOpResult {
   changed: boolean;
@@ -192,7 +192,8 @@ function toBank(set: SetRec, add: string[]): number {
   return fresh.length;
 }
 
-/** Change one set of `sets` (or make or delete one). Every real change adds 1 to the set's `rev`. */
+/** Change one set of `sets` (or make or delete one). Every real change adds 1 to the set's `rev`, except a saved
+ *  transition (`trans_set`): it saves itself while the user tunes, and must not take away the Undo of a placement. */
 export function applySetOp(sets: Sets, data: any): SetOpResult {
   const op = String(data?.op || "");
   if (op === "create") {
@@ -322,7 +323,7 @@ export function applySetOp(sets: Sets, data: any): SetOpResult {
   } else {
     throw fail("bad_request", `unknown set operation: ${op}`);
   }
-  if (out.changed) { trailSlot(next); next.rev = set.rev + 1; sets[id] = next; }
+  if (out.changed) { trailSlot(next); if (op !== "trans_set") next.rev = set.rev + 1; sets[id] = next; }
   return out;
 }
 

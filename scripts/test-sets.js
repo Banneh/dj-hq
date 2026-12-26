@@ -436,6 +436,92 @@ test("Undo of each removal gives the same set back, and is refused after a later
   }
 });
 
+test("Undo of a placement or a move gives the set back as it was: put, slot_add, slot_move", async () => {
+  const w = await world();
+  const [a, b, c, d] = ["a.wav", "b.wav", "c.wav", "d.wav"].map((n) => stub(w.file(n)));
+  const { id, s1, s2 } = mentions(w);
+  const set = () => copy(core.STATE.sets[id]);
+  const same = (got, want) => assert.deepStrictEqual({ ...got, rev: 0 }, { ...want, rev: 0 });
+  for (const data of [
+    { op: "put", id, slot: s1, path: d, as: "main" },   // from outside the Bank, onto a filled slot: the old main is the first alternative
+    { op: "put", id, slot: s2, path: d, as: "alt" },
+    { op: "slot_add", id, path: d },
+    { op: "slot_add", id, path: d, at: 0 },
+    { op: "slot_move", id, slot: s2, at: 0 },
+  ]) {
+    const before = set(), r = op(data);
+    assert.ok(r.undo_ref, data.op + " has an Undo");
+    assert.notDeepStrictEqual(set(), before, data.op);
+    assert.deepStrictEqual(await undo(r.undo_ref), [], data.op);
+    same(set(), before);
+    assert.ok(set().rev > before.rev, data.op + ": the set counts as changed");
+  }
+  assert.strictEqual(op({ op: "put", id, slot: s1, path: a, as: "main" }).undo_ref, undefined, "nothing changed, no Undo");
+  assert.ok(b && c);
+});
+
+test("a saved transition raises no rev: the Undo of a placement stays and keeps it; any other change refuses the Undo", async () => {
+  const w = await world();
+  const [, b, , d] = ["a.wav", "b.wav", "c.wav", "d.wav"].map((n) => stub(w.file(n)));
+  const { id, s1, a, c } = mentions(w);
+  const set = () => copy(core.STATE.sets[id]);
+  const before = set();
+  const r = op({ op: "put", id, slot: s1, path: d, as: "main" });
+  const rev = set().rev;
+  op({ op: "trans_set", id, a: d, b: c, out_ms: 5000, in_ms: 6000, note: "new" });   // another pair
+  op({ op: "trans_set", id, a, b: c, out_ms: 1200, in_ms: 2000, note: "go" });   // a pair the snapshot has too
+  assert.strictEqual(set().rev, rev, "trans_set raises no rev");
+  assert.deepStrictEqual(await undo(r.undo_ref), []);
+  assert.deepStrictEqual([set().bank, set().slots], [before.bank, before.slots]);
+  assert.deepStrictEqual(set().trans.map((t) => [t.a, t.b, t.out_ms]), [[a, c, 1200], [d, c, 5000]], "the transitions saved since stay, as they are now");
+  // a removal of a track keeps them too, and brings back what the set has none of
+  const gone = op({ op: "bank_remove", id, paths: [b] });
+  op({ op: "trans_set", id, a: c, b: a, out_ms: 1, in_ms: 2, note: "" });
+  assert.deepStrictEqual(await undo(gone.undo_ref), []);
+  assert.strictEqual(set().trans.length, 3);
+  const late = op({ op: "put", id, slot: s1, path: d, as: "main" });
+  op({ op: "tempo_set", id, bpm: 128 });
+  const now = set();
+  assert.deepStrictEqual(await undo(late.undo_ref), ["undo_set_changed"]);
+  assert.deepStrictEqual(set(), now, "nothing changed");
+});
+
+test("the Undo of a Clear: the pair comes back, and is refused once the pair has a transition again", async () => {
+  const w = await world();
+  ["a.wav", "b.wav", "c.wav"].forEach((n) => stub(w.file(n)));
+  const { id, a, c } = mentions(w);
+  const trans = () => copy(core.STATE.sets[id].trans);
+  const first = op({ op: "trans_remove", id, a, b: c });
+  op({ op: "trans_set", id, a: c, b: a, out_ms: 3, in_ms: 4, note: "" });
+  assert.deepStrictEqual(await undo(first.undo_ref), []);
+  assert.deepStrictEqual(trans().map((t) => [t.a, t.b]), [[c, a], [a, c]], "both stay");
+  const again = op({ op: "trans_remove", id, a, b: c });
+  op({ op: "trans_set", id, a, b: c, out_ms: 9000, in_ms: 2000, note: "" });
+  const now = trans();
+  assert.deepStrictEqual(await undo(again.undo_ref), ["undo_set_changed"]);
+  assert.deepStrictEqual(trans(), now);
+});
+
+test("an Undo record of an older version (no op) puts its snapshot back whole; a set keeps one snapshot", async () => {
+  const w = await world();
+  ["a.wav", "b.wav", "c.wav"].forEach((n) => stub(w.file(n)));
+  const { id, s1, a, b, c } = mentions(w);
+  const set = () => copy(core.STATE.sets[id]);
+  const lines = () => core.STATE.history["set:" + id];
+  const before = set();
+  const r = op({ op: "alt_remove", id, slot: s1, path: b });
+  delete lines().find((e) => e.at === r.undo_ref.at).undo.op;   // as an older version wrote it
+  op({ op: "trans_set", id, a: c, b: a, out_ms: 3, in_ms: 4, note: "" });
+  assert.deepStrictEqual(await undo(r.undo_ref), []);
+  assert.deepStrictEqual([set().slots, set().trans], [before.slots, before.trans], "the newer transition is not in the old snapshot");
+  const one = op({ op: "bank_remove", id, paths: [c] });
+  const two = op({ op: "slot_move", id, slot: s1, at: 1 });
+  const three = op({ op: "slot_add", id, path: a });
+  assert.deepStrictEqual(lines().filter((e) => e.undo).map((e) => e.at), [three.undo_ref.at], "only the newest keeps its snapshot");
+  assert.deepStrictEqual([await undo(one.undo_ref), await undo(two.undo_ref)], [["undo_gone"], ["undo_gone"]]);
+  assert.deepStrictEqual(await undo(three.undo_ref), []);
+});
+
 test("the set tempo: stored rounded to 0.5, 60 to 200 or null; the same value changes nothing and has no Undo", async () => {
   await world();
   const made = op({ op: "create", name: "N" }), id = made.id;
