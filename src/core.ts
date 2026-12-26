@@ -8,6 +8,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { execFile, spawn, ChildProcess } from "child_process";
+import { AsyncLocalStorage } from "async_hooks";
 import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, copyAfterTag, readKeyInfo, id3Version, infoFields, id3Names, rewriteLosses,
          pictureTag, replaceTagChunk, rawTagFrames, apicFrame, otherChunks, infoAsFrames, plainPcmCopy, Frame } from "./id3";
 import { listEntries, extractEntry, ZipEntry } from "./zip";
@@ -8754,6 +8755,14 @@ const rbSwitchOn = (): boolean => !!(STATE.settings as any)?.rekordbox?.on;
  *  waits, also when the switch is on again */
 let RB_OFFS = 0;
 export const rbOffs = (): number => RB_OFFS;
+/** `rbOffs()` as it was when what runs now was asked for. The server takes it as a request comes in, so it holds through
+ *  the request's wait in the queue; rekordbox.ts refuses every write once the count has moved on (mustBeOn). */
+const RB_ASKED = new AsyncLocalStorage<number>();
+export const rbAskedOffs = (): number => RB_ASKED.getStore() ?? RB_OFFS;
+/** runs `fn` as asked for now: a request as it comes in, a timer's round (a timer keeps what its maker was asked at) */
+export const rbAskedNow = <T>(fn: () => T): T => RB_ASKED.run(RB_OFFS, fn);
+/** runs `fn` as asked for now, unless what calls it was asked for earlier */
+export const rbAsked = <T>(fn: () => T): T => RB_ASKED.getStore() === undefined ? rbAskedNow(fn) : fn();
 const rbOffSince = (since: number): void => {
   if (since !== RB_OFFS) throw appError("rb_off", "the rekordbox connection is off in Settings");
 };
@@ -9078,7 +9087,7 @@ export async function suggestCues(data: any): Promise<{ suggestions: RuleSuggest
  *  open (or that can't be checked) the file goes on the waiting list, `{waiting: true}`. `draft`: the file's draft holds
  *  changes this write does not send: it becomes `after`, and Undo puts `before` back; `base`: the base the draft keeps,
  *  else what rekordbox holds after the write. `since`: `rbOffs()` as it was when the save was asked for. */
-export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after: TrackCue[]; base?: TrackCue[] }, since = rbOffs()): Promise<any> {
+export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after: TrackCue[]; base?: TrackCue[] }, since = rbAskedOffs()): Promise<any> {
   if (!RB_TRACK) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   const p = trackFile(data);
   const cues = cleanCues(data.cues), seen = data.seen == null ? null : cleanCues(data.seen);
@@ -9142,7 +9151,7 @@ const NO_RB = new Set(["rb_driver_missing", "rb_db_missing", "rb_off"]);
  *  connection off or with no rekordbox here, keeps them as DJ HQ's
  *  draft (Track analysis sends it later); with the connection off the answer says `off`. A database that can't be read
  *  right now changes nothing: a draft of these cues alone would later stand for all the cues of the file. */
-export async function setMemoryCues(data: any, since = rbOffs()): Promise<any> {
+export async function setMemoryCues(data: any, since = rbAskedOffs()): Promise<any> {
   const time = (v: any) => Math.round(Number(v));
   const loopEnd = (v: any, ms: number): number | null => {
     if (v == null) return null;
@@ -9200,7 +9209,7 @@ export async function setMemoryCues(data: any, since = rbOffs()): Promise<any> {
  *  ones left out are merged into the one before); `sha` = the analysis file as the page read it.
  *  Logged with Undo (the backed-up file comes back). Nothing to change: no Undo. `wait`: while rekordbox is open (or
  *  that can't be checked) they are kept and go on the waiting list, `{waiting: true}`. */
-export async function rbWritePhrases(data: any, since = rbOffs()): Promise<any> {
+export async function rbWritePhrases(data: any, since = rbAskedOffs()): Promise<any> {
   if (!RB_TRACK || !RB_TRACK.phrases) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   const p = trackFile(data);
   const list = Array.isArray(data.phrases) ? data.phrases : null;
@@ -9362,7 +9371,7 @@ export async function rbPending(): Promise<any> {
 }
 /** POST /api/track/pending {op: "save"} (Save all): every file that can be saved without losing anything goes into
  *  rekordbox now, or onto the waiting list while it is open. A file in conflict is left to the user. */
-export async function rbSaveAll(since = rbOffs()): Promise<any> {
+export async function rbSaveAll(since = rbAskedOffs()): Promise<any> {
   if (!rbSwitchOn()) throw appError("rb_off", "the rekordbox connection is off in Settings");
   rbOffSince(since);
   RB_TRACK?.fresh?.();

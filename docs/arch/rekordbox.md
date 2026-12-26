@@ -73,8 +73,11 @@ to letter case and the casing of the group's first track is shown.
 points, so a writer added later is covered too: `openDb` for a writable open of the database in use (DJ HQ's sync
 copy is another file and stays writable), `replaceFile` (the .EXT analysis files), `xmlSave`
 (masterPlaylists6.xml), and `assertWritable`, which every writer passes before a backup or a file copy and which
-asks again after the process list, since the switch can change meanwhile (`sweepNow` asks `isOn` again the same
-way). The ways in, all of them: the waiting files (op `flush`, the background `sweep`, what op `set` on and op
+asks again after the process list, since the switch can change meanwhile (`sweepNow` asks `stillOn` again the same
+way). Off and on again is still off for what was asked before: `mustBeOn` also refuses once `core.rbOffs()` differs
+from the count the work was asked at (`core.rbAsked`, an AsyncLocalStorage the server sets as a POST comes in, so it
+holds through the wait in the queue; a write function called without one, and each timer's round, takes the count as
+it starts). No writer takes the count as a parameter. The ways in, all of them: the waiting files (op `flush`, the background `sweep`, what op `set` on and op
 `analysis` schedule), op `add`, op `restore`, /api/track/rb-write and /api/sets/cues (`writeCues`; `setMemoryCues`
 keeps a draft instead and answers `off: true`), /api/track/phrases (`writePhrases`), /api/rblib/edit and
 /api/sets/export (`editPlaylists`, `markComments`) and /api/undo of `rbcues`, `rbphrases`, `rbcomment` and `rbpl`
