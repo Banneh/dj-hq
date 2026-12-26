@@ -5301,7 +5301,7 @@ test("page R4: a set opens on its first slot with a main track; nothing plays; s
   assert.ok(silent(p));
 });
 
-test("page R1: the deck panel is shown unless the user hid it, and has its whole layout with no track on a deck", async () => {
+test("page R1: the deck panel is shown unless the user hid it; in a set without a track it is its toolbar until Show decks", async () => {
   const p = await pageWorld({ choose: false });
   p.run("window.innerHeight = 500");
   p.ctx.PAGES.setbuilder.onHide();
@@ -5316,6 +5316,12 @@ test("page R1: the deck panel is shown unless the user hid it, and has its whole
   const empty = op({ op: "create", name: "Empty" }).id;
   await p.run("sbReload()");
   await act(p, `sbPick(${JSON.stringify(empty)})`);
+  const toolbar = () => [p.$("#sbl-deck").classList.contains("min"), p.by("dk:hide").attrs["aria-label"], p.by("dk:hide").attrs["aria-expanded"], p.by("dk:play").disabled];
+  assert.deepStrictEqual(parts().map((n) => n > 0), [true, false, false, false, false, false, false, true], "the toolbar alone");
+  assert.deepStrictEqual(toolbar(), [false, "setbuilder.deck.show", "false", true]);
+  await act(p, "sbDeckShow(true)");
+  assert.strictEqual(p.ctx.PREFS.setBuilderDecks, undefined, "Show decks on an empty set writes no preference");
+  assert.strictEqual(p.by("dk:hide").attrs["aria-label"], "setbuilder.deck.hide");
   const bare = parts();
   assert.deepStrictEqual(bare.map((n) => n > 0), loaded.map((n) => n > 0), "the same parts without a track");
   assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck .sbl-wg").length, 2, "both letters");
@@ -5323,11 +5329,75 @@ test("page R1: the deck panel is shown unless the user hid it, and has its whole
   assert.ok(p.by("dk:play").disabled, "Play is off");
   assert.ok(p.$("#sbl-deck").textContent.includes("setbuilder.deck.noTrack") && p.$("#sbl-deck").textContent.includes("setbuilder.deck.noNext"));
   assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck canvas[data-side]").length, 0);
+  // what was opened on an empty set holds until another set is chosen
+  await act(p, `sbPick(${JSON.stringify(p.id)})`);
+  await act(p, `sbPick(${JSON.stringify(empty)})`);
+  assert.strictEqual(p.by("dk:hide").attrs["aria-label"], "setbuilder.deck.show");
   // the user's own choice stays: hidden, the preference is read back
   p.ctx.PREFS.setBuilderDecks = "hidden";
   p.ctx.PAGES.setbuilder.onHide();
   p.ctx.PAGES.setbuilder.onShow();
   assert.strictEqual(p.run("SB.decksHidden"), true);
+});
+
+test("page: the deck panel of a set is closed until it has a main track, and the first one brings it unless the user hid it", async () => {
+  const p = await pageWorld({ choose: false });
+  const empty = op({ op: "create", name: "Empty" }).id;
+  await p.run("sbReload()");
+  const state = () => [p.run("sbDecksMin()"), p.run("sbDeckMinClass()"), p.ctx.PREFS.setBuilderDecks];
+  assert.deepStrictEqual(state(), [false, false, undefined], "a main track: as the user left it, shown");
+  await act(p, "sbDeckShow(false)");
+  assert.deepStrictEqual(state(), [true, true, "hidden"], "a main track, hidden: the mini bar, kept");
+  await act(p, `sbPick(${JSON.stringify(empty)})`);
+  assert.deepStrictEqual(state(), [true, false, "hidden"], "no main track: the toolbar");
+  await act(p, "sbDeckShow(true)");
+  assert.deepStrictEqual(state(), [false, false, "hidden"], "no main track, shown: for this set, nothing kept");
+  await act(p, "sbDeckShow(false)");
+  // the first track: hidden before stays hidden
+  await act(p, `sbToEnd(${JSON.stringify(p.a)})`);
+  assert.deepStrictEqual(state(), [true, true, "hidden"]);
+  await act(p, "sbDeckShow(true)");
+  const slot = p.run("sbSet().slots[0].id");
+  await act(p, `sbOp('slot_remove', { slot: ${JSON.stringify(slot)} })`);
+  assert.deepStrictEqual(state(), [true, false, "shown"], "the last track taken out closes the panel");
+  await act(p, `sbToEnd(${JSON.stringify(p.a)})`);
+  assert.deepStrictEqual(state(), [false, false, "shown"], "and the next one opens it");
+});
+
+test("page: a set with no track in any slot shows its three steps and no slot box; a drop on it puts the track at the end", async () => {
+  const p = await pageWorld({ choose: false });
+  const empty = op({ op: "create", name: "Empty" }).id;
+  await p.run("sbReload()");
+  await act(p, `sbPick(${JSON.stringify(empty)})`);
+  const text = (sel) => p.$(sel).textContent;
+  const slots = () => p.ctx.document.querySelectorAll("#sbl-set .sbl-slot").length;
+  assert.strictEqual(slots(), 0, "no slot box");
+  assert.ok(text("#sbl-slots").includes("setbuilder.empty.set") && text("#sbl-bank").includes("setbuilder.empty.bank") && text("#sbl-hints").includes("setbuilder.empty.hints"));
+  assert.ok(p.by("hints:algo") && !p.ctx.document.querySelector("#sbl-hints .show-c"), "the ranking, and no Show");
+  assert.ok(!text("#sbl-hints").includes("setbuilder.hints.forSlot"), "for no slot");
+  // one accent: Add tracks; Export is a plain button until there is something to export
+  const primary = (el) => el.classList.contains("btn-primary");
+  assert.deepStrictEqual([primary(p.by("bank:add")), primary(p.by("export")), p.by("export").disabled], [true, false, true]);
+  await act(p, "sbAddMore()");
+  assert.strictEqual(p.run("SB.tab"), "add", "Add tracks is opened");
+  await act(p, "sbTab('bank')");
+  await act(p, `sbOp('bank_add', { paths: [${JSON.stringify(p.a)}] })`);
+  assert.ok(p.$("#sbl-bank .sbl-row") && !text("#sbl-bank").includes("setbuilder.empty.bank"), "with tracks in the Bank, its list");
+  p.ctx.ev = { dataTransfer: { types: ["application/x-djhq-setbuilder"] }, currentTarget: { classList: { add: () => {} }, querySelectorAll: () => [] }, clientY: 0, preventDefault: () => {}, stopPropagation: () => {} };
+  p.run(`SB.drag = ${JSON.stringify({ kind: "track", path: p.a, from: "bank", slot: "" })}`);
+  await act(p, "sbListDrop(ev)");
+  assert.deepStrictEqual([slots() > 0, p.run("sbSet().slots[0].main") === p.a, primary(p.by("export"))], [true, true, true]);
+  assert.strictEqual(p.requests.filter((r) => r.body && r.body.op === "slot_add").pop().body.at, undefined, "at the end");
+});
+
+test("page: a slot's alternative says BPM, key and length; the change of tempo and the energy are on the main track", async () => {
+  const p = await pageWorld();
+  op({ op: "put", id: p.id, slot: p.s1, path: p.b, as: "alt" });
+  await p.run("sbReload()");
+  await settle();
+  const cells = (sel) => p.$(sel).children.length;
+  assert.deepStrictEqual([cells("#sbl-set .sbl-row.alt .sbl-facts"), cells("#sbl-set .sbl-main .sbl-facts")], [3, 5]);
+  assert.ok(!p.$("#sbl-set .sbl-row.alt .sbl-en") && !p.$("#sbl-set .sbl-row.alt .sbl-pct"));
 });
 
 test("page R2: the Bank and the hints fold to a rail, each kept as its own preference; both can be folded; the layout choice is gone", async () => {
@@ -5492,6 +5562,7 @@ test("decks: the strips are there, off and at 0 ms, with no pair on the decks, a
   const empty = op({ op: "create", name: "Empty" }).id;
   await p.run("sbReload()");
   await act(p, `sbPick(${JSON.stringify(empty)})`);
+  await act(p, "sbDeckShow(true)");
   const parts = () => ["#sbl-deck .sbl-jogs", "#sbl-deck .sbl-jog", "#sbl-deck .sbl-jog-strip", "#sbl-deck .sbl-jog-ms", "#sbl-deck .sbl-jog-reset"].map((sel) => p.ctx.document.querySelectorAll(sel).length);
   assert.deepStrictEqual(parts(), [1, 2, 2, 2, 2]);
   assert.deepStrictEqual(strips(p).map((x) => ["aria-disabled" in x.attrs, x.attrs.tabindex]), [[true, "-1"], [true, "-1"]]);

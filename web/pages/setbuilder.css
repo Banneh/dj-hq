@@ -129,6 +129,8 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-row.alt .sbl-tx { display: flex; align-items: center; gap: var(--sp-2); }
 .sbl-row.alt .sbl-title { flex: 0 1 auto; overflow: hidden; font-size: var(--fs-control); line-height: var(--lh-control); font-weight: 500; }
 .sbl-row.alt .sbl-artist { flex: 1 1 0; }
+.sbl-row.alt .sbl-facts.cols { grid-template-columns: 30px 30px 34px; }
+.sbl-row.alt.gone .sbl-facts { display: none; }   /* nothing is known of a missing file: its name gets the room */
 .sbl-drop { margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--line-2); border-radius: var(--r-sm); font-size: var(--fs-control); line-height: var(--lh-control); color: var(--text-3); }
 .sbl-row-empty { padding: var(--sp-2) 0; }
 .sbl-row-empty .sbl-drop { flex: 1 1 0; }

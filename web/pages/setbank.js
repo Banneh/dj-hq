@@ -89,12 +89,13 @@ function sbPctHtml(bpm) {
  *  a column of its own, so they read down the set; elsewhere they follow the artist on the second line */
 function sbFactsHtml(tr, o, cols) {
   const f = tr.file;
+  // an alternative leaves out the change to the set tempo and the energy: its slot's main track says them, the title gets the room
   const bits = [
     tr.bpm ? `<span class="tnum" title="${esc(t('setbuilder.mix.bpm', { bpm: sbBpm(tr.bpm) }))}">${esc(sbBpm(tr.bpm))}</span>` : cols ? '<span></span>' : '',
-    tr.bpm ? sbPctHtml(tr.bpm) || (cols ? '<span></span>' : '') : cols ? '<span></span>' : '',
+    o.alt ? '' : tr.bpm ? sbPctHtml(tr.bpm) || (cols ? '<span></span>' : '') : cols ? '<span></span>' : '',
     tr.shown ? `<span class="sbl-key">${kShow(tr.shown)}</span>` : cols ? '<span></span>' : '',
     f ? `<span class="tnum">${fmtSecs(f.dur)}</span>` : cols ? '<span></span>' : '',
-    sbEnergyHtml(tr, o),
+    o.alt ? '' : sbEnergyHtml(tr, o),
   ];
   return `<div class="sbl-facts${cols ? ' cols' : ''}">${bits.join('')}</div>`;
 }
@@ -179,7 +180,9 @@ function sbUsed(set) {
 const sbUsedTag = (used, path) => used.has(path) ? tag(t('setbuilder.bank.used'), 'info') : '';
 function sbBankListHtml() {
   const set = sbSet();
-  if (!set.bank.length) return `<p class="sbl-line faint">${esc(t('setbuilder.bank.empty'))}</p>`;
+  // the first step of a set: the accent is here until a main track gives it to Export
+  if (!set.bank.length) return `<p class="sbl-line faint">${esc(t('setbuilder.empty.bank'))}</p>
+    <button type="button" class="btn btn-sm${sbMains(set) ? '' : ' btn-primary'} sbl-addmore" data-sbk="bank:add" onclick="sbAddMore()">${icon('plus')}${esc(t('setbuilder.bank.add'))}</button>`;
   const scale = sbScale(set), q = SB.q.trim().toLowerCase(), used = sbUsed(set);
   const rows = set.bank.map(p => sbTrack(p, scale)).filter(tr => sbMatch(tr, q));
   if (!rows.length) return `<p class="sbl-line faint">${esc(t('setbuilder.bank.noMatch'))}</p>`;
@@ -425,7 +428,8 @@ function sbListDrop(e) {
   let at = sbGap(e.currentTarget, e.clientY).at;
   sbDragEnd();
   if (!set) return;
-  if (D.kind === 'track') return sbNewSlot(D.path, at);
+  // no slot is drawn (an empty set): the track goes to the end, as To the end of the set does
+  if (D.kind === 'track') return sbNewSlot(D.path, sbBlank(set) ? undefined : at);
   const from = set.slots.findIndex(s => s.id === D.slot);
   if (from < 0) return;
   if (at > from) at--;   // the server counts the place in the list without the moved slot

@@ -346,13 +346,23 @@ function sbDeckReveal() {
   const el = document.getElementById('sbl-deck');
   if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
 }
-/** the panel shown (`on`) or hidden to its bar; kept as the preference setBuilderDecks. Nothing stops playing: the bar has
- *  Play too. Listen together, Preview transition and a pick on a deck show it */
+/** whether the panel is drawn closed: in a set with a main track as the user left it (SB.decksHidden), in one without
+ *  until Show decks (SB.decksEmpty) */
+function sbDecksMin() {
+  const set = sbSet();
+  return sbMains(set) ? SB.decksHidden : !set || SB.decksEmpty !== set.id;
+}
+/** the panel shown (`on`) or closed; with a main track in the set the choice is kept as the preference setBuilderDecks,
+ *  without one it holds for that set alone. Nothing stops playing: the hidden panel's bar has Play too. Listen together,
+ *  Preview transition and a pick on a deck show it */
 function sbDeckShow(on) {
   on = on !== false;
-  if (SB.decksHidden === !on) return;
-  SB.decksHidden = !on;
-  setPref('setBuilderDecks', on ? 'shown' : 'hidden');
+  const set = sbSet();
+  if (!set || sbDecksMin() === !on) return;
+  if (sbMains(set)) {
+    SB.decksHidden = !on;
+    setPref('setBuilderDecks', on ? 'shown' : 'hidden');
+  } else SB.decksEmpty = on ? set.id : '';
   sbDeckPaint();
 }
 /** "Preview transition": the pair on the Transition tab */
@@ -1643,7 +1653,7 @@ function sbDeckPaintPlay() {
 }
 /** Hide decks, or Show decks on the bar: one control with one key. When the panel is narrower than 1040 px the label is only the tooltip */
 function sbDeckHideBtn() {
-  const hidden = SB.decksHidden, label = t(hidden ? 'setbuilder.deck.show' : 'setbuilder.deck.hide');
+  const hidden = sbDecksMin(), label = t(hidden ? 'setbuilder.deck.show' : 'setbuilder.deck.hide');
   return `<button class="btn btn-ghost sbl-ib" data-sbk="dk:hide" title="${esc(label)}" aria-label="${esc(label)}" aria-expanded="${!hidden}" aria-controls="sbl-deck" onclick="sbDeckShow(${hidden})">${icon(hidden ? 'chevronUp' : 'chevronDown')}<span class="sbl-lbl">${esc(label)}</span></button>`;
 }
 /** the help: what the mouse and the keys do on the waveforms, in a popover (and on Transition how the points are set) */
@@ -1726,7 +1736,8 @@ function sbDeckMiniHtml(d) {
 function sbDeckInner() {
   const d = SB.deck, trans = SB.dtab === 'trans' && !!d && !!d.b;
   if (d) d.pickSig = sbDeckPickSig(d);
-  if (SB.decksHidden) return sbDeckMiniHtml(d);
+  // closed: the mini bar of a set with tracks; without one the toolbar alone, as there is nothing to name on the decks
+  if (sbDecksMin()) return sbMains(sbSet()) ? sbDeckMiniHtml(d) : sbDeckBarHtml(d);
   return `${sbDeckBarHtml(d)}
     ${trans ? sbDeckTransHtml(d) : ''}
     ${sbDeckWavesHtml(d)}
@@ -1734,8 +1745,10 @@ function sbDeckInner() {
     <div class="sbl-dkrow">${sbDeckLineHtml(d, 'a')}${sbDeckMixerHtml(d)}${sbDeckLineHtml(d, 'b')}<div class="sbl-jogs">${sbDeckJogHtml(d, 'a')}${sbDeckJogHtml(d, 'b')}</div></div>
     ${trans ? sbDeckSaveHtml(d) : ''}`;
 }
+/** the class of the panel drawn as the mini bar */
+const sbDeckMinClass = () => sbDecksMin() && !!sbMains(sbSet());
 function sbDeckHtml() {
-  return `<section class="sbl-deck${SB.decksHidden ? ' min' : ''}" id="sbl-deck" aria-label="${esc(t('setbuilder.deck.title'))}">${sbDeckInner()}</section>`;
+  return `<section class="sbl-deck${sbDeckMinClass() ? ' min' : ''}" id="sbl-deck" aria-label="${esc(t('setbuilder.deck.title'))}">${sbDeckInner()}</section>`;
 }
 /** the panel drawn again in its place (added above the columns when it is not there yet) */
 function sbDeckPaint() {
@@ -1745,7 +1758,7 @@ function sbDeckPaint() {
   sbKeep();
   const field = document.activeElement && document.activeElement.id === 'sbl-tempo' ? document.activeElement : null, typed = field && field.value;
   const el = document.getElementById('sbl-deck');
-  if (el) { el.classList.toggle('min', SB.decksHidden); el.innerHTML = sbDeckInner(); }
+  if (el) { el.classList.toggle('min', sbDeckMinClass()); el.innerHTML = sbDeckInner(); }
   else root.insertAdjacentHTML('afterbegin', sbDeckHtml());
   sbRestore();
   if (field) { const now = document.getElementById('sbl-tempo'); if (now) now.value = typed; }   // a number being typed stays

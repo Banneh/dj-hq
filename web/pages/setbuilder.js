@@ -36,6 +36,7 @@ const SB = {
   fold: { bank: false, hints: false, left: false },   // a column folded to its rail, the preferences setBuilderBank, setBuilderHints and setBuilderLeft ('hidden')
   mq: null,            // the width the three columns need (sbNarrow)
   decksHidden: false,  // the panel is the bar only, the preference setBuilderDecks (setdeck.js); shown unless the user hid it
+  decksEmpty: '',      // the set without a main track whose closed panel the user opened (sbDecksMin), not kept
   q: '', addQ: '',     // the two searches
   source: 'all',       // the Add list's source: 'all' | 'lib:<id>' | 'rb:<id>'
   src: null,           // the source's tracks: { key, paths, away } | { key, error }
@@ -75,6 +76,8 @@ const SB_GRIP = '<svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hi
 
 const sbSet = () => (SB.sets || []).find(s => s.id === SB.setId) || null;
 const sbState = () => !SB.sets ? (SB.err ? 'error' : 'loading') : sbSet() ? 'cols' : 'none';
+/** a set with no track in any slot: no slot boxes then, each column says its step of how a set starts */
+const sbBlank = set => !sbMains(set) && !set.slots.some(s => s.alts.length);
 
 /* ---------- reading and editing ---------- */
 function sbTakeSets(r, seq) {
@@ -87,7 +90,8 @@ function sbTakeSets(r, seq) {
 function sbFix() {
   if (!sbSet() && SB.sets && SB.sets.length) SB.setId = (SB.sets.find(s => s.id === PREFS.setBuilderSet) || SB.sets[0]).id;
   const set = sbSet();
-  if (!set || !set.slots.some(s => s.id === SB.slot)) SB.slot = '';
+  if (!set || sbBlank(set) || !set.slots.some(s => s.id === SB.slot)) SB.slot = '';
+  if (sbMains(set)) SB.decksEmpty = '';
   // a set is opened on its first track: deck A loads it and deck B the next slot's, nothing plays. An empty set chooses nothing
   if (set && !SB.slot) { const first = set.slots.find(s => s.main); if (first) SB.slot = first.id; }
   if (SB.shown) sbDeckSelect();   // the decks follow the set and the chosen slot
@@ -171,7 +175,7 @@ function sbAddSlot(path, at) {
 /** another set is chosen: the pair of the one before goes off the decks */
 function sbRemember(id) {
   if (SB.deck && SB.deck.set !== id) sbDeckClose();
-  if (SB.setId !== id) SB.cand = null;
+  if (SB.setId !== id) { SB.cand = null; SB.decksEmpty = ''; }
   SB.setId = id;
   setPref('setBuilderSet', id);
 }
@@ -701,7 +705,7 @@ function sbSlotsHtml() {
   const set = sbSet(), scale = sbScale(set), now = sbPlanNow(set), open = sbPlanShown();
   SB.planBase = now.base;
   let phase = null;
-  const list = set.slots.map((s, i) => {
+  const list = sbBlank(set) ? '' : set.slots.map((s, i) => {
     const next = set.slots[i + 1];
     const between = s.main && next && next.main && sbFile(sbSlotTrack(set, s)) && sbFile(sbSlotTrack(set, next)) ? sbBetweenHtml(set, s, next) : '';
     const k = now.slots[i].phase, head = k != null && k !== phase ? sbPhaseHeadHtml(now, k) : '';
@@ -712,7 +716,7 @@ function sbSlotsHtml() {
       <button type="button" class="btn btn-ghost btn-sm sbl-pl-toggle" data-sbk="plan:toggle" aria-expanded="${open}" aria-controls="sbl-plan" onclick="sbPlanToggle()">${icon(open ? 'chevronDown' : 'chevronRight')}${esc(t('setbuilder.plan.title'))}</button></div>
     <div class="sbl-plan" id="sbl-plan">${sbPlanHtml(set, scale)}</div>
     <div class="sbl-scroll" data-sbscroll="set" id="sbl-slots" ondragover="sbListOver(event)" ondrop="sbListDrop(event)" ondragleave="sbDragLeave(event)">
-      ${list || `<p class="sbl-line faint">${esc(t('setbuilder.slots.empty'))}</p>`}
+      ${list || `<p class="sbl-line faint">${esc(t('setbuilder.empty.set'))}</p>`}
     </div>`;
 }
 function sbSlotClick(e, id) {
@@ -845,7 +849,7 @@ const SB_KEYS_REPEAT = new Set(['sb.slotPrev', 'sb.slotNext', 'sb.hintPrev', 'sb
 /** the page's keys (KB_DEF group 'sb'): not while a field has the keyboard or a menu or dialog is open, nor while a drag
  *  runs; Enter on a focused button clicks it as ever */
 function sbKeydown(e) {
-  if (!SB.shown || e.defaultPrevented || e.isComposing || SB.drag || !sbSet()) return;
+  if (!SB.shown || e.defaultPrevented || e.isComposing || SB.drag || !sbSet() || sbBlank(sbSet())) return;
   const el = e.target, tag = el && el.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el && el.isContentEditable)) return;
   if (document.querySelector('.overlay, .menu')) return;
@@ -952,6 +956,7 @@ const SB_SHOW = showFilter({
  *  line shown instead) */
 function sbHintAll() {
   const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === SB.slot) : -1;
+  if (set && sbBlank(set)) return { why: 'setbuilder.empty.hints' };
   if (i < 0) return { why: 'setbuilder.hints.pick' };
   const before = sbNeighbour(set, i, -1), after = sbNeighbour(set, i, 1);
   if (!before && !after) return { why: 'setbuilder.hints.noNeighbour' };
@@ -1023,6 +1028,7 @@ function sbHintListHtml() {
 }
 /** what stands over the hint list (#sbl-hint-ctl): the energy measurement, the ranking, Show and what the set asks for */
 function sbHintCtlHtml() {
+  if (sbBlank(sbSet())) return sbRankHtml();   // an empty set: the ranking and the step under it
   return `${sbEnergyProgHtml()}${sbRankHtml()}${sbHintList().why ? '' : SB_SHOW.button({ compact: true, align: 'right' })}${sbAimLineHtml()}`;
 }
 /** the hints' controls and list, in their column or their tab */
@@ -1247,7 +1253,7 @@ PAGES.setbuilder = {
     // without a main track there is nothing to export: the button says why, on the wrapper for the pointer
     // (a disabled button takes none) and in its name for a screen reader
     const why = sbMains(set) ? '' : t('setbuilder.export.noMain');
-    const exportBtn = `<button class="btn btn-primary" id="sbl-export" data-sbk="export" onclick="sbExport()"${SB.exporting || why ? ' disabled' : ''}${why ? ` aria-label="${esc(t('setbuilder.export.btn') + '. ' + why)}"` : ''}>${SB.exporting ? '<span class="spin"></span>' : icon('disc')}${SB.exporting ? esc(t('setbuilder.export.busy'))
+    const exportBtn = `<button class="btn${why ? '' : ' btn-primary'}" id="sbl-export" data-sbk="export" onclick="sbExport()"${SB.exporting || why ? ' disabled' : ''}${why ? ` aria-label="${esc(t('setbuilder.export.btn') + '. ' + why)}"` : ''}>${SB.exporting ? '<span class="spin"></span>' : icon('disc')}${SB.exporting ? esc(t('setbuilder.export.busy'))
       : `<span class="sbl-lg">${esc(t('setbuilder.export.btn'))}</span><span class="sbl-sm">${esc(t('setbuilder.exportShort'))}</span>`}</button>`;
     // under 1180 px the labels of New set and More go (the name stays in the tooltip and for a screen reader)
     const ib = (id, key, ico, label, more) => `<button class="btn sbl-ib" id="${id}" data-sbk="${key}" title="${esc(label)}" aria-label="${esc(label)}"${more}>${icon(ico)}<span class="sbl-lbl">${esc(label)}</span></button>`;

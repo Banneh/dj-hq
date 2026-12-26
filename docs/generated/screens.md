@@ -413,7 +413,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | rbl | RBL-03i | page | typical | stress, stress-min | `page:rblib` |
 | rbl | RBL-03j | page | typical | core, min | `page:rblib` |
 | sbl | SBL-01a | page | typical | core, min | `page:setbuilder` |
-| sbl | SBL-01b | page | typical | core, min, palettes, focus | `page:setbuilder` |
+| sbl | SBL-01b | page | typical | core, min, palettes, focus, large | `page:setbuilder` |
 | sbl | SBL-01i | page | typical | core, min, focus | `page:setbuilder` |
 | sbl | SBL-01j | page | stress | stress, min | `page:setbuilder` |
 | sbl | SBL-01l | page | typical | core, min | `page:setbuilder` |
@@ -460,7 +460,7 @@ the frames are the state in each variant of its layers (`scripts/screens/plan.js
 | sbl | SBL-05f | dialog | typical | core, min | `sbExportAsk` |
 | sbl | SBL-05g | toast | typical | core, min | `sbPlace#toast` |
 | sbl | SBL-06a | page | typical | core, min | `page:setbuilder` |
-| sbl | SBL-06e | page | typical | core, min | `page:setbuilder` |
+| sbl | SBL-06e | page | typical | core, min, large | `page:setbuilder` |
 | sbl | SBL-06b | page | typical | core, min, palettes, focus | `page:setbuilder` |
 | sbl | SBL-06d | page | typical | core, min | `page:setbuilder` |
 | sbl | SBL-06f | page | typical | core, min, palettes | `page:setbuilder` |

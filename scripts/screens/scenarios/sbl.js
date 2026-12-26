@@ -148,9 +148,10 @@ module.exports = {
       assert: both(onPage("setbuilder"), says(".empty", "setbuilder.none.title"), says(".empty .btn", "setbuilder.set.new")) }),
     // the set: a chosen slot with its hints, alternatives, a saved transition, a track without analysis, a missing file.
     // From 1180 px up the Bank, the set and the hints are three columns; below it the left column holds Hints, Bank and Add tracks as tabs
-    state("SBL-01b", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: opens(slot("l3"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
+    state("SBL-01b", "page", [...CORE, "palettes", "focus", "large"], { routes: D.routes(lib), enter: opens(slot("l3"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
       assert: both(onPage("setbuilder"), barFits, count("#sbl-set .sbl-slot", 5), says("#sbl-set", "setbuilder.slots.alts"), says("#sbl-plan", "setbuilder.plan.none"),
         holds("document.querySelector('.sbl-between button[title=\"Cut the bass at the break\"]')", "the saved transition is not marked"),
+        holds("[...document.querySelectorAll('#sbl-set .sbl-row.alt .sbl-title .trunc')].every((e) => e.scrollWidth <= e.clientWidth || e.clientWidth >= 120)", "an alternative's title is cut under 120 px"),
         holds("(() => { const set = sbSet(), i = set.slots.findIndex((s) => s.id === SB.slot), near = [sbNeighbour(set, i, -1), sbNeighbour(set, i, 1)].map((p) => 'hint:' + p + ':main'); return ![...document.querySelectorAll('#sbl-hints [data-sbk]')].some((b) => near.includes(b.dataset.sbk)); })()", "a neighbour is among the hints"),
         holds("document.querySelectorAll('#sbl-hints .sbl-row .co-art').length > 0", "no cover among the hints"),
         holds("innerWidth >= 1180 ? document.querySelectorAll('.sbl-cols > section').length === 3 : document.querySelectorAll('.sbl-cols > section').length === 2 && document.querySelectorAll('#sbl-left [role=tab]').length === 3", "not the columns of this width"),
@@ -353,19 +354,20 @@ module.exports = {
     state("SBL-06a", "page", CORE, { routes: D.routes(lib), enter: opens("", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4"),
       assert: both(onPage("setbuilder"), holds("SB.slot === 'l1' && !SB.deck.playing && !SB.snd", "the first slot is not chosen, or something plays"), count("#sbl-deck canvas[data-side]", 4),
         holds("!!document.querySelector('#sbl-root > #sbl-deck + .sbl-cols')", "the panel is not above the columns")) }),
-    // a set with no slot: the panel keeps its whole layout and its height, the lanes say what goes in them
-    state("SBL-06e", "page", CORE, { routes: D.routes(lib),
+    // a set with no track: three steps, one in each column, one accent (Add tracks), and the deck panel closed to its toolbar
+    state("SBL-06e", "page", [...CORE, "large"], { routes: D.routes(lib),
       enter: async (win) => {
         await opens("", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4")(win);
-        await win.js("window.__sblH = document.getElementById('sbl-deck').getBoundingClientRect().height; sbPick('s2'); return true;");
+        await win.js("sbPick('s2'); return true;");
         await until(win, "SB.setId === 's2' && !SB.deck");
         await win.idle();
       },
-      assert: both(onPage("setbuilder"), says("#sbl-deck", "setbuilder.deck.noTrack"), says("#sbl-deck", "setbuilder.deck.noNext"), count("#sbl-deck canvas[data-side]", 0), count("#sbl-deck .sbl-wnote", 2),
-        count('#sbl-deck [data-sbk^="dk:jog:"][aria-disabled="true"]', 2), says("#sbl-jog-ms-a", "setbuilder.deck.jogVal", { ms: "0" }), says("#sbl-jog-ms-b", "setbuilder.deck.jogVal", { ms: "0" }),
-        holds("document.getElementById('sbl-jog-reset-a').disabled && document.getElementById('sbl-jog-reset-b').disabled", "a reset button is on without a nudge"),
-        count("#sbl-deck .sbl-dkline", 2), count("#sbl-deck .sbl-mixer", 1), holds("document.getElementById('sbl-dk-play').disabled", "Play is on"), says("#sbl-deck", "setbuilder.tempo.fromTracks"),
-        holds("Math.abs(document.getElementById('sbl-deck').getBoundingClientRect().height - window.__sblH) < 1", "the panel changed height when the track went")) }),
+      assert: both(onPage("setbuilder"), says("#sbl-bank", "setbuilder.empty.bank"), says("#sbl-set", "setbuilder.empty.set"), says("#sbl-hints", "setbuilder.empty.hints"),
+        count("#sbl-set .sbl-slot", 0), count("#sbl-hints [data-sbk=\"hints:algo\"]", 1), count("#sbl-hints .show-c", 0),
+        says("#sbl-deck", "setbuilder.deck.show"), count("#sbl-deck .sbl-bar", 1), count("#sbl-deck .sbl-dkrow", 0), count("#sbl-deck .sbl-mini", 0),
+        holds("document.getElementById('sbl-dk-play').disabled", "Play is on"), says("#sbl-deck", "setbuilder.tempo.fromTracks"),
+        holds("document.querySelectorAll('#ph-actions .btn-primary:not(:disabled), #sbl-root .btn-primary:not(:disabled)').length === 1 && !!document.querySelector('[data-sbk=\"bank:add\"].btn-primary')", "Add tracks is not the one accent"),
+        inWindow("#sbl-deck", "#sbl-bank", "#sbl-set", "#sbl-hints")) }),
     state("SBL-06b", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: together,
       assert: both(decks, inWindow("#sbl-xfade"), holds("SB.dtab === 'together' && !document.getElementById('sbl-note')", "not the tab Together"),
         count("#sbl-deck .sbl-dkline", 2), count('#sbl-deck [role=group] input[type=range]', 3), count("#sbl-deck .sbl-bar #sbl-tempo", 1), count("#ph-actions #sbl-tempo", 0),
