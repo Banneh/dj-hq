@@ -294,6 +294,48 @@ test("use rekordbox's cues and bring mine back; the next edit or save forgets wh
   assert.strictEqual((await view(a)).prev, false);
 });
 
+// ---------------- colour ----------------
+
+test("only a colour changed: not saved; Save puts it into rekordbox, also a memory cue's default colour", async () => {
+  const a = track();
+  await save(a, [hot(0, 1000), mem(2000)]);
+  let t = await view(a);
+  assert.strictEqual(t.state, "same");
+  const [h, m] = t.rb.cues;
+  await draft(a, [{ ...h, color: "#e62828" }, m]);
+  assert.strictEqual((await view(a)).state, "unsaved");
+  assert.strictEqual((await save(a, [{ ...h, color: "#e62828" }, m])).written, 2);
+  const row = () => rows(a).find((r) => Number(r.Kind) === 1);
+  assert.strictEqual(Number(row().ColorTableIndex), core.rbColorIndex("#e62828"));
+  assert.strictEqual((await view(a)).state, "same");
+  // a hot cue without any colour counts as its pad's colour
+  await save(a, [hot(0, 1000), m]);
+  assert.strictEqual(Number(row().ColorTableIndex), core.rbColorIndex("#ff376f"));
+  assert.strictEqual((await view(a)).state, "same");
+  // a memory cue with a colour, set back to the default: rekordbox gets none
+  const cid = contentId(a);
+  withDb((db) => db.prepare("UPDATE djmdCue SET Color = 255, ColorTableIndex = 5 WHERE ContentID = ? AND Kind = 0").run(cid));
+  t = await view(a);
+  const plain = t.rb.cues.map((c) => c.kind === "memory" ? mem(c.ms) : c);
+  await draft(a, plain);
+  assert.strictEqual((await view(a)).state, "unsaved");
+  await save(a, plain);
+  const memory = rows(a).find((r) => Number(r.Kind) === 0);
+  assert.deepStrictEqual([Number(memory.Color), Number(memory.ColorTableIndex)], [-1, 0]);
+  assert.strictEqual((await view(a)).state, "same");
+});
+
+test("the page finds the same palette colour as the server: the palette, the swatches and 500 made-up colours", async () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "web", "pages", "cues.js"), "utf8");
+  const fn = /function kcPalIdx[\s\S]*?\n}/.exec(src)[0], swatches = eval(/const KC_SWATCH = (\[[\s\S]*?\]);/.exec(src)[1]);
+  const keys = await ok("/api/keys");
+  const page = new Function("KEYS", fn + "; return kcPalIdx;")(keys);
+  let seed = 7;
+  const hex = () => "#" + ((seed = (seed * 1103515245 + 12345) % 2147483648) % 16777216).toString(16).padStart(6, "0");
+  const colours = [...Object.values(core.RB_PALETTE), ...swatches, ...Array.from({ length: 500 }, hex)];
+  for (const c of colours) assert.strictEqual(page(c), core.rbColorIndex(c), c);
+});
+
 // ---------------- the waiting list ----------------
 
 const eight = [];

@@ -524,7 +524,11 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kc-mrow.kc-mempty:hover { border-color: var(--text-3); color: var(--text-2); }
 /* the sentence keeps one line; it does not shrink for the actions: they go under it whole when both don't fit */
 .kc-state { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kc-save .kc-state { flex: 0 0 auto; max-width: calc(100% - 18px); }
+.kc-save .kc-state { flex: 0 0 auto; max-width: calc(100% - 18px); white-space: normal; overflow: visible; }
+/* not saved, waiting or asking: the state in bold, the details after it, both in the text colours (the dot keeps the tone) */
+.kc-save.two .kc-state { color: var(--text-2); }
+.kc-state b { font-weight: 600; color: var(--text); }
+.kc-acts .kc-fromrb { margin-left: var(--sp-3); }
 .kc-howto { flex: none; font-size: var(--fs-control); color: var(--accent-text); white-space: nowrap; }
 .kp-keytab .kp-legend { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; overflow: visible; white-space: normal; row-gap: var(--sp-1); }
 .kp-keytab .kp-legend > span { white-space: nowrap; }

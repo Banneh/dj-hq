@@ -1857,6 +1857,8 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: 
     if (gone.some((r) => Object.values(r).some((v) => v !== null && typeof v === "object")))
       throw core.appError("rb_cue_unknown", "a cue of {name} holds data DJ HQ can't keep, so it is left as it is", { name: path.basename(p) });
     const colors = new Map<number, [number, number]>();
+    // the colour a kept row should have: the cue's, a hot cue's pad colour without one, none for such a memory cue
+    const keptColour = (q: Cue, kind: number): [number, number] => q.color || q.rb_color || q.kind === "hot" ? colourOf(q, kind) : [-1, 0];
     const colourOf = (q: Cue, kind: number): [number, number] => {
       if (q.color) {
         const idx = core.rbColorIndex(q.color);
@@ -1870,7 +1872,7 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: 
       return colors.get(kind)!;
     };
     const work = plan.filter((x) => !x.row).length + gone.length
-      + plan.filter((x) => x.row && x.q.color && core.rbColorIndex(x.q.color) !== Number(x.row.ColorTableIndex ?? 0)).length
+      + plan.filter((x) => x.row && keptColour(x.q, x.kind)[1] !== Number(x.row.ColorTableIndex ?? 0)).length
       + plan.filter((x) => x.row && x.kind === 0 && activeOf(x.q) !== (Number(x.row.ActiveLoop) === 1 ? 1 : 0)).length;
     if (!work) return { before, backup, undo: null };
     db.transaction(() => {
@@ -1892,8 +1894,7 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: 
             db.prepare("UPDATE djmdCue SET ActiveLoop = ?, rb_local_usn = COALESCE(?, rb_local_usn), updated_at = ? WHERE ID = ?")
               .run(activeOf(x.q), usn, now, String(x.row.ID));
           }
-          if (!x.q.color) continue;
-          const to = colourOf(x.q, x.kind);
+          const to = keptColour(x.q, x.kind);
           if (to[1] === Number(x.row.ColorTableIndex ?? 0)) continue;
           undo.recolored.push({ id: String(x.row.ID), from: [x.row.Color, x.row.ColorTableIndex], to });
           db.prepare("UPDATE djmdCue SET Color = ?, ColorTableIndex = ?, rb_local_usn = COALESCE(?, rb_local_usn), updated_at = ? WHERE ID = ?")

@@ -176,8 +176,8 @@ function kTrack(f) {
 const k0 = f => kParse(f.rb && f.rb.key) || kParse(f.key);
 PAGES.keys = {
   title: () => t('app.nav.keys'),
-  onShow: () => { document.body.classList.add('pg-keys'); if (typeof krbShow === 'function') krbShow(); if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); kRbWatch(true); },
-  onHide: () => { kRbWatch(false); document.body.classList.remove('pg-keys'); cancelAnimationFrame(KP.raf); KP.raf = 0; if (typeof dlHide === 'function') dlHide(); kpDroneOff(); KP.chordKey = null; kpChordUp(); },
+  onShow: () => { document.body.classList.add('pg-keys'); if (typeof krbShow === 'function') krbShow(); if (!KEYS || KEYS.error) loadKeys(); else loadKeys(true); kpLoop(); kRbWatch(true); if (typeof kcPending === 'function') kcPending(); },
+  onHide: () => { if (typeof kcLeave === 'function') kcLeave(); kRbWatch(false); document.body.classList.remove('pg-keys'); cancelAnimationFrame(KP.raf); KP.raf = 0; if (typeof dlHide === 'function') dlHide(); kpDroneOff(); KP.chordKey = null; kpChordUp(); },
   place: () => K_BACK || { list: kTop('#kp-list'), main: kTop('#kp-mount') },
   placeBack: (place, top) => { K_BACK = place ? { body: top, ...place } : null; kBackApply(); },
   // the tabs sit under the page title: they switch the whole work area

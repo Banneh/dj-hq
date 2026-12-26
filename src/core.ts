@@ -8164,7 +8164,7 @@ export async function keysList(rb: Map<string, { key: string; bpm: number; cues?
   const drafts = draftStates(files.map((f) => f.path));
   if (drafts.changed) saveState();
   return {
-    format: keyFormat(), names: keyNames(),
+    format: keyFormat(), names: keyNames(), palette: RB_PALETTE,
     rb: rb ? { on: true, n: rb.size } : { on: false, error: rbError },
     files: files.map((f) => {
       const d = drafts.map.get(f.path);
@@ -8275,10 +8275,12 @@ export function cleanCues(list: any): TrackCue[] {
   // one order for the same cues however they came: by time, then memory before hot, then pad
   return out.sort((a, b) => a.ms - b.ms || (a.kind === b.kind ? 0 : a.kind === "memory" ? -1 : 1) || (a.slot ?? -1) - (b.slot ?? -1));
 }
-/** what decides whether two cue lists are the same in rekordbox: kind, pad, position, loop, comment
- *  (DJ HQ's colours don't go into the database; rekordbox's own stay as they are) */
-const cueKey = (c: TrackCue) => JSON.stringify([c.kind, c.slot ?? -1, c.ms, c.out || 0, c.comment || "",
-  c.color ? rbColorIndex(c.color) : c.rb_color ? c.rb_color[1] : 0, c.active ? 1 : 0]);
+/** the place in rekordbox's palette of the colour a cue has there: DJ HQ's colour's nearest, else rekordbox's own, and
+ *  for a hot cue without any its pad's colour */
+const cueColorIdx = (c: TrackCue): number => c.color ? rbColorIndex(c.color) : c.rb_color ? c.rb_color[1]
+  : c.kind === "hot" ? rbColorIndex(cueColors()[c.slot ?? 0]) : 0;
+/** what decides whether two cue lists are the same in rekordbox: kind, pad, position, loop, comment and palette colour */
+const cueKey = (c: TrackCue) => JSON.stringify([c.kind, c.slot ?? -1, c.ms, c.out || 0, c.comment || "", cueColorIdx(c), c.active ? 1 : 0]);
 const cueSig = (l: TrackCue[]) => JSON.stringify(cleanCues(l).map(cueKey));
 export const sameCues = (a: TrackCue[], b: TrackCue[]) => cueSig(a) === cueSig(b);
 /** every cue of `part` is in `all`, unchanged */
@@ -8788,9 +8790,9 @@ export function rbWaitClear(): void {
   (STATE as any).rb_wait = {};
   saveState();
 }
-/** POST /api/track/pending {op: "cancel", path?}: one file, or all, off the waiting list */
+/** POST /api/track/pending {op: "cancel", path?, part?: "cues" | "phr"}: one file (or one part of it), or all, off the waiting list */
 export function rbCancelWait(data: any): any {
-  if (data?.path) dropWait(path.resolve(String(data.path)));
+  if (data?.path) dropWait(path.resolve(String(data.path)), data.part === "cues" || data.part === "phr" ? data.part : undefined);
   else (STATE as any).rb_wait = {};
   saveState();
   return { ok: true };

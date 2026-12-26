@@ -31,6 +31,17 @@ const barSays = (key, vars) => async (win) => {
     return { got: (document.querySelector('.kc-save .kc-state') || {}).textContent || '', want: t(${JSON.stringify(key)}, v) }`);
   return r.got.includes(r.want) || `the save bar says "${r.got}", not "${r.want}"`;
 };
+/** assert: the save bar holds both sentences, and its actions are `ids` in this order, the first one lit when `lit` */
+const bar = (say, more, ids, lit) => async (win) => {
+  const r = await win.js(`const b = document.querySelector('.kc-save'); return { text: b.querySelector('.kc-state').textContent, want: [t(${JSON.stringify(say)}), ${more ? `t(${JSON.stringify(more)})` : "''"}],
+    ids: [...b.querySelectorAll('.kc-acts > button')].map(x => x.id), lit: [...b.querySelectorAll('.kc-acts .btn-primary')].map(x => x.id),
+    ghost: [...b.querySelectorAll('.kc-acts .btn-ghost')].map(x => x.id) }`);
+  if (!r.want.every((w) => r.text.includes(w))) return `the save bar says "${r.text}"`;
+  if (r.ids.join() !== ids.join()) return `the save bar offers ${r.ids.join()}, not ${ids.join()}`;
+  if (r.lit.join() !== (lit ? ids[0] : "")) return `lit: ${r.lit.join() || "nothing"}`;
+  return r.ghost.join() === ids.filter((i) => i === "kc-fromrb").join() || `quiet: ${r.ghost.join() || "nothing"}`;
+};
+const toBar = (win) => win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`);
 /** assert: the page asked rekordbox to write `n` times */
 const writes = (n) => async (win) => {
   const k = win.requests().filter((r) => r.method === "POST" && r.path === "/api/track/rb-write").length;
@@ -375,28 +386,31 @@ module.exports = {
       routes: L.routes(), enter: opens({ tab: "cue", part: "cue", file: "same" }, (win) => win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`)),
       assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.save.same"), L.holds("document.querySelector('.kc-save').classList.contains('tone-green') && !document.getElementById('kc-rb')")) },
     { ...base, id: "KEY-08b", kind: "page", layers: PAGE, covers: ["page:keys"],
-      // DJ HQ keeps one cue more than rekordbox has: the bar counts both and offers to write them
+      // DJ HQ keeps one cue more than rekordbox has: not saved yet, the bar names it and offers to write it
       routes: L.routes({ track: { draft: ONE_MORE }, extra: L.WRITES }),
-      enter: opens({ tab: "cue", part: "cue", file: "same" }, (win) => win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`)),
-      assert: both(onPage("keys"), onCue, barSays("keys.save.differ", { n: "KC.cues.length", m: "KC.rb.cues.length" }),
-        L.holds("!!document.getElementById('kc-fromrb') && document.getElementById('kc-rb').dataset.act === 'rb' && document.getElementById('kc-rb').classList.contains('btn-primary')")) },
+      enter: opens({ tab: "cue", part: "cue", file: "same" }, toBar),
+      assert: both(onPage("keys"), onCue, bar("keys.save.notYet", null, ["kc-rb", "kc-xml", "kc-fromrb"], true),
+        L.holds("document.querySelector('.kc-save .kc-state span').textContent === t('keys.save.new', { list: t('keys.save.memName', { time: kcTime(KC.cues[KC.cues.length - 1].ms) }) })", "the bar does not name the new cue")) },
     { ...base, id: "KEY-08c", kind: "page", layers: PAGE, covers: ["page:keys"],
-      // saving by itself is on and rekordbox is open: a cue set at the play head waits for rekordbox to close
-      routes: L.routes({ extra: { ...L.WRITES, "POST /api/track/rb-write": () => ({ status: 409, json: { error: "rb_running" } }) } }),
+      // saving by itself is on and rekordbox is open: a cue set at the play head goes on the server's waiting list
+      routes: L.routes({ extra: { ...L.WRITES, "POST /api/track/rb-write": () => ({ json: { waiting: true } }) } }),
       async enter(win) {
         await L.open(win, { tab: "cue", part: "cue", file: "same" });
-        // a few beats on from the memory cue that stands at the play head, so the new one is a new one
-        await win.js(`DATA.settings.cue_autosave = true; KP.loop = null; plSeekTo(PLAYER.audio.currentTime + ${3 * D.BEAT_MS / 1000}); kcMemory(); return true;`);
+        // after the save the file says it waits, with the cue DJ HQ keeps
+        const kept = await win.js(`DATA.settings.cue_autosave = true; KP.loop = null; plSeekTo(PLAYER.audio.currentTime + ${3 * D.BEAT_MS / 1000}); kcMemory(); return KC.cues;`);
+        win.route("POST /api/track", (req) => ({ json: D.track(req.body && req.body.path, { draft: () => kept, wait: { cues: true } }) }));
         await win.tick(1700);
-        await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); return true;`);
+        await L.until(win, "KC.wait && KC.wait.cues && !KC.loading");
+        await toBar(win);
         await L.freeze(win);
       },
-      // waiting is all there is to it: no Save button beside the sentence
-      assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.save.autoWait"), L.holds("KC.autoSay === 'wait' && !document.getElementById('kc-rb')")) },
+      // waiting is all there is to it: no Save button, only Cancel save
+      assert: both(onPage("keys"), onCue, writes(1), bar("keys.save.waiting", "keys.save.waitingMore", ["kc-cancel", "kc-xml", "kc-fromrb"], false),
+        L.holds("!document.getElementById('kc-rb')")) },
     { ...base, id: "KEY-08d", kind: "page", layers: PAGE, covers: ["page:keys"],
-      // Save pressed three times with the keyboard while rekordbox is open: one write, the bar says why it failed
-      // and offers Retry save, which keeps the focus
-      routes: L.routes({ track: { draft: ONE_MORE }, extra: { ...L.WRITES, "POST /api/track/rb-write": () => ({ status: 409, json: { error: "rb_running" } }) } }),
+      // Save pressed three times with the keyboard, and rekordbox's database refuses it: one write, the bar says why it
+      // failed and offers Retry save, which keeps the focus
+      routes: L.routes({ track: { draft: ONE_MORE }, extra: L.WRITES }),
       async enter(win) {
         await L.open(win, { tab: "cue", part: "cue", file: "same" });
         await win.js(`document.querySelector('.kc-save').scrollIntoView({ block: 'end' }); document.getElementById('kc-rb').focus(); return true;`);
@@ -405,11 +419,11 @@ module.exports = {
         await win.press("Enter"); await win.press("Enter"); await win.press("Enter");
         await win.js(`document.getElementById('kc-rb').click(); return true;`);
         await h.waitFor(1);
-        h.releaseAll({ status: 409, json: { error: "rb_running" } });
+        h.releaseAll({ status: 500, json: { error: "rb_schema_changed", code: "rb_schema_changed" } });
         await L.until(win, "kcF().say && kcF().say.kind === 'fail'");
         await L.freeze(win);
       },
-      assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.save.closeFirst"), writes(1),
+      assert: both(onPage("keys"), onCue, L.hasKey(".kc-save .kc-state", "keys.save.draftKept"), writes(1),
         L.holds("document.getElementById('kc-rb').dataset.act === 'retry' && document.activeElement && document.activeElement.id === 'kc-rb'", "Retry save is not there or has no focus")) },
     { ...base, id: "KEY-08e", kind: "page", layers: PAGE, covers: ["page:keys"],
       // saved: the bar says so in green and offers Undo (the write answered with its refs)
@@ -533,7 +547,7 @@ module.exports = {
         if (S.writes.length !== 1 || !hasMs(S.writes[0].cues, MS_A) || hasMs(S.writes[0].cues, MS_B)) return "the write did not carry the first cue alone";
         if (S.midSent !== 1 || S.sent.length !== 2 || !hasMs(last.cues, MS_A) || !hasMs(last.cues, MS_B)) return `drafts: ${S.sent.length} (${S.midSent} before the answer), the last one does not hold both cues`;
         return true;
-      }, barSays("keys.save.differ", { n: "KC.cues.length", m: "KC.rb.cues.length" }),
+      }, L.hasKey(".kc-save .kc-state", "keys.save.notYet"),
       L.holds(`KC.cues.some(c => c.ms === ${MS_A}) && KC.cues.some(c => c.ms === ${MS_B}) && KC.rb.cues.some(c => c.ms === ${MS_A}) && !KC.rb.cues.some(c => c.ms === ${MS_B}) && kcF().okRev === kcF().rev`, "the cues or the draft are not as the edits left them")) },
     { ...base, id: "KEY-08k", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       // the panel is drawn anew in the background (the autosave's answer, a read of the file): the focus stays on the
@@ -582,11 +596,11 @@ module.exports = {
         const S = SRV.get(win);
         if (S.waiting.writes !== 0 || S.waiting.busy !== "draft") return `while the draft was held: autosave ${JSON.stringify(S.waiting.busy)} (want "draft"), ${S.waiting.writes} writes sent`;
         return (S.sent.length === 1 && hasMs(S.sent[0].cues, MS_A)) || `drafts sent: ${S.sent.length}, the draft does not hold the cue`;
-      }, barSays("keys.save.differ", { n: "KC.cues.length", m: "KC.rb.cues.length" }),
+      }, L.hasKey(".kc-save .kc-state", "keys.save.notYet"),
       L.holds("!kcF().autoBusy && !KC.autoT && !KC.autoSay && kcF().okRev === kcF().rev && !kcF().say", "the autosave is still on its way, left a timer or a result, or the draft is not confirmed")) },
     { ...base, id: "KEY-08m", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       // saving by itself waits for A's draft (held) when B is opened and changed; B's draft is held too. The drafts
-      // answer, A's first: nothing is written for A (it is no longer open), B's own save goes with B's cue alone
+      // answer, A's first: A, left with a change not saved yet, is written all the same, and each write carries its own cue
       routes: L.routes(),
       async enter(win) {
         const S = cueServer(win), h = win.hold("POST /api/track/cues");
@@ -607,15 +621,15 @@ module.exports = {
       },
       assert: both(onCue, async (win) => {
         const S = SRV.get(win), w = S.writes;
-        if (w.length !== 1 || w[0].path !== S.B || !hasMs(w[0].cues, MS_B) || hasMs(w[0].cues, MS_A))
-          return `writes into rekordbox: ${JSON.stringify(w.map((x) => (x.path === S.A ? "A" : x.path === S.B ? "B" : x.path)))} (want B's alone, with its own cue)`;
+        if (!(w.length === 2 && w[0].path === S.A && hasMs(w[0].cues, MS_A) && !hasMs(w[0].cues, MS_B) && w[1].path === S.B && hasMs(w[1].cues, MS_B) && !hasMs(w[1].cues, MS_A)))
+          return `writes into rekordbox: ${JSON.stringify(w.map((x) => (x.path === S.A ? "A" : x.path === S.B ? "B" : x.path)))} (want A's and B's, each with its own cue)`;
         if (S.waitingA !== "draft" || S.waiting.a !== "draft" || S.waiting.b !== "draft" || S.waiting.writes !== 0)
           return `while the drafts were held: A ${JSON.stringify(S.waiting.a)}, B ${JSON.stringify(S.waiting.b)} (want "draft" both), ${S.waiting.writes} writes sent`;
         const a = S.sent.filter((x) => x.path === S.A), b = S.sent.filter((x) => x.path === S.B);
         return (a.length === 1 && b.length === 1 && hasMs(a[0].cues, MS_A) && hasMs(b[0].cues, MS_B)) || `drafts sent: ${JSON.stringify(S.sent.map((x) => x.path === S.A ? "A" : "B"))}`;
       }, L.hasKey(".kc-save .kc-state", "keys.save.saved"),
-      L.holds("KC.path === window.__kcOther && kcF().say && kcF().say.kind === 'done' && !kcF().autoBusy && !kcF(window.__kcA).autoBusy && !kcF(window.__kcA).say && kcF(window.__kcA).okRev === kcF(window.__kcA).rev && !KC.autoT",
-        "B has no result of its own, A has one or is still on its way, A's draft is not confirmed, or a save is pending")) },
+      L.holds("KC.path === window.__kcOther && kcF().say && kcF().say.kind === 'done' && !kcF().autoBusy && !kcF(window.__kcA).autoBusy && kcF(window.__kcA).say && kcF(window.__kcA).say.kind === 'done' && kcF(window.__kcA).okRev === kcF(window.__kcA).rev && !KC.autoT",
+        "a file has no result of its own or is still on its way, A's draft is not confirmed, or a save is pending")) },
     { ...base, id: "KEY-08n", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       // the keyboard on the memory cues: Tab goes row, its actions, the next row, and Shift+Tab the same way back;
       // Delete leaves the focus on the row that took the cue's place; a redraw with the focus on an action (a cue added
@@ -672,6 +686,41 @@ module.exports = {
         if (!S.ring) return "the action the focus is on has no :focus-visible after the redraw";
         return !S.tall || `${S.tall} rows without the focus show their actions or changed height`;
       }) },
+
+    { ...base, id: "KEY-08o", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // a save waits for rekordbox to close: the bar says so, offers to cancel it, and no Save
+      routes: L.routes({ track: { draft: ONE_MORE, wait: { cues: true } }, extra: L.WRITES }),
+      enter: opens({ tab: "cue", part: "cue", file: "same" }, toBar),
+      assert: both(onCue, bar("keys.save.waiting", "keys.save.waitingMore", ["kc-cancel", "kc-xml", "kc-fromrb"], false)) },
+    { ...base, id: "KEY-08p", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // rekordbox's cues changed too: nothing is overwritten, the user chooses, and neither choice is lit
+      routes: L.routes({ track: { draft: ONE_MORE, state: "ask" }, extra: L.WRITES }),
+      enter: opens({ tab: "cue", part: "cue", file: "same" }, toBar),
+      assert: both(onCue, bar("keys.save.ask", "keys.save.askMore", ["kc-rb", "kc-xml", "kc-fromrb"], false),
+        L.holds("document.getElementById('kc-rb').dataset.act === 'mine' && document.getElementById('kc-rb').textContent.includes(t('keys.save.mine'))")) },
+    { ...base, id: "KEY-08q", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // the rekordbox connection is off: DJ HQ keeps the cues and offers to turn it on
+      routes: L.routes({ track: { draft: ONE_MORE }, extra: L.WRITES }),
+      enter: opens({ tab: "cue", part: "cue", file: "same", off: true }, toBar),
+      assert: both(onCue, bar("keys.save.off", "keys.save.offMore", ["kc-turnon", "kc-xml", "kc-fromrb"], true)) },
+    { ...base, id: "KEY-08r", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      // Use cues from rekordbox: the cues are rekordbox's, and what was replaced can be brought back
+      routes: L.routes({ track: { draft: ONE_MORE }, extra: L.WRITES }),
+      async enter(win) {
+        await L.open(win, { tab: "cue", part: "cue", file: "same" });
+        const took = [];
+        SRV.set(win, { took });
+        win.route("POST /api/track/cues", (req) => { took.push(req.body.take); return { json: { cues: null, prev: true } }; });
+        win.route("POST /api/track", (req) => ({ json: D.track(req.body && req.body.path, { prev: true }) }));
+        await win.js(`document.getElementById('kc-fromrb').click(); return true;`);
+        await L.until(win, "KC.prev && !KC.loading && document.getElementById('kc-back')");
+        await toBar(win);
+        await L.freeze(win);
+      },
+      assert: both(onCue, bar("keys.save.same", "keys.save.replaced", ["kc-back", "kc-xml"], false), async (win) => {
+        const sent = SRV.get(win).took;
+        return sent.join() === "rb" || `the draft was not set aside: ${JSON.stringify(sent)}`;
+      }, L.holds("KC.cues.length === KC.rb.cues.length")) },
 
     // ---- the list's notes: rekordbox is off, its sync (KEY-09) ----
     { ...base, id: "KEY-09a", kind: "page", layers: [...PAGE, "plain-titlebar"], covers: ["page:keys"],

@@ -28,21 +28,28 @@ function routes(o = {}) {
     "POST /api/track/suggest": (req) => ({ json: D.suggestions(req.body && req.body.path, o.suggest || {}) }),
     // the rekordbox playlists of the filter are there only where rekordbox's library answers: a state that shows it says so (o.rblib)
     "POST /api/rblib": o.rblib || D.rbFail("rb_db_missing", "no rekordbox database on this computer"),
+    // what is not saved or waits, over all files (asked when the page shows): nothing, unless the state says
+    "POST /api/track/pending": o.pending || (() => ({ json: PENDING() })),
   };
   return { ...r, ...(o.extra || {}) };
 }
 /** the writes the page may make while a state shows (a draft of cues, a grid by hand): answered, never passed on */
 const WRITES = {
   "POST /api/track/cues": () => ({ json: { cues: null } }),
+  "POST /api/track/phrase-draft": () => ({ json: { phr_draft: null } }),
   "POST /api/track/grid": () => ({ json: { grid: null } }),
 };
 
+/** the answer of POST /api/track/pending: `files` by path, as the server counts them */
+const PENDING = (files = {}, o = {}) => ({ files, unsaved: 0, ask: 0, wait: 0, running: false, ...o });
+
 /** open Track analysis: tab, part, a file opened (`file`: false for none), the deck's loop stopped so a frame holds still.
- *  o: { tab, part, file: 'key' | 'same' | 'differ' | 'rb' | 'none' | false, step, zoom, grid, cuesOnKey } */
+ *  The rekordbox connection is on (`off`: it is not).
+ *  o: { tab, part, file: 'key' | 'same' | 'differ' | 'rb' | 'none' | false, step, zoom, grid, cuesOnKey, off } */
 async function open(win, o = {}) {
   const tab = o.tab || "key", part = o.part || "cue";
   await win.js(`localStorage.setItem('djhq.keys.tab', '${tab}'); localStorage.setItem('djhq.keys.part', '${part}');
-    ${o.cuesOnKey === false ? "localStorage.setItem('djhq.keys.keyCues', '0');" : ""} go('keys');
+    ${o.cuesOnKey === false ? "localStorage.setItem('djhq.keys.keyCues', '0');" : ""} DATA.rb = { ...(DATA.rb || {}), on: ${!o.off} }; go('keys');
     cancelAnimationFrame(KP.raf); KP.raf = -1;   // the deck's loop redraws every frame in real time: off from the first moment
     return true;`);
   await until(win, o.file === false ? "KEYS && !KEYS.error && !KEYS_BUSY && document.querySelector('.ka-list')"
@@ -99,4 +106,4 @@ const hasKey = (sel, key) => async (win) => {
 /** assert: the page's own state says `expr` (the expression holds in the page) */
 const holds = (expr, why) => async (win) => (await win.js(`try { return !!(${expr}); } catch { return false; }`)) || why || `not true: ${expr}`;
 
-module.exports = { LS, routes, WRITES, open, freeze, leave, pickCode, tx, hasKey, holds, D, closeAll, until };
+module.exports = { LS, routes, WRITES, PENDING, open, freeze, leave, pickCode, tx, hasKey, holds, D, closeAll, until };
