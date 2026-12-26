@@ -1239,9 +1239,9 @@ async function sbDeckCues() {
     r = await api('/api/sets/cues', { a: d.a.path, b: d.b.path, out_ms: Math.round(d.out), in_ms: Math.round(d.inn),
       out_comment: t('setbuilder.mix.cueOut'), in_comment: t('setbuilder.mix.cueIn'), ...extra });
   } catch (e) { return toast(errText(e), true); }
-  const parts = [r.written ? tn('setbuilder.mix.cuesRb', r.written) : '', r.drafts ? tn('setbuilder.mix.cuesDraft', r.drafts) : '',
+  const parts = [r.written ? tn('setbuilder.mix.cuesRb', r.written) : '', r.off ? t('setbuilder.mix.cuesOff') : r.drafts ? tn('setbuilder.mix.cuesDraft', r.drafts) : '',
     r.had ? tn('setbuilder.mix.cuesHad', r.had) : '', r.failed ? errText({ code: r.failed, message: r.failed }) : ''].filter(Boolean);
-  toast(parts.join(' '), !!r.failed, 0, undoAction(r.undo || []));
+  toast(parts.join(' '), !!r.failed, 0, r.off ? rbOffAct() : undoAction(r.undo || []));
 }
 async function sbDeckClear() {
   const d = SB.deck;

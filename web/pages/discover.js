@@ -418,6 +418,7 @@ document.addEventListener('keydown', e => {
   const el = document.activeElement, tag = el ? el.tagName : '';
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (el && el.isContentEditable)) return;
   if (typeof sbDeckOwnsKey === 'function' && sbDeckOwnsKey(e)) return;   // the keys the Set builder's two decks use (pages/setdeck.js)
+  if (typeof rblTreeOwnsKey === 'function' && rblTreeOwnsKey(e)) return;   // the keys the rekordbox page's tree uses (pages/rblib.js)
   if (kbWaveArrow(e)) return;   // a focused transition waveform's own arrows (shortcuts.js)
   let combo = kbCombo(e);   // this computer's keys, as kbKey makes an action's (shortcuts.js)
   // SoundCloud's own previous / next (Shift+← →, fixed), for the same hands

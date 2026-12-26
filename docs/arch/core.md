@@ -404,7 +404,7 @@ captures previous values — only maps in `SNAP_MAPS` (assigned, by_hand, overri
 edits, dl_dead, found, dl_origin, no_sc, sc_look) can be restored by `putSnap`. `keptRef` / `answerWith`
 (no-op ⇒ no Undo, `unchanged: true`). `lastUndo(keys)` → a row's own Undo chip: newest undoable entry
 <24 h whose kind is in `ROW_UNDO_KINDS` (bulk runs like tags/convert stay out). `historyOf` (/api/history),
-`historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item), `undoOne` types:
+`historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item; a refusal `undo_pl_changed` marks the line `stale`), `undoOne` types:
 `snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `restore` (`undoRestore`), `tags` (`undoTags`: Write tags in a file in
 no playlist; the copy goes back when the audio is still the same, and a file changed since in any other
 way only after `undo_file_changed` is confirmed), `rename` (`renameOne` back), `deleted`

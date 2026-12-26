@@ -636,6 +636,47 @@ test("a focused transition waveform keeps its arrows when previous / next track 
   }
 });
 
+test("the rekordbox tree keeps its arrows, Space and letters: neither player hears them, with a file or SoundCloud in the bar", () => {
+  const player = fs.readFileSync(path.join(ROOT, "web/player.js"), "utf8");
+  const tree = fs.readFileSync(path.join(ROOT, "web/pages/rblib.js"), "utf8").match(/\/\* -{10} the tree by keyboard[\s\S]*?(?=\/\* -{10} an intelligent)/)[0];
+  // previous / next track remapped to the plain arrows: the queue's capturing listener leaves them to the tree too
+  const remap = { $v: 2, "queue.prev": "ArrowUp", "queue.next": "ArrowDown" };
+  for (const p of OSES) for (const keys of [undefined, remap]) for (const file of ["", "/m/a.wav"]) {
+    const { pg, heard, done } = kaSetup(p, keys, "rblib");
+    vm.runInContext(player, pg.ctx, { filename: "web/player.js" });
+    vm.runInContext(tree, pg.ctx, { filename: "web/pages/rblib.js (the tree)" });
+    pg.ctx.$ = (s) => (s === "#player" ? { hidden: false } : null);
+    pg.run(`var RBL_NODE = '', RBL_MENU_BACK = false, rblCovered = () => false;
+      PLAYER.path = ${JSON.stringify(file)}; PLAYER.audio = { currentTime: 30, duration: 200, paused: false };
+      PLAYER.queue = ${file ? "{ paths: ['/m/a.wav', '/m/b.wav'], open: (x) => done.push(x) }" : "null"};
+      plPaint = () => {}; plSeekTo = (s) => done.push('seek ' + s); togglePlay = () => done.push('play');
+      dcPlayer = (action, n) => done.push(action + (n || '')); dcStep = (d) => done.push('step' + d); 0`);
+    const row = { dataset: { node: "p1" } };
+    const item = { tagName: "BUTTON", getAttribute: (a) => ({ "aria-level": "1" })[a] || null, focus() {},
+      closest: (s) => (s === ".rbl-row" ? row : s === ".rbl-treebox" ? {} : null), querySelector: () => ({ textContent: "Warm up" }) };
+    pg.ctx.document.querySelectorAll = () => [item];
+    pg.ctx.document.querySelector = () => null;
+    /** one key with the focus on `focus`: the capturing listeners, then the tree's own handler (when the key is on the tree),
+     *  then the bubbling ones, as long as nobody stopped it; what the players did */
+    const press = (name, focus) => {
+      pg.ctx.document.activeElement = focus;
+      let stopped = false, prevented = false;
+      const e = Object.assign(key(name), { key: name === "Space" ? " " : /^Key/.test(name) ? name.slice(3).toLowerCase() : name, target: focus, isComposing: false, repeat: false,
+        preventDefault: () => { prevented = true; }, stopPropagation: () => { stopped = true; } });
+      for (const l of heard.filter((l) => l.capture)) l.fn(e);
+      if (!stopped && focus === item) pg.run("rblTreeKey")(e);
+      if (!stopped) for (const l of heard.filter((l) => !l.capture)) l.fn(e);
+      return { done: pg.run("done.splice(0)").join(), prevented };
+    };
+    const what = `${p}, ${keys ? "remapped" : "default"} keys, ${file ? "a file" : "SoundCloud"} in the bar`;
+    const other = { tagName: "DIV", closest: () => null };
+    assert.ok(press("ArrowLeft", other).done, what + ": elsewhere the players use the arrows");
+    for (const name of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyA", "KeyL", "KeyN"])
+      assert.strictEqual(press(name, item).done, "", `${what}: ${name} on the tree`);
+    assert.deepStrictEqual(press("Space", item), { done: "", prevented: false }, what + ": Space presses the item");
+  }
+});
+
 test("on Track analysis Shift+A never removes (the bar is hidden there); its own Shift+A still acts", () => {
   /** what one Shift+A does there (o as kaSetup's, plus repeat: a held key's repeat) */
   const press = (p, keys, where, tab = "cue", o = {}) => {

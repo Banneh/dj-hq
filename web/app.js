@@ -612,7 +612,7 @@ async function undoRefs(refs, confirmChanged, done) {
     // the collection page lists files from its own load: read it again so it shows the undone state
     if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
     render(); inboxChanged();
-    if ((rep.error_items || []).length) return void toast(t('common.undoFailed', { msg: errText(rep.error_items[0]) }), true);
+    if ((rep.error_items || []).length) return void undoFailed(rep.error_items[0]);
     // a file in a cloud music folder changed since (maybe on another computer): its line waits for a yes
     const changed = confirmChanged ? [] : (Array.isArray(rep.changed) ? rep.changed : []).filter(c => c && c.key);
     if (changed.length) {
@@ -626,7 +626,11 @@ async function undoRefs(refs, confirmChanged, done) {
       if (!Number(rep.done)) return;   // nothing else was undone
     }
     toast(done || t('common.undone'));
-  } catch (e) { toast(t('common.undoFailed', { msg: errText(e) }), true); }
+  } catch (e) { undoFailed(e); }
+}
+/** an undo that could not be done, said; one refused because the rekordbox connection is off comes with the way to turn it on */
+function undoFailed(e) {
+  toast(t('common.undoFailed', { msg: errText(e) }), true, 0, e && e.code === 'rb_off' && typeof rbOffAct === 'function' ? rbOffAct() : null);
 }
 /** a track's history (with its file's), or a file's: the last changes, Undo on the newest one */
 async function openHistory(id, file, title) {

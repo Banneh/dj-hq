@@ -32,6 +32,7 @@
     "test:find": "npm run build && node scripts/test-find.js",
     "test:links": "npm run build && node scripts/test-links.js",
     "test:rekordbox": "npm run build && node scripts/test-rekordbox.js",
+    "test:rb-off": "npm run build && node scripts/test-rb-off.js",
     "test:notices": "npm run build && node scripts/test-notices.js",
     "test:collection": "npm run build && node scripts/test-collection.js",
     "test:migration": "npm run build && node scripts/test-migration.js",

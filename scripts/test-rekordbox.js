@@ -2072,6 +2072,7 @@ rbTest("beatLoopSize: rekordbox's own number for a loop of 8, 16, 32 or 64 beats
 
 rbTest("writeCues: a loop is written as whole ms, frames of 1/150 s as rekordbox floors them, no microseconds, and BeatLoopSize for a beat loop; read back it is the same", async () => {
   const w = await world("rb-loop");
+  await rb.op({ op: "set", on: true });
   const file = w.file("loop.wav");
   tone(file);
   masterDb([file]);
@@ -3255,6 +3256,7 @@ const restoreShown = async (s) => { closed(); try { return await rb.op({ op: "re
 
 test("U55: a deleted master.db on a moved drive comes back from its backup into that folder", async () => {
   const w = await world("u55-drive");
+  await rb.op({ op: "set", on: true });
   await inFakeHome("u55-drive", async (h) => {
     const E = tmpDir("u55-e");
     const moved = path.join(E, "master.db");
@@ -3289,6 +3291,7 @@ function twoPlaces(w, h) {
 
 test("U42: Restore writes nothing when the moved database's drive goes before the confirmation", async () => {
   const w = await world("u42-before");
+  await rb.op({ op: "set", on: true });
   await inFakeHome("u42-before", async (h) => {
     const p = twoPlaces(w, h);
     const dflt0 = p.dflt0();
@@ -3304,6 +3307,7 @@ test("U42: Restore writes nothing when the moved database's drive goes before th
 
 test("U42: Restore writes nothing at the default place when the drive goes after the main copy", async () => {
   const w = await world("u42-after");
+  await rb.op({ op: "set", on: true });
   await inFakeHome("u42-after", async (h) => {
     const p = twoPlaces(w, h);
     const dflt0 = p.dflt0();
@@ -3321,6 +3325,7 @@ test("U42: Restore writes nothing at the default place when the drive goes after
 
 test("U68: a full drive during Restore replaces nothing and leaves no temp files", async () => {
   const w = await world("u68-full");
+  await rb.op({ op: "set", on: true });
   await inFakeHome("u68-full", async (h) => {
     const p = twoPlaces(w, h);
     fs.writeFileSync(path.join(p.E, "master.db-wal"), "E-wal-now");
@@ -3342,6 +3347,7 @@ test("U68: a full drive during Restore replaces nothing and leaves no temp files
 
 test("U69: Restore reports the drive gone when it goes right after the files are put in place", async () => {
   const w = await world("u69-gone");
+  await rb.op({ op: "set", on: true });
   await inFakeHome("u69-gone", async (h) => {
     const p = twoPlaces(w, h);
     const dflt0 = p.dflt0();
@@ -3723,6 +3729,65 @@ rbTest("an export can mark the alternatives: ALT in front of their rekordbox com
   try { await core.historyUndo({ refs: again.undo }); await core.historyUndo({ refs: r.undo }); await core.historyUndo({ refs: main.undo }); } finally { opened(); }
   assert.deepStrictEqual(comments(), before, "Undo takes ALT out");
   assert.deepStrictEqual(quickCheck(), ["ok"]);
+});
+
+// ---------------- the header's Undo on the rekordbox page: the tree's last_undo ----------------
+
+/** an edit as the page's route sends it (POST /api/rblib/edit) */
+async function pageEdit(body) { const b = await withVer(body); closed(); try { return await rbl().edit(b, { page: true }); } finally { opened(); } }
+const lastUndo = async () => (await tree()).last_undo;
+
+rbTest("the tree names the page's last change until the next one: vars, the answer of an edit, a restart, rekordbox open and the switch off", async () => {
+  const w = await setWorld("page-undo");
+  sql("UPDATE djmdContent SET Title = 'Low Tide' WHERE ID = '1003'");
+  assert.strictEqual(await lastUndo(), null, "nothing was changed yet");
+  const r = await pageEdit({ op: "add", id: "102", content_ids: ["1003"] });
+  const line = () => lines()[lines().length - 1];
+  assert.strictEqual(line().undo.page, 1);
+  const named = { key: "rb:lib", at: line().at, kind: "rb_pl_add", vars: { n: 1, name: "Warm", title: "Low Tide" } };
+  assert.deepStrictEqual(r.last_undo, named, "inside the answer of the edit");
+  assert.deepStrictEqual(r.undo, [{ key: "rb:lib", at: line().at }]);
+  assert.deepStrictEqual(await lastUndo(), named);
+  // none of these clears it
+  restart(w);
+  assert.deepStrictEqual(await lastUndo(), named, "after a restart, and while rekordbox is open");
+  await rb.op({ op: "set", on: false });
+  assert.deepStrictEqual(await lastUndo(), named, "with the switch off");
+  await rb.op({ op: "set", on: true });
+  assert.strictEqual((await pageEdit({ op: "add", id: "102", content_ids: ["1003"] })).unchanged, true);
+  assert.deepStrictEqual(await lastUndo(), named, "an edit that changes nothing");
+  // the next change names that one; a line about one track has its title, one about several only how many
+  sql("UPDATE djmdContent SET Title = 'Glass Hours' WHERE ID = '1004'");
+  await pageEdit({ op: "add", id: "104", content_ids: ["1001", "1004"] });
+  assert.deepStrictEqual((await lastUndo()).vars, { n: 2, name: "Loose" });
+  await pageEdit({ op: "remove", id: "104", sids: [(await sidsOf("104")).pop()] });
+  assert.deepStrictEqual([(await lastUndo()).kind, (await lastUndo()).vars], ["rb_pl_remove", { n: 1, name: "Loose", title: "Glass Hours" }]);
+  // the undo itself: one step, the change before it is not offered
+  assert.deepStrictEqual((await undoLast()).undo_report.done, 1);
+  assert.strictEqual(await lastUndo(), null);
+});
+
+rbTest("the page's Undo is gone after a Set builder export, marked comments and a refusal because rekordbox changed the playlist", async () => {
+  const w = await setWorld("page-undo-clear");
+  await pageEdit({ op: "add", id: "102", content_ids: ["1003"] });
+  assert.ok(await lastUndo());
+  await exportSet(makeSet(w, "night", ["a"]));
+  assert.strictEqual(await lastUndo(), null, "a Set builder export");
+  await pageEdit({ op: "rename", id: "103", name: "Mine" });
+  assert.strictEqual((await lastUndo()).kind, "rb_pl_rename");
+  core.historyLog("rb:lib", "rb_alt_mark", { n: 1 }, { type: "rbcomment", rows: [] });
+  assert.strictEqual(await lastUndo(), null, "marked comments");
+  await pageEdit({ op: "add", id: "104", content_ids: ["1002"] });
+  assert.ok(await lastUndo());
+  sql("INSERT INTO djmdSongPlaylist VALUES ('x1', '104', '1005', 3, 'xu', 0, 0, 0, 0, NULL, 5, '2026-01-01 00:00:00.000 +00:00', '2026-01-01 00:00:00.000 +00:00')");
+  assert.ok(await lastUndo(), "rekordbox changed the playlist: not known before the Undo is tried");
+  const v = await undoLast();
+  assert.deepStrictEqual(v.undo_report.error_items.map((x) => x.code), ["undo_pl_changed"]);
+  assert.strictEqual(await lastUndo(), null, "refused: the button goes");
+  restart(w);
+  assert.strictEqual(await lastUndo(), null, "also after a restart");
+  await pageEdit({ op: "rename", id: "102", name: "Again" });
+  assert.strictEqual((await lastUndo()).kind, "rb_pl_rename", "the next change names itself");
 });
 
 rbTest("an export's order: main tracks alone, each with its alternatives under it, or the alternatives at the end", async () => {

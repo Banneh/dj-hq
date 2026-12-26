@@ -10,7 +10,7 @@
 
    The handlers read the element they are on: its `dataset`, its `getBoundingClientRect()` and the rects of the rows inside
    it (`querySelectorAll('[data-key]')`), the pointer's `clientY` and the event's `dataTransfer`. The page side they call:
-   rblCan, rblNode, rblPicked(pane, key), rblTargetId(), rblRealIndex(at), rblDropTracks(keys, from, at),
+   rblCan, rblNode, rblPicked(pane, key), rblTargetId(), rblByColumn(), rblRealIndex(at), rblDropTracks(keys, from, at),
    rblDropOnPlaylist(keys, from, id), rblDropNode(id, parent, at); and the marks they draw are rblMark* below. */
 
 /* ---------- pure helpers ---------- */
@@ -209,6 +209,9 @@ function rblDragStart(e) {
 
 /** whether the target pane takes this drag now: tracks only, only into the chosen playlist */
 const rblTakes = () => !!RBL_DRAG && RBL_DRAG.kind === 'tracks' && !!rblTargetId();
+/** the playlist is shown sorted by a column: a drop has no place between its rows, so its own tracks can't move and new
+ *  ones go to the end of the list */
+const rblWholeList = () => rblByColumn();
 /** the place a drop at the pointer means in a pane's rows (its filtered rows, top to bottom) */
 function rblSpot(box, y) {
   const rows = [...box.querySelectorAll('[data-key]')];
@@ -218,9 +221,10 @@ function rblSpot(box, y) {
 /** dragover / dragenter on the rows' box of the target pane (data-pane="tgt") */
 function rblDragOver(e) {
   const box = e.currentTarget;
-  if (!rblTakes() || box.dataset.pane !== 'tgt') { rblMarkClear(); return; }   // no preventDefault: not a place to drop
+  if (!rblTakes() || box.dataset.pane !== 'tgt' || (rblWholeList() && RBL_DRAG.pane === 'tgt')) { rblMarkClear(); return; }   // no preventDefault: not a place to drop
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = RBL_DRAG.pane === 'tgt' ? 'move' : 'copy';
+  if (rblWholeList()) { RBL_DRAG.over = { pane: 'tgt' }; rblMarkClear(); rblMark(box, 'rbl-ins-empty'); return; }
   const s = rblSpot(box, e.clientY);
   RBL_DRAG.over = { pane: 'tgt', index: s.index };
   rblMarkLine(box, s.rows, s.index);
@@ -231,7 +235,7 @@ function rblDragDrop(e) {
   const box = e.currentTarget;
   if (!rblTakes() || box.dataset.pane !== 'tgt') return rblDragClear();
   e.preventDefault();
-  const D = RBL_DRAG, at = rblRealIndex(rblSpot(box, e.clientY).index);
+  const D = RBL_DRAG, at = rblWholeList() ? undefined : rblRealIndex(rblSpot(box, e.clientY).index);
   rblDragClear();
   rblDropTracks(D.keys, D.pane, at);
 }

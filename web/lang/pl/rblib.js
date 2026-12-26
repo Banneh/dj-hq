@@ -6,6 +6,7 @@ I18N.add('pl', 'rblib', {
   sub: {
     live: 'Wczytane z rekordboxa przed chwilą',
     copy: 'Wczytane z kopii DJ HQ z {when}',
+    live2: 'zmiany zapisują się w rekordboxie od razu',
     playlists: { one: '<b>{n}</b> playlista', few: '<b>{n}</b> playlisty', many: '<b>{n}</b> playlist', other: '<b>{n}</b> playlisty' },
   },
   state: {
@@ -56,7 +57,6 @@ I18N.add('pl', 'rblib', {
     allCued: 'Każdy utwór tutaj ma cue.',
     reading: 'Wczytuję playlistę…',
     empty: 'Ta playlista nie ma utworów',
-    more: 'Pokazuję pierwsze {n} utworów',
     tracks: { one: '{n} utwór', few: '{n} utwory', many: '{n} utworów', other: '{n} utworu' },
   },
   col: { no: '#', title: 'Tytuł', artist: 'Artysta', bpm: 'BPM', key: 'Tonacja', file: 'Plik w DJ HQ' },
@@ -74,12 +74,17 @@ I18N.add('pl', 'rblib', {
   },
   tgt: { pick: 'Wybierz w drzewie playlistę, do której chcesz dodać utwory.', title: 'Playlista do zmiany' },
   split: { on: 'Obok siebie', off: 'Jedna lista', label: 'Układ' },
-  search: 'Szukaj na tej liście',
+  search2: 'Tytuł, artysta, BPM albo tonacja',
+  sort: { base: 'Kolejność playlisty', noMove: 'Lista jest posortowana. Kliknij #, żeby wrócić do kolejności playlisty i przesuwać utwory.' },
   already: 'Już jest w {name}',
   new: { playlist: 'Nowa playlista', folder: 'Nowy folder' },
   act: {
     add: 'Dodaj do {name}', remove: 'Usuń z playlisty', removeKeys: 'także Delete albo Backspace na wierszu playlisty', up: 'W górę', down: 'W dół',
     newPl: 'Nowa playlista', newFolder: 'Nowy folder', rename: 'Zmień nazwę', moveTo: 'Przenieś do', top: 'Najwyższy poziom', delete: 'Usuń', more: 'Więcej',
+  },
+  undo: {
+    add1: 'Cofnij: dodano „{title}”', add: 'Cofnij: dodano do {name}: {n}', remove1: 'Cofnij: usunięto „{title}”', remove: 'Cofnij: usunięto z {name}: {n}',
+    reorder: 'Cofnij: nowa kolejność w {name}', create: 'Cofnij: utworzono {name}', rename: 'Cofnij: zmieniono nazwę na {name}', move: 'Cofnij: przeniesiono {name}', delete: 'Cofnij: usunięto {name}',
   },
   done: {
     add: 'Dodano do {name}: {n}', skipped: 'Pominięto, już tam były: {n}', remove: 'Usunięto z {name}: {n}', reorder: 'Zapisano kolejność w {name}',
@@ -92,8 +97,7 @@ I18N.add('pl', 'rblib', {
     text: 'Utwory zostają w kolekcji rekordboxa. Możesz to cofnąć.',
   },
   edit: {
-    settings: 'Otwórz Ustawienia',
-    off: 'Zmiany playlist są wyłączone. Włącz połączenie z rekordboxem w Ustawieniach, żeby zmieniać je tutaj.',
+    off: 'Możesz tu wszystko przeglądać, ale zmiany playlist są wyłączone, bo połączenie z rekordboxem jest wyłączone.',
     running: 'rekordbox jest otwarty. Zamknij go, żeby zmieniać tu playlisty. DJ HQ sprawdzi to sam.',
     smart: 'Inteligentnych playlist nie da się tu jeszcze zmieniać.',
     special: 'Tę listę prowadzi sam rekordbox, więc DJ HQ jej nie zmienia.',
