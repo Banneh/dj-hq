@@ -127,6 +127,21 @@ const BUTTONS_B = `go('missing'); ${LINK}
   BC = { running: true, pending: [rows[0].id, rows[1].id], now_id: rows[0].id };
   __pls.put(rows); return true;`;
 
+/** one row for each thing the Get column and the file line offer */
+const BUTTONS_C = `go('missing'); ${LINK}
+  const prp = (i) => ({ url: 'https://soundcloud.com/sample-user/near-' + i, src: 'soundcloud', by: 'Sample Uploader', title: 'Near miss ' + i, why: 'version', score: 0.6, link: null, dur: 300 });
+  Object.assign(plain, { in_inbox: null, proposals: [], is_new: false, is_new_file: false });
+  const rows = [
+    { ...pool[0], ...plain, links: [] },
+    { ...pool[1], ...plain, links: [], proposals: [prp(1), prp(2)] },
+    { ...pool[2], ...plain, links: [], in_inbox: { name: 'another name.wav' } },
+    { ...pool[3], ...plain, links: [L('free', 'dropbox.com', { direct: 'dropbox' })] },
+    { ...pool[4], ...plain, links: [L('free', 'hypeddit.com')] }];
+  __pls.inbox = INBOX;
+  INBOX = { ...(INBOX || {}), items: [{ id: rows[2].id, name: 'another name.wav', zip: null, dur: rows[2].dur, dur_diff: 0, lossy: false, score: 0.8, action: 'move', title: '', artist: '' }] };
+  __pls.put(rows); return true;`;
+const GET = "#page-body .tr .get";
+
 /** the row with the longest ⋯ menu: a Buy link found on Bandcamp, a Free DL and one marked as not working */
 const longestMenu = (five) => `go('missing');
   const base = ${five ? `DATA.tracks.find((r) => r.id === ${five})` : `null`} || DATA.tracks.find((r) => !r.have && !r.na && !r.file);
@@ -378,7 +393,10 @@ module.exports = {
           return h.includes(t('common.openOnYouTube')) && !h.includes('scOpen(') && !h.includes(t('common.openPlaylistSc'))`)) || "the playlist card offers SoundCloud for a YouTube playlist",
         async (win) => (await win.js(`libraryMenu(document.getElementById('btn-addlib') || document.body);
           const items = [...document.querySelectorAll('.menu [role=menuitem], .menu button')].map((e) => e.textContent);
-          closeMenu && closeMenu(); return items.some((x) => x.includes(t('common.openOnYouTube'))) && !items.some((x) => x.includes(t('common.openPlaylistSc')))`)) || "the library menu offers SoundCloud for a YouTube playlist"),
+          closeMenu && closeMenu(); return items.some((x) => x.includes(t('common.openOnYouTube'))) && !items.some((x) => x.includes(t('common.openPlaylistSc')))`)) || "the library menu offers SoundCloud for a YouTube playlist",
+        async (win) => (await win.js(`document.querySelector('#page-body .tr .pill').click();
+          const items = [...document.querySelectorAll('.menu [role=menuitem], .menu [role=menuitemradio], .menu button')].map((e) => e.textContent);
+          closeMenu && closeMenu(); return items.some((x) => x.includes(t('playlist.status.na'))) && !items.some((x) => x.includes('SoundCloud'))`)) || "the status menu names SoundCloud for a YouTube playlist"),
       { async leave(win) { await win.js(`DATA.libraries = window.__ytlibs; return true;`); await reset(win); } }),
     // a TIDAL playlist's page asserts as a YouTube one does, with TIDAL's words
     st("MIS-09b", "page", LIST_EMPTY, ["page:missing"], TIDAL_LIST,
@@ -410,9 +428,12 @@ module.exports = {
           closeMenu && closeMenu(); return items.some((x) => x.includes(t('common.openOnTidal'))) && items.some((x) => x.includes(t('common.copyTidalLink'))) && !items.some((x) => x.includes(t('common.openOnSoundCloud')) || x.includes(t('common.copyScLink')))`)) || "the row menu is not TIDAL's"),
       { async leave(win) { await win.js(`DATA.libraries = window.__ytlibs; return true;`); await reset(win); } }),
     st("MIS-08a", "page", LIST, ["page:missing"], BUTTONS_A,
-      both(onPage("missing"), shows("#page-body .tr .btn-get.wait"), shows("#page-body .nolink"))),
+      both(onPage("missing"), shows("#page-body .tr .btn-get.wait"), shows(`${GET} button[onclick^="bandcampFind"]`))),
     st("MIS-08b", "page", LIST, ["page:missing"], BUTTONS_B,
-      both(onPage("missing"), shows("#page-body .bc-row .spin"), shows("#page-body .nolink"))),
+      both(onPage("missing"), shows("#page-body .bc-row .spin"), shows(`${GET} button[onclick^="bandcampFind"]`))),
+    st("MIS-08c", "page", LIST, ["page:missing"], BUTTONS_C,
+      both(onPage("missing"), shows(`${GET} button[onclick^="bandcampFind"]`), shows(`${GET} button[onclick^="prpShow"]`),
+        shows("#page-body .ib-pending .tags .tag"), shows(`${GET} .btn-own`), shows(`${GET} .btn-get`))),
 
     // ---- Have ----
     page("PRP-01a", "proposals", { layers: ["core", "min", "stress"], async enter(win) { await win.js(SUGGESTIONS); },

@@ -711,7 +711,7 @@ test("the page: the No link filter, its list and the line above it count the sam
   const mark = (id) => web(`noLinkNote(DATA.tracks.find((x) => x.id === ${id}))`);
   assert.strictEqual(mark(2), "");
   assert.strictEqual(mark(12), "");
-  assert.match(mark(8), /title="Looked up on SoundCloud \([^)]+\)\. Settings &gt; Finding links[^"]*">Not found</);
+  assert.match(mark(8), /onclick="bandcampFind[^>]*title="Looked up on SoundCloud \([^)]+\)\. Settings &gt; Finding links[^"]*">.*Find link</);
   assert.match(mark(9), /SoundCloud \([^)]+\) and Bandcamp \([^)]+\)/);
   web("MV_SHOW.set([])");
   assert.ok(!web("PAGES.missing.body('')").includes("nolink-line"));
@@ -754,6 +754,85 @@ test("the page: Copy links follows the order on screen", () => {
     DATA = { tracks: ${JSON.stringify(trackRows().map((r) => ({ ...r, ...link(r.id) })))}, settings: {} };
     AL_SORT.set('dur', 'desc'); PAGES.all.body(''); copyLinks();`);
   assert.deepStrictEqual(web("COPIED").split("\n").map((l) => l.split("\t")[1].split("/").pop()), ["2", "4", "3", "1", "5"]);
+});
+
+const rowOf = (extra) => ({ id: "7", n: 1, title: "Tidewater", artist: "Velour", user: "Velour", dur: "5:00", url: "https://soundcloud.com/a/t7",
+  art: "", have: false, na: false, links: [], dead_links: [], proposals: [], bc_at: 0, sc_at: 0, ...extra });
+const DEAD = [{ url: "https://hypeddit.com/x", host: "hypeddit.com" }];
+
+test("the page: a row without a link offers Find link or its suggestions, and says when it is searching", async () => {
+  const web = playlistPage(["pages/playlist.js", "pages/proposals.js"]);
+  const note = (extra) => web(`noLinkNote(${JSON.stringify(rowOf(extra))})`);
+  for (const extra of [{}, { bc_at: 1e12, sc_at: 1e12 }, { dead_links: DEAD, bc_at: 1e12 }])
+    assert.match(note(extra), /^<button class="btn btn-sm first" onclick="bandcampFind\(&quot;7&quot;\)".*>Find link<\/button>$/);
+  assert.match(note({ dead_links: DEAD }), /title="The free download on hypeddit\.com doesn’t work\. Look for another link\."/);
+  assert.match(note({ bc_at: 1e12, proposals: [{ url: "https://a" }, { url: "https://b" }] }), /onclick="prpShow\(&quot;7&quot;\)".*>Suggestions \(2\)<\/button>$/);
+  // asked by hand: the row says it is searching until the answer is in, then offers again
+  web(`DATA = { tracks: [${JSON.stringify(rowOf({ id: 7 }))}], settings: {} };
+    var DREW = [], FAIL;
+    render = () => { DREW.push(noLinkNote(DATA.tracks[0])); }; toast = () => {};
+    api = () => new Promise((ok, no) => { FAIL = no; });`);
+  const done = web("bandcampFind(7)");
+  web("bandcampFind(7)");   // a second press while it runs does nothing
+  assert.match(web("DREW.join('|')"), /^<span class="bc-row"><span class="spin"><\/span>[^<]+<\/span>$/);
+  web("FAIL(new Error('x'))");
+  await done;
+  assert.match(web("DREW[DREW.length - 1]"), />Find link</);
+});
+
+test("the page: a file waiting in Downloads carries the fit Downloads gives it, unless it is exact", () => {
+  const web = playlistPage(["pages/inbox.js", "pages/playlist.js"]);
+  const line = (item) => web(`INBOX = { items: [${JSON.stringify({ id: "7", name: "other name.wav", score: 1, dur_diff: 0, ...item })}] };
+    fileLine(${JSON.stringify(rowOf({ in_inbox: { name: "other name.wav" } }))})`);
+  assert.ok(!line({}).includes("class=\"tag"));
+  assert.match(line({ score: 0.7 }), /class="tags"><span class="tag"[^>]*><span class="tx">Close match · name differs</);
+  assert.match(line({ dur_diff: 30 }), /class="tag tag-warn"[^>]*><span class="tx">Close match · \+30 s</);
+});
+
+test("the page: a Free DL says whether DJ HQ downloads it or a web page opens", () => {
+  const web = playlistPage(["pages/playlist.js"]);
+  const btn = (l) => web(`linkBtn(${JSON.stringify(rowOf({ links: [{ kind: "free", host: "h.com", title: "", ...l }] }))}, 'free')`);
+  const has = (html, name) => html.includes(web(`icon('${name}')`));
+  const page = btn({ url: "https://h.com/a" }), own = btn({ url: "https://h.com/b", via: "addon" });
+  assert.match(page, /title="h\.com · opens in the browser"/);
+  assert.ok(has(page, "external") && !has(page, "download"));
+  assert.match(own, /title="h\.com"/);
+  assert.ok(has(own, "download") && !has(own, "external"));
+  const item = (l) => JSON.parse(web(`JSON.stringify(freeDlItem(${JSON.stringify(rowOf({ links: [{ kind: "free", url: "https://h.com/a", host: "h.com", ...l }] }))}))`));
+  assert.strictEqual(item({}).icon, "external");
+  assert.ok(item({}).hint.endsWith(" · opens in the browser"));
+  assert.strictEqual(item({ via: "addon" }).icon, "download");
+});
+
+test("the page: a track without a file has the searches first and one item for all its links", () => {
+  const web = playlistPage(["pages/playlist.js", "pages/proposals.js"]);
+  web(`var ITEMS, COPIED; showMenu = (a, items) => { ITEMS = items; }; scMenuItems = () => [{ label: 'PAGE' }]; scCan = () => false;
+    revealItem = () => null; copyText = (text, said) => { COPIED = [text, said]; };`);
+  const open = (extra) => {
+    web(`DATA = { tracks: [${JSON.stringify(rowOf(extra))}], settings: {} }; rowMenu(null, '7')`);
+    return JSON.parse(web("JSON.stringify(ITEMS.map((i) => typeof i === 'string' ? i : i.label))"));
+  };
+  const links = [{ kind: "free", url: "https://h.com/a", host: "h.com" }, { kind: "buy", url: "https://shop.com/b", host: "shop.com" }];
+  const items = open({ links });
+  assert.deepStrictEqual(items.slice(0, 3), [web("t('playlist.menu.bandcamp')"), web("t('beatport.menu')"), "-"]);
+  assert.ok(items.indexOf("PAGE") < items.indexOf("Copy 2 links") && items.indexOf("Copy 2 links") < items.indexOf("Free DL doesn’t work (h.com)"), items.join(", "));
+  assert.ok(!items.some((x) => /Copy (Free DL|Buy) link/.test(x)));
+  web("ITEMS.find((i) => i.label === 'Copy 2 links').onclick()");
+  assert.deepStrictEqual(JSON.parse(web("JSON.stringify(COPIED)")), ["https://h.com/a\nhttps://shop.com/b", "Copied 2 links"]);
+  // a row with a file keeps the searches below its own items
+  const have = open({ have: true, file: "a.wav", path: "/m/a.wav" });
+  assert.strictEqual(have[0], web("t('playlist.menu.match')"));
+  assert.ok(have.indexOf(web("t('playlist.menu.bandcamp')")) > have.indexOf("PAGE"));
+});
+
+test("the page: a playlist's texts name no one service", () => {
+  for (const [lang, want] of [["en", "Not available now"], ["pl", "Teraz niedostępny"]]) {
+    const web = playlistPage(["pages/playlist.js"], lang);
+    for (const key of ["playlist.status.na", "tags.status.tipNa", "playlist.assign.sub", "playlist.check.why.longer", "playlist.check.why.shorter",
+      "playlist.resetTip", "playlist.resetDone", "common.history.kind.name_reset"])
+      assert.ok(!web(`t('${key}', { name: 'x', dur: '1:00', secs: 3 })`).includes("SoundCloud"), `${lang} ${key}`);
+    assert.strictEqual(web("t('playlist.status.na')"), want);
+  }
 });
 
 test("the page: a found link that brought no file offers Wrong link, and says the link went", async () => {

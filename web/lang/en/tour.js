@@ -17,7 +17,7 @@ I18N.add('en', 'tour', {
     },
     status: {
       title: 'The status is your call',
-      text: 'Click a status pill to mark a track as Have or Missing by hand, or park it as “not available on SoundCloud now”. It comes back on its own when a link appears.',
+      text: 'Click a status pill to mark a track as Have or Missing by hand, or park it as “not available now”. It comes back on its own when a link appears.',
     },
     have: {
       title: 'Have: the tracks you already have',

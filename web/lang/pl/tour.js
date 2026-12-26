@@ -17,7 +17,7 @@ I18N.add('pl', 'tour', {
     },
     status: {
       title: 'Status zależy od ciebie',
-      text: 'Kliknij status, żeby ręcznie oznaczyć utwór jako Mam albo Brak, albo odłożyć go jako „teraz niedostępny na SoundCloud”. Wróci sam, gdy pojawi się link.',
+      text: 'Kliknij status, żeby ręcznie oznaczyć utwór jako Mam albo Brak, albo odłożyć go jako „teraz niedostępny”. Wróci sam, gdy pojawi się link.',
     },
     have: {
       title: 'Mam: utwory, które już masz',

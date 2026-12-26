@@ -34,7 +34,9 @@ function linkBtn(r, kind, opts = {}) {
   // soundcloud's own download button and the format word 'lossless' come from the server in english
   const title = l.sc_dl ? t('tags.link.scDownload') : l.title;
   const fmt = l.fmt === 'lossless' ? t('tags.link.fmtLossless') : l.fmt;
-  const tip = `${title ? title + ' · ' : ''}${l.host}${fmt ? ' · ' + fmt : ''}${isDirect(l) ? ' · ' + t('tags.link.direct') : ''}${l.found ? ' · ' + t('tags.link.found') : ''}`;
+  // a Free DL is either downloaded right here or opens a web page: the icon and the tooltip say which
+  const page = kind === 'free' && !ownFetch(l);
+  const tip = `${title ? title + ' · ' : ''}${l.host}${fmt ? ' · ' + fmt : ''}${isDirect(l) ? ' · ' + t('tags.link.direct') : ''}${l.found ? ' · ' + t('tags.link.found') : ''}${page ? ' · ' + t('tags.link.browser') : ''}`;
   // a direct file or a link an addon claims is fetched in the background (see freeDownload in app.js); the href stays
   // so a middle click or a right click → "open in browser" still works
   const own = kind === 'free' && ownFetch(l);
@@ -43,7 +45,7 @@ function linkBtn(r, kind, opts = {}) {
   // "get it" pad; Buy is a neutral button with the bag
   const cls = kind === 'free' ? (own ? 'btn-green btn-own' : 'btn-green btn-get') : '';
   return `<a class="btn btn-sm ${cls}${kind === 'free' && !hasLink(r, 'buy') ? '' : ' first'}" href="${esc(l.url)}" target="_blank" rel="noopener"${dl} title="${esc(tip)}">${
-    icon(kind === 'free' ? 'download' : 'bag')}${esc(t(kind === 'free' ? 'tags.link.free' : 'tags.link.buy'))}</a>${   // the server's label is english
+    icon(kind === 'buy' ? 'bag' : page ? 'external' : 'download')}${esc(t(kind === 'free' ? 'tags.link.free' : 'tags.link.buy'))}</a>${   // the server's label is english
     kind === 'free' ? linkBadge(l) : ''}`;
 }
 /** a track you have as an MP3 whose shop sells it lossless (r.upgrade): one Upgrade button that opens
@@ -59,7 +61,8 @@ function upgradeBtn(r) {
 function freeDlItem(r) {
   const l = (r.links || []).find(x => x.kind === 'free');
   if (!l) return null;
-  return { label: t('tags.menu.freeDl', { host: l.host }), icon: 'download', hint: t('tags.menu.freeDlHint'), onclick: async () => {
+  const page = !ownFetch(l);
+  return { label: t('tags.menu.freeDl', { host: l.host }), icon: page ? 'external' : 'download', hint: t('tags.menu.freeDlHint') + (page ? ' · ' + t('tags.link.browser') : ''), onclick: async () => {
     const own = ownFetch(l) && await freeDownload(l.url, null, { id: isDirect(l) ? r.id : '', track: r.id, name: [r.artist, r.title].filter(Boolean).join(' - ') });
     if (!own) window.open(l.url, '_blank', 'noopener');
   } };
@@ -75,11 +78,6 @@ function linkBadge(l) {
 }
 
 
-/** a row whose Free DL was marked as not working: said so, a click takes the mark off */
-function deadNote(r) {
-  const d = (r.dead_links || [])[0];
-  return d ? `<span class="nolink link" data-dead="${esc(d.url)}" onclick="markDlDead(${idArg(r.id)}, this.dataset.dead, false)" title="${esc(t('common.dlDead.noteTip', { host: d.host }))}">${icon('xCircle')}${esc(t('common.dlDead.note'))}</span>` : '';
-}
 /** where a missing track without a link stands: 'queued' | 'notFound' | 'dead' | 'none'; null when it is
  *  not one: you have it, it is not available, its file waits in Downloads or has just been downloaded,
  *  or it has a link. The No link chip, the line above its list and the row's mark all go by this */
@@ -89,17 +87,22 @@ function noLinkState(r) {
   if (r.bc_at || r.sc_at) return 'notFound';
   return (r.dead_links || []).length ? 'dead' : 'none';
 }
-/** the mark of such a row, in place of the link buttons */
+/** the tracks whose link search, asked for by hand, is running (their rows say so) */
+const FINDING = new Set();
+/** what such a row offers in place of the link buttons: what is being done, else a button that helps:
+ *  the suggestions to look at, or a search. The tooltip says why there is no link */
 function noLinkNote(r) {
+  const searching = `<span class="bc-row"><span class="spin"></span>${esc(t('tags.link.searching'))}</span>`;
+  if (FINDING.has(String(r.id))) return searching;
   const state = noLinkState(r);
-  if (state === 'queued') return BC.now_id === r.id ? `<span class="bc-row"><span class="spin"></span>${esc(t('tags.link.searching'))}</span>`
-    : `<span class="bc-row" title="${esc(t('tags.link.queuedTip'))}">${esc(t('tags.link.queued'))}</span>`;
-  if (state === 'notFound') {
-    const where = I18N.list([['SoundCloud', r.sc_at], ['Bandcamp', r.bc_at]].filter(x => x[1]).map(x => `${x[0]} (${I18N.date(x[1])})`));
-    return `<span class="bc-row" title="${esc(t('tags.link.notFoundTip', { where }))}">${esc(t('tags.link.notFound'))}</span>`;
-  }
-  if (state === 'dead') return deadNote(r);
-  return state ? `<span class="nolink">${esc(t('tags.link.none'))}</span>` : '';
+  if (!state) return '';
+  if (state === 'queued') return BC.now_id === r.id ? searching : `<span class="bc-row" title="${esc(t('tags.link.queuedTip'))}">${esc(t('tags.link.queued'))}</span>`;
+  const where = () => I18N.list([['SoundCloud', r.sc_at], ['Bandcamp', r.bc_at]].filter(x => x[1]).map(x => `${x[0]} (${I18N.date(x[1])})`));
+  const tip = state === 'notFound' ? t('tags.link.notFoundTip', { where: where() })
+    : state === 'dead' ? t('tags.link.findDeadTip', { host: r.dead_links[0].host }) : t('playlist.menu.bandcampHint');
+  const n = (r.proposals || []).length;
+  return `<button class="btn btn-sm first" onclick="${n ? 'prpShow' : 'bandcampFind'}(${idArg(r.id)})" title="${esc(tip)}">${icon('search')}${
+    esc(n ? t('tags.link.suggestions', { n: I18N.num(n) }) : t('tags.link.find'))}</button>`;
 }
 /** the line above the No link list: its rows by where they stand (the parts add up to the chip's number) */
 function noLinkLine(rows) {
@@ -217,7 +220,10 @@ function fileLine(r) {
   if (!r.file) {
     if (r.manual_match) return `<span class="t-file link" onclick="openAssign(${idArg(r.id)})" title="${esc(t('tags.noFileByHandTip'))}">${icon('pin')}<span class="fn">${esc(t('tags.noFileByHand'))}</span></span>`;
     // a fresh download waiting in the inbox already matches this track: its name, the sentence in the tooltip
-    if (r.in_inbox) return `<span class="t-file ib-pending link" onclick="go('inbox')" title="${esc(t('tags.inInbox', { name: r.in_inbox.name }) + ' · ' + t('tags.inInboxTip'))}">${icon('inbox')}${fileNameHtml(r.in_inbox.name)}</span>`;
+    if (r.in_inbox) {
+      const it = waitingFile(r), fit = it && !ibExact(it) ? `<span class="tags">${ibMatchTag(it)}</span>` : '';   // the label Downloads gives it
+      return `<span class="t-file ib-pending link" onclick="go('inbox')" title="${esc(t('tags.inInbox', { name: r.in_inbox.name }) + ' · ' + t('tags.inInboxTip'))}">${icon('inbox')}${fileNameHtml(r.in_inbox.name, { tail: fit })}</span>`;
+    }
     return '';
   }
   const items = fileIssues(r);
@@ -350,7 +356,15 @@ function rowMenu(anchor, id, withStatus) {
   const r = DATA.tracks.find(x => x.id === id); if (!r) return;
   // an Upgrade row shows only the shop: its Free DL is here
   const free = r.have && r.upgrade ? freeDlItem(r) : null;
+  const searches = [
+    { label: t('playlist.menu.bandcamp'), icon: 'search', hint: t('playlist.menu.bandcampHint'), onclick: () => bandcampFind(id) },
+    { label: t('beatport.menu'), icon: 'search', hint: t('beatport.menuHint'),
+      onclick: () => window.open('https://www.beatport.com/search?q=' + encodeURIComponent([r.artist, r.title].filter(Boolean).join(' ')), '_blank', 'noopener') },
+  ];
+  const links = r.links || [];
   const items = [
+    // a track without a file is here to be found: the searches come first
+    ...(r.file ? [] : [...searches, '-']),
     ...(withStatus ? [...statusItems(r), '-'] : []),
     ...(free ? [free, '-'] : []),
     { label: t('playlist.menu.match'), icon: 'link', onclick: () => openAssign(id) },
@@ -367,20 +381,18 @@ function rowMenu(anchor, id, withStatus) {
       : extSource(r) ? [{ label: t(extSource(r).open), icon: 'external', onclick: () => window.open(r.url, '_blank', 'noopener') },
                         { label: t(extSource(r).copy), icon: 'copy', onclick: () => copyText(r.url, t('common.linkCopied')) }]
       : scMenuItems(r.url, { title: r.title, artist: r.artist, art: r.art }, true)),
+    ...(links.length ? [copyLinksItem(links)] : []),
+    ...(r.file ? searches : []),
   ];
-  for (const l of r.links || []) items.push({ label: t(l.kind === 'free' ? 'tags.menu.copyFree' : 'tags.menu.copyBuy', { host: l.host }), icon: 'copy', onclick: () => copyText(l.url, t('common.linkCopied')) });
   // a link the search or you added (l.pick) is not marked as not working: "Wrong link" takes it away
-  for (const l of (r.links || []).filter(x => x.kind === 'free' && !x.pick))
+  for (const l of links.filter(x => x.kind === 'free' && !x.pick))
     items.push({ label: t('common.dlDead.menu', { host: l.host }), icon: 'xCircle', hint: t('common.dlDead.menuHint'), onclick: () => markDlDead(id, l.url) });
   for (const l of r.dead_links || [])
     items.push({ label: t('common.dlDead.menuAlive', { host: l.host }), icon: 'download', onclick: () => markDlDead(id, l.url, false) });
-  items.push('-', { label: t('playlist.menu.bandcamp'), icon: 'search', hint: t('playlist.menu.bandcampHint'), onclick: () => bandcampFind(id) });
-  items.push({ label: t('beatport.menu'), icon: 'search', hint: t('beatport.menuHint'),
-    onclick: () => window.open('https://www.beatport.com/search?q=' + encodeURIComponent([r.artist, r.title].filter(Boolean).join(' ')), '_blank', 'noopener') });
-  if ((r.links || []).some(l => l.found && !l.src)) items.push({ label: t('playlist.menu.bandcampNo'), icon: 'x', hint: t('playlist.menu.bandcampNoHint'), onclick: () => bandcampReject(id) });
-  for (const l of (r.links || []).filter(x => x.pick))
+  if (links.some(l => l.found && !l.src)) items.push({ label: t('playlist.menu.bandcampNo'), icon: 'x', hint: t('playlist.menu.bandcampNoHint'), onclick: () => bandcampReject(id) });
+  for (const l of links.filter(x => x.pick))
     items.push({ label: t('playlist.menu.linkNo'), icon: 'x', hint: t('playlist.menu.linkNoHint'), onclick: () => prpSay(id, l.pick, 'no') });
-  if ((r.links || []).some(l => l.src === 'beatport')) items.push({ label: t('beatport.menuNo'), icon: 'x', hint: t('beatport.menuNoHint'), onclick: () => beatportReject(id) });
+  if (links.some(l => l.src === 'beatport')) items.push({ label: t('beatport.menuNo'), icon: 'x', hint: t('beatport.menuNoHint'), onclick: () => beatportReject(id) });
   const rv = r.file && revealItem(r.path);
   if (rv) items.push('-', rv);
   items.push('-', { label: t('common.history.menu'), icon: 'history', onclick: () => openHistory(id, r.file, [r.artist, r.title].filter(Boolean).join(' - ')) });
@@ -390,9 +402,14 @@ function rowMenu(anchor, id, withStatus) {
   }
   showMenu(anchor, items, { align: 'right' });
 }
+/** every link of a track, one address a line (the row menu, and the ⋯ menu of Your Likes) */
+function copyLinksItem(links) {
+  return { label: tn('playlist.missing.copy', links.length), icon: 'copy', onclick: () => copyText(links.map(l => l.url).join('\n'), tn('playlist.copiedLinks', links.length)) };
+}
 
 async function bandcampFind(id) {
-  const r = DATA.tracks.find(x => x.id === id); if (!r) return;
+  const r = DATA.tracks.find(x => x.id === id), key = String(id); if (!r || FINDING.has(key)) return;
+  FINDING.add(key); render();
   toast(t('playlist.bandcamp.looking'));
   try {
     const f = await qTask(t('playlist.bandcamp.task', { name: [r.artist, r.title].filter(Boolean).join(' - ') }), async (task) => {
@@ -400,9 +417,10 @@ async function bandcampFind(id) {
       task.msg = f.found ? f.title : t(f.proposals ? 'playlist.bandcamp.maybe' : 'playlist.bandcamp.none');
       return f;
     }, { quiet: true });
-    DATA = await api('/api/rescan', {}); render();   // the link, the suggestions or the date of the miss
+    DATA = await api('/api/rescan', {});   // the link, the suggestions or the date of the miss
     toast(f.found ? t('playlist.bandcamp.found', { title: f.title }) : t(f.proposals ? 'playlist.bandcamp.maybe' : 'playlist.bandcamp.none'));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+  finally { FINDING.delete(key); render(); }
 }
 async function bandcampReject(id) {
   try { DATA = await api('/api/bandcamp/reject', { id }); render(); toast(t('playlist.bandcamp.rejected')); }

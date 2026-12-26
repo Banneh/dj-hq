@@ -42,7 +42,7 @@ I18N.add('pl', 'guide', {
     s2: {
       h: 'Zawężanie listy',
       i1: { name: 'Menu Pokaż', text: '<b>Za darmo</b>, <b>Link do sklepu</b> i <b>Bez linku</b> zawężają listę. Bez linku to utwory, których trzeba poszukać gdzie indziej. <b>Nazwa do sprawdzenia</b> pokazuje utwory, w których wykonawca i tytuł mogą być zamienione miejscami.' },
-      i2: { name: 'Teraz niedostępne', text: 'W menu statusu <b>Teraz niedostępny na SoundCloud</b> odkłada utwór do osobnej sekcji na dole. Wraca sam, gdy tylko pojawi się dla niego link.' },
+      i2: { name: 'Teraz niedostępne', text: 'W menu statusu <b>Teraz niedostępny</b> odkłada utwór do osobnej sekcji na dole. Wraca sam, gdy tylko pojawi się dla niego link.' },
       i3: { name: 'Status ustawiony ręcznie', text: '<b>Mam</b> albo <b>Brak</b> ustawione w menu statusu ma pierwszeństwo przed dopasowaniem pliku; <b>Przywróć ustawienie automatyczne</b> to cofa. Przydaje się, gdy masz utwór pod inną nazwą albo chcesz któryś pominąć.' },
     },
     s3: {

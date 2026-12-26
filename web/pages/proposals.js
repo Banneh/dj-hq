@@ -51,7 +51,7 @@ function prpTrack(r) {
   const key = String(r.id), folded = prpFolded().has(key);
   const all = prpSorted(r), open = PRP_ALL.has(key), shown = open ? all : all.slice(0, PRP_SHOW), rest = all.length - PRP_SHOW;
   const label = esc(t(folded ? 'proposals.unfold' : 'proposals.fold'));
-  return `<div class="prp-track${folded ? ' folded' : ''}">
+  return `<div class="prp-track${folded ? ' folded' : ''}" data-track="${esc(key)}">
   <div class="prp-head">${artHtml(r)}<button class="prp-fold" onclick="prpFold(${idArg(r.id)})" aria-expanded="${!folded}" title="${label}" aria-label="${esc(r.title)}. ${label}">
     <span class="t-meta"><span class="t-title"><span>${esc(r.title)}</span></span><span class="t-sub">${esc(r.artist)}</span></span>
     ${folded ? `<span class="prp-count tnum">${esc(tn('proposals.count', all.length))}</span>` : ''}<span class="dur">${esc(r.dur)}</span>${icon(folded ? 'chevronRight' : 'chevronDown')}</button></div>
@@ -66,6 +66,17 @@ function prpFold(id) {
   if (!set.delete(key)) set.add(key);
   setPref('prpFolded', [...set]);
   render();
+}
+/** from a Missing row: Suggestions with this track's group unfolded, in view, the focus on its header */
+function prpShow(id) {
+  const key = String(id), set = prpFolded();
+  if (set.delete(key)) setPref('prpFolded', [...set]);
+  Q = ''; const q = $('#q'); if (q) q.value = '';   // the search must not hide the group
+  go('proposals');
+  const group = [...document.querySelectorAll('.prp-track')].find(el => el.dataset.track === key);
+  if (!group) return;
+  group.scrollIntoView({ block: 'start' });
+  group.querySelector('.prp-fold').focus({ preventScroll: true });
 }
 /** show the rest of a track's suggestions, or fold them back to three */
 function prpRest(id) {

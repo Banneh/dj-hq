@@ -42,7 +42,7 @@ I18N.add('en', 'guide', {
     s2: {
       h: 'Sorting the list',
       i1: { name: 'The Show menu', text: '<b>Free download</b>, <b>Shop link</b> and <b>No link</b> narrow the list. No link are the tracks you’ll have to find elsewhere. <b>Check name</b> shows the tracks whose artist and title may be the wrong way round.' },
-      i2: { name: 'Not available right now', text: 'In the status pill, <b>Not available on SoundCloud now</b> parks a track in the quiet section at the bottom. It comes back on its own as soon as a link appears for it.' },
+      i2: { name: 'Not available now', text: 'In the status pill, <b>Not available now</b> parks a track in the quiet section at the bottom. It comes back on its own as soon as a link appears for it.' },
       i3: { name: 'Status by hand', text: '<b>Have</b> or <b>Missing</b> set from the pill overrides what the file match says; <b>Back to automatic</b> undoes it. Useful when you have a track under a different name, or want to ignore one.' },
     },
     s3: {
