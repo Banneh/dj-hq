@@ -368,7 +368,7 @@ async function startedMeanwhile(run) {
   } finally { childProcess.execFile = real; childProcess.execFileSync = realSync; closed(); setOn(false); }
 }
 /** every writer with an input that would change something */
-const writers = () => {
+const writers = (ver) => {
   const u = (name) => lineOf(made.refs[name]).undo;
   return {
     sweep: () => rb.sweep(true),
@@ -379,7 +379,7 @@ const writers = () => {
     undoPhrases: () => rb.undoPhrases(u("rbphrases")),
     markComments: () => rb.markComments([made.a], "NEW"),
     undoComments: () => rb.undoComments(u("rbcomment")),
-    editPlaylists: async () => rb.editPlaylists({ op: "create", parent: "root", name: "New", ver: await treeVer() }),
+    editPlaylists: async () => rb.editPlaylists({ op: "create", parent: "root", name: "New", ver: ver || await treeVer() }),
     undoPlaylists: () => rb.undoPlaylists(u("add")),
   };
 };
@@ -397,21 +397,29 @@ test("rekordbox started during a write, after the first look at the process list
   assert.deepStrictEqual(kept(), before);
   assert.strictEqual(queue(), waiting, "what waits still waits");
   assert.ok(!fs.readdirSync(RB).some((n) => /djhq/.test(n)), "no temp file is left");
+  // the background's own round ends as when it finds rekordbox open at the first look: held, not failed
+  const last = async () => JSON.stringify((await rbx({ op: "status" })).last), was = await last();
+  assert.deepStrictEqual(await startedMeanwhile(() => rb.sweep()), { value: null });
+  assert.deepStrictEqual([core.STATE.settings.rekordbox.held, queue() === waiting, await last()], [true, true, was]);
+  delete core.STATE.settings.rekordbox.held;
 });
 
 test("a database that is being written is left alone: each writer takes the write lock before it changes anything", async () => {
   const theirs = new Driver(dbFile);
   const before = kept(), waiting = queue(), wrong = [];
+  // asked before the lock: each refused writer waits for it with the whole process stopped, the server too
+  const ver = await treeVer();
   try {
     rb.applyKey(theirs);
     theirs.exec("BEGIN IMMEDIATE");
     closed();
     setOn(true);
     for (const name of ["sweep", "writeCues", "undoCues", "markComments", "undoComments", "editPlaylists", "undoPlaylists"]) {
-      const r = await Promise.resolve().then(writers()[name]).then((value) => ({ value }), (error) => ({ error }));
+      const r = await Promise.resolve().then(writers(ver)[name]).then((value) => ({ value }), (error) => ({ error }));
       if (r.error?.code !== "rb_running") wrong.push(name + ": " + (r.error ? r.error.code || r.error.message : JSON.stringify(r.value).slice(0, 200)));
     }
   } finally { setOn(false); try { theirs.exec("ROLLBACK"); } finally { theirs.close(); } }
+  await sleep(200);   // the server drops the connections that sat idle meanwhile before the next request
   assert.deepStrictEqual(wrong, []);
   assert.deepStrictEqual(kept(), before);
   assert.strictEqual(queue(), waiting, "what waits still waits");

@@ -244,7 +244,7 @@ export function runningState(): Promise<boolean | null> {
   if (test !== undefined) return Promise.resolve(test);
   return new Promise((resolve) => {
     const [cmd, args] = processQuery();
-    execFile(cmd, args, { timeout: 10000, windowsHide: true }, (e: any, out) => resolve(processAnswer(e?.code, e ? "" : String(out))));
+    execFile(cmd, args, { timeout: 10000, windowsHide: true }, (e: any, out) => resolve(processAnswer(e ? e.code ?? "failed" : undefined, e ? "" : String(out))));
   });
 }
 const processQuery = (): [string, string[]] => process.platform === "win32"
@@ -991,6 +991,11 @@ async function sweepNow(manual: boolean, confirm: Confirm): Promise<SweepResult 
     const files = (...lists: string[][]) => new Set(lists.flat()).size;
     return { ...r, saved: files(r.added, rr.renamed, rf.refreshed), failed: files([r, rr, rf].flatMap((x) => x.errors.map((e) => e.path))) };
   } catch (e: any) {
+    // started after the first look: the same as found open then, what is left waits for the user's word
+    if (!manual && e?.code === "rb_running") {
+      if (queued()) { rbSettings().held = true; core.saveState(); }
+      return null;
+    }
     LAST = { at: Date.now(), added: 0, skipped: 0, error: String(e?.message || e) };
     if (manual) throw e;
     return null;

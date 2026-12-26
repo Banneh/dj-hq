@@ -84,7 +84,8 @@ or rewrites are not the database and don't ask. Tested by `npm run test:rb-off`.
 **A rekordbox started while a write is on its way.** `assertWritable` looks first; a backup of a large database takes
 a while after it, so `openDb` looks again (`stillClosed`, synchronous) when it has a writable open of the database in
 use, `replaceFile` before it writes an .EXT and `restoreBackup` between its copies and its renames. Every change then runs in `underLock` (`BEGIN IMMEDIATE`, the checks inside), so a database
-someone else is writing answers `rb_running` with nothing changed, and what waits stays queued. Only the take-back of
+someone else is writing answers `rb_running` with nothing changed, and what waits stays queued (a background sweep
+holds it, as when rekordbox was open at the first look). Only the take-back of
 a playlist edit that failed its own check skips the second look. What is left: a rekordbox started in the moment
 between that look and the write. For the database its own lock keeps the two writes apart, but it may have read the
 rows before the change; for the .EXT and masterPlaylists6.xml and a restore's renames there is no lock.
