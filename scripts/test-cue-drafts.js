@@ -948,6 +948,31 @@ test("a renamed and a converted file that wait keep waiting until rekordbox know
   assert.deepStrictEqual([inDb(renamed), inDb(aiff), flags(renamed), flags(aiff)], [[[1, 1000]], [[1, 1000]], null, null]);
 });
 
+test("a waiting save goes only to the track it was confirmed for, not to another row under the file's new name", async () => {
+  core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
+  const a = track(), b = track();
+  const named = (f) => path.join(MUSIC, "Artist - Title " + path.basename(f, ".wav") + ".wav");
+  addToRekordbox([named(a), named(b)]);   // rows of other tracks under those names, their files gone
+  opened();
+  await save(a, [hot(0, 1000)]);           // confirmed before the rename
+  await draft(b, [hot(0, 2000)]);
+  await ok("/api/rename", { pattern: "at", keys: [a, b] });
+  await sleep(2500);                       // the renames are held: rekordbox is open
+  await saveAll();                         // `b` is confirmed while its rename waits
+  assert.deepStrictEqual([a, b].map((f) => !!flags(named(f))?.cues), [true, true]);
+  closed();
+  await ok("/api/rekordbox", { op: "flush" });   // the names are taken: both renames are left out
+  await core.rbWaitRun();
+  for (const f of [named(a), named(b)]) {
+    assert.deepStrictEqual([inDb(f), flags(f)?.cues, flags(f)?.error], [[], undefined, "rb_other_track"]);
+    assert.strictEqual((await view(f)).state, "ask", "nothing writes it by itself");
+  }
+  assert.strictEqual((await saveAll()).saved, 0);
+  // the write itself asks too, on the row it is about to change
+  await assert.rejects(require("../dist/rekordbox").writeCues(named(a), [mem(100)], [], [], "1"), (e) => e.code === "rb_other_track");
+  assert.deepStrictEqual([inDb(named(a)), inDb(named(b))], [[], []]);
+});
+
 test("a moved folder (import) and a moved file (sync) take the four maps with them", async () => {
   const a = track(false);
   fill(a);

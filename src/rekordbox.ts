@@ -544,6 +544,22 @@ function renameRow(db: any, x: Rename): string | null {
   }
   return null;
 }
+/** rekordbox's row (its ID) for the file DJ HQ has at `p`: under an earlier name while a rename of it waits (a row at
+ *  `p` is then another track's: "" when rekordbox has nothing under the earlier names), else at `p`. Null: none, or it
+ *  can't be read. */
+export function rowId(p: string): string | null {
+  let db: any;
+  try { db = openDb(true, readPath()); } catch { return null; }
+  try {
+    const at = (q: string): string | null => { const c = contentOf(db, q); return c ? String(c.ID) : null; };
+    const waits = renameList().filter((x) => x.to === p && !x.settled);
+    if (!waits.length) return at(p);
+    for (const x of waits) { const found = renameRow(db, x); if (found !== null) return at(found); }
+    return at(p) === null ? null : "";
+  } catch { return null; } finally { try { db.close(); } catch { /* ignore */ } }
+}
+/** a write that waited goes to the row it was confirmed for, never to another one that has the file's name by now */
+const otherTrack = (p: string) => core.appError("rb_other_track", "rekordbox has another track at the name {name} now, so nothing was saved to it", { name: path.basename(p) });
 /** What rekordbox's rows say about their files, read from where reads go (readPath), once for each
  *  state of that database. Null when it can't be read. */
 let ROWS: { stamp: string; rows: Map<string, Record<string, unknown>> } | null = null;
@@ -1293,7 +1309,7 @@ function viewState(): { on: boolean; waiting: number; held: boolean; ask: boolea
 }
 /** Wire the module in: core calls the hooks for every file a move, a conversion or their undo changed. */
 export function init(): void {
-  core.setRbTrack({ info: trackInfo, write: writeCues, undo: undoCues, phrases: writePhrases, phrasesUndo: undoPhrases,
+  core.setRbTrack({ info: trackInfo, row: rowId, write: writeCues, undo: undoCues, phrases: writePhrases, phrasesUndo: undoPhrases,
     cuesOf, running: runningState, fresh: () => syncNow(false) });
   core.setRbLib({ undo: undoPlaylists });
   core.setRbHook((p, from, replaced) => queueAdd(p, from, replaced));
@@ -1851,7 +1867,7 @@ export function cuesOf(paths: string[], phrasesFor: Set<string> = new Set()): { 
  *  phrase starts and which of the file's phrases it continues (phrases left out are merged into the
  *  one before). `sha` is the file as the page read it: a file changed since is not touched. The old
  *  file goes to <data>/rekordbox-backups/anlz/ first; the new one is written next to it and renamed. */
-export async function writePhrases(p: string, edits: phrases.PhraseEdit[], sha: string): Promise<{ unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string }> {
+export async function writePhrases(p: string, edits: phrases.PhraseEdit[], sha: string, row?: string): Promise<{ unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string }> {
   await assertWritable();
   /** the row for the file in one database, and its analysis file */
   const analysisRow = (file: string): { id: string; ext: string | null } | null => {
@@ -1864,6 +1880,7 @@ export async function writePhrases(p: string, edits: phrases.PhraseEdit[], sha: 
   // copy: a track moved since, with another one at its path, must not send the edit to either file
   const src = readPath(), now = analysisRow(masterDbPath());
   if (!now) throw core.appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
+  if (row !== undefined && now.id !== row) throw otherTrack(p);
   const read = src === masterDbPath() ? now : analysisRow(src);
   if (!read || read.id !== now.id || read.ext !== now.ext) {
     syncNow(true);
@@ -1936,7 +1953,7 @@ const rowKey = (kind: number, ms: number, out: number | null, comment: string) =
  *  and every column DJ HQ doesn't know; only its colour changes when DJ HQ's differs. Cues no longer
  *  wanted are deleted (as rekordbox deletes them), new ones inserted the way rekordbox writes its own.
  *  Rows of kinds DJ HQ doesn't model are left alone. Returns the cues before and what to undo. */
-export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: Cue[]): Promise<{ before: Cue[]; backup: string | null; undo: CueUndo | null }> {
+export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: Cue[], row?: string): Promise<{ before: Cue[]; backup: string | null; undo: CueUndo | null }> {
   await assertWritable();
   const probe = openDb(true);
   let found: any;
@@ -1950,6 +1967,7 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: 
       const c = contentOf(db, p);
       if (!c) throw core.appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
       const cid = String(c.ID);
+      if (row !== undefined && cid !== row) throw otherTrack(p);
       const rows = cueRows(db, cid);
       const before = rows.map(toCue).filter(Boolean) as Cue[];
       // asked on the very rows this write changes: cues added or moved in rekordbox since the page showed them stay
