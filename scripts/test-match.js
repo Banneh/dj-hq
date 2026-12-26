@@ -280,14 +280,15 @@ testAsync("a download moved in under a numbered name is held while it is placed 
   core.collDirty(); core.saveState();
   const dl = wav(path.join(DL, "Mist Walk.wav"), 7, 820), numbered = path.join(COLL, "Mist Walk (2).wav");
   core.noteDownload(core.knownLink("92", J.buy_url), { file: dl });
-  const seen = [], rename = fs.renameSync;
-  fs.renameSync = function (from, to) {
+  // a file is placed and moved aside by a link (or a rename where the volume takes none)
+  const seen = [], real = { renameSync: fs.renameSync, linkSync: fs.linkSync };
+  for (const k of Object.keys(real)) fs[k] = function (from, to) {
     if (from === numbered || to === numbered) seen.push([path.basename(String(from)) + " -> " + path.basename(String(to)), core.matchInternals.isHeld(numbered)]);
-    return rename.apply(this, arguments);
+    return real[k].apply(this, arguments);
   };
   try {
     let r;
-    try { r = await core.inboxMoveOne({ file: "Mist Walk.wav", id: "92" }); } finally { fs.renameSync = rename; }
+    try { r = await core.inboxMoveOne({ file: "Mist Walk.wav", id: "92" }); } finally { Object.assign(fs, real); }
     assert.deepStrictEqual(r.aiff, { ok: true }, JSON.stringify(r.aiff));
     assert.ok(seen.length >= 2, JSON.stringify(seen));   // placed there, and set aside once converted
     assert.ok(seen.every(([, held]) => held), JSON.stringify(seen));
@@ -527,10 +528,10 @@ testAsync("a change of capitals leaves what a cut-off rename left behind, and ke
   const names = () => fs.readdirSync(LOOSE).filter((n) => /^pale - /i.test(n)).sort();
   const asIs = ["pale - ridge.wav", "pale - ridge.wav.djhq-rename"];
   // the second step fails: the file has its old name again
-  const rename = fs.renameSync;
+  const real = { renameSync: fs.renameSync, linkSync: fs.linkSync, copyFileSync: fs.copyFileSync };
   let v;
-  fs.renameSync = (a, b) => { if (b === to) throw new Error("disk says no"); return rename(a, b); };
-  try { v = await core.renameFiles({ pattern: "at", keys: [p] }); } finally { fs.renameSync = rename; }
+  for (const k of Object.keys(real)) fs[k] = (a, b, ...rest) => { if (b === to) throw new Error("disk says no"); return real[k](a, b, ...rest); };
+  try { v = await core.renameFiles({ pattern: "at", keys: [p] }); } finally { Object.assign(fs, real); }
   assert.deepStrictEqual([v.rename_report.done, v.rename_report.errors.length], [0, 1], JSON.stringify(v.rename_report));
   assert.deepStrictEqual(names(), asIs);
   v = await core.renameFiles({ pattern: "at", keys: [p] });
@@ -1057,7 +1058,8 @@ testAsync("moving a download in matches the active playlist only", async () => {
   // the track has a file already (guessed by its length): the move names it
   const has = (await core.buildView(st.libraries.find((l) => l.id === "lib1"))).tracks.find((t) => String(t.id) === "41").file;
   cache.clear();
-  const r = await core.inboxMoveOne({ file: path.basename(dl), id: 41, replace: has });
+  const hasNow = fs.statSync(has);
+  const r = await core.inboxMoveOne({ file: path.basename(dl), id: 41, replace: has, replace_stamp: hasNow.size + ":" + hasNow.mtimeMs });
   assert.strictEqual(st.assigned["41"], path.join(COLL, "Moss Arden - Slow River.wav"));
   assert.strictEqual(r.track_id, 41);
   assert.deepStrictEqual([...cache.keys()], ["lib1"]);

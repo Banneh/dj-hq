@@ -25,6 +25,7 @@ globalThis.fetch = async (input, init) => {
 
 const core = require("../dist/core");
 const { startServer } = require("../dist/server");
+const { writeZip } = require("./screens/zip");
 const FFMPEG = require("ffmpeg-static");
 
 let failed = 0, passed = 0;
@@ -192,6 +193,218 @@ test("delete unmatched copies never takes the last copy", async () => {
   assert.ok(fs.existsSync(a) && fs.existsSync(b));
 });
 
+/** a track with a changing level and noise, the same on every call; `intro`: its first 10 seconds are another one */
+function beat(p, { intro = false, secs = 120, args = [] } = {}) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const body = "0.5*sin(2*PI*220*t)*abs(sin(1.3*t))+0.3*random(0)*abs(sin(4.1*t))*abs(sin(0.21*t))";
+  const other = "0.5*sin(2*PI*330*t)*abs(sin(5.7*t))";
+  execFileSync(FFMPEG, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `aevalsrc='${intro ? `if(lt(t,10),${other},${body})` : body}':s=44100:d=${secs}`, ...args, p]);
+  return p;
+}
+
+test("delete unmatched copies compares the whole recording, not only the parts duplicates are found by", async () => {
+  const w = await fresh();
+  const stays = beat(path.join(w.music, "a", "Velour Static - Ember.wav"));
+  const same = path.join(w.music, "b", "Velour Static - Ember copy.wav");
+  fs.mkdirSync(path.dirname(same), { recursive: true }); fs.copyFileSync(stays, same);
+  const mp3 = beat(path.join(w.music, "c", "Velour Static - Ember.mp3"), { args: ["-b:a", "192k"] });
+  const aiff = beat(path.join(w.music, "c", "Velour Static - Ember.aif"));
+  const other = beat(path.join(w.music, "d", "Velour Static - Ember (long intro).wav"), { intro: true });
+  const rows = await compared();
+  const group = (p) => rows.find((r) => r.path === p).dup;
+  assert.ok(group(other) && group(other).group === group(stays).group, "the premise: taken for copies by the sampled parts");
+  const v = await post("/api/collection/delete", { files: [same, mp3, aiff, other], keep_copy: true });
+  assert.deepStrictEqual([v.delete_report.done, v.delete_report.error_items.map((e) => e.code)], [3, ["delete_not_copy"]], JSON.stringify(v.delete_report));
+  assert.ok(fs.existsSync(other) && fs.existsSync(stays));
+  assert.deepStrictEqual([same, mp3, aiff].map((p) => fs.existsSync(p)), [false, false, false]);
+});
+
+test("a delete run stops after the file it is on, and says so", async () => {
+  const w = await fresh();
+  const a = audio(path.join(w.music, "Velour Static - One.wav")), b = audio(path.join(w.music, "Velour Static - Two.wav"));
+  const real = fs.linkSync;
+  fs.linkSync = (from, to) => { if (from === a) core.stopFileRun(); return real(from, to); };   // (/api/collection/delete/stop)
+  let v;
+  try {
+    const held = audio(path.join(w.music, "Velour Static - Three.wav"));
+    v = await post("/api/collection/delete", { files: [a, b, held] });
+  } finally { fs.linkSync = real; }
+  assert.strictEqual(v.delete_report.stopped, true, JSON.stringify(v.delete_report));
+  assert.ok(v.delete_report.done < 3 && fs.existsSync(path.join(w.music, "Velour Static - Three.wav")), JSON.stringify(v.delete_report));
+  assert.strictEqual(v.delete_report.undo.length, v.delete_report.done);
+  assert.strictEqual((await post("/api/collection/delete/stop")).files.running, false);
+});
+
+/** `op`, with the database remembered as it is on disk right after the first file lands in a backup's place; then the
+ *  app is opened on that database, as after a kill at that moment (`undo`: put the files back to that moment too) */
+async function killedAfterBackup(op, undo = () => {}) {
+  const snap = path.join(tmp, "killed.db"), real = fs.linkSync;
+  fs.rmSync(snap, { force: true });
+  fs.linkSync = (from, to) => {
+    real(from, to);
+    if (!fs.existsSync(snap) && to.split(path.sep).includes("replaced")) core.backupDb(snap);
+  };
+  try { await op(); } finally { fs.linkSync = real; }
+  assert.ok(fs.existsSync(snap), "the premise: a file went to the backups");
+  await close();
+  for (const f of fs.readdirSync(world.data)) if (/\.(db|sqlite)($|-)/.test(f)) fs.rmSync(path.join(world.data, f));
+  fs.copyFileSync(snap, path.join(world.data, "djhq.db"));
+  undo();
+  await open();
+}
+
+test("a kill right after a delete moved the file: it shows in Restore originals", async () => {
+  const w = await fresh();
+  const a = audio(path.join(w.music, "Velour Static - Kill.wav")), was = sha(a);
+  await rows();
+  await killedAfterBackup(() => post("/api/collection/delete", { files: [a] }));
+  const [k] = await kept("deleted");
+  assert.ok(k && k.state === "can", JSON.stringify((await post("/api/backups")).libs));
+  await post("/api/restore", { ids: [k.id] });
+  assert.strictEqual(sha(a), was);
+});
+
+test("a kill right after a replaced file was moved aside: it shows in Restore originals", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const old = audio(path.join(w.music, "Velour Static - Tide.mp3")), was = sha(old);
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  const [it] = (await post("/api/inbox")).items;
+  await killedAfterBackup(() => post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp }));
+  const [k] = await kept("replaced");
+  assert.ok(k, JSON.stringify((await post("/api/backups")).libs));
+  await post("/api/restore", { ids: [k.id] });
+  assert.strictEqual(sha(old), was);
+});
+
+test("a kill right after a converted WAV was moved aside: it shows in Restore originals", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings: { aiff_auto: true } });
+  // the track's backup is taken already, so this original goes to replaced/, where only a record says what it is
+  const a = audio(path.join(w.music, "Velour Static - Tide.wav"));
+  await rows();
+  assert.strictEqual((await post("/api/aiff", { files: [a] })).aiff_report.done, 1);
+  const b = audio(a), was = sha(b);
+  fs.rmSync(a.replace(/wav$/, "aif"));
+  core.collDirty();
+  await killedAfterBackup(() => post("/api/aiff", { files: [a] }), () => fs.rmSync(a.replace(/wav$/, "aif"), { force: true }));
+  const all = (await post("/api/backups")).libs.flatMap((l) => l.groups.flatMap((g) => g.files));
+  assert.ok(all.some((k) => /replaced/.test(k.id)), JSON.stringify(all));
+});
+
+test("a file left half copied by a kill is cleared away, and the whole one stays", async () => {
+  const w = await fresh();
+  const a = audio(path.join(w.music, "Velour Static - Half.wav")), was = sha(a);
+  await rows();
+  await killedAfterBackup(() => post("/api/collection/delete", { files: [a] }), () => {
+    // the copy to the backups had got half way, and the file had not left
+    const at = path.join(w.data, "originals", "_loose", "replaced", path.basename(a));
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+    const [copy] = walk(path.join(w.data, "originals")).filter((p) => p.endsWith(path.basename(a)));
+    void at;
+    fs.copyFileSync(copy, a);
+    fs.truncateSync(copy, fs.statSync(copy).size >> 1);
+  });
+  assert.strictEqual(sha(a), was);
+  assert.deepStrictEqual(await kept("deleted"), []);
+  const left = (await post("/api/backups")).libs.reduce((n, l) => n + (l.other ? l.other.files : 0), 0);
+  assert.strictEqual(left, 0, "the half copy is gone");
+});
+
+test("nothing is moved while DJ HQ can't save the record of it", async () => {
+  const w = await fresh();
+  const a = audio(path.join(w.music, "Velour Static - Unsaved.wav")), was = sha(a);
+  await rows();
+  const real = core.backupDb;
+  void real;
+  const store = require("../dist/store"), save = store.save;
+  store.save = () => { throw new Error("disk full"); };
+  try { await post("/api/collection/delete", { files: [a] }); } finally { store.save = save; }
+  assert.strictEqual(sha(a), was, "still where it was");
+});
+
+/** a download that replaces the track's file and becomes an AIFF on the way in: the world before, and after */
+async function replacedByAiff(oldName = "Velour Static - Tide.mp3", extra = {}) {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings: { aiff_auto: true, ...extra } });
+  const old = audio(path.join(w.music, ...oldName.split("/")));
+  const dl = audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  const [it] = (await post("/api/inbox")).items;
+  const world = () => [shas(w.music), shas(w.inbox)];
+  const before = world();
+  const m = await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp });
+  assert.ok(m.move_report && !fs.existsSync(dl), JSON.stringify(m).slice(0, 300));
+  const ref = m.move_report.undo[0];
+  const undone = () => core.STATE.history[ref.key].find((e) => e.at === ref.at).undone;
+  return { w, old, before, world, ref, undone };
+}
+
+test("Undo of a replacement brings back both files, the WAV a move made an AIFF of too", async () => {
+  const { before, world, ref, w } = await replacedByAiff();
+  assert.ok(fs.existsSync(path.join(w.music, "Velour Static - Tide.aif")), "the premise");
+  const r = (await post("/api/undo", { refs: [ref] })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items], [1, []]);
+  assert.deepStrictEqual(world(), before);
+  assert.deepStrictEqual((await post("/api/backups")).libs.flatMap((l) => l.groups), [], "nothing left to restore");
+});
+
+test("Undo of such a move made before the backup was written down finds it by the conversion's record", async () => {
+  const { before, world, ref } = await replacedByAiff();
+  const u = core.STATE.history[ref.key].find((e) => e.at === ref.at).undo;
+  delete u.wav; delete u.converted;
+  assert.strictEqual((await post("/api/undo", { refs: [ref] })).undo_report.done, 1);
+  assert.deepStrictEqual(world(), before);
+});
+
+test("Undo makes the replaced file's folder again", async () => {
+  const { before, world, ref, old } = await replacedByAiff("Old/Velour Static - Tide.mp3");
+  fs.rmdirSync(path.dirname(old));
+  const r = (await post("/api/undo", { refs: [ref] })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items], [1, []]);
+  assert.deepStrictEqual(world(), before);
+});
+
+test("Undo does all or nothing: another file at the old place, emptied backups, a failing second move", async () => {
+  // another file is where the replaced one was
+  let t = await replacedByAiff();
+  const stranger = audio(t.old);
+  const all = () => [shas(t.w.music), shas(t.w.inbox), shas(path.join(t.w.data, "originals"))];
+  let now = all();
+  let r = (await post("/api/undo", { refs: [t.ref] })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items.map((e) => e.code), t.undone()], [0, ["undo_old_taken"], undefined]);
+  assert.deepStrictEqual(all(), now);
+  fs.rmSync(stranger);
+  assert.strictEqual((await post("/api/undo", { refs: [t.ref] })).undo_report.done, 1);
+  assert.deepStrictEqual(t.world(), t.before);
+  // the backups were emptied: the replaced file and the WAV are gone
+  t = await replacedByAiff();
+  await post("/api/clean-backups");
+  now = all();
+  r = (await post("/api/undo", { refs: [t.ref] })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items.map((e) => e.code), t.undone()], [0, ["undo_no_old"], undefined]);
+  assert.deepStrictEqual(all(), now);
+  // the second half can't be done: what was moved goes back
+  t = await replacedByAiff();
+  now = all();
+  const real = fs.linkSync, copy = fs.copyFileSync, fail = () => { throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" }); };
+  fs.linkSync = (from, to) => to === t.old ? fail() : real(from, to);
+  fs.copyFileSync = (from, to, ...rest) => to === t.old ? fail() : copy(from, to, ...rest);
+  try { r = (await post("/api/undo", { refs: [t.ref] })).undo_report; } finally { fs.linkSync = real; fs.copyFileSync = copy; }
+  assert.deepStrictEqual([r.done, r.error_items.length, t.undone()], [0, 1, undefined]);
+  assert.deepStrictEqual(all(), now);
+  assert.strictEqual((await post("/api/undo", { refs: [t.ref] })).undo_report.done, 1);
+  assert.deepStrictEqual(t.world(), t.before);
+});
+
+test("converting one file with the whole collection open offers its Undo", async () => {
+  const w = await fresh();
+  const a = audio(path.join(w.music, "Velour Static - Flac.flac")), was = sha(a);
+  await rows();
+  // what the row's Convert sends then: the file by its path (web/app.js oneFile)
+  const v = await post("/api/convert", { files: [a] });
+  assert.strictEqual(v.convert_report.done, 1, JSON.stringify(v.convert_report));
+  assert.strictEqual((v.convert_report.undo || []).length, 1, JSON.stringify(v.convert_report));
+  assert.strictEqual((await post("/api/undo", { refs: v.convert_report.undo })).undo_report.done, 1);
+  assert.deepStrictEqual(shas(w.music), { "Velour Static - Flac.flac": was });
+});
+
 test("Undo of a delete leaves no record behind, and emptying the backups drops them", async () => {
   const w = await fresh();
   const a = audio(path.join(w.music, "Velour Static - One.wav")), b = audio(path.join(w.music, "Velour Static - Two.wav"));
@@ -282,6 +495,49 @@ test("a title alone is not exact when the file names another artist in its tags"
   assert.strictEqual(await exactOf("Tide", "Tide.wav", { tags: ["-metadata", "artist=Velour Static"] }), true);
 });
 
+test("exact compares every letter and word of the title, in any alphabet", async () => {
+  const exact = (title, file) => exactOf(title, "Velour Static - " + file + ".wav");
+  for (const [title, file] of [["Прилив", "Отлив"], ["Side A", "Side X"], ["Søn", "Sæn"], ["Tide A", "Tide"], ["Tide (A)", "Tide (X)"], ["Tide", "Tide X"]])
+    assert.strictEqual(await exact(title, file), false, `${title} / ${file}`);
+  // the same title: other case, composed or decomposed letters, the plain version named on one or both sides
+  for (const [title, file] of [["Żółw Café", "Żółw Café".normalize("NFD")], ["Żółw Café".normalize("NFD"), "żółw café"], ["Прилив", "ПРИЛИВ"],
+    ["Tide (Extended Mix)", "Tide (Extended Mix)"], ["Tide (A)", "Tide (A)"], ["Don't Stop", "Don’t Stop"], ["Side A", "Side A (Original Mix)"]])
+    assert.strictEqual(await exact(title, file), true, `${title} / ${file}`);
+});
+
+test("each of two tracks takes its own download, however much their names look alike to the matcher", async () => {
+  const w = await fresh([[1, "Velour Static", "Прилив", 30], [2, "Velour Static", "Отлив", 31]], { settings: { auto_move: true } });
+  const mp3 = audio(path.join(w.inbox, "Velour Static - Прилив.mp3"), 30), wav = audio(path.join(w.inbox, "Velour Static - Отлив.wav"), 31);
+  const was = { "Velour Static - Прилив.mp3": sha(mp3), "Velour Static - Отлив.wav": sha(wav) };
+  const v = await post("/api/inbox");
+  assert.deepStrictEqual([...v.moved].sort(), Object.keys(was).sort(), JSON.stringify(v.items));
+  assert.deepStrictEqual(shas(w.music), was);
+  assert.deepStrictEqual(v.spares, []);
+});
+
+test("a file that two tracks could be is not exact", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30], [2, "Velour Static", "Tide", 31]], { settings: { auto_move: true } });
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"), 30);
+  const v = await post("/api/inbox");
+  assert.deepStrictEqual([v.moved, v.items.map((i) => i.exact)], [[], [false]]);
+});
+
+test("a tag naming another artist or version blocks exact, and an artist's name inside the title is no artist", async () => {
+  const tag = (k, v) => ["-metadata", `${k}=${v}`];
+  assert.strictEqual(await exactOf("Tide", "Velour Static - Tide.wav", { tags: tag("artist", "Somebody Else") }), false);
+  assert.strictEqual(await exactOf("Tide", "Velour Static - Tide.wav", { tags: tag("title", "Tide (Radio Edit)") }), false);
+  assert.strictEqual(await exactOf("Tide", "Velour Static - Tide.wav", { tags: tag("title", "Tide") }), true);
+  assert.strictEqual(await exactOf("Night Tide", "Night Tide.wav", { user: "Tide", tags: tag("artist", "Somebody Else") }), false);
+  assert.strictEqual(await exactOf("Night Tide", "Tide - Night Tide.wav", { user: "Tide" }), true);
+});
+
+test("2 seconds are counted before the length is rounded", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings: { auto_move: true } });
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"), 32.4);
+  const v = await post("/api/inbox");
+  assert.deepStrictEqual([v.moved, v.items[0].exact, v.items[0].dur_diff], [[], false, 3]);
+});
+
 test("of a WAV and an MP3 for one track the WAV is best; the other stays as a spare until Undo", async () => {
   for (const order of [["mp3", "wav"], ["wav", "mp3"]]) {
     const w = await fresh([[1, "Velour Static", "Tide", 30]]);
@@ -332,10 +588,10 @@ test("a move over a file of the track changes nothing without `replace`; with it
   for (const replace of [undefined, path.join(w.music, "another.mp3")]) {
     const r = await refused("/api/inbox-move", { file: it.name, id: it.id, replace }, "would_replace");
     // `key` is the value `replace` takes, so a caller can ask and send the move again
-    assert.deepStrictEqual(r.vars, { name: it.name, cur: "Velour Static - Tide.mp3", key: it.cur_file });
+    assert.deepStrictEqual(r.vars, { name: it.name, cur: "Velour Static - Tide.mp3", key: it.cur_file, stamp: it.cur_stamp });
     assert.deepStrictEqual([shas(w.music), shas(w.inbox)], before);
   }
-  const m = await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file });
+  const m = await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp });
   assert.ok(m.move_report, JSON.stringify(m).slice(0, 300));
   assert.ok(!fs.existsSync(old));
   const [k] = await kept("replaced");
@@ -343,6 +599,26 @@ test("a move over a file of the track changes nothing without `replace`; with it
   await post("/api/undo", { refs: m.move_report.undo });
   assert.deepStrictEqual([shas(w.music), shas(w.inbox)], before);
   assert.deepStrictEqual(await kept("replaced"), []);
+});
+
+test("a yes to replace covers that very file: one changed since is asked about again", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const old = audio(path.join(w.music, "Velour Static - Tide.mp3"));
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  const [it] = (await post("/api/inbox")).items;
+  assert.ok(it.cur_stamp, JSON.stringify(it));
+  // the path alone is no yes
+  await refused("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file }, "would_replace");
+  await sleep(20);
+  audio(old, 31);   // another file at that path now
+  const now = sha(old);
+  const r = await refused("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp }, "would_replace");
+  assert.strictEqual(sha(old), now);
+  assert.notStrictEqual(r.vars.stamp, it.cur_stamp);
+  const many = await post("/api/inbox-move-many", { items: [{ file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp }] });
+  assert.deepStrictEqual([many.inbox_report.done, many.inbox_report.error_items.map((e) => e.code), sha(old)], [0, ["would_replace"], now]);
+  const m = await post("/api/inbox-move", { file: it.name, id: it.id, replace: r.vars.key, replace_stamp: r.vars.stamp });
+  assert.ok(m.move_report && !fs.existsSync(old), JSON.stringify(m).slice(0, 300));
 });
 
 test("moving many: what can go goes, a name taken meanwhile is said, and Undo restores every file", async () => {
@@ -354,7 +630,7 @@ test("moving many: what can go goes, a name taken meanwhile is said, and Undo re
   // the name is taken where the file would land, after the list was read
   fs.mkdirSync(path.join(w.music, "Velour Static - Lantern.wav"));
   const before = [shas(w.music), shas(w.inbox)];
-  const r = await post("/api/inbox-move-many", { items: items.map((x) => ({ file: x.name, id: x.id, ...(x.action === "upgrade" ? { replace: x.cur_file } : {}) })) });
+  const r = await post("/api/inbox-move-many", { items: items.map((x) => ({ file: x.name, id: x.id, ...(x.action === "upgrade" ? { replace: x.cur_file, replace_stamp: x.cur_stamp } : {}) })) });
   const rep = r.inbox_report;
   assert.ok(rep, JSON.stringify(r).slice(0, 300));
   assert.deepStrictEqual([rep.done, rep.replaced, rep.errors.length], [2, 1, 1]);
@@ -379,7 +655,7 @@ test("a replaced file comes back from Restore originals", async () => {
   const was = sha(old);
   audio(path.join(w.inbox, "Velour Static - Tide.wav"));
   const [it] = (await post("/api/inbox")).items;
-  await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file });
+  await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp });
   const [k] = await kept("replaced");
   await post("/api/restore", { ids: [k.id] });
   assert.strictEqual(sha(old), was);
@@ -416,7 +692,7 @@ test("a folder without write permission answers move_denied and keeps every file
   const [it] = (await post("/api/inbox")).items;
   fs.chmodSync(w.music, 0o500);
   try {
-    await refused("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file }, "move_denied");
+    await refused("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp }, "move_denied");
     assert.deepStrictEqual([shas(w.music), shas(w.inbox)], before);
   } finally { fs.chmodSync(w.music, 0o700); }
   const [again] = (await post("/api/inbox")).items;
@@ -450,6 +726,79 @@ test("a match hidden with its id stays hidden and is never moved by itself", asy
   assert.deepStrictEqual([v.items.length, v.hidden.length, v.moved.length], [0, 1, 0], JSON.stringify(v));
   assert.strictEqual((await post("/api/inbox-move-all")).inbox_report.done, 0);
   assert.strictEqual(Object.keys(shas(w.music)).length, 0);
+});
+
+// ---------------- Downloads: inside a zip ----------------
+
+/** Album.zip in the downloads folder with one file per folder, [folder, seconds]; their SHA-1s by folder */
+function album(w, parts) {
+  const made = parts.map(([folder, secs]) => [folder, audio(path.join(path.dirname(w.inbox), "src-" + folder, "Velour Static - Tide.wav"), secs)]);
+  const zip = path.join(w.inbox, "Album.zip");
+  writeZip(zip, made.map(([folder, file]) => ({ file, name: folder + "/Velour Static - Tide.wav" })), Date.now());
+  return { zip, sha: Object.fromEntries(made.map(([folder, file]) => [folder, sha(file)])) };
+}
+
+test("of two entries of one name in a zip, the one asked for is moved", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings: { auto_move: true } });
+  const a = album(w, [["CD1", 45], ["CD2", 30]]);
+  const v = await post("/api/inbox");
+  assert.deepStrictEqual([v.moved.length, v.move_errors], [1, []], JSON.stringify(v).slice(0, 600));
+  assert.deepStrictEqual(shas(w.music), { "Velour Static - Tide.wav": a.sha.CD2 }, "the exact one, not the first");
+
+  const w2 = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const b = album(w2, [["CD1", 45], ["CD2", 30]]);
+  const items = (await post("/api/inbox")).items;
+  assert.deepStrictEqual(items.map((x) => x.entry).sort(), ["CD1/Velour Static - Tide.wav", "CD2/Velour Static - Tide.wav"], JSON.stringify(items));
+  await refused("/api/inbox-move", { file: "Velour Static - Tide.wav", zip: "Album.zip", id: 1 }, "zip_entry_ambiguous");
+  const long = items.find((x) => x.entry.startsWith("CD1/"));
+  await post("/api/inbox-move", { file: long.name, zip: long.zip, entry: long.entry, zip_stamp: long.zip_stamp, id: 1 });
+  assert.deepStrictEqual(shas(w2.music), { "Velour Static - Tide.wav": b.sha.CD1 });
+});
+
+test("`Not this track` on one of two entries of one name leaves the other", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  album(w, [["CD1", 45], ["CD2", 30]]);
+  const one = (await post("/api/inbox")).items.find((x) => x.entry.startsWith("CD1/"));
+  await post("/api/inbox/not", { file: one.name, zip: one.zip, entry: one.entry, id: 1, on: true });
+  const v = await post("/api/inbox");
+  assert.deepStrictEqual([v.items.map((x) => x.entry), v.unmatched.map((x) => x.entry)],
+    [["CD2/Velour Static - Tide.wav"], ["CD1/Velour Static - Tide.wav"]], JSON.stringify(v).slice(0, 600));
+});
+
+test("a zip that changed since it was read gives nothing", async () => {
+  for (const sends of [true, false]) {
+    const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+    const a = album(w, [["CD1", 30]]);
+    const [it] = (await post("/api/inbox")).items;
+    await sleep(20);
+    album(w, [["CD1", 33]]);
+    await refused("/api/inbox-move", { file: it.name, zip: it.zip, id: 1, ...(sends ? { entry: it.entry, zip_stamp: it.zip_stamp } : {}) }, "zip_changed");
+    assert.deepStrictEqual([shas(w.music), fs.existsSync(a.zip)], [{}, true]);
+  }
+});
+
+test("Undo of a move out of a zip that is gone puts the file into Downloads, never only among the backups", async () => {
+  for (const [settings, gone] of [[{}, "the zip"], [{}, "the entry"], [{ aiff_auto: true }, "the zip"]]) {
+    const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings });
+    const { zip, sha: { One: was } } = album(w, [["One", 30]]);
+    const [it] = (await post("/api/inbox")).items;
+    const m = await post("/api/inbox-move", { file: it.name, zip: it.zip, entry: it.entry, zip_stamp: it.zip_stamp, id: it.id });
+    assert.ok(m.move_report, JSON.stringify(m).slice(0, 300));
+    if (gone === "the zip") fs.rmSync(zip); else writeZip(zip, [{ data: Buffer.from("not it"), name: "One/readme.txt" }]);
+    const r = (await post("/api/undo", { refs: m.move_report.undo })).undo_report;
+    assert.deepStrictEqual([r.done, r.error_items], [1, []], gone);
+    assert.strictEqual(shas(w.inbox)["Velour Static - Tide.wav"], was, gone + " " + JSON.stringify([shas(w.inbox), shas(w.music)]));
+    assert.deepStrictEqual(shas(w.music), {}, gone);
+  }
+});
+
+test("Undo of a move out of a zip that still has the file keeps it in the backups", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  album(w, [["One", 30]]);
+  const [it] = (await post("/api/inbox")).items;
+  const m = await post("/api/inbox-move", { file: it.name, zip: it.zip, entry: it.entry, zip_stamp: it.zip_stamp, id: it.id });
+  assert.strictEqual((await post("/api/undo", { refs: m.move_report.undo })).undo_report.done, 1);
+  assert.deepStrictEqual([Object.keys(shas(w.inbox)), shas(w.music)], [["Album.zip"], {}]);
 });
 
 // ---------------- Collection: picked files ----------------
@@ -496,6 +845,161 @@ test("rewriting a file never makes it new: tags, rename and conversion keep when
     const out = (await post("/api/collection/view")).files[0];
     assert.deepStrictEqual([out.added, out.secs], [start, 30], `after the conversion (${out.name})`);
   }
+});
+
+// ---------------- nothing is ever written over ----------------
+
+/** `what` happens once, right before the file system is asked to put something at `dst` */
+function atThePlace(dst, what) {
+  const real = { renameSync: fs.renameSync, linkSync: fs.linkSync, copyFileSync: fs.copyFileSync };
+  let done = false;
+  for (const k of Object.keys(real)) fs[k] = (a, b, ...rest) => {
+    if (!done && path.resolve(String(b)) === path.resolve(dst)) { done = true; what(); }
+    return real[k](a, b, ...rest);
+  };
+  return () => Object.assign(fs, real);
+}
+/** the file systems of a move into the music folder `dir`: `links` false, none has hard links (exFAT, some network
+ *  disks); else `dir` is another volume, so neither a rename nor a link reaches it */
+function volumes(dir, { links = true } = {}) {
+  const real = { renameSync: fs.renameSync, linkSync: fs.linkSync };
+  const inside = (p) => path.resolve(String(p)).startsWith(dir + path.sep);
+  const fail = (code) => { throw Object.assign(new Error(code), { code }); };
+  fs.linkSync = (a, b) => !links ? fail("ENOTSUP") : inside(a) !== inside(b) ? fail("EXDEV") : real.linkSync(a, b);
+  fs.renameSync = (a, b) => links && inside(a) !== inside(b) ? fail("EXDEV") : real.renameSync(a, b);
+  return () => Object.assign(fs, real);
+}
+const intruder = (p) => () => fs.writeFileSync(p, "intruder");
+const read = (p) => fs.readFileSync(p, "latin1");
+
+test("a file that appears where a download is going is not written over", async () => {
+  for (const how of [null, { links: false }, { links: true }]) {
+    const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+    const dl = audio(path.join(w.inbox, "Velour Static - Tide.wav")), was = sha(dl);
+    const dst = path.join(w.music, "Velour Static - Tide.wav");
+    const [it] = (await post("/api/inbox")).items;
+    const off = how ? volumes(w.music, how) : () => {};
+    const stop = atThePlace(dst, intruder(dst));
+    try { await refused("/api/inbox-move", { file: it.name, id: it.id }, "name_taken"); } finally { stop(); off(); }
+    assert.deepStrictEqual([read(dst), sha(dl), Object.keys(shas(w.music)).length], ["intruder", was, 1], JSON.stringify(how));
+  }
+});
+
+test("a move to another volume or one without hard links arrives whole and leaves no temporary file", async () => {
+  for (const links of [true, false]) {
+    const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+    const dl = audio(path.join(w.inbox, "Velour Static - Tide.wav")), was = sha(dl);
+    const off = volumes(w.music, { links });
+    try { await post("/api/inbox-move", { file: "Velour Static - Tide.wav", id: 1 }); } finally { off(); }
+    assert.deepStrictEqual([shas(w.music), fs.readdirSync(w.music), fs.existsSync(dl)], [{ "Velour Static - Tide.wav": was }, ["Velour Static - Tide.wav"], false]);
+  }
+});
+
+test("a download that changes while it is copied to another volume stays, and nothing arrives", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const dl = audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  const off = volumes(w.music);
+  const real = fs.copyFileSync;
+  let done = false;
+  fs.copyFileSync = (a, b, ...rest) => {
+    const r = real(a, b, ...rest);
+    if (!done && path.resolve(String(a)) === dl) { done = true; fs.appendFileSync(dl, "more"); }
+    return r;
+  };
+  try { await refused("/api/inbox-move", { file: "Velour Static - Tide.wav", id: 1 }, "move_changed"); }
+  finally { fs.copyFileSync = real; off(); }
+  assert.ok(fs.existsSync(dl) && read(dl).endsWith("more"));
+  assert.deepStrictEqual(fs.readdirSync(w.music), []);
+});
+
+test("a replacement that cannot land puts the replaced file back and leaves what appeared", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const old = audio(path.join(w.music, "Velour Static - Tide.mp3")), was = sha(old);
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  const dst = path.join(w.music, "Velour Static - Tide.wav");
+  const [it] = (await post("/api/inbox")).items;
+  const stop = atThePlace(dst, intruder(dst));
+  try { await refused("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp }, "name_taken"); } finally { stop(); }
+  assert.deepStrictEqual([sha(old), read(dst), Object.keys(shas(w.inbox))], [was, "intruder", ["Velour Static - Tide.wav"]]);
+  assert.deepStrictEqual(await kept("replaced"), []);
+});
+
+test("Undo, Restore originals and a rename never write over a file that appears meanwhile", async () => {
+  // Undo of a delete
+  const w = await fresh();
+  const a = audio(path.join(w.music, "Velour Static - Ember.wav")), was = sha(a);
+  const d = await post("/api/collection/delete", { files: [a] });
+  let stop = atThePlace(a, intruder(a));
+  try { await post("/api/undo", { refs: d.delete_report.undo }); } finally { stop(); }
+  assert.strictEqual(read(a), "intruder");
+  let [k] = await kept("deleted");
+  assert.ok(k, "the deleted file is still kept");
+  // Restore originals of it
+  fs.unlinkSync(a);
+  stop = atThePlace(a, intruder(a));
+  try { await post("/api/restore", { ids: [k.id] }); } finally { stop(); }
+  assert.strictEqual(read(a), "intruder");
+  fs.unlinkSync(a);
+  [k] = await kept("deleted");
+  await post("/api/restore", { ids: [k.id] });
+  assert.strictEqual(sha(a), was);
+  // a rename
+  const to = path.join(w.music, "Velour Static - Cinder.wav");
+  stop = atThePlace(to, intruder(to));
+  core.STATE.edits["x:" + a] = { artist: "Velour Static", title: "Cinder" };
+  try { await post("/api/rename", { picked: true, keys: [a], pattern: "at" }); } finally { stop(); }
+  assert.deepStrictEqual([read(to), sha(a)], ["intruder", was]);
+});
+
+// ---------------- nothing is written outside the collection ----------------
+
+const linkDir = (to, at) => fs.symlinkSync(to, at, "junction");   // (a junction needs no privilege on Windows)
+
+test("a folder of the collection that is a link leading outside takes no file", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const away = fs.mkdtempSync(path.join(tmp, "away-"));
+  linkDir(away, path.join(w.music, "elsewhere"));
+  const dl = audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  await refused("/api/inbox-move", { file: "Velour Static - Tide.wav", id: 1, dest: path.join(w.music, "elsewhere") }, "target_outside_collection");
+  assert.deepStrictEqual([fs.readdirSync(away), fs.existsSync(dl)], [[], true]);
+});
+
+test("Undo and Restore originals don't follow a folder that became a link leading outside", async () => {
+  const w = await fresh();
+  const a = audio(path.join(w.music, "sets", "Velour Static - Ember.wav"));
+  const d = await post("/api/collection/delete", { files: [a] });
+  const away = fs.mkdtempSync(path.join(tmp, "away-"));
+  fs.rmSync(path.join(w.music, "sets"), { recursive: true });
+  linkDir(away, path.join(w.music, "sets"));
+  const u = await post("/api/undo", { refs: d.delete_report.undo });
+  assert.deepStrictEqual(fs.readdirSync(away), [], JSON.stringify(u).slice(0, 300));
+  const [k] = await kept("deleted");
+  assert.strictEqual(k.state, "folder", JSON.stringify(k));
+  await post("/api/restore", { ids: [k.id] });
+  assert.deepStrictEqual(fs.readdirSync(away), []);
+  assert.strictEqual((await kept("deleted")).length, 1);
+});
+
+test("a collection folder that is itself reached through a link works", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const real = fs.mkdtempSync(path.join(tmp, "real-"));
+  fs.rmdirSync(w.music);
+  linkDir(real, w.music);
+  core.collDirty();
+  const old = audio(path.join(w.music, "Velour Static - Tide.mp3"));
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  const [it] = (await post("/api/inbox")).items;
+  const m = await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp });
+  assert.ok(m.move_report, JSON.stringify(m).slice(0, 300));
+  assert.ok(fs.existsSync(path.join(real, "Velour Static - Tide.wav")) && !fs.existsSync(old));
+  await post("/api/undo", { refs: m.move_report.undo });
+  assert.ok(fs.existsSync(old) && !fs.existsSync(path.join(real, "Velour Static - Tide.wav")));
+  const lone = audio(path.join(w.music, "sets", "Velour Static - Lone.wav"), 41);
+  core.collDirty();
+  const del = await post("/api/collection/delete", { files: [lone] });
+  assert.strictEqual(del.delete_report.done, 1, JSON.stringify(del.delete_report));
+  await post("/api/undo", { refs: del.delete_report.undo });
+  assert.ok(fs.existsSync(lone));
 });
 
 // ---------------- run ----------------

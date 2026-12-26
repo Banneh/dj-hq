@@ -47,6 +47,7 @@ I18N.add('en', 'coll', {
     run: 'Deleting files',
     done: 'Files deleted: {done}.',
     partial: 'Files deleted: {done}. Errors: {n}.',
+    stopped: 'Stopped. Files deleted: {done}. The rest were not touched.',
     failed: 'Couldn’t delete the files.',
     spares: 'Delete unmatched copies',
     sparesTip: 'Delete the copies no playlist uses, keeping one of each recording (the one a playlist uses, else the best file)',

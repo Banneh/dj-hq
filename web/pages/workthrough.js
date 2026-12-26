@@ -97,9 +97,8 @@ async function wtMove(it) {
   WT.busy = true;
   const i = WT.i;
   const b = WT.dlg.querySelector(it === WT.pick ? '#wt-use' : '#wt-move'); if (b) { b.disabled = true; b.innerHTML = spin(t('common.moving')); }
-  // the send Downloads uses (pages/inbox.js ibSend): Upgrade names the file it replaces, and a move the server
-  // would not make without that is asked about first
-  const r = await ibSend(it, { id: tr.id, ...(it.action === 'upgrade' && it.cur_file ? { replace: it.cur_file } : {}) });
+  // the send Downloads uses (pages/inbox.js ibSend): a move that would replace a file shows which one and asks
+  const r = await ibSend(it, { id: tr.id });
   if (r === 'failed' && IB_FAIL.has(ibKey(it))) toast(t('common.moveFailed', { msg: errText(IB_FAIL.get(ibKey(it))) }), true);
   if (!WT) return;
   WT.busy = false;
@@ -129,7 +128,7 @@ async function wtPoll() {
     const now = wtTrack(tr.id);
     if (now && now.have) { WT.moved++; wtAdvanceAfter(t('tags.movedIn')); return; }
   }
-  const hit = (r.items || []).find(it => it.id === tr.id) || null;
+  const hit = ibFirstOf(r.items || [], tr.id);
   const unmatched = r.unmatched || [];
   if (!WT.base) WT.base = new Set(unmatched.map(wtKey));
   if (!WT.here) WT.here = new Set(unmatched.map(wtKey));
@@ -139,7 +138,7 @@ async function wtPoll() {
   WT.found = hit; WT.pick = pick;
   if (changed) wtStatus();
 }
-const wtKey = it => (it.zip || '') + '/' + it.name;
+const wtKey = it => (it.zip || '') + '/' + (it.entry || it.name);
 /** a file that came while the dialog was open and may be this track under another name: the closest
  *  in length (2 s at most), else the last one that came while this track was shown */
 function wtPick(tr, unmatched) {

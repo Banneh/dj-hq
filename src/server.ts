@@ -719,6 +719,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // not queued: it takes a turn in the queue for its plan and for each result, not while SoundCloud answers
           case "/api/find-all": return direct(() => core.findAll(Array.isArray(data.files) ? { files: fileList(data) } : {}, enqueue));
           case "/api/find-all/stop": return direct(async () => core.stopFindAll());
+          case "/api/collection/delete/stop": return direct(async () => core.stopFileRun());
           // the Access key card: paste a key, check now, remove from this computer, the key's computers
           case "/api/access/unlock": return direct(() => addons.unlock(String(data.key || "")));
           case "/api/access/check": return direct(() => addons.check());

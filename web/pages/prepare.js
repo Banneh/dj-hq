@@ -88,6 +88,8 @@ function ppVisible() {
   PP_KEYS = rows.map(r => r.path);
   return rows;
 }
+/** the rows on screen */
+const ppShown = () => { const on = new Set(PP_KEYS); return PP_ROWS.filter(r => on.has(r.path)); };
 /** the picked rows on screen: all that an action of the whole collection uses */
 const ppPicked = () => { const by = new Map(PP_ROWS.map(r => [r.path, r])); return PP_PICK.list().map(k => by.get(k)).filter(Boolean); };
 /** what a run is told a row is: its path in the whole collection, the collection's key in a playlist */
@@ -426,9 +428,9 @@ function ppStepsHtml(rows, f) {
       btn: (aiffN || aiffRun) && { id: 'pp-aiff', icon: 'swap', label: t('prepare.ops.aiff'), run: 'ppAiff()', tip: t('prepare.ops.aiffTip'),
         html: aiffRun ? spin(typeof stAiffText === 'function' ? stAiffText() : t('settings.aiff.converting')) : '' } }]),
   ];
-  // nothing picked, or nothing of it on screen: no run to start. Check names goes file by file, so with nothing
-  // picked it opens every name
-  const nothing = s => (s.id !== 'names' || ppPicking()) && (all || narrowed) && !taken(s.id);
+  // nothing picked, or nothing of it on screen: no run to start. Check names goes file by file, so in the whole
+  // collection with nothing picked it opens every name
+  const nothing = s => (s.id !== 'names' || ppPicking() || !all) && (all || narrowed) && !taken(s.id);
   // while the selection bar shows, its button is the one main action
   const bar = all && (PP_PICK.size || PP_PICK.hidden);
   /** why a step's button is off: the filter or the search shows no file of it, nothing is picked, or nothing
@@ -591,7 +593,8 @@ function ppMore(anchor) {
     ...(na && free && !all ? [{ label: t('prepare.tags.art') + ` (${I18N.num(na)})`, icon: 'image', hint: t('prepare.tags.artTip'), onclick: ppArt }] : []),
     '-',
     ...((DATA.have || (DATA.loose || []).length) && free ? [{ label: t('prepare.rename.pattern'), icon: 'pencil', onclick: () => ppRename(),
-      ...(all && !PP_PICK.size ? { disabled: true, hint: t('prepare.scope.none') } : {}) }] : []),
+      ...(all && !PP_PICK.size ? { disabled: true, hint: t('prepare.scope.none') }
+        : !all && ppNarrowed() && !ppShown().length ? { disabled: true, hint: t('prepare.scope.filtered') } : {}) }] : []),
     // the backups can be restored whether anything is left to convert or not
     ...(kept && free ? [{ label: t('prepare.compat.restore') + (b ? ` (${I18N.num(b)})` : ''), icon: 'history', hint: t('prepare.compat.restoreTip'), onclick: () => openBackups() }] : []),
     { label: t('prepare.rulesOpen'), icon: 'swap', onclick: ppOpenRules },
@@ -634,9 +637,9 @@ function ppBusy(id, text) {
 /** the whole collection with files picked, on screen or not */
 const ppPicking = () => scopeAll() && !!(PP_PICK.size || PP_PICK.hidden);
 /** step 1: the names worth a look, this playlist's files and those in no playlist. The whole collection with
- *  files picked: only the picked ones on screen */
+ *  files picked: only the picked ones on screen; a narrowed playlist: the files on screen */
 async function ppNames() {
-  const only = ppPicking() ? new Set(ppPicked().map(r => r.name)) : null;
+  const only = ppPicking() ? new Set(ppPicked().map(r => r.name)) : !scopeAll() && ppNarrowed() ? new Set(ppShown().map(r => r.name)) : null;
   if (only && !ppStepRows('names').length) return;
   await openCheckNames('check', null, { files: true, ...(only ? { only } : {}) });
   ppFocusStep('names');
@@ -652,10 +655,12 @@ async function ppTag() {
   ppFocusStep('tags');
 }
 /** step 3: the preview of the new names, the files in no playlist included. `step`: only the files that have a new
- *  name (More actions changes the pattern, which may give one to any of them) */
+ *  name (More actions changes the pattern, which may give one to any of them). The whole collection: the picked
+ *  files; a narrowed playlist: the files on screen */
 async function ppRename(step) {
-  const all = scopeAll();
-  const keys = step && (all || ppNarrowed()) ? ppStepRows('files').map(r => r.name) : all ? ppPicked().map(r => r.name) : null;
+  const all = scopeAll(), narrowed = !all && ppNarrowed();
+  const keys = step && (all || narrowed) ? ppStepRows('files').map(r => r.name) : all ? ppPicked().map(r => r.name)
+    : narrowed ? ppShown().map(r => r.name) : null;
   if (keys && !keys.length) return;
   await openRename(keys, keys ? {} : { loose: true });   // app.js: settles once the files are renamed or the dialog is closed
   ppFocusStep('files');

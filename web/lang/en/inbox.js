@@ -114,6 +114,7 @@ I18N.add('en', 'inbox', {
   hide: 'Don’t show',
   hideTip: 'Hide this file from Not in the playlist. It stays in your Downloads folder.',
   hiddenDone: 'Hidden: {name}',
+  changed: 'The list changed meanwhile, so nothing was moved. Press the button again',
   unhide: 'Show again',
   unhideTip: 'Show this file under Not in the playlist again',
   hiddenHead: 'Hidden',

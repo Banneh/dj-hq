@@ -12,7 +12,7 @@ const isDirect = l => !!l.direct && (l.direct !== 'soundcloud' || scOn());
 
 /* ---------- the track row ---------- */
 /** this track's file that waits in the downloads folder (the Downloads page moves it in), or null */
-const waitingFile = r => ((typeof INBOX !== 'undefined' && INBOX && INBOX.items) || []).find(it => it.id === r.id) || null;
+const waitingFile = r => typeof INBOX !== 'undefined' && INBOX && INBOX.items ? ibFirstOf(INBOX.items, r.id) : null;
 /** in place of the links while the file is there: getting it again makes no sense. The button
  *  moves it in right here, as the Downloads page does (inboxMove); a lossless file for a track
  *  you have already is an Upgrade, with its own word and arrow */
@@ -20,7 +20,7 @@ function waitingBtn(r) {
   const it = waitingFile(r);
   if (!it) return '';
   const up = it.action === 'upgrade' || (r.have && r.upgrade);
-  return `<button class="btn btn-sm btn-get first wait" onclick="inboxMove(${INBOX.items.indexOf(it)}, this)" title="${esc(t('tags.link.waitingTip', { name: it.name }))}">${
+  return `<button class="btn btn-sm btn-get first wait" ${ibData(it)} onclick="inboxMove(this.dataset.row, this)" title="${esc(t('tags.link.waitingTip', { name: it.name }))}">${
     icon(up ? 'arrowUp' : 'folderIn')}${esc(t(up ? 'tags.link.upgradeWaiting' : 'tags.link.waiting'))}</button>`;
 }
 /** a Free DL of this track just brought a file the downloads folder hasn't been looked at since (FREEDL_GOT) */

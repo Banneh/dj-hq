@@ -562,9 +562,10 @@ function trackOps(dir) {
   let exdev = null;
   const inDir = (p) => typeof p === "string" && path.resolve(p).startsWith(dir + path.sep);
   const wrap = (obj, n, fn) => { const orig = obj[n]; obj[n] = function (...a) { return fn(orig, this, a); }; undo.push(() => { obj[n] = orig; }); };
-  wrap(fs, "renameSync", (orig, self, a) => {
-    if (exdev && path.resolve(a[0]).startsWith(exdev + path.sep)) throw Object.assign(new Error(`EXDEV: cross-device link not permitted, rename '${a[0]}'`), { code: "EXDEV" });
-    if (inDir(a[1])) log.push(["rename", a[0], path.resolve(a[1])]);
+  // a finished file gets its name by a rename, or by a link that refuses a name already taken: both logged "rename"
+  for (const n of ["renameSync", "linkSync"]) wrap(fs, n, (orig, self, a) => {
+    if (a[0] !== a[1] && exdev && path.resolve(a[0]).startsWith(exdev + path.sep)) throw Object.assign(new Error(`EXDEV: cross-device link not permitted, rename '${a[0]}'`), { code: "EXDEV" });
+    if (a[0] !== a[1] && inDir(a[1])) log.push(["rename", a[0], path.resolve(a[1])]);
     return orig.apply(self, a);
   });
   for (const [n, op] of [["copyFileSync", "copy"], ["cpSync", "copy"]])
@@ -1048,7 +1049,7 @@ test("conflict copies: keeping the copy never replaces an original that came (ba
   const clapC = wav(path.join(dir, "Clap (Jan's conflicted copy).wav"), 1, 1900), clap = path.join(dir, "Clap.wav");   // no original (yet)
   core.collDirty();
   // the cloud client brings the original while the folder's lease is being taken
-  const rename = fs.promises.rename, renameSync = fs.renameSync;
+  const rename = fs.promises.rename, renameSync = fs.renameSync, linkSync = fs.linkSync;
   const bring = (to) => { if (path.resolve(String(to)).startsWith(locks + path.sep) && !fs.existsSync(clap)) wav(clap, 1.2, 1950); };
   fs.promises.rename = async function (a, b) { const res = await rename.call(this, a, b); bring(b); return res; };
   fs.renameSync = function (a, b) { const res = renameSync.call(this, a, b); bring(b); return res; };
@@ -1061,9 +1062,13 @@ test("conflict copies: keeping the copy never replaces an original that came (ba
   const snare = wav(path.join(dir, "Snare.wav"), 1, 2000), snareC = wav(path.join(dir, "Snare (Jan's conflicted copy).wav"), 1, 2005);
   core.collDirty();
   const snareB = bytes(snare), snareCB = bytes(snareC);
-  fs.renameSync = function (a, b) { const res = renameSync.call(this, a, b); if (a === snare && path.resolve(b).startsWith(q + path.sep)) wav(snare, 1.3, 2100); return res; };
+  // (moved by a link and then the old name removed: it comes back once that name is gone)
+  const unlinkSync = fs.unlinkSync;
+  let aside = false;
+  fs.linkSync = function (a, b) { const res = linkSync.call(this, a, b); if (a === snare && path.resolve(b).startsWith(q + path.sep)) aside = true; return res; };
+  fs.unlinkSync = function (p) { const res = unlinkSync.call(this, p); if (aside && p === snare) { aside = false; wav(snare, 1.3, 2100); } return res; };
   try { r = await http("/api/sync/audio-conflicts/resolve", { items: [{ path: snareC, action: "keep_copy" }] }); }
-  finally { fs.renameSync = renameSync; }
+  finally { fs.linkSync = linkSync; fs.unlinkSync = unlinkSync; }
   assert.deepStrictEqual(r.body.report.error_items.map((e) => [e.code, e.vars && e.vars.kept]), [["conflict_original_back", "Snare (2).wav"]]);
   assert.ok(bytes(snareC).equals(snareCB), "the copy stays as it was");
   assert.ok(bytes(path.join(dir, "Snare (2).wav")).equals(snareB), "the earlier original is beside it");

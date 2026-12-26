@@ -474,8 +474,7 @@ function quarantineName(base: string): string {
  *  renamed) and the source removed, unless it changed meanwhile (a newer version from the cloud
  *  is never deleted: the copy is dropped, conflict_changed) */
 async function moveAcross(src: string, dst: string): Promise<void> {
-  try { fs.renameSync(src, dst); return; }
-  catch (e: any) { if (e?.code !== "EXDEV") throw e; }
+  if (!core.renameNew(src, dst)) return;   // never over a file, here and below
   const tmp = dst + ".tmp" + path.extname(dst);
   const before = await fs.promises.stat(src);
   try {
@@ -483,7 +482,7 @@ async function moveAcross(src: string, dst: string): Promise<void> {
     await fs.promises.utimes(tmp, before.atime, before.mtime);
     const after = await fs.promises.stat(src);
     if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) throw changedSince(src);
-    await fs.promises.rename(tmp, dst);
+    core.moveNew(tmp, dst);
   } catch (e) { try { await fs.promises.unlink(tmp); } catch { /* none */ } throw e; }
   try { await fs.promises.unlink(src); } catch (e) { try { await fs.promises.unlink(dst); } catch { /* ignore */ } throw e; }
 }
@@ -571,7 +570,7 @@ async function keepCopy(c: AudioConflict): Promise<core.HistRef> {
     throw core.appError("conflict_original_back", `${path.basename(c.original)} came back meanwhile; the earlier file is beside it as ${path.basename(kept)}`,
       { name: path.basename(c.original), kept: path.basename(kept) });
   }
-  try { fs.renameSync(c.path, c.original); }
+  try { core.moveNew(c.path, c.original); }
   catch (e) { if (q) try { await moveAcross(q, c.original); } catch { /* left in the quarantine folder */ } throw e; }
   core.recordsFollow(c.path, c.original);
   delete core.STATE.dur_cache[c.path]; delete core.STATE.dur_cache[c.original];
@@ -587,8 +586,8 @@ async function undoSync(u: any): Promise<void> {
   if (!fs.existsSync(original)) throw core.appError("undo_file_gone", `${path.basename(original)}: no longer in the collection`, { name: path.basename(original) });
   if (fs.existsSync(copy)) throw core.appError("undo_taken", `${path.basename(copy)}: a file of that name is there again`, { name: path.basename(copy) });
   if (q && !fs.existsSync(q)) throw core.appError("undo_file_gone", `${path.basename(q)}: no longer in the backups`, { name: path.basename(q) });
-  fs.renameSync(original, copy);
-  if (q) try { await moveAcross(q, original); } catch (e) { try { fs.renameSync(copy, original); } catch { /* ignore */ } throw e; }
+  core.moveNew(original, copy);
+  if (q) try { await moveAcross(q, original); } catch (e) { try { core.moveNew(copy, original); } catch { /* ignore */ } throw e; }
   core.historyPut(u.snap);
   delete core.STATE.dur_cache[copy]; delete core.STATE.dur_cache[original];
   core.collDirty();

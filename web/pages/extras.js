@@ -514,14 +514,15 @@ async function coDelete(fs, { spares = false } = {}) {
   for (const n of names) { CO_DELETING.add(n); if (CO_PICK.has(n)) CO_PICK.toggle(n); }
   if (names.some(n => 'x' + n === EDIT_ID)) EDIT_ID = null;
   const text = t('coll.del.run');
-  CO_REP.busy({ text, total: names.length });
+  const stop = () => api('/api/collection/delete/stop', {}).catch(e => toast(t('common.error', { msg: errText(e) }), true));
+  CO_REP.busy({ text, total: names.length, stop });
   render();
   let rep = null, failed = null, follow = null;
   try {
     const v = await qTask(text, async task => {
       follow = runFollow('files', p => {
         task.done = p.done; task.total = p.total; qRender();
-        CO_REP.busy({ text, done: p.done, total: p.total });
+        CO_REP.busy({ text, done: p.done, total: p.total, stop });
       });
       const got = await api('/api/collection/delete', spares ? { files: names, keep_copy: true } : { files: names });
       const r = got.delete_report || {};
@@ -537,9 +538,9 @@ async function coDelete(fs, { spares = false } = {}) {
   if (failed) CO_REP.show({ text: t('coll.del.failed') + ' ' + errText(failed), tone: 'red' });
   else {
     const errs = rep.error_items || [], n = rep.done || 0;
-    CO_REP.show({ text: !errs.length ? t('coll.del.done', { done: I18N.num(n) })
+    CO_REP.show({ text: rep.stopped ? t('coll.del.stopped', { done: I18N.num(n) }) : !errs.length ? t('coll.del.done', { done: I18N.num(n) })
       : n ? t('coll.del.partial', { done: I18N.num(n), n: I18N.num(errs.length) }) : t('coll.del.failed'),
-      tone: !errs.length ? 'green' : n ? 'amber' : 'red', undo: rep.undo, backups: n ? rep.run : '', items: errs });
+      tone: rep.stopped ? 'amber' : !errs.length ? 'green' : n ? 'amber' : 'red', undo: rep.undo, backups: n ? rep.run : '', items: errs });
   }
   render(); inboxChanged();
 }

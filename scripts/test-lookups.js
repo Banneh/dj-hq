@@ -681,7 +681,7 @@ function playlistPage(scripts = ["pages/playlist.js"], lang = "en") {
 }
 
 test("the page: the No link filter, its list and the line above it count the same tracks", () => {
-  const web = playlistPage();
+  const web = playlistPage(["pages/filekit.js", "pages/inbox.js", "pages/playlist.js"]);   // a waiting file's button is Downloads'
   const r = (id, extra = {}) => ({ id, n: id, title: "T" + id, artist: "A", user: "A", dur: "5:00", url: "https://soundcloud.com/a/t" + id,
     art: "", have: false, na: false, links: [], dead_links: [], bc_at: 0, sc_at: 0, ...extra });
   const dead = [{ url: "https://hypeddit.com/x", host: "hypeddit.com" }];
@@ -812,6 +812,14 @@ function movePage(scripts = []) {
 }
 const waiting = (extra) => ({ id: "7", name: "Velour - Tidewater.wav", action: "move", score: 1, dur_diff: 0, exact: true, ...extra });
 const out = (web, what) => JSON.parse(web(`JSON.stringify(${what})`));
+/** press the button drawn in `html` whose handler calls `fn`, as the page would: with the data it carries */
+function pressIn(web, html, fn) {
+  const tag = (html.match(/<button[^>]*>/g) || []).find((b) => b.includes(`onclick="${fn}(`));
+  assert.ok(tag, `no button calls ${fn}: ${html.slice(0, 300)}`);
+  const unescape = (v) => v.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const data = Object.fromEntries([...tag.matchAll(/data-([a-z]+)="([^"]*)"/g)].map((m) => [m[1], unescape(m[2])]));
+  return web(`(function () { return ${unescape(tag.match(/onclick="([^"]*)"/)[1])}; }).call({ dataset: ${JSON.stringify(data)}, disabled: false, innerHTML: '' })`);
+}
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
 test("moves from a track's row (Missing, Have, Your Likes): the waiting file's button asks before it replaces", async () => {
@@ -819,8 +827,7 @@ test("moves from a track's row (Missing, Have, Your Likes): the waiting file's b
   const press = async (item, row, { has = "", answer = true } = {}) => {
     web(`INBOX = { items: [${JSON.stringify(item)}] }; sent = []; asked = []; said = []; HAS = ${JSON.stringify(has)}; ANSWER = ${answer}; PAGE = 'missing'; 0`);
     const html = web(`trackRow(${JSON.stringify(row)})`);
-    assert.match(html, /onclick="inboxMove\(0, this\)"/, "the row's button");
-    await web("inboxMove(0, null)");
+    await pressIn(web, html, "inboxMove");
     return { sent: out(web, "sent"), asked: out(web, "asked"), failed: out(web, "said").filter((s) => s[1]) };
   };
   // Missing: nothing to replace, one request, no question
@@ -834,14 +841,56 @@ test("moves from a track's row (Missing, Have, Your Likes): the waiting file's b
   r = await press(waiting(), rowOf({}), { has: "/music/old.mp3", answer: false });
   assert.strictEqual(r.sent.length, 1, "a no sends nothing more");
   assert.deepStrictEqual(r.failed, [], "a no is not a failure");
-  // Have, an upgrade row: the button names the file it replaces
-  r = await press(waiting({ action: "upgrade", cur_file: "/music/old.mp3" }), rowOf({ have: true, upgrade: true, file: "/music/old.mp3" }), { has: "/music/old.mp3" });
-  assert.deepStrictEqual(r.sent, [{ file: "Velour - Tidewater.wav", id: "7", replace: "/music/old.mp3" }]);
-  assert.deepStrictEqual(r.asked, []);
+  // Have, an upgrade row: the button does not show which file goes, so it is asked about first
+  r = await press(waiting({ action: "upgrade", cur_file: "/music/old.mp3", cur_stamp: "1:2" }), rowOf({ have: true, upgrade: true, file: "/music/old.mp3" }), { has: "/music/old.mp3" });
+  assert.deepStrictEqual(r.sent.map((b) => b.replace), [undefined, "/music/old.mp3"]);
+  assert.strictEqual(r.asked.length, 1);
   // Your Likes: the same button in its own row
   web(`INBOX = { items: [${JSON.stringify(waiting())}] }; 0`);
   const liked = { id: "7", n: 1, url: "https://soundcloud.com/a/t7", title: "Tidewater", artist: "Velour", user: "Velour", have: false, in_playlist: [], in_active: true, links: [], art: "", dur: "5:00" };
-  assert.match(web(`lkRow(${JSON.stringify(liked)}, { likes_lib: true })`), /onclick="inboxMove\(0, this\)"/);
+  assert.match(web(`lkRow(${JSON.stringify(liked)}, { likes_lib: true })`), /onclick="inboxMove\(/);
+});
+
+test("a button drawn before the list was read again moves the file it showed, or nothing", async () => {
+  const web = movePage();
+  const mine = waiting(), other = waiting({ id: "8", name: "Other - Track.wav" });
+  const draw = (items, code) => { web(`INBOX = { items: ${JSON.stringify(items)}, unmatched: [], hidden: [], spares: [] }; sent = []; asked = []; said = []; HAS = ''; PAGE = 'inbox'; 0`); return web(code); };
+  const reread = (items) => web(`INBOX = { items: ${JSON.stringify(items)}, unmatched: [], hidden: [], spares: [] }; 0`);
+  // a matched row, on Missing and on Downloads: a new file came in above it
+  for (const code of [`waitingBtn(${JSON.stringify(rowOf({}))})`, `ibRow(INBOX.items[0])`]) {
+    const html = draw([mine], code);
+    reread([other, mine]);
+    await pressIn(web, html, "inboxMove");
+    assert.deepStrictEqual(out(web, "sent"), [{ file: mine.name, id: "7" }], code);
+    // the file is gone, or it now replaces another one than the row named: nothing is sent, and the page says so
+    for (const now of [[other], [{ ...mine, action: "upgrade", cur_file: "/music/x.mp3", cur_stamp: "1:2" }]]) {
+      const before = draw([mine], code);
+      reread(now);
+      await pressIn(web, before, "inboxMove");
+      assert.deepStrictEqual([out(web, "sent"), out(web, "said").length], [[], 1], code);
+    }
+  }
+  // a row of a file that matches nothing: Move
+  const loose = waiting({ id: undefined, action: undefined, name: "Loose.wav", n: 1 }), next = { ...loose, name: "Newer.wav" };
+  web(`INBOX = { items: [], unmatched: ${JSON.stringify([loose])}, hidden: [], spares: [] }; sent = []; PAGE = 'inbox'; 0`);
+  const html = web("ibOtherRow(INBOX.unmatched[0])");
+  web(`INBOX.unmatched = ${JSON.stringify([next, loose])}; 0`);
+  await pressIn(web, html, "ibMoveOther");
+  assert.deepStrictEqual(out(web, "sent").map((b) => b.file), ["Loose.wav"]);
+});
+
+test("of two waiting files of a track, its row and Work through take the best one", async () => {
+  const web = movePage(["pages/workthrough.js"]);
+  const mp3 = waiting({ name: "Velour - Tidewater.mp3", best: false, lossy: true }), wav = waiting({ best: true });
+  web(`INBOX = { items: ${JSON.stringify([mp3, wav])} }; sent = []; HAS = ''; PAGE = 'missing'; 0`);
+  await pressIn(web, web(`waitingBtn(${JSON.stringify(rowOf({}))})`), "inboxMove");
+  assert.deepStrictEqual(out(web, "sent").map((b) => b.file), [wav.name]);
+  assert.strictEqual(web(`waitingFile({ id: '7' }).name`), wav.name);
+  assert.strictEqual(web(`ibFirstOf(${JSON.stringify([mp3])}, '7').name`), mp3.name, "the only one, best or not");
+  assert.strictEqual(web(`ibFirstOf(${JSON.stringify([mp3, wav])}, '7').name`), wav.name);
+  web(`api = async () => ({ items: ${JSON.stringify([mp3, wav])} }); const track = { id: '7' }; wtCurrent = () => track; wtStatus = () => {}; WT = { busy: false, found: null, pick: null }; 0`);
+  await web("wtPoll()");
+  assert.strictEqual(web("WT.found.name"), wav.name);
 });
 
 test("moves from Work through: a found file and an offered one ask before they replace, and a no is not a failure", async () => {
@@ -867,8 +916,8 @@ test("moves from Work through: a found file and an offered one ask before they r
     r = await press(waiting(), which, { has: "/music/old.mp3", answer: false });
     assert.deepStrictEqual([r.sent.length, r.failed.length, r.advanced, r.moved, r.busy], [1, 0, 0, 0, false], which);
   }
-  const up = await press(waiting({ action: "upgrade", cur_file: "/music/old.mp3" }), "found", { has: "/music/old.mp3" });
-  assert.deepStrictEqual([up.sent.map((b) => b.replace), up.asked.length], [["/music/old.mp3"], 0]);
+  const up = await press(waiting({ action: "upgrade", cur_file: "/music/old.mp3", cur_stamp: "1:2" }), "found", { has: "/music/old.mp3" });
+  assert.deepStrictEqual([up.sent.map((b) => b.replace), up.asked.length], [[undefined, "/music/old.mp3"], 1]);
   // another refusal is said, and the file stays offered
   const failed = await press(waiting(), "found", { fail: "name_taken" });
   assert.deepStrictEqual([failed.failed.length, failed.advanced, failed.busy], [1, 0, false]);

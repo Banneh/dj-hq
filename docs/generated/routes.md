@@ -35,7 +35,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (117)
+## POST (118)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -59,6 +59,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/clean-backups` | idle | `core.cleanBackups` |
 | `/api/collection` | direct / route | `core.saveRoots`, `watch.sync`, `core.collectionOp` |
 | `/api/collection/delete` | inline | `core.deleteFiles` |
+| `/api/collection/delete/stop` | direct | `core.stopFileRun` |
 | `/api/collection/view` | route | `core.collectionView` |
 | `/api/config/export` | inline | `config.buildExport`, `config.exportFileName` |
 | `/api/config/export-info` | route | `config.exportInfo` |
