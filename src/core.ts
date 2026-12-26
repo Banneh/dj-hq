@@ -8500,6 +8500,9 @@ const waitFlags = (p: string): WaitFlags | null => {
   const w = waitMap()[p];
   return !w ? null : { ...(w.cues ? { cues: true as const } : {}), ...(w.phr ? { phr: true as const } : {}), ...(w.error ? { error: w.error } : {}) };
 };
+/** a rename or conversion rekordbox has not taken over yet (src/rekordbox.ts renames its row once it is closed): it
+ *  still knows the file under the old path, so a waiting save of it goes on waiting */
+const rbRenaming = (p: string): boolean => !!(STATE.settings as any)?.rekordbox?.renames?.some((x: any) => x.to === p);
 /** takes a part of a file's waiting entry (or all of it) off the list; an entry with nothing left goes */
 function dropWait(p: string, part?: "cues" | "phr"): void {
   const w = waitMap()[p];
@@ -9014,7 +9017,7 @@ export async function rbWaitRun(): Promise<void> {
   for (const [p, w] of Object.entries(waitMap())) {
     if (!rbSwitchOn() || since !== rbOffs()) return;
     if (checkWait(p)) saveState();
-    if (!w.cues && !w.phr) continue;
+    if ((!w.cues && !w.phr) || rbRenaming(p)) continue;
     if ((await saveDraft(p, w.cues ? w.cues.seen : null, !!w.phr, since)).stop) return;
   }
 }
@@ -9053,13 +9056,13 @@ export async function rbSaveAll(since = rbOffs()): Promise<any> {
     if (doCues || doPhr) {
       const seen = doCues ? w?.cues?.seen || f.rb : null;
       let r: Saved = { undo: [], done: {}, stop: true };
-      if (running === false) r = await saveDraft(p, seen, doPhr, since);
+      if (running === false && !rbRenaming(p)) r = await saveDraft(p, seen, doPhr, since);
       out.undo.push(...r.undo);
       if (r.error) out.failed.push({ name: path.basename(p), ...r.error });
       if (r.asks) asks = true;
       if (since !== rbOffs()) break;   // switched off meanwhile: the rest is not saved, and what was written keeps its Undo
       if (r.stop) {
-        // rekordbox is open: what was not written waits for it to close
+        // rekordbox is open, or does not know the file's new path yet: what was not written waits
         if (seen && cueMap()[p] && !r.done.cues) putWait(p, "cues", seen);
         if (doPhr && phraseDraftMap()[p] && !r.done.phr) putWait(p, "phr");
         out.waiting++;

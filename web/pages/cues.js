@@ -1041,7 +1041,9 @@ function kcSaveState() {
     r = { tone: missing ? '' : 'red', say: t(missing ? 'keys.save.dbMissing' : 'keys.save.dbUnreadable'),
       title: missing ? '' : t('keys.save.dbUnreadable') + ' ' + errText({ code: rb.error, message: rb.error }), acts: ['read', 'xml'], howto: true };
   } else if (f.writing || f.autoBusy) r = { tone: 'amber', say: t('keys.save.saving'), acts: f.writing ? ['busy', 'xml'] : ['xml'] };
-  else if (!rb.in_rb) r = { tone: '', say: t('keys.save.notIn'), acts: [KC.prev ? 'back' : null, 'rbadd', 'xml'] };
+  // a waiting file rekordbox does not have: renamed or converted, and rekordbox not told yet. It waits; adding it would
+  // make a second copy
+  else if (!rb.in_rb && !wait.cues) r = { tone: '', say: t('keys.save.notIn'), acts: [KC.prev ? 'back' : null, 'rbadd', 'xml'] };
   else if (KC.prev && same) r = { tone: '', say: t('keys.save.same'), more: t('keys.save.replaced'), acts: ['back', 'xml'] };
   else if ((s && s.kind === 'fail' && !same) || why) {
     // the draft of this very revision is in DJ HQ: the bar says so first

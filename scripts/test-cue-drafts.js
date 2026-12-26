@@ -824,6 +824,31 @@ test("a renamed and a converted file keep draft, base, what was replaced and the
   closed();
 });
 
+test("a renamed and a converted file that wait keep waiting until rekordbox knows the new path, then are written", async () => {
+  core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
+  const a = track(), b = track();
+  opened();
+  for (const f of [a, b]) await save(f, [hot(0, 1000)]);
+  await ok("/api/rename", { pattern: "at", keys: [a] });
+  const renamed = path.join(MUSIC, "Artist - Title " + path.basename(a, ".wav") + ".wav");
+  core.STATE.settings.aiff_auto = true;
+  try { await ok("/api/aiff", { files: [b] }); } finally { delete core.STATE.settings.aiff_auto; }
+  const aiff = b.replace(/\.wav$/, ".aif");
+  await sleep(2500);   // the rename sweep finds rekordbox open: the renames are held for the user
+  assert.strictEqual(core.STATE.settings.rekordbox.held, true);
+  closed();
+  await core.rbWaitRun();
+  const all = await saveAll();
+  assert.deepStrictEqual([all.saved, all.waiting, all.failed], [0, 2, []]);
+  assert.deepStrictEqual([flags(renamed), flags(aiff)].map((w) => [!!w?.cues, w?.error]), [[true, undefined], [true, undefined]]);
+  const page = await cuePage();
+  await page.open(renamed);
+  assert.deepStrictEqual([page.run("kcSaveState().say"), page.run("kcSaveState().acts.includes('rbadd')")], ["keys.save.waiting", false]);
+  await ok("/api/rekordbox", { op: "flush" });
+  await core.rbWaitRun();
+  assert.deepStrictEqual([inDb(renamed), inDb(aiff), flags(renamed), flags(aiff)], [[[1, 1000]], [[1, 1000]], null, null]);
+});
+
 test("a moved folder (import) and a moved file (sync) take the four maps with them", async () => {
   const a = track(false);
   fill(a);

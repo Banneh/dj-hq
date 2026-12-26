@@ -137,7 +137,9 @@ undo}`; `{op: "cancel", path?}` takes one or all off the list. `/api/keys` adds 
 state, or `wait`) to the rows that have them, with one read of rekordbox (`rekordbox.cuesOf`).
 `core.rbWaitRun` writes what waits once rekordbox is closed: the server runs it through its write queue 2 s after the
 start and every 15 s while something waits and the switch is on (not during a long run). Each file is saved with the
-draft as it is at that moment and `seen` as the check, with one history line and Undo of its own. `rb_running` leaves
+draft as it is at that moment and `seen` as the check, with one history line and Undo of its own. A renamed or converted
+file whose new path rekordbox has not taken over yet (`rekordbox.renames`, held until confirmed if rekordbox was open)
+is passed over and keeps waiting. `rb_running` leaves
 the rest waiting; `rb_cues_changed` or `rb_phrases_changed` takes the entry off (the file then asks); another error
 stays in `error` and the file waits no longer. An edit of a waiting file goes with it, an emptied draft cancels the
 wait, and switching the connection off empties the list (`core.rbWaitClear`). A save asked for before that (in flight,
