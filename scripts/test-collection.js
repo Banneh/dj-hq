@@ -1425,6 +1425,38 @@ test("add with drop_failed: a failed read adds neither folder nor playlist, and 
   }
 });
 
+test("add with a folder that can't join the collection changes nothing: no read, and a playlist here unread stays unread", async () => {
+  const keep = { libraries: core.STATE.libraries.slice(), active: core.STATE.active };
+  const url = (n) => "https://soundcloud.com/velourstatic/sets/" + n;
+  const folder = path.join(tmp, "in-sync");
+  fs.mkdirSync(folder, { recursive: true });
+  const prev = outside;
+  try {
+    // here already, its first read failed
+    outside = (u, init) => u.hostname === "soundcloud.com" && u.pathname.endsWith("/set-unread") ? null : prev(u, init);
+    const failed = await post("/api/library", { op: "add", url: url("set-unread") });
+    assert.ok(failed.library, JSON.stringify(failed).slice(0, 300));
+    outside = prev;
+    // what src/sync.ts refuses while sync is on: a folder in or around the sync folder
+    core.setRootGuard((d) => { if (d === folder) throw Object.assign(new Error("in the sync folder"), { code: "root_in_sync_folder" }); });
+    core.STATE.active = keep.active;
+    const state = () => JSON.stringify([core.STATE.libraries, core.STATE.active, core.collection().roots]);
+    const before = state();
+    HOSTS.length = 0;
+    for (const name of ["set-guarded", "set-unread"]) {
+      await refused("/api/library", { op: "add", url: url(name), dir: folder, drop_failed: true }, "root_in_sync_folder");
+      assert.strictEqual(state(), before, name);
+    }
+    assert.deepStrictEqual(HOSTS, [], "refused before anything is read");
+  } finally {
+    outside = prev;
+    core.setRootGuard(null);
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    core.saveState();
+  }
+});
+
 test("later: folders, settings and the player are saved at once, and the rescan behind has the new folder", async () => {
   const keep = { libraries: core.STATE.libraries.slice(), active: core.STATE.active };
   const folder = path.join(tmp, "later");
