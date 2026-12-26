@@ -14,6 +14,16 @@ I18N.add('pl', 'shortcuts', {
   resetAll: 'Przywróć wszystkie domyślne',
   ask: { title: 'Zastąpić ten klawisz?', now: '{key} ma teraz akcja „{b}”.', then: '„{a}” dostanie {key}, a „{b}” w zamian {old}.', swap: 'Zamień' },
   swapped: 'Ten klawisz miała akcja „{b}”, więc dostała poprzedni: {key}.',
+  reset: {
+    title: 'Przywrócić domyślne skróty?',
+    text: {
+      one: 'Zmieni to {n} skrót ustawiony przez ciebie.',
+      few: 'Zmieni to {n} skróty ustawione przez ciebie.',
+      many: 'Zmieni to {n} skrótów ustawionych przez ciebie.',
+      other: 'Zmieni to {n} skrótu ustawionego przez ciebie.',
+    },
+    ok: 'Przywróć domyślne',
+  },
   note: 'Nuta {note}',
   noteHint: 'Litery, którymi grasz na pianinie w Analizie utworu. Kliknij klawisz pianina, a potem naciśnij jego nową literę.',
   why: {

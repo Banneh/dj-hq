@@ -29,10 +29,10 @@ const TWO_LOOSE = `${NOTHING_OPEN}
   DATA.loose_untagged = 1; DATA.loose_renames = 1; DATA.loose_names = 1; render(); return true;`;
 /** the playlist has one file to convert and two files in no playlist do too (a 24-bit WAV and a FLAC), each with its own Convert */
 const LOOSE_CONVERT = `${NOTHING_OPEN}
-  const row = (name, more) => ({ id: null, name, file: name, base: name, disp: name, file_disp: name, path: name, dur: '6:41', tagged: true, check_name: false, rename: '', lossy: false, in: [], can_convert: true, ...more });
+  const row = (name, more) => ({ id: null, name, file: name, base: name, disp: name, file_disp: name, path: name, dur: '6:41', tagged: true, check_name: false, rename: '', lossy: false, in: [], can_convert: true, near: true, ...more });
   DATA.loose = [row('test artist - long mix.wav', { artist: 'Test Artist', title: 'Long Mix', incompat: '24-bit' }),
     row('test artist - lossless.flac', { artist: 'Test Artist', title: 'Lossless', incompat: 'FLAC unsupported' })];
-  DATA.tracks[0].incompat = '24-bit'; DATA.incompatible = 1; DATA.incompatible_loose = 2; DATA.loose_backup_dir = DATA.backup_dir.replace(/[^/\\\\]+$/, '_loose'); render(); return true;`;
+  const mine = DATA.tracks.find(x => x.file); mine.incompat = '24-bit'; mine.can_convert = true; DATA.incompatible = 1; DATA.incompatible_loose = 2; DATA.loose_backup_dir = DATA.backup_dir.replace(/[^/\\\\]+$/, '_loose'); render(); return true;`;
 /** a conversion done once: Restore comes first on the Player compatibility card */
 const HAS_BACKUPS = `${SAVE} DATA.incompatible = 0; DATA.backups = 2;
   for (const x of DATA.tracks) x.incompat = false; render(); return true;`;
@@ -129,6 +129,11 @@ const earlierRun = () => ({ running: false, kind: "convert", done: 4, total: 4, 
   report: { done: 4, aiff: 4, wav: 0, skipped: 0, errors: [], error_items: [], backup_dir: BACKUP_DIR } });
 /** B, refused before it starts: another run works on the files (as src/server.ts answers it) */
 const REFUSED = { status: 500, json: { error: "tag_other_run" } };
+/** the preview a conversion's question is drawn from: two files get new AIFF names, one keeps its own */
+const PV = (over = {}) => ({ total: 3, same: 1, renamed: [{ from: "FLAC", to: "AIFF", n: 2 }], blocked: 0, kept_rules: 0, cloud_only: 0, loose: 0,
+  bytes: 1.4e9, loose_bytes: 0, free_bytes: 44.7e9, backup_dir: BACKUP_DIR, loose_backup_dir: path.join(BACKUP_DIR, "_loose"), rb_lost: 0, ...over });
+/** POST /api/convert: the preview (`over` on top of PV), then `run` for the run itself */
+const convRoute = (run = () => ({ status: 500, json: { error: "unexpected conversion call" } }), over) => (req) => (req.body && req.body.preview ? { json: PV(over) } : run(req));
 /** what each window's states saw of the page's requests (a WeakMap: windows run at once) */
 const SEEN = new WeakMap();
 /** A's numbers, in the language of the frame: not one of them may stand in B's report */
@@ -138,7 +143,7 @@ async function convertRefused(win) {
   await win.js(`go('prepare'); ${SAVE} return true;`);
   const S = { bodies: [] };
   SEEN.set(win, S);
-  win.route("POST /api/convert", (req) => { S.bodies.push(req.body); return REFUSED; });
+  win.route("POST /api/convert", convRoute((req) => { S.bodies.push(req.body); return REFUSED; }));
   await win.js(`ppConvert(); return true;`);
   await confirmDialog(win);
   await win.waitFor("!PP_CONV && !!PP_CONV_OUT && !!document.getElementById('pp-conv-out')");
@@ -181,7 +186,7 @@ const WHOLE = `${SAVE} ${WHOLE_COLLECTION} {
   }`;
 const whole = async (win) => { await win.js(`go('prepare'); ${WHOLE} PP_PICK.clear(); render(); return true;`); };
 /** tick the first row's box, then shift+click the third one: the range */
-const pickRange = `const box = i => document.querySelectorAll('.pp-ck')[i]; box(0).click();
+const pickRange = `const box = i => document.querySelectorAll('.pp-tr .pick-ck[data-pick-key]')[i]; box(0).click();
   box(2).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true, view: window })); return true;`;
 async function leaveWhole(win) {
   await closeDialogs(win);
@@ -218,16 +223,16 @@ const AIFF_RULE = `DATA.convert_rules = { ...(DATA.convert_rules || {}), wav: 'a
 const wholeAiff = async (win) => { await win.js(`go('prepare'); ${WHOLE} ${AIFF_RULE} PP_PICK.clear(); render(); return true;`); };
 const wholeStates = [
   { id: "PRE-08a", kind: "page", profile: "typical", layers: ["core", "min"], covers: [], enter: whole,
-    assert: both(stepButtons(true), inPage(`!document.getElementById('pp-export') && !document.querySelector('.pp-scope') && !document.querySelector('.pp-table .via')`,
+    assert: both(stepButtons(true), inPage(`!document.querySelector('.pp-scope') && !document.querySelector('.pp-table .via')`,
       "the page speaks of a playlist")), leave: leaveWhole },
   { id: "PRE-08b", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) { await whole(win); await win.js(pickRange); },
-    assert: both(stepButtons(false), inPage(`PP_PICK.size === 3 && document.querySelector('.pp-pick-n').textContent === tn('prepare.scope.selected', 3)`, "the range is not picked")),
+    assert: both(stepButtons(false), inPage(`PP_PICK.size === 3 && document.querySelector('.sel-bar b').textContent === tn('common.sel.files', 3)`, "the range is not picked")),
     leave: leaveWhole },
   // the box in the list head: every row shown is picked, and the box shows it
   { id: "PRE-08j", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
-    async enter(win) { await whole(win); await win.js(`document.getElementById('pp-ck-all').click(); return true;`); },
-    assert: both(stepButtons(false), inPage(`PP_PICK.size === document.querySelectorAll('.pp-ck').length && PP_PICK.size > 0 && document.getElementById('pp-ck-all').checked`,
+    async enter(win) { await whole(win); await win.js(`document.getElementById('pick-prepare-all').click(); return true;`); },
+    assert: both(stepButtons(false), inPage(`PP_PICK.size === document.querySelectorAll('.pp-tr .pick-ck[data-pick-key]').length && PP_PICK.size > 0 && document.getElementById('pick-prepare-all').checked`,
       "the head's box did not pick every row")), leave: leaveWhole },
   // a folder of the list: its files and its subfolders' files; a collection folder itself is not offered
   { id: "PRE-08c", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
@@ -249,12 +254,12 @@ const wholeStates = [
   { id: "PRE-08e", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) {
       await whole(win); await win.js(pickRange);
-      await capture(win, "POST /api/convert", {}, { convert_report: { done: 1, errors: [], aiff: 0, wav: 0, skipped: 0 } });
+      await capture(win, "POST /api/convert", PV(), { convert_report: { done: 1, errors: [], aiff: 0, wav: 0, skipped: 0 } });
       await win.js(`document.getElementById('pp-convert').click(); return true;`);
       await confirmDialog(win);
       await win.waitFor("#toast.show");
     },
-    assert: sentPicked("files", "ppPicked().map(r => r.path)", 1), leave: leaveWhole },
+    assert: sentPicked("files", "ppStepRows('format').map(r => r.path)", 2), leave: leaveWhole },
   { id: "PRE-08f", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) {
       await whole(win); await win.js(pickRange);
@@ -273,7 +278,7 @@ const wholeStates = [
   { id: "PRE-08i", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) {
       await wholeAiff(win);
-      await win.js(`const box = [...document.querySelectorAll('.pp-ck')].find(c => c.dataset.path.includes('Covered 0')); box.click(); return true;`);
+      await win.js(`const box = [...document.querySelectorAll('.pp-tr .pick-ck[data-pick-key]')].find(c => c.dataset.pickKey.includes('Covered 0')); box.click(); return true;`);
       await capture(win, "POST /api/aiff", { convert: 1, wav: 1, originals: 'keep', bytes: 1000, backup_dir: BACKUP_DIR }, { aiff_report: { done: 1, errors: [] } });
       await win.js(`document.getElementById('pp-aiff').click(); return true;`);
       await confirmDialog(win);
@@ -286,6 +291,58 @@ const wholeStates = [
     assert: inPage(`(() => { const items = [...document.querySelectorAll('.menu button')], says = k => items.find(b => b.textContent.includes(t(k)));
       return !says('prepare.tags.all') && !says('prepare.tags.art') && !!says('prepare.rename.pattern') && says('prepare.rename.pattern').disabled; })()`,
       "the menu offers a run that takes no picked files"), leave: leaveWhole },
+];
+
+// ---------- the list: selection bar, Show and search, the files a run failed on or the rules leave ----------
+/** a row of a file in no playlist */
+const LOOSE_ROW = `const row = (p, more) => ({ id: null, name: p, file: p, base: p, disp: p, file_disp: p, path: p, dur: '5:18', tagged: true, check_name: false, rename: '', lossy: false, in: [], incompat: null, can_convert: false, ...more });`;
+/** the whole collection with five files without tags, two of them to convert */
+const FIVE = `${SAVE} ${WHOLE_COLLECTION} {
+    ${LOOSE_ROW}
+    const root = DATA.collection.roots[0].path.replace(/\\/+$/, '') + '/Trance/';
+    const file = (artist, title, ext, dur, more) => { const x = row(root + artist + ' - ' + title + '.' + ext, { artist, title, dur, tagged: false, ...more }); x.disp = x.file_disp = 'Trance/' + artist + ' - ' + title + '.' + ext; return x; };
+    DATA.loose = [file('Aurelia Kane', 'Glasshouse', 'wav', '5:18'),
+      file('Castellan', 'Orbital Drift (Club Mix)', 'wav', '8:04', { incompat: '24-bit', can_convert: true }),
+      file('Kessler & Monroe', 'Half Light', 'wav', '6:10', { incompat: '24-bit', can_convert: true }),
+      file('Luma District', 'Northern Sky', 'mp3', '6:27', { lossy: true }),
+      file('Unknown', 'Live Jam 03', 'wav', '8:12')];
+    DATA.local_count = 8; DATA.loose_untagged = 5; DATA.loose_renames = 0; DATA.loose_names = 0; DATA.incompatible_loose = 2;
+  }`;
+/** the playlist: a file the last attempt failed on, one only your rules leave, and one in another folder */
+const FAILED_KEPT = `${NOTHING_OPEN} {
+    ${LOOSE_ROW}
+    const own = DATA.tracks.find(x => x.file); own.incompat = '24-bit'; own.can_convert = true; DATA.incompatible = 1;
+    DATA.loose = [row('test artist - lossless.flac', { artist: 'Test Artist', title: 'Lossless', incompat: 'FLAC unsupported', can_convert: false }),
+      row('other folder - long mix.wav', { artist: 'Other Folder', title: 'Long Mix', incompat: '24-bit', can_convert: true, near: false })];
+    PP_FAILED.set(own.file, errText({ code: 'name_taken', vars: { name: 'Long Mix.aif' } }));
+  } render(); return true;`;
+/** leave of the list states: the search, the Show choice and the failures go too */
+const CLEAR_LIST = `PP_Q = ''; PP_SHOW.set([]); PP_FAILED.clear(); PP_PICK.clear(); return true;`;
+async function leaveList(win) {
+  await win.js(CLEAR_LIST);
+  await leaveWhole(win);
+}
+const listStates = [
+  { id: "PRE-09a", kind: "page", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: [],
+    async enter(win) {
+      await win.js(`go('prepare'); ${FIVE} PP_PICK.clear(); render(); return true;`);
+      await win.js(`[0, 1, 2].forEach(i => document.querySelectorAll('.pp-tr .pick-ck[data-pick-key]')[i].click()); return true;`);
+    },
+    assert: inPage(`document.querySelector('.sel-bar .btn-primary') && document.querySelectorAll('.pp-steps .btn-primary').length === 0
+      && document.getElementById('pp-step-tags').textContent === t('prepare.step.selected', { n: I18N.num(3), m: I18N.num(5) })`,
+      "the bar of three picked files of five, with the one main button"), leave: leaveList },
+  { id: "PRE-09b", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) {
+      await win.js(`go('prepare'); ${SAVE} PP_SHOW.set(['tags']); render(); return true;`);
+      await win.js(`const q = document.getElementById('pp-q'); q.focus(); q.value = 'a'; q.dispatchEvent(new Event('input', { bubbles: true })); return true;`);
+    },
+    assert: inPage(`document.querySelector('.list-n') && document.querySelector('.show-btn.on') && !document.querySelector('.pp-table .pick-ck')
+      && document.activeElement.id === 'pp-q'`, "the filtered and searched list of a playlist, the caret kept in the search"), leave: leaveList },
+  { id: "PRE-09c", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+    async enter(win) { await win.js(`go('prepare'); ${FAILED_KEPT}`); },
+    assert: inPage(`document.querySelector('.pp-others button') && document.querySelector('.pp-issues .tag-bad')
+      && document.querySelector('.pp-issues').closest('.pp-table').textContent.includes(t('prepare.list.kept'))`,
+      "a failed file, a file your rules leave and the line about other folders"), leave: leaveList },
 ];
 
 module.exports = {
@@ -315,7 +372,7 @@ module.exports = {
       leave: leaveView },
     // a conversion runs: the bar over the list counts the files, Convert files and the others wait
     { id: "PRE-01e", kind: "page", profile: "typical", layers: ["core", "min", "stress-min"], covers: [],
-      async enter(win) { await win.js(`go('prepare'); ${SAVE} PP_CONV = { done: 3, total: 9 }; render(); return true;`); },
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} PP_CONV = { done: 3, total: 9, run: 'conv-held' }; render(); return true;`); },
       assert: both(onPage("prepare"), FIRST_ROW_SHOWN, async (win) => (await win.js(`const e = document.getElementById('pp-run'); return !!e && e.textContent.includes(t('prepare.st.progress', { i: I18N.num(3), n: I18N.num(9) })) && document.getElementById('pp-convert').disabled`)) || "the bar does not count the files of the conversion"),
       leave: leaveView },
     // a conversion runs and its count moves on while Details has the focus: the count changes where it is, the focus stays
@@ -327,6 +384,8 @@ module.exports = {
         win.route("GET /api/tag/progress", () => ({ json: S.run ? { running: true, kind: "convert", done: S.n, total: 9, run: S.run, started: CLOCK.typical, report: null }
           : { running: false, kind: "tags", done: 0, total: 0, run: "", started: 0, report: null } }));
         await win.js(`ppConvert(); return true;`);
+        await h.waitFor(1);
+        h.release({ json: PV({ total: 9, same: 7 }) });   // the preview
         await confirmDialog(win);
         await h.waitFor(1);
         S.run = h.pending[0].r.body.run;
@@ -405,15 +464,57 @@ module.exports = {
     // ---- PRE-04 the confirmations, and the toast each leads to
     // the conversion's confirmation: a player's conversion keeps the originals, whatever the rules' setting says
     { id: "PRE-04a", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["ppConvertAsk"],
+      routes: { "POST /api/convert": convRoute() },
       async enter(win) { await win.js(`go('prepare'); ${ORIGINALS("delete")}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
-      assert: both(shows(".dialog [data-a=ok].btn-primary"), shows(".dialog .path"), CANCEL_FOCUSED, convHas("prepare.conv.keep")), leave: leaveView },
+      assert: both(shows(".dialog [data-a=ok].btn-primary"), shows(".dialog .path"), CANCEL_FOCUSED,
+        async (win) => (await win.js(`return ${TOP}.textContent.includes(t('prepare.conv.orig', { size: I18N.bytes(1.4e9), free: I18N.bytes(44.7e9) }))`)) || "the confirmation does not say what happens to the originals"), leave: leaveView },
     // the same confirmation with files in no playlist among them: it says where their originals go
     { id: "PRE-04o", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "POST /api/convert": convRoute(undefined, { loose: 2 }) },
       async enter(win) { await win.js(`go('prepare'); ${LOOSE_CONVERT}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
       assert: both(CANCEL_FOCUSED, async (win) => (await win.js(`return ${TOP}.textContent.includes(t('prepare.conv.loose', { n: I18N.num(2) }))`)) || "the confirmation does not name the files in no playlist"), leave: leaveView },
     { id: "PRE-04n", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "POST /api/convert": convRoute(), "POST /api/rekordbox": () => ({ json: { paths: [], unreadable: false } }) },
       async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: true, waiting: 0 }; render(); return true;`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
       assert: both(CANCEL_FOCUSED, convHas("prepare.conv.rbOn")), leave: leaveView },
+    // writing to rekordbox off and rekordbox has files that get new names: the question warns and leads to the switch
+    { id: "PRE-09d", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "POST /api/convert": convRoute(undefined, { total: 12, same: 9, renamed: [{ from: "FLAC", to: "AIFF", n: 3 }], rb_lost: 3 }) },
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: false, waiting: 0 }; render(); return true;`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
+      assert: both(CANCEL_FOCUSED, shows(".dialog .note-amber .pp-conv-link")), leave: leaveView },
+    // no room for the originals: Convert is off and the question says why (PRE-09g and 09h: the rekordbox step)
+    { id: "PRE-09e", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "POST /api/convert": convRoute(undefined, { bytes: 9.2e9, free_bytes: 2.1e9, blocked: 1 }) },
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} return true;`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
+      assert: both(CANCEL_FOCUSED, shows(".dialog .note-red"), async (win) => (await win.js(`return ${TOP}.querySelector('[data-a=ok]').disabled`)) || "Convert is not disabled"), leave: leaveView },
+    // a run Stop ended: the report says how many were done and how many never started
+    { id: "PRE-09f", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) {
+        await win.js(`go('prepare'); ${SAVE} return true;`);
+        const view = await viewOf(win);
+        win.route("POST /api/convert", convRoute(answer(view, { convert_report: { done: 1, aiff: 1, wav: 0, skipped: 0, errors: [], error_items: [], cancelled: true, left: 3, backup_dir: BACKUP_DIR, run: "run-1" } })));
+        await win.js(`ppConvert(); return true;`);
+        await confirmDialog(win);
+        await win.waitFor("#pp-conv-out");
+        await win.tick(8000);
+      },
+      assert: async (win) => (await win.js(`const x = document.getElementById('pp-conv-out').textContent;
+        return [t('prepare.rep.cancelled', { done: I18N.num(1), left: I18N.num(3) }), t('backups.undoRun')].every(w => x.includes(w)) || 'the report misses a part: ' + x`)),
+      leave: leaveView },
+
+    // the rekordbox step with writing on: how many of the playlist's files rekordbox lacks, and the way to save them
+    { id: "PRE-09g", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "POST /api/rekordbox": (req) => ({ json: req.body && req.body.op === "new_files" ? { paths: req.body.paths.slice(0, 2), unreadable: false } : { on: true, waiting: 0 } }) },
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: true, waiting: 0 }; render(); return true;`); await win.waitFor("PP_RB.n === 2"); },
+      assert: both(onPage("prepare"), async (win) => (await win.js(`return document.getElementById('pp-step-rekordbox').textContent === t('prepare.rb.on') + ' · ' + t('prepare.rb.new', { n: I18N.num(2) })
+        && !!document.getElementById('pp-rb-save') && !document.getElementById('pp-export')`)) || "the step does not count the new files"),
+      leave: leaveView },
+    // the same step with writing off: the export, and the way to the switch
+    { id: "PRE-09h", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: false, waiting: 0 }; render(); return true;`); },
+      assert: both(onPage("prepare"), shows("#pp-export"), shows("#pp-rb-on"), async (win) => (await win.js(`return document.getElementById('pp-step-rekordbox').textContent === t('prepare.rb.off')`)) || "the step does not say writing is off"),
+      leave: leaveView },
+
     // Restore originals: the list, nothing kept, and the question before a whole conversion is undone
     { id: "PRE-04b", kind: "dialog", profile: "typical", layers: ["core", "min", "stress-min", "palettes"], covers: ["openBackups"],
       async enter(win) { await panel(win); },
@@ -441,7 +542,7 @@ module.exports = {
       async enter(win) {
         await win.js(`go('prepare'); ${SAVE} return true;`);
         const view = await viewOf(win);
-        win.route("POST /api/convert", answer(view, { incompatible: 0, backups: (view.backups || 0) + 1, convert_report: { done: 1, errors: [], aiff: 1, wav: 0, skipped: 0, run: "run-1" } }));
+        win.route("POST /api/convert", convRoute(answer(view, { incompatible: 0, tracks: view.tracks.map((x) => ({ ...x, incompat: null, can_convert: false })), backups: (view.backups || 0) + 1, convert_report: { done: 1, errors: [], aiff: 1, wav: 0, skipped: 0, run: "run-1" } })));
         await win.js(`ppConvert(); return true;`);
         await confirmDialog(win);
         await win.waitFor("#toast.show");
@@ -465,7 +566,7 @@ module.exports = {
         await win.js(`go('prepare'); ${SAVE} return true;`);
         const view = await viewOf(win);
         const [file] = await fileNames(win, "x.incompat");
-        win.route("POST /api/convert", answer(view, { convert_report: { done: 0, errors: [{ name: file, code: "aiff_backup_failed" }] } }));
+        win.route("POST /api/convert", convRoute(answer(view, { convert_report: { done: 0, errors: [{ name: file, code: "aiff_backup_failed" }] } })));
         await win.js(`ppConvert(); return true;`);
         await confirmDialog(win);
         await win.waitFor("#toast.show");
@@ -478,11 +579,10 @@ module.exports = {
         await win.js(`go('prepare'); ${SAVE} return true;`);
         const view = await viewOf(win);
         const [file] = await fileNames(win, "x.incompat");
-        win.route("POST /api/convert", answer(view, { incompatible: 0, convert_report: { done: 2, aiff: 1, wav: 0, skipped: 1, errors: [], error_items: [{ name: file, code: "ffmpeg_failed", vars: { error: "x" } }], backup_dir: view.backup_dir, run: "run-1" } }));
+        win.route("POST /api/convert", convRoute(answer(view, { incompatible: 0, convert_report: { done: 2, aiff: 1, wav: 0, skipped: 1, errors: [], error_items: [{ name: file, code: "ffmpeg_failed", vars: { error: "x" } }], backup_dir: view.backup_dir, run: "run-1" } })));
         await win.js(`ppConvert(); return true;`);
         await confirmDialog(win);
         await win.waitFor("#pp-conv-out");
-        await win.js(`ppConvDetails(); return true;`);
         await win.tick(8000);
       },
       assert: async (win) => (await win.js(`const e = document.getElementById('pp-conv-out'); if (!e) return 'no report';
@@ -518,7 +618,7 @@ module.exports = {
           && document.activeElement === document.getElementById('pp-rep-lastb') || 'the last report is not labelled as an earlier run, or misses A: ' + x`))),
       leave: leaveView },
     { id: "PRE-04k", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
-      routes: { "GET /api/tag/progress": () => ({ json: earlierRun() }), "POST /api/convert": () => REFUSED },
+      routes: { "GET /api/tag/progress": () => ({ json: earlierRun() }), "POST /api/convert": convRoute(() => REFUSED) },
       // the window refreshed after B's refusal: the page reads the server's run again and shows no report as B's or as a new one
       async enter(win) {
         await convertRefused(win);
@@ -540,6 +640,8 @@ module.exports = {
           : S.done ? { running: false, kind: "convert", done: 3, total: 3, run: S.run, started: CLOCK.typical, report: { done: 3, aiff: 1, wav: 0, skipped: 0, errors: [], error_items: [], backup_dir: BACKUP_DIR } }
           : { running: true, kind: "convert", done: S.n, total: 3, run: S.run, started: CLOCK.typical, report: null } }));
         await win.js(`ppConvert(); return true;`);
+        await h.waitFor(1);
+        h.release({ json: PV() });   // the preview
         await confirmDialog(win);
         await h.waitFor(1);
         S.run = h.pending[0].r.body.run;
@@ -624,6 +726,7 @@ module.exports = {
       assert: both(onPage("prepare"), shows(".pp-table .pp-tr .pp-issues"), async (win) => (await win.js(`return document.querySelectorAll('.pp-table .tr .pp-issues .tag, .pp-table .tr .pp-issues [class*=tag]').length >= 3`)) || "the list shows too few labels"),
       leave: leaveView },
     ...wholeStates,
+    ...listStates,
   ],
   missing: [],
 };

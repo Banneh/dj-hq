@@ -14,6 +14,11 @@ I18N.add('en', 'shortcuts', {
   resetAll: 'Restore all defaults',
   ask: { title: 'Replace this key?', now: '{key} is now “{b}”.', then: '“{a}” gets {key}, and “{b}” gets {old} instead.', swap: 'Swap' },
   swapped: '“{b}” had that key, so it took the old one: {key}.',
+  reset: {
+    title: 'Restore the default shortcuts?',
+    text: { one: 'This changes {n} shortcut you set yourself.', other: 'This changes {n} shortcuts you set yourself.' },
+    ok: 'Restore defaults',
+  },
   note: 'Note {note}',
   noteHint: 'The letters that play the piano on Track analysis. Click a key of the piano, then press its new letter.',
   why: {

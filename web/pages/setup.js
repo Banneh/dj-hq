@@ -71,20 +71,26 @@ function wzBasicsWire(root) {
   on('#su-auto', 'onchange', e => suSave({ auto_move: !!e.target.checked }, t(e.target.checked ? 'setup.downloads.autoOn' : 'setup.downloads.autoOff')));
   on('#su-aiff', 'onchange', e => suSave({ aiff_auto: !!e.target.checked }, t(e.target.checked ? 'setup.aiff.on' : 'setup.aiff.off')));
   on('#su-device', 'onchange', async e => {
-    try { DATA = await api('/api/device', { device: e.target.value }); render(); }
+    const device = e.target.value;
+    try { await api('/api/device', { device, later: true }); DATA = { ...DATA, device }; render(); }
     catch (err) { toast(t('common.saveFailed', { msg: errText(err) }), true); render(); }
   });
 }
 
 /** true when saved */
 async function suSave(patch, msg) {
-  try { DATA = await api('/api/settings', patch); render(); if (msg) toast(msg); return true; }
+  try { await suPost(patch); render(); if (msg) toast(msg); return true; }
   catch (e) { toast(t('common.saveFailed', { msg: errText(e) }), true); render(); return false; }
+}
+/** saved at once, also while the folders are read; DATA.settings follows here, the answer being no view */
+async function suPost(patch) {
+  await api('/api/settings', { ...patch, later: true });
+  wzTake('inbox_dir' in patch ? { ...patch, inbox_custom: !!patch.inbox_dir } : patch);
 }
 
 /** Finish: a folder typed but not yet put to use is saved too (a failure keeps the step) */
 async function wzSaveBasics(w) {
   const dir = w.inboxOpen ? w.inboxTyped.trim() : '';
-  if (dir) DATA = await api('/api/settings', { inbox_dir: dir });
+  if (dir) await suPost({ inbox_dir: dir });
   return true;
 }

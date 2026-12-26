@@ -378,7 +378,9 @@ const localTemplates = (st: AppState, m: Record<string, unknown>): Record<string
   return Object.fromEntries(Object.entries(m).filter(([uid]) => mine.has(uid)));
 };
 
-export const SHARED_SETTINGS = ["auto_move", "refresh_min", "like_on_add", "sc_open", "sc_enabled", "aiff_auto", "convert_rules", "originals",
+// (`originals`, what happens to originals after conversion, is each computer's own: a value an older
+// DJ HQ put in the folder is a record of another version here and stays as it is)
+export const SHARED_SETTINGS = ["auto_move", "refresh_min", "like_on_add", "sc_open", "sc_enabled", "aiff_auto", "convert_rules",
   "bandcamp", "bandcamp_days", "key_format", "key_names", "wave_style", "cue_view", "cue_colors", "grid_round", "bar_marks", "bar_phrase",
   "cue_templates", "cue_template", "cue_template_libs"] as const;
 export const SHARED_PREFS = ["theme", "palette", "lang", "updateEvery"] as const;
@@ -391,7 +393,6 @@ const SETTING_OK: Record<string, (v: any) => boolean> = {
   refresh_min: (v) => core.REFRESH_CHOICES.includes(v),
   bandcamp_days: (v) => core.BANDCAMP_DAYS.includes(v),
   sc_open: oneOf("discover", "browser"),
-  originals: oneOf("keep", "trash", "delete"),
   key_format: oneOf("camelot", "musical", "openkey"),
   key_names: oneOf("pl", "us", "hybrid", "both"),
   wave_style: oneOf("3band", "rgb", "blue"),

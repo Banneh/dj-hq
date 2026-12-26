@@ -131,13 +131,17 @@ writes nothing, not even a backup, when nothing else waits; with "skip" `queueAd
 for a file rekordbox certainly doesn't know (`leftOut`: a download moved in, a rename, a change), what can't be
 told waits in doubt (`dropNeedless` takes it out again), and choosing it drops the new tracks
 that wait (`dropNew`).
-`core.setRbView` puts the view's `rb` `{on, waiting, held, ask, error}`; web/rbsave.js draws it. `op(data)` (POST
-/api/rekordbox): status|set|plan|flush|discard|analysis|add|restore|sync_set|sync|detect (`plan` adds
+`core.setRbView` puts the view's `rb` `{on, waiting, held, ask, error}`; web/rbsave.js draws it. `core.setRbKnown`
+takes `knownCount(paths)` (rows rekordbox has for those files, for a conversion's warning; reads only, also with the switch off). `op(data)` (POST
+/api/rekordbox): status|set|plan|flush|discard|analysis|add|new_files|queue_new|restore|sync_set|sync|detect (`plan` adds
 `{stamp, items: [{kind: path|add|file, name, path, from?, what: write|there|unknown|gone|format}], more,
 new_tracks, error}`, `stamp` = hash of the three lists, `new_tracks` counted over the whole list; `flush
 {stamp?, adds?, remember?}`, where a `stamp` with new tracks needs `adds` unless "add" is stored
 (`rb_plan_changed`); `discard {stamp}`); `add` = `addOne(path)` (codes `rb_add_gone`,
-`rb_add_format`). Cues: `writeCues` / `undoCues` (a loop: whole-ms InMsec / OutMsec, frames floor(ms*150/1000), CueMicrosec 0, `BeatLoopSize` N*65536+1 for 8, 16, 32 or 64 beats of the PQTZ grid, else 0: `beatLoopSize`, `gridOf`); phrases: `writePhrases` / `undoPhrases` (ANLZ .EXT via
+`rb_add_format`). Prepare's rekordbox step: `new_files {paths}` answers `{paths, unreadable}`, the request's
+collection files rekordbox can take, has no row for and no rename brings one to (reads only, also with the switch
+off); `queue_new {paths}` (`rb_off` when off) puts exactly those into the queue, also with "skip" (the user asked
+for them), and sweeps nothing: the Save window writes. Cues: `writeCues` / `undoCues` (a loop: whole-ms InMsec / OutMsec, frames floor(ms*150/1000), CueMicrosec 0, `BeatLoopSize` N*65536+1 for 8, 16, 32 or 64 beats of the PQTZ grid, else 0: `beatLoopSize`, `gridOf`); phrases: `writePhrases` / `undoPhrases` (ANLZ .EXT via
 phrases.ts). Tables touched: djmdContent, djmdDevice, djmdMenuItems, djmdCue. `analysis()` reads
 djmdContent ⨝ djmdKey for the Keys page (key ScaleName, BPM/100 and `cues`, the number of djmdCue rows of kinds DJ HQ models (memory 0, hot cues A-H) that are not deleted, counted in one grouped query, by `core.rbPathKey(FolderPath)`; on macOS paths are compared in NFC), cached by
 master.db size+mtime. Periodic sync (`settings.rekordbox.sync_min` 1|5|15|30): `syncNow` copies master.db

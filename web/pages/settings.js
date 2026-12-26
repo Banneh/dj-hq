@@ -68,11 +68,13 @@ PAGES.settings = {
        <div class="st-path-row st-wide st-rule st-rule-orig"><span>${esc(t('settings.conv.originals'))}</span>
          <div class="select-wrap st-select"><select id="st-originals" aria-label="${esc(t('settings.conv.originals'))}" onchange="stOriginals(this)" ${ST_AIFF ? 'disabled' : ''}>${
            ['keep', 'trash', 'delete'].filter(v => v !== 'trash' || S.can_trash || S.originals === 'trash').map(v => `<option value="${v}"${(S.originals || 'keep') === v ? ' selected' : ''}>${esc(t('settings.conv.orig.' + v))}</option>`).join('')}</select></div>
-         <span class="faint" id="st-orig-status" role="status"></span></div>
+         <span class="faint" id="st-orig-status" role="status"></span></div>${DATA.sync ? `
+       <div class="st-path-row st-wide"><span class="faint" id="st-orig-local">${esc(t('settings.conv.origLocal'))}</span></div>` : ''}
        <div class="st-path-row st-wide"><span class="faint">${esc(t('settings.conv.origHint'))}</span></div>
        ${scopeAll() && !ST_AIFF ? `<div class="st-path-row st-wide"><span class="faint">${esc(t('settings.aiff.pickOnPrepare'))}</span></div>`
          : `<div class="st-path-row st-wide"><span class="faint" id="st-aiff-count">${esc(A.todo ? tn('settings.conv.todo', A.todo) : t('settings.conv.todoNone'))}</span></div>
-       <button class="btn btn-sm" id="st-aiff-convert" onclick="stAiffConvert()" ${A.todo && !ST_AIFF && !ST_AIFF_ASKING ? '' : 'disabled'}>${ST_AIFF ? spin(stAiffText()) : icon('swap') + esc(t('settings.conv.apply'))}</button>`}
+       <button class="btn btn-sm" id="st-aiff-convert" onclick="stAiffConvert()" ${A.todo && !ST_AIFF && !ST_AIFF_ASKING ? '' : 'disabled'}>${ST_AIFF ? spin(stAiffText()) : icon('swap') + esc(t('settings.conv.apply'))}</button>${
+         ST_AIFF ? `<button class="btn btn-sm" id="st-aiff-stop" onclick="ppStop()" ${stAiffStopping() || !ST_AIFF.run ? 'disabled' : ''}>${esc(t('prepare.ops.stop'))}</button>` : ''}`}
        <button class="btn btn-sm" id="st-aiff-rb" onclick="stAiffRekordbox()" title="${esc(t('settings.aiff.rekordboxHint'))}" ${ST_RB_BUSY ? 'disabled' : ''}>${ST_RB_BUSY === 'working' ? spin(t('settings.aiff.rb.working')) : icon('upload') + esc(t('settings.aiff.rekordbox'))}</button>`);
 
     const keys = stCard('key', '', esc(t('settings.keys.title')),
@@ -373,18 +375,20 @@ function stRbxCard() {
     if (s.on && s.last) lines.push(esc(s.last.error ? t('settings.rbx.lastFailed', { msg: s.last.error }) : tn('settings.rbx.lastAdded', s.last.added)));
     // not in this build: the note alone, no switch that can't be switched
     if (s.driver) controls = `<label class="st-switch">
-        <input type="checkbox" ${s.on ? 'checked' : ''} ${s.db_found ? '' : 'disabled'} onchange="stRbxToggle(this)">
+        <input type="checkbox" id="st-rbx-on" ${s.on ? 'checked' : ''} ${s.db_found ? '' : 'disabled'} onchange="stRbxToggle(this)">
         <span class="st-track" aria-hidden="true"></span>
         <span class="st-lbl"><b>${esc(t('settings.rbx.on'))}</b>
           <span>${th('settings.rbx.onHint')}</span></span>
       </label>
+      <div class="st-path-row st-wide"><span class="faint">${esc(t('settings.rbx.offHint'))}</span></div>
       ${s.on ? stRbxAutoRow(s.analysis || 'ask') : ''}
       ${s.on && s.waiting ? `<button class="btn btn-sm" onclick="openRbSave()">${icon('folderIn')}${esc(t('settings.rbx.flush'))} ${badge(s.waiting)}</button>` : ''}
-      ${s.backup ? `<button class="btn btn-sm" onclick="stRbxRestore()" title="${esc(t('settings.rbx.restoreHint', { file: s.backup }))}">${icon('undo')}${esc(t('settings.rbx.restore'))}</button>` : ''}
+      ${s.backup ? `<button class="btn btn-sm" onclick="stRbxRestore()" ${s.on ? `title="${esc(t('settings.rbx.restoreHint', { file: s.backup }))}"` : 'disabled aria-describedby="st-rbx-restoreoff"'}>${icon('undo')}${esc(t('settings.rbx.restore'))}</button>` : ''}
+      ${s.backup && !s.on ? `<div class="st-path-row st-wide"><span class="faint" id="st-rbx-restoreoff">${esc(t('settings.rbx.restoreOff'))}</span></div>` : ''}
       ${s.db_found ? stRbxSyncRow(s.sync || { min: 0 }) : ''}`;
   }
   return stCard('disc', 'blue', esc(t('settings.rbx.title')), th('settings.rbx.text'),
-    `<div class="st-path-row st-wide"><span class="faint">${lines.join(' · ')}</span></div>${controls}`);
+    `<div class="st-path-row st-wide" id="st-rbx"><span class="faint">${lines.join(' · ')}</span></div>${controls}`);
 }
 /** periodic sync: how often DJ HQ refreshes its copy of rekordbox's database, when it last did */
 /** what happens to new tracks, which rekordbox's auto analysis may take over */
@@ -570,7 +574,7 @@ async function stRemoveRoot(id, dir) {
   const ok = await uiConfirm({
     title: t('settings.removeFolder.title', { dir: shortPath(dir) }),
     body: `<p>${th('settings.removeFolder.body')}</p>`,
-    ok: t('settings.removeFolder.ok'), danger: true, icon: 'x',
+    ok: t('settings.removeFolder.ok'), danger: true, icon: 'x', safe: true,
   });
   if (!ok) return;
   if (!await stCollection({ op: 'remove_root', id })) return;
@@ -579,8 +583,13 @@ async function stRemoveRoot(id, dir) {
 }
 async function stRootSub(id, el) {
   const on = !!el.checked;
-  const ok = await stCollection({ op: 'subfolders', id, on }, t(on ? 'settings.toast.subfoldersOn' : 'settings.toast.subfoldersOff'));
-  if (!ok) { el.checked = !on; render(); }
+  const ok = await stCollection({ op: 'subfolders', id, on }, on ? t('settings.toast.subfoldersOn') : '');
+  if (!ok) { el.checked = !on; return render(); }
+  if (on) return;
+  // the tracks that lost their file are said, and Undo brings the subfolders back with them
+  const n = (DATA.subfolders_report || {}).lost_count || 0;
+  toast(n ? tn('settings.toast.subfoldersLost', n) : t('settings.toast.subfoldersOff'), false, 0,
+    { label: t('common.undo'), icon: 'undo', onclick: () => stCollection({ op: 'subfolders', id, on: true }, t('settings.toast.subfoldersOn')) });
 }
 async function stPickMoveTarget() {
   const dest = await ibPickDest({ title: 'inbox.dest.setTitle', pick: 'inbox.dest.setPick' });
@@ -645,7 +654,7 @@ async function stSetLink(url, confirm, id = DATA.active) {
         body: `<p>${tnh('settings.link.confirm.shows', c.of, { same: I18N.num(c.same) })}`
           + `${c.unreadable ? ' ' + tnh('settings.link.confirm.unreadable', c.unreadable) : ''}`
           + ` ${c.same < c.had / 2 ? th('settings.link.confirm.different') + ' ' : ''}${tnh('settings.link.confirm.leave', gone)}</p>`,
-        ok: t('settings.link.confirm.ok'), danger: true, icon: 'link',
+        ok: t('settings.link.confirm.ok'), danger: true, icon: 'link', safe: true,
       });
       return ok ? stSetLink(url, true, id) : toast(t('settings.link.notChanged'));
     }
@@ -895,13 +904,15 @@ function stBackupNag() {
 async function stCleanBackups(loose) {
   const bytes = (loose ? DATA.loose_backup_bytes : DATA.backup_bytes) || 0;
   const k = loose ? 'settings.cleanLoose' : 'settings.cleanBackups';
+  // the playlist the question names; another one opened meanwhile is not cleaned up
+  const id = DATA.active, lib = (DATA.libraries || []).find(l => l.id === id);
   const ok = await uiConfirm({
-    title: t(k + '.title'),
+    title: t(k + '.title', loose ? {} : { name: lib ? lib.name : '' }),
     body: `<p>${th(k + '.body1', { size: stBytes(bytes) })}</p>
            <p>${th(k + '.body2')}</p>`,
-    ok: t(k + '.ok'), danger: true, icon: 'trash',
+    ok: t(k + '.ok'), danger: 'solid', icon: 'trash', safe: true,
   });
-  if (!ok) return;
+  if (!ok || (!loose && DATA.active !== id)) return;
   try {
     DATA = await api('/api/clean-backups', loose ? { loose: true } : {});
     const r = DATA.clean_report || {};
@@ -933,12 +944,16 @@ function stTypePath({ title, ph, next, value = '' }) {
 let ST_AIFF = null, ST_AIFF_LOOKED = false, ST_AIFF_ASKING = false;
 /** Update a rekordbox export is going: true while its dialogs are open, 'working' while the file is written */
 let ST_RB_BUSY = false;
-const stAiffText = () => ST_AIFF && ST_AIFF.total ? t('settings.aiff.progress', { done: I18N.num(ST_AIFF.done), total: I18N.num(ST_AIFF.total) }) : t('settings.aiff.converting');
+const stAiffStopping = () => typeof ppStopping === 'function' && ppStopping(ST_AIFF);
+const stAiffText = () => stAiffStopping() ? t('prepare.st.stopping')
+  : ST_AIFF && ST_AIFF.total ? t('settings.aiff.progress', { done: I18N.num(ST_AIFF.done), total: I18N.num(ST_AIFF.total) }) : t('settings.aiff.converting');
 const stAiffShow = p => {
   ST_AIFF = p;
   const b = $('#st-aiff-convert'); if (b) { b.disabled = true; b.innerHTML = spin(stAiffText()); }
   const c = $('#st-aiff'); if (c) { c.disabled = true; c.title = t('settings.aiff.busy'); }
   const a = $('#pp-aiff'); if (a) { a.disabled = true; a.innerHTML = spin(stAiffText()); }   // Prepare's button of the same run
+  const s = $('#st-aiff-stop'); if (s) s.disabled = stAiffStopping() || !p.run;
+  if (typeof ppJobPaint === 'function') ppJobPaint();
 };
 /* ---------- file conversion rules ---------- */
 /** the options of each format's rule: [value, label key] */
@@ -998,13 +1013,18 @@ function stAiffToast(r) {
   const items = r.error_items && r.error_items.length ? r.error_items : (r.errors || []);
   const kept = r.kept || [], changed = r.changed || [];
   const more = typeof fileReportMore === 'function' ? fileReportMore(r) : '';   // files only in the cloud left out; a stop (pages/playlist.js)
-  if (!items.length && !kept.length && !changed.length && !r.stopped) return toast(tn('settings.conv.done', r.done || 0) + (more ? '. ' + more : ''));
+  const cancelled = r.cancelled ? ppCancelled(r) : '';
+  const undo = !!r.run && !!r.done && ((DATA.settings || {}).originals || 'keep') === 'keep';   // the originals are there to put back
+  if (!items.length && !kept.length && !changed.length && !r.stopped && !(cancelled && undo)) return toast(cancelled || tn('settings.conv.done', r.done || 0) + (more ? '. ' + more : ''));
   const part = (key, arr) => arr.length ? `<p class="art-left-head">${tnh(key, arr.length)}</p>${stFileList(arr)}` : '';
   return dialog({
     title: esc(t('settings.aiff.report.title')), wide: true,
-    body: `<p>${tnh('settings.conv.done', r.done || 0)}.${more ? ' ' + esc(more) : ''}</p>${part('settings.conv.report.failedHead', items)}${part('settings.conv.report.keptHead', kept)}${part('settings.aiff.report.changedHead', changed)}`,
-    foot: `<span class="spacer"></span><button class="btn btn-primary" data-close>${esc(t('common.close'))}</button>`,
-    open(dlg) { dlg.querySelector('[data-close]').focus(); },
+    body: `<p>${cancelled ? esc(cancelled) : tnh('settings.conv.done', r.done || 0) + '.'}${more ? ' ' + esc(more) : ''}</p>${part('settings.conv.report.failedHead', items)}${part('settings.conv.report.keptHead', kept)}${part('settings.aiff.report.changedHead', changed)}`,
+    foot: `${undo ? `<button class="btn" data-a="undo">${icon('history')}${esc(t('backups.undoRun'))}</button>` : ''}<span class="spacer"></span><button class="btn btn-primary" data-close>${esc(t('common.close'))}</button>`,
+    open(dlg, done) {
+      const u = dlg.querySelector('[data-a=undo]'); if (u) u.onclick = () => { done(); openBackups(r.run); };
+      dlg.querySelector('[data-close]').focus();
+    },
   });
 }
 /** The WAV to AIFF run. `files` (absolute paths): only these, as in the whole collection where nothing is
@@ -1019,11 +1039,14 @@ async function stAiffConvert(files) {
   finally { ST_AIFF_ASKING = false; if (!ok) render(); }
   if (!ok) return;
   stAiffShow({ done: 0, total: 0 });
+  render();   // the Stop button, and Prepare's bar over the list
+  if (typeof ppTrying === 'function') ppTrying(files);
   stAiffFollow(true);
   const stop = followRun(p => stAiffShow(p));   // pages/playlist.js: GET /api/tag/progress
   try {
     DATA = await qTask(t('app.queue.aiff'), () => api('/api/aiff', files ? { files } : {}), { run: true });
     stAiffFollow(false);
+    if (typeof ppNoteFails === 'function') ppNoteFails(DATA.aiff_report);
     stAiffToast(DATA.aiff_report);
   } catch (e) { stAiffFollow(false); toast(t('settings.aiff.failed', { msg: errText(e) }), true); }
   finally { stop(); ST_AIFF = null; render(); }
@@ -1051,16 +1074,22 @@ async function stAiffAsk(files) {
     return false;
   }
   const skip = (pv.skip && (pv.skip.format + pv.skip.exists)) || 0;
-  return !!(await uiConfirm({
+  const keep = !pv.originals || pv.originals === 'keep', del = pv.originals === 'delete';
+  const short = keep && pv.free_bytes != null && pv.bytes > pv.free_bytes;
+  const asked = uiConfirm({
     title: tn('settings.conv.ask.title', pv.convert),
     body: `<p>${th('settings.conv.ask.p1')}</p>
-           ${pv.originals && pv.originals !== 'keep' ? `<p>${th('settings.conv.ask.' + pv.originals)}</p>` : `<p>${th('settings.conv.ask.keep', { size: stBytes(pv.bytes || 0) })}${pv.free_bytes != null ? ' ' + th('settings.aiff.ask.free', { size: stBytes(pv.free_bytes) }) : ''}</p>
+           ${!keep ? `<p>${th('settings.conv.ask.' + pv.originals)}</p>` : `<p>${th('settings.conv.ask.keep', { size: stBytes(pv.bytes || 0) })}${pv.free_bytes != null ? ' ' + th('settings.aiff.ask.free', { size: stBytes(pv.free_bytes) }) : ''}</p>
            <div class="path">${icon('folder')}<span title="${esc(pv.backup_dir || '')}">${esc(shortPath(pv.backup_dir || ''))}</span></div>`}
            ${skip ? `<p>${tnh('settings.conv.ask.skip', skip)}</p>${keptList}` : ''}
+           ${short ? ppConvNoSpace() : ''}
            ${pv.cloud_only ? `<p>${tnh('common.cloud.leaves', pv.cloud_only)}</p>` : ''}
-           <p>${th(DATA.rb && DATA.rb.on ? 'prepare.conv.rbOn' : 'settings.conv.ask.p3')}</p>`,
-    ok: t('settings.conv.ask.ok'), icon: 'swap', safe: pv.originals !== 'delete',
-  }));
+           ${ppConvRbHtml(pv.convert, pv.rb_lost)}`,
+    ok: t(del ? 'settings.conv.ask.okDelete' : 'settings.conv.ask.ok'), icon: 'swap', safe: true, danger: del && 'solid',
+  });
+  // no room for the originals: the dialog is there to say so
+  if (short) { const top = topOverlay(), ok = top && top.querySelector('[data-a=ok]'); if (ok) ok.disabled = true; }
+  return !!(await asked);
 }
 /** the page was reloaded while a conversion goes on the server (called by app.js on every page,
     once per page load): follow it, and when it ends refresh the view and show its report */
@@ -1080,10 +1109,12 @@ function stAiffResume() {
     stAiffFollow(true);
     if (PAGE !== 'settings') toast(t('settings.aiff.resumed'));
     stAiffShow(p);
+    render();
     while (p.running) { await new Promise(r => setTimeout(r, 700)); p = await get().catch(() => p); if (p.running) stAiffShow(p); }
     ST_AIFF = null;
     stAiffFollow(false);
     try { DATA = await api('/api/rescan', {}); } catch {}
+    if (typeof ppNoteFails === 'function') ppNoteFails(p.report);
     render();
     if (p.report) stAiffToast(p.report);
   }, () => {});

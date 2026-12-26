@@ -182,6 +182,101 @@ test("the records follow a rename, and Clean up backups drops them", async () =>
   assert.deepStrictEqual(w.records(), {});
 });
 
+// ======================= a conversion's preview, Stop, named files =======================
+
+const wav32 = (file, freq) => tone(file, ["-c:a", "pcm_s32le"], freq);
+/** what a preview must not touch: the files, the backups and the last run */
+const untouched = (files) => ({ files: files.map((p) => fs.readFileSync(p).toString("base64")), run: { ...core.TAG_RUN } });
+/** resolves once the run works on its `n`th file */
+async function atFile(n) { while (core.TAG_RUN.done < n) await new Promise((r) => setTimeout(r, 1)); }
+
+test("the preview of a conversion counts what the run would do and writes nothing", async () => {
+  const w = await world("preview");
+  const a = w.file("a.wav"), b = w.file("b.flac"), c = w.file("c.flac");
+  const size = wav32(a).length + flac(b, 500).length + flac(c, 600).length;
+  w.pin(1, a); w.pin(2, b); w.pin(3, c);
+  const before = untouched([a, b, c]);
+  const pv = await core.convertAll({ preview: true });
+  assert.deepStrictEqual([pv.total, pv.same, pv.renamed, pv.blocked, pv.kept_rules, pv.loose, pv.loose_bytes, pv.bytes, pv.rb_lost],
+    [3, 1, [{ from: "FLAC", to: "AIFF", n: 2 }], 0, 0, 0, 0, size, 0]);
+  assert.strictEqual(pv.backup_dir, path.join(w.data, "originals", "lib1"));
+  assert.ok(pv.free_bytes > 0);
+  assert.deepStrictEqual(untouched([a, b, c]), before, "nothing was written and no run claimed");
+  assert.ok(!fs.existsSync(path.join(w.data, "originals")));
+  // a taken name is left out, a rule that keeps a format too, and a backup of the very same bytes is not counted again
+  tone(w.file("c.aif"), ["-c:a", "pcm_s16be"], 700);   // plays as it is: only its name is in the way
+  fs.mkdirSync(path.dirname(w.backup("a.wav")), { recursive: true });
+  fs.copyFileSync(a, w.backup("a.wav"));
+  const two = await core.convertAll({ preview: true });
+  assert.deepStrictEqual([two.total, two.same, two.blocked, two.bytes], [2, 1, 1, fs.statSync(b).size]);
+  core.STATE.settings.convert_rules = { flac: "keep", v: 2 };
+  const kept = await core.convertAll({ preview: true });
+  assert.deepStrictEqual([kept.total, kept.kept_rules, kept.renamed], [1, 2, []]);
+});
+
+test("Stop ends a conversion before its next file; the file it works on finishes with its backup", async () => {
+  const w = await world("stop");
+  const a = w.file("a.wav"), b = w.file("b.wav"), c = w.file("c.wav");
+  const orig = [wav24(a), wav24(b, 500), wav24(c, 600)];
+  w.pin(1, a); w.pin(2, b); w.pin(3, c);
+  core.claimTagRun("convert", "stop-1");
+  assert.deepStrictEqual(core.stopRun("another"), { stopping: false }, "another run's id stops nothing");
+  const run = core.convertAll({});
+  await atFile(1);
+  assert.deepStrictEqual(core.stopRun("stop-1"), { stopping: true });
+  const r = (await run).convert_report;
+  assert.deepStrictEqual([r.done, r.cancelled, r.left, r.stopped, r.errors], [1, true, 2, undefined, []]);
+  same(b, orig[1]); same(c, orig[2]);
+  same(w.backup("a.wav"), orig[0]);
+  assert.deepStrictEqual(core.stopRun("stop-1"), { stopping: false }, "no run goes any more");
+  const files = filesOf(await core.backupsView());
+  await core.restoreAll(files.map((f) => f.id));
+  same(a, orig[0]);
+});
+
+test("Stop ends a rules run too, with originals kept or deleted", async () => {
+  for (const policy of ["keep", "delete"]) {
+    const w = await world("stoprules-" + policy);
+    core.STATE.settings.originals = policy;
+    core.STATE.settings.aiff_auto = true;
+    const names = ["a.wav", "b.wav", "c.wav"];
+    const orig = names.map((n, i) => wav24(w.file(n), 440 + i * 100));
+    names.forEach((n, i) => w.pin(i + 1, w.file(n)));
+    core.claimTagRun("aiff", "rules-stop-" + policy);
+    const run = core.aiffAll({});
+    await atFile(0);
+    while (!fs.existsSync(w.file("a.aif.tmp.aif")) && !fs.existsSync(w.file("a.aif"))) await new Promise((r) => setTimeout(r, 1));
+    assert.deepStrictEqual(core.stopRun("rules-stop-" + policy), { stopping: true });
+    const r = (await run).aiff_report;
+    assert.deepStrictEqual([r.done, r.cancelled, r.left, r.run, r.errors], [1, true, 2, "rules-stop-" + policy, []]);
+    assert.ok(fs.existsSync(w.file("a.aif")));
+    same(w.file("b.wav"), orig[1]); same(w.file("c.wav"), orig[2]);
+    assert.strictEqual(fs.existsSync(w.backup("a.wav")), policy === "keep");
+  }
+});
+
+test("with a playlist open, the files named cut a conversion and a tag run down to them", async () => {
+  const w = await world("named");
+  const a = w.file("a.wav"), b = w.file("b.wav"), loose = w.file("Loose - One.wav");
+  const origB = (wav24(a), wav24(b, 500));
+  wav24(loose, 600);
+  w.pin(1, a); w.pin(2, b);
+  const none = await core.convertAll({ preview: true, files: [] });
+  assert.strictEqual(none.total, 0, "an empty list does nothing");
+  assert.strictEqual((await core.convertAll({ preview: true })).total, 3);
+  const one = await core.convertAll({ preview: true, files: [a, loose, w.file("elsewhere.wav")] });
+  assert.deepStrictEqual([one.total, one.loose], [2, 1]);
+  const view = await core.buildView();
+  assert.deepStrictEqual(view.tracks.filter((r) => r.file).map((r) => r.can_convert), [true, true]);
+  core.claimTagRun("convert", "named-1");
+  const r = (await core.convertAll({ files: [a] })).convert_report;
+  assert.strictEqual(r.done, 1);
+  same(b, origB);
+  assert.strictEqual((await core.tagAll({ preview: true, loose: true, files: [] })).writes, 0);
+  assert.strictEqual((await core.tagAll({ preview: true, files: [b] })).writes, 1);
+  assert.strictEqual((await core.tagAll({ preview: true, files: [loose] })).writes, 1, "a file in no playlist that is named");
+});
+
 // ======================= Restore originals =======================
 
 const filesOf = (view, id = "lib1") => (view.libs.find((l) => l.id === id)?.groups || []).flatMap((g) => g.files);
@@ -855,7 +950,6 @@ test("the guide says a player conversion always keeps the original, and names th
     assert.ok(!gone.test(convert), lang + ": " + convert);
     assert.ok(convert.includes(lang === "en" ? "always kept" : "zawsze zostaje"), lang + ": " + convert);
     assert.ok(guide.settings.s1.i9.text.includes(dict(lang, "settings").conv.originals), lang + ": the setting's name");
-    assert.strictEqual(dict(lang, "sync").label.setting.originals, dict(lang, "settings").conv.originals, lang + ": on the sync screen too");
   }
 });
 
@@ -921,6 +1015,68 @@ async function write() {
   closed();
   try { return await rb.op({ op: "flush" }); } finally { opened(); }
 }
+
+rbTest("the previews say how many files with a new name rekordbox has, or that it can't be read", async () => {
+  const w = await rbWorld("rb-lost");
+  await rb.op({ op: "set", on: false });
+  const a = w.file("a.wav"), b = w.file("b.flac"), c = w.file("c.flac");
+  wav24(a); flac(b, 500); flac(c, 600);
+  w.pin(1, a); w.pin(2, b); w.pin(3, c);
+  masterDb([a, b]);
+  const bytes = fs.readFileSync(dbFile);
+  assert.strictEqual((await core.convertAll({ preview: true })).rb_lost, 1, "a is changed in place, c rekordbox lacks");
+  core.STATE.settings.aiff_auto = true;
+  assert.strictEqual((await core.aiffAll({ preview: true })).rb_lost, 1, "of the WAV, which the rules rename");
+  same(dbFile, bytes, "the preview only reads");
+  core.STATE.settings.aiff_auto = false;
+  fs.writeFileSync(dbFile, "not a database");
+  assert.strictEqual((await core.convertAll({ preview: true })).rb_lost, null);
+  fs.rmSync(dbFile);
+  assert.strictEqual((await core.convertAll({ preview: true })).rb_lost, 0);
+});
+
+rbTest("Prepare's new files: which of them rekordbox lacks, and putting exactly those in the queue, never its database", async () => {
+  const w = await rbWorld("rb-new-files");
+  const known = w.file("known.wav"), a = w.file("new-a.wav"), b = w.file("new-b.wav"), outside = path.join(w.inbox, "outside.wav");
+  for (const p of [known, a, b, outside]) tone(p);
+  masterDb([known]);
+  const bytes = fs.readFileSync(dbFile);
+  const ask = [known, a, b, a, outside, w.file("gone.wav")];
+  const lists = (r) => assert.deepStrictEqual(r, { paths: [a, b], unreadable: false });
+
+  // writing off: the question is answered, nothing may be queued
+  await rb.op({ op: "set", on: false });
+  lists(await rb.op({ op: "new_files", paths: ask }));
+  await assert.rejects(rb.op({ op: "queue_new", paths: ask }), code("rb_off"));
+  assert.deepStrictEqual(queue(), EMPTY);
+  same(dbFile, bytes, "writing off");
+
+  // writing on: exactly those files wait, once
+  await rb.op({ op: "set", on: true });
+  lists(await rb.op({ op: "new_files", paths: ask }));
+  assert.strictEqual((await rb.op({ op: "queue_new", paths: ask })).adds, 2);
+  assert.strictEqual((await rb.op({ op: "queue_new", paths: [a, outside, known] })).adds, 2);
+  assert.deepStrictEqual(queue().pending, [a, b]);
+  same(dbFile, bytes, "writing on: only Save writes");
+
+  // "Don't add them": the user asked for these
+  await rb.op({ op: "analysis", value: "skip" });
+  assert.deepStrictEqual(queue(), EMPTY);
+  assert.strictEqual((await rb.op({ op: "queue_new", paths: [a] })).adds, 1);
+  assert.deepStrictEqual(queue().pending, [a]);
+  same(dbFile, bytes, "with Don't add them");
+
+  // a database that can't be read: nothing can be told, nothing is queued
+  await rb.op({ op: "analysis", value: "ask" });
+  core.STATE.settings.rekordbox.pending = [];
+  fs.writeFileSync(dbFile, "not a database");
+  const junk = fs.readFileSync(dbFile);
+  assert.deepStrictEqual(await rb.op({ op: "new_files", paths: ask }), { paths: [], unreadable: true });
+  await rb.op({ op: "queue_new", paths: ask });
+  assert.deepStrictEqual(queue(), EMPTY);
+  same(dbFile, junk, "unreadable");
+  opened();
+});
 
 rbTest("a converted, renamed and restored file stays the same rekordbox track", async () => {
   const w = await rbWorld("rb-follow");

@@ -442,6 +442,8 @@ export interface AppState {
                 *  Convert for a player always keeps it): "keep" (the backups; the default), "trash"
                 *  (the system's trash) or "delete" */
                originals?: string;
+               /** `originals` was chosen or checked on this computer (it is never shared or exported) */
+               originals_local?: boolean;
                /** look for missing tracks on Bandcamp in the background; on unless false */
                bandcamp?: boolean;
                /** days until a track not found there is looked up again; 0 = never (default 14) */
@@ -837,6 +839,11 @@ export function typedPath(v: unknown): string {
  *  sc_open?: "discover" | "browser" (where SoundCloud links open; the desktop app defaults to Discover),
  *  aiff_auto?: boolean (WAV files moved into the library become AIFF files)} */
 export async function setSettings(data: any): Promise<any> {
+  saveSettings(data);
+  return buildView();
+}
+/** the saving half of setSettings: checked, changed and saved, with no view built (`later` of POST /api/settings) */
+export function saveSettings(data: any): void {
   const s = STATE.settings || (STATE.settings = {});
   if ("inbox_dir" in data) {
     const d = String(data.inbox_dir || "").trim();
@@ -865,7 +872,7 @@ export async function setSettings(data: any): Promise<any> {
   if (s.convert_rules?.aiff === "wav" && s.aiff_auto) {
     if (data.convert_rules?.aiff === "wav") s.aiff_auto = false; else s.convert_rules.aiff = "keep";
   }
-  if ("originals" in data && ["keep", "trash", "delete"].includes(data.originals)) s.originals = data.originals;
+  if ("originals" in data && ["keep", "trash", "delete"].includes(data.originals)) { s.originals = data.originals; s.originals_local = true; }
   if ("bandcamp_days" in data) {
     const n = Number(data.bandcamp_days);
     if (!BANDCAMP_DAYS.includes(n)) throw appError("bad_request", "the Bandcamp interval must be one of " + BANDCAMP_DAYS.join(", ") + " days");
@@ -938,7 +945,6 @@ export async function setSettings(data: any): Promise<any> {
     s.refresh_min = n;
   }
   saveState();
-  return buildView();
 }
 /** Folders the UI may stream audio from (preview): every collection root and the downloads folder. */
 export function allowedDirs(): string[] {
@@ -5286,6 +5292,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
              added: t.added || 0, is_new: (t.added || 0) > (lib.seen_mark || 0),
              acquired, is_new_file: acquired > (lib.seen_mark || 0),
              tagged, incompat, key, override: o || null, edited: hand, ...(plan ? { tag_plan: plan } : {}),
+             can_convert: !!mf && !mf.unprobed && !isOnline(mf) && convertWould(mf, dev),
              ...(artWhy ? { art_why: artWhy } : {}),
              // the file is only in the cloud: runs over every file leave it until it is on this computer
              ...(mf && isOnline(mf) ? { cloud_only: true, ...(mf.unprobed ? { unprobed: true } : {}) } : {}) };
@@ -5550,8 +5557,8 @@ function tagTodo(view: any, all = false, loose = false): TagTodo[] {
 /** `run` names the attempt that claimed the run (the page's own id, else one made here) and `started` when;
  *  a refused claim leaves both as they were, so a page that lost its answer tells its own run's report from
  *  an earlier one by `run`, never by `kind` alone. */
-export const TAG_RUN: { running: boolean; kind: "tags" | "art" | "aiff" | "convert"; done: number; total: number; report: any; run: string; started: number } =
-  { running: false, kind: "tags", done: 0, total: 0, report: null, run: "", started: 0 };
+export const TAG_RUN: { running: boolean; kind: "tags" | "art" | "aiff" | "convert"; done: number; total: number; report: any; run: string; started: number; stop: boolean } =
+  { running: false, kind: "tags", done: 0, total: 0, report: null, run: "", started: 0, stop: false };
 let TAG_RUN_SEQ = 0;
 export function tagIdle(): void {
   if (TAG_RUN.running && TAG_RUN.kind === "art") throw appError("art_running", "pictures are being added to the files; wait until that is done");
@@ -5564,8 +5571,15 @@ export function tagIdle(): void {
 export function claimTagRun(kind: "tags" | "art" | "aiff" | "convert" = "tags", run?: unknown): string {
   tagIdle();
   const id = typeof run === "string" && /^[\w.:-]{1,64}$/.test(run) ? run : `run-${Date.now().toString(36)}-${++TAG_RUN_SEQ}`;
-  Object.assign(TAG_RUN, { running: true, kind, done: 0, total: 0, report: null, run: id, started: Date.now() });
+  Object.assign(TAG_RUN, { running: true, kind, done: 0, total: 0, report: null, run: id, started: Date.now(), stop: false });
   return id;
+}
+/** POST /api/tag/stop {run}: a conversion (for the player or by the rules) that goes under that id stops before its
+ *  next file. The file it works on finishes with its checks and its backup. */
+export function stopRun(run: unknown): { stopping: boolean } {
+  const goes = TAG_RUN.running && (TAG_RUN.kind === "convert" || TAG_RUN.kind === "aiff") && TAG_RUN.run === run;
+  if (goes) TAG_RUN.stop = true;
+  return { stopping: goes };
 }
 
 /** A tagged file Write tags in every file leaves alone: DJ HQ doesn't write its tag itself
@@ -5612,12 +5626,15 @@ export interface TagOpts { preview?: boolean; replace?: boolean; keep_file?: boo
 async function tagRun(opts: TagOpts): Promise<any> {
   const lib = workLib(), all = !!opts.all, vo = { plans: all };
   const named = isLooseLib(lib) ? new Set((await namedFiles(opts.files, opts.only)).map((f) => f.name)) : null;
+  // with a playlist open the files named cut the run down to them; an empty list is no work
+  const cut = !named && Array.isArray(opts.files) ? new Set(opts.files) : null;
   let left: string[] = [], cloud = 0;
   const list = async () => {
     const view = await buildView(undefined, vo);
-    let todo = tagTodo(view, all, !!named || !!opts.loose || !!opts.only);
+    let todo = tagTodo(view, all, !!named || !!cut || !!opts.loose || !!opts.only);
     if (named) todo = todo.filter((x) => named.has(x.key));
     else if (opts.only) todo = todo.filter((x) => x.key === opts.only);   // one file, from its row
+    if (cut) todo = todo.filter((x) => cut.has(x.key));
     // a file only in the cloud is left until it is on this computer (writing it would download it)
     const remote = new Set([...(view.tracks || []), ...(view.loose || [])].filter((r: any) => r.cloud_only).map((r: any) => r.file));
     cloud = todo.filter((x) => remote.has(x.key)).length;
@@ -5866,7 +5883,8 @@ function plainWav(tmp: string): void {
  *  The untouched original always goes to the backups first, whatever Settings says about originals
  *  (that rules the "always" rules only); Restore originals brings it back. The run is claimed by
  *  the route (claimTagRun("convert")), so GET /api/tag/progress counts its files. */
-export async function convertAll(opts: { only?: string; files?: string[] } = {}): Promise<any> {
+export async function convertAll(opts: { only?: string; files?: string[]; preview?: boolean } = {}): Promise<any> {
+  if (opts.preview) return convertPreview(opts.only, opts.files);
   try {
     const view = await convertRun(opts.only, opts.files);
     TAG_RUN.report = view.convert_report;
@@ -5883,10 +5901,13 @@ function dirsOfFiles(files: { path: string }[]): Set<string> {
 interface ConvertFile { f: LocalFile; own: Library; loose: boolean; }
 /** The files Convert works on: the open playlist's matched files and the files in no playlist that lie in a folder
  *  of the playlist's files (`near`; `only`: the one
- *  file with that key, which may also be another playlist's, whose originals then go under that playlist). */
+ *  file with that key, which may also be another playlist's, whose originals then go under that playlist).
+ *  With a playlist open, `files` cuts that down to the files named. */
 async function convertFilesOf(lib: Library, only?: string, files?: string[]): Promise<ConvertFile[]> {
   // the whole collection: the files the request names, whatever playlist they are in
   if (isLooseLib(lib)) return (await namedFiles(files, only)).map((f) => ({ f, own: lib, loose: true }));
+  const named = Array.isArray(files) ? new Set(files) : null;
+  const cut = (list: ConvertFile[]) => named ? list.filter((x) => named.has(x.f.name)) : list;
   const view = await buildView();   // the page's own view: the open playlist and the files in no playlist
   const fmap = new Map((await scanCollection()).map((f) => [f.name, f]));
   const seen = new Set<string>(), out: ConvertFile[] = [];
@@ -5895,46 +5916,106 @@ async function convertFilesOf(lib: Library, only?: string, files?: string[]): Pr
     if (f && !seen.has(f.name)) { seen.add(f.name); out.push({ f, own, loose }); }
   };
   for (const r of view.tracks || []) add(r, lib, false);
-  if (only === undefined) { for (const r of view.loose || []) if (r.near) add(r, looseLib(), true); return out; }
+  if (only === undefined) { for (const r of view.loose || []) if (r.near) add(r, looseLib(), true); return cut(out); }
   for (const r of view.loose || []) add(r, looseLib(), true);
   const hit = out.filter((x) => x.f.name === only);
-  if (hit.length) return hit;
+  if (hit.length) return cut(hit);
   for (const l of STATE.libraries) {
     if (l === lib || !l.playlist) continue;
-    if (((await buildView(l)).tracks || []).some((r: any) => r.file === only)) { add({ file: only }, l, false); if (out.length) return out.filter((x) => x.f.name === only); }
+    if (((await buildView(l)).tracks || []).some((r: any) => r.file === only)) { add({ file: only }, l, false); if (out.length) return cut(out.filter((x) => x.f.name === only)); }
   }
   throw appError("convert_file_unknown", "this file is not in the collection any more");
 }
-async function convertRun(only?: string, files?: string[]): Promise<any> {
+/** What a run for the player takes, and what its preview counts: one selection, so the two never disagree.
+ *  `todo`: the files it works on, `own`: whose originals folder each one's goes to, `cloud`: those left because they
+ *  are only in the cloud, `skipped`: those a "leave it alone" rule leaves. */
+async function convertSelection(only?: string, files?: string[]) {
   const lib = workLib();
   const devKey = DEVICES[STATE.device] ? STATE.device : "xdj-700";
-  const dev = DEVICES[devKey];
-  const bdir = backupDir(lib);
-  let done = 0, aiff = 0, wav = 0;
-  const errors: string[] = [], error_items: ErrorItem[] = [];
-  const fail = (name: string, e: any) => { errors.push(`${name}: ${e.message}`); error_items.push(errItem(name, e)); };
   const matched = await convertFilesOf(lib, only, files);
   const own = new Map(matched.map((x) => [x.f.name, x.own]));
   const cloud = matched.filter(({ f }) => isOnline(f) && !f.unprobed && compatReason(f.fmt, devKey, f.wext)).length;
   const all = matched.map((x) => x.f).filter((f) => !isOnline(f) && compatReason(f.fmt, devKey, f.wext));   // one only in the cloud waits until it is here
   const todo = all.filter((f) => convertWould(f, devKey));
+  return { lib, devKey, dev: DEVICES[devKey], own, cloud, todo, skipped: all.length - todo.length };
+}
+/** how a file is made playable: in place when `pcm` (WAV, AIFF) or `same` (FLAC, ALAC the player reads), else a new
+ *  file of another format next to it */
+function convertWay(f: LocalFile, dev: Device): { ext: string; pcm: boolean; same: boolean } {
+  const [codec] = f.fmt, ext = path.extname(f.name).toLowerCase();
+  const pcm = codec.startsWith("pcm") && [".wav", ".aiff", ".aif"].includes(ext);
+  const same = (codec === "flac" && dev.flac && ext === ".flac") || (codec === "alac" && dev.alac && ext === ".m4a");
+  return { ext, pcm, same };
+}
+/** free space in the data folder, where the originals are kept; null when it can't be read */
+function freeBytes(): number | null {
+  try { fs.mkdirSync(DATA_DIR, { recursive: true }); const st = (fs as any).statfsSync(DATA_DIR); return Number(st.bavail) * Number(st.bsize); } catch { return null; }
+}
+/** how many of these files rekordbox has a row for (src/rekordbox.ts): 0 without a database, null when it can't be read */
+let RB_KNOWN: ((paths: string[]) => number | null) | null = null;
+export function setRbKnown(fn: ((paths: string[]) => number | null) | null): void { RB_KNOWN = fn; }
+const rbLost = (paths: string[]): number | null => paths.length && RB_KNOWN ? RB_KNOWN(paths) : 0;
+
+/** POST /api/convert {preview}: what the run would do, nothing written and no run claimed. `same`: files changed in
+ *  place, `renamed`: new files by format, `blocked`: files the run would refuse (the new name is taken, or the format
+ *  can't be read), `bytes`: the size of the originals that would be added to the backups (`loose_bytes`: of those
+ *  in no playlist), `rb_lost`: of the files that get a new name, how many rekordbox has. */
+async function convertPreview(only?: string, files?: string[]): Promise<any> {
+  const { lib, dev, own, cloud, todo, skipped } = await convertSelection(only, files);
+  let same = 0, blocked = 0, loose = 0, bytes = 0, looseBytes = 0;
+  const pairs = new Map<string, { from: string; to: string; n: number }>();
+  const taken = new Set<string>(), renamed: string[] = [];
+  for (const f of todo) {
+    const [codec] = f.fmt, way = convertWay(f, dev), at = own.get(f.name)!;
+    if (!codec) { blocked++; continue; }
+    let size = 0;
+    try { size = fs.statSync(f.path).size; } catch { /* gone: the run says so */ }
+    if (way.pcm || way.same) {
+      same++;
+      // a backup that holds these very bytes already is not written again
+      const had = backupThere(at, f.path);
+      try { if (had && sameBytes(had, f.path)) size = 0; } catch { /* unreadable: counted */ }
+    } else {
+      const to = ruleFor(codec) === "wav" ? "WAV" : "AIFF", p = libPath(at, f.name);
+      const dst = p.replace(/\.[^./\\]+$/, to === "WAV" ? ".wav" : ".aif");
+      const there = to === "WAV" ? [".wav", ".WAV"].some((e) => fs.existsSync(p.replace(/\.[^./]+$/, e))) : asAiffThere(p);
+      if (there || taken.has(dst)) { blocked++; continue; }
+      taken.add(dst);
+      const from = codec === "vorbis" ? "OGG" : codec.startsWith("pcm") ? way.ext.slice(1).toUpperCase() : codec.toUpperCase();
+      const pair = pairs.get(from + ">" + to) || { from, to, n: 0 };
+      pair.n++;
+      pairs.set(from + ">" + to, pair);
+      renamed.push(f.path);
+    }
+    bytes += size;
+    if (isLooseLib(at)) { loose++; looseBytes += size; }
+  }
+  return { total: same + renamed.length, same, renamed: [...pairs.values()], blocked, kept_rules: skipped, cloud_only: cloud,
+    loose, bytes, loose_bytes: looseBytes, free_bytes: freeBytes(), backup_dir: backupDir(lib),
+    loose_backup_dir: backupDir(looseLib()), rb_lost: rbLost(renamed) };
+}
+
+async function convertRun(only?: string, files?: string[]): Promise<any> {
+  const { lib, devKey, dev, own, cloud, todo, skipped } = await convertSelection(only, files);
+  const bdir = backupDir(lib);
+  let done = 0, aiff = 0, wav = 0, notStarted = 0;
+  const errors: string[] = [], error_items: ErrorItem[] = [];
+  const fail = (name: string, e: any) => { errors.push(`${name}: ${e.message}`); error_items.push(errItem(name, e)); };
   let loose = 0;
   const undo: HistRef[] = [];
-  const skipped = all.length - todo.length;   // left alone by a "skip" rule
   TAG_RUN.total = todo.length;
   let stopped: ReturnType<typeof leaseLost> = null;
   const lease = await fileLease(todo.map((f) => f.path), "convert");
   CONV = { run: TAG_RUN.run, kind: "player", device: devKey };
-  try { for (const f of todo) {
+  try { for (const [i, f] of todo.entries()) {
     if ((stopped = leaseLost(lease))) break;
+    if (TAG_RUN.stop) { notStarted = todo.length - i; break; }   // the user's Stop: between files only
     const lib = own.get(f.name)!;   // whose originals this file's go under
     const isLoose = isLooseLib(lib);
     TAG_RUN.done++;   // counted as it starts: the ring shows the file being worked on
     const why = compatReason(f.fmt, devKey, f.wext)!;
     const [codec, sr, bits] = f.fmt;
-    const ext = path.extname(f.name).toLowerCase();
-    const pcm = codec.startsWith("pcm") && [".wav", ".aiff", ".aif"].includes(ext);
-    const same = (codec === "flac" && dev.flac && ext === ".flac") || (codec === "alac" && dev.alac && ext === ".m4a");
+    const { ext, pcm, same } = convertWay(f, dev);
     const newSr = targetRate(sr, dev), newBits = Math.min(bits || 16, dev.wavBits);
     if (!codec) { fail(f.name, appError("convert_manual_unknown", "this format can't be read, so it was left as it is")); continue; }
     if (!pcm && !same) {
@@ -6019,7 +6100,7 @@ async function convertRun(only?: string, files?: string[]): Promise<any> {
   const view = await buildView();
   view.convert_report = { done, aiff, wav, skipped, errors, error_items, backup_dir: bdir, run: TAG_RUN.run,
     ...(loose ? { loose, loose_backup_dir: backupDir(looseLib()) } : {}), ...(only !== undefined ? { undo } : {}),
-    ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}) };
+    ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}), ...(notStarted ? { cancelled: true, left: notStarted } : {}) };
   return view;
 }
 
@@ -6388,6 +6469,7 @@ async function aiffRun(preview: boolean, files?: string[], only?: string): Promi
     const skip = { format: 0, exists: 0 };
     const kept: ErrorItem[] = [];   // which files stay as they are and why (at most 200)
     let convert = 0, bytes = 0;
+    const renamed: string[] = [];   // every converted file gets a new name
     for (const f of wavs) {
       const why = ruleSkip(f);
       if (why) {
@@ -6396,20 +6478,20 @@ async function aiffRun(preview: boolean, files?: string[], only?: string): Promi
         continue;
       }
       convert++;
+      renamed.push(f.path);
       try { bytes += fs.statSync(f.path).size; } catch { /* gone */ }
     }
-    let free: number | null = null;
-    try { fs.mkdirSync(DATA_DIR, { recursive: true }); const st = (fs as any).statfsSync(DATA_DIR); free = Number(st.bavail) * Number(st.bsize); } catch { /* unknown */ }
-    return { wav: wavs.length, convert, skip, kept, bytes, free_bytes: free, backup_dir: bdir, originals: originalsPolicy(), ...(cloud ? { cloud_only: cloud } : {}) };
+    return { wav: wavs.length, convert, skip, kept, bytes, free_bytes: freeBytes(), backup_dir: bdir, originals: originalsPolicy(), rb_lost: rbLost(renamed), ...(cloud ? { cloud_only: cloud } : {}) };
   }
   TAG_RUN.total = wavs.length;
   const stamps = new Map(wavs.map((f) => [f.path, fileStamp(f.path, true)]));
-  let done = 0, stopped: ReturnType<typeof leaseLost> = null;
+  let done = 0, notStarted = 0, stopped: ReturnType<typeof leaseLost> = null;
   const kept: ErrorItem[] = [], errors: string[] = [], error_items: ErrorItem[] = [], changed: string[] = [];
   const lease = await fileLease(wavs.map((f) => f.path), "aiff");
   CONV = { run: TAG_RUN.run, kind: "rules" };
-  try { for (const f of wavs) {
+  try { for (const [i, f] of wavs.entries()) {
     if ((stopped = leaseLost(lease))) break;
+    if (TAG_RUN.stop) { notStarted = wavs.length - i; break; }   // the user's Stop: between files only
     const stamp = stamps.get(f.path);
     if (isWav(f)) try { const t = aiffKey(f.path) + ".tmp.aif"; if (!LIVE_TMP.has(t)) fs.unlinkSync(t); } catch { /* none: a run cut off before leaves one */ }
     const target = alwaysTarget(f.name, f.fmt[0] || "");
@@ -6435,8 +6517,8 @@ async function aiffRun(preview: boolean, files?: string[], only?: string): Promi
     TAG_RUN.done++;
   } } finally { CONV = null; lease.release(); }
   const view = await buildView();
-  view.aiff_report ={ aiff: true, done, total: wavs.length, kept, errors, error_items, changed, backup_dir: bdir,
-    ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}) };
+  view.aiff_report ={ aiff: true, done, total: wavs.length, kept, errors, error_items, changed, backup_dir: bdir, run: TAG_RUN.run,
+    ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}), ...(notStarted ? { cancelled: true, left: notStarted } : {}) };
   return view;
 }
 
@@ -6662,7 +6744,8 @@ const SC_LINK = /^(https?:\/\/)?([a-z0-9-]+\.)?soundcloud\.com\//i;
  *  target; "" or null clears it) · {op: "files_ready", id?}
  *  (the ops act on the active library unless `id` says otherwise). add may bring a first
  *  folder along (the setup page): it becomes a collection root when it isn't one yet.
- *  `drop_failed: true` (the first-run wizard): a new playlist is kept only after a good first read.
+ *  `drop_failed: true` (the first-run wizard and Add a playlist): a new playlist is kept only after a good first read,
+ *  its folder is added only then, and a folder inside a scanned one is no error.
  *  A playlist is in DJ HQ once: add of a link that names one already here opens that library and
  *  answers view.library_known = true (one whose first read failed is read again instead), and
  *  set_url refuses another library's playlist (playlist_known).
@@ -6722,13 +6805,22 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
     // a read in hand (the slow half of a TIDAL one) is checked before the first change: one the source rejects
     // (no track could be read) adds no folder, no library and leaves the active one as it is
     if (other && listed) await readOf(other.source, url, null, listed);
-    if (data.dir) addRoot(userDir(data.dir));   // the setup page brings the first folder along
+    // a folder may come along. With drop_failed it is checked now and added only after a good read, so a failed add
+    // leaves nothing behind; one inside a scanned folder is covered already
+    const dir = data.dir ? userDir(data.dir) : "";
+    const later = data.drop_failed === true;
+    const addFolder = () => {
+      if (!dir) return;
+      try { addRoot(dir); } catch (e: any) { if (!later || e.code !== "folder_inside") throw e; }
+    };
+    if (!later) addFolder();
     const key = other ? other.key : playlistKey(url);
     const source = other ? { source: other.source.id } : {};
     const same = key ? libs.filter((l) => libraryKey(l) === key) : [];
     let lib = same.find((l) => l.playlist) || same[0];
     if (lib && key) reclaimRemoved(STATE, lib, key);
     if (lib?.playlist) {   // here already: opened as it is, nothing read from SoundCloud
+      if (later) addFolder();
       STATE.active = lib.id;
       saveState();
       const view = await buildView();
@@ -6740,6 +6832,7 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
       // (nothing to remove, nothing for sync to publish); the error carries no `library`
       lib = { ...newLibIds(STATE, key), uid: newUid(), dir: "", url, playlist: null, ...source };
       const { unreadable } = await fetchPlaylist(lib, listed);
+      addFolder();
       libs.push(lib);
       STATE.active = lib.id;
       saveState();
@@ -6754,6 +6847,7 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
     STATE.active = lib.id;
     // throws on a bad URL / no internet; the library stays for a retry and the answer names it
     const { unreadable } = await fetchPlaylist(lib, listed).catch((e: any) => { e.body = { ...e.body, library: lib!.id }; throw e; });
+    if (later) { addFolder(); saveState(); }
     const view = await buildView();
     view.fetch_report = { unreadable };
     return view;
@@ -6859,46 +6953,35 @@ function addRoot(d: string, subfolders = true, uid?: unknown): CollectionRoot {
  *  · {op: "subfolders", id, on} · {op: "set_move_target", dir} ("" or null: back to the
  *  first root) · {op: "rescan"}. add_root's `uid`: the identity of a synced root that this
  *  computer gets a folder for (see addRoot). remove_root answers with view.remove_report: the
- *  tracks (of any playlist) whose file was under that root and that have none now. */
+ *  tracks (of any playlist) whose file was under that root and that have none now; subfolders turned
+ *  off the same way with view.subfolders_report. */
 export async function collectionOp(data: any): Promise<any> {
   const op = data.op;
   const coll = collection();
-  if (op === "add_root") {
-    addRoot(userDir(data.dir), data.subfolders !== false, data.uid);
+  if (op === "add_root" || op === "subfolders") {
+    const off = op === "subfolders" && !data.on && coll.roots.find((r) => r.id === data.id && r.subfolders);
+    if (off) {
+      // the records of a track whose file is out of the scan stay: the switch on again brings them back
+      const { view, lost } = await lostUnder(off.path, () => { changeRoots(data); MATCH_CACHE.clear(); });
+      view.subfolders_report = { lost: lost.slice(0, 200), lost_count: lost.length };
+      return view;
+    }
+    changeRoots(data);
   } else if (op === "remove_root") {
     const root = coll.roots.find((r) => r.id === data.id || (data.dir && sameDir(r.path, String(data.dir))));
     if (!root) throw appError("root_not_found", "that folder is not part of the collection");
-    // what every playlist holds under this root right now, for the report
-    const had: { lib: string; id: TrackId; artist: string; title: string; file: string }[] = [];
-    for (const l of STATE.libraries) {
-      if (!l.playlist) continue;
-      for (const r of ((await buildView(l)).tracks || []))
-        if (r.file && (r.file as string).startsWith(root.path + path.sep)) had.push({ lib: l.id, id: r.id, artist: r.artist, title: r.title, file: r.file });
-    }
-    coll.roots = coll.roots.filter((r) => r !== root);
-    if (coll.move_target && insideUnder(coll.move_target)) delete coll.move_target;
-    if (coll.last_target && insideUnder(coll.last_target)) delete coll.last_target;
-    for (const l of STATE.libraries) if (l.target && insideUnder(l.target)) delete l.target;
+    const { view, before, lost } = await lostUnder(root.path, () => {
+      coll.roots = coll.roots.filter((r) => r !== root);
+      if (coll.move_target && insideUnder(coll.move_target)) delete coll.move_target;
+      if (coll.last_target && insideUnder(coll.last_target)) delete coll.last_target;
+      for (const l of STATE.libraries) if (l.target && insideUnder(l.target)) delete l.target;
+      for (const k of Object.keys(STATE.dur_cache)) if (k.startsWith(root.path + path.sep)) delete STATE.dur_cache[k];
+      COLL_DIRTY = true;
+      MATCH_CACHE.clear();
+    });
     function insideUnder(p: string) { return sameDir(p, root!.path) || insideDir(p, root!.path); }
-    for (const k of Object.keys(STATE.dur_cache)) if (k.startsWith(root.path + path.sep)) delete STATE.dur_cache[k];
-    COLL_DIRTY = true;
-    MATCH_CACHE.clear();
-    saveState();
-    const view = await buildView();
-    // rule E may have carried a record to a same-named file elsewhere; report what is left without one
-    const lost: typeof had = [];
-    for (const l of STATE.libraries) {
-      if (!l.playlist) continue;
-      const now = new Set(((l === activeLib() ? view : await buildView(l)).tracks || []).filter((r: any) => r.file).map((r: any) => r.id));
-      for (const h of had) if (h.lib === l.id && !now.has(h.id)) lost.push(h);
-    }
-    view.remove_report = { dir: root.path, before: had.length, lost: lost.slice(0, 200), lost_count: lost.length };
+    view.remove_report = { dir: root.path, before, lost: lost.slice(0, 200), lost_count: lost.length };
     return view;
-  } else if (op === "subfolders") {
-    const root = coll.roots.find((r) => r.id === data.id);
-    if (!root) throw appError("root_not_found", "that folder is not part of the collection");
-    if (data.on) root.subfolders = true; else delete root.subfolders;
-    COLL_DIRTY = true;
   } else if (op === "set_move_target") {
     const d = String(data.dir || "").trim();
     if (!d) delete coll.move_target;
@@ -6915,6 +6998,43 @@ export async function collectionOp(data: any): Promise<any> {
   }
   saveState();
   return buildView();
+}
+/** `change` takes files under `dir` out of the collection: the new view, saved; `before`: the tracks of every playlist
+ *  that had a file there; `lost`: those of them that have no file now (rule E may have carried a record to a same-named
+ *  file elsewhere) */
+async function lostUnder(dir: string, change: () => void) {
+  const had: { lib: string; id: TrackId; artist: string; title: string; file: string }[] = [];
+  for (const l of STATE.libraries) {
+    if (!l.playlist) continue;
+    for (const r of ((await buildView(l)).tracks || []))
+      if (r.file && (r.file as string).startsWith(dir + path.sep)) had.push({ lib: l.id, id: r.id, artist: r.artist, title: r.title, file: r.file });
+  }
+  change();
+  saveState();
+  const view = await buildView();
+  const lost: typeof had = [];
+  for (const l of STATE.libraries) {
+    if (!l.playlist) continue;
+    const now = new Set(((l === activeLib() ? view : await buildView(l)).tracks || []).filter((r: any) => r.file).map((r: any) => r.id));
+    for (const h of had) if (h.lib === l.id && !now.has(h.id)) lost.push(h);
+  }
+  return { view, before: had.length, lost };
+}
+/** add_root or subfolders in the state; the caller saves */
+function changeRoots(data: any): void {
+  if (data.op === "add_root") return void addRoot(userDir(data.dir), data.subfolders !== false, data.uid);
+  const root = collection().roots.find((r) => r.id === data.id);
+  if (!root) throw appError("root_not_found", "that folder is not part of the collection");
+  if (data.on) root.subfolders = true; else delete root.subfolders;
+  COLL_DIRTY = true;
+}
+/** `later` of POST /api/collection (add_root, subfolders): checked, changed and saved at once, with no view and no scan;
+ *  the caller's rescan reads the folders */
+export function saveRoots(data: any): { ok: true; roots: any[] } {
+  if (data.op !== "add_root" && data.op !== "subfolders") throw appError("bad_request", "unknown collection op");
+  changeRoots(data);
+  saveState();
+  return { ok: true, roots: collection().roots.map((r) => ({ id: r.id, uid: r.uid || null, path: r.path, subfolders: !!r.subfolders })) };
 }
 
 /** The folders a move can land in: every root and (one level at a time) the subfolders
@@ -7000,11 +7120,15 @@ export async function goneForget(data: any): Promise<any> {
 }
 
 export async function setDevice(device: string): Promise<any> {
+  saveDevice(device);
+  return buildView();
+}
+/** the player alone, with no view built (`later` of POST /api/device) */
+export function saveDevice(device: string): void {
   if (DEVICES[device]) {
     STATE.device = device;
     saveState();
   }
-  return buildView();
 }
 
 export async function setOverride(data: any): Promise<any> {
@@ -8875,7 +8999,6 @@ export const rekordboxXmlPath = () => path.join(DATA_DIR, "rekordbox.xml");
 /** Write every library's matched files as a rekordbox playlist, in playlist
  *  order, to one fixed file (point rekordbox at it once; re-export any time). */
 export async function exportRekordboxXml(): Promise<any> {
-  requireLib();
   let id = 0;
   const coll: string[] = [], lists: string[] = [];
   const playlists: { playlist: string; tracks: number }[] = [];

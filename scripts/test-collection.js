@@ -124,9 +124,12 @@ test("no playlist: the view is the whole collection, every file in it", async ()
 });
 
 test("what needs a playlist says so", async () => {
-  for (const route of ["/api/art", "/api/refresh", "/api/seen", "/api/gone/forget", "/api/export-xml"])
+  for (const route of ["/api/art", "/api/refresh", "/api/seen", "/api/gone/forget"])
     await refused(route, {}, "scope_playlist");
   await refused("/api/art", { preview: true }, "scope_playlist");
+  // the rekordbox XML takes every playlist, so the whole collection has it too
+  const x = await post("/api/export-xml", {});
+  assert.ok(!x.code && x.path && Array.isArray(x.playlists), JSON.stringify(x).slice(0, 300));
 });
 
 test("tags: without files nothing runs; with them only the named files are written", async () => {
@@ -1382,6 +1385,145 @@ test("the new error codes have their text in English and Polish, sc_disabled rig
     for (const [k, v] of Object.entries(want[lang])) assert.strictEqual(s[k], v, `${lang}: ${k}`);
     const keys = Object.keys(s);
     assert.strictEqual(keys[keys.indexOf("last_library") + 1], "sc_disabled", `${lang}: sc_disabled follows last_library`);
+  }
+});
+
+// ---------------- Add a playlist with drop_failed: a folder is optional ----------------
+
+test("add with drop_failed: a failed read adds neither folder nor playlist, and a folder inside a scanned one is covered", async () => {
+  const keep = { libraries: core.STATE.libraries.slice(), active: core.STATE.active };
+  const root = core.collection().roots[0], subfolders = root.subfolders;
+  const url = (n) => "https://soundcloud.com/velourstatic/sets/" + n;
+  const folder = path.join(tmp, "elsewhere"), inside = path.join(root.path, "covered");
+  for (const d of [folder, inside]) fs.mkdirSync(d, { recursive: true });
+  const prev = outside;
+  outside = (u, init) => u.hostname === "soundcloud.com" && u.pathname.endsWith("/nope") ? null : prev(u, init);
+  const counts = () => [core.STATE.libraries.length, core.collection().roots.length];
+  try {
+    const before = counts();
+    const failed = await post("/api/library", { op: "add", url: url("nope"), dir: folder, drop_failed: true });
+    assert.ok(failed.error && !failed.tracks, JSON.stringify(failed).slice(0, 300));
+    assert.deepStrictEqual(counts(), before, "nothing was added");
+    await refused("/api/library", { op: "add", url: url("set-new"), dir: path.join(tmp, "missing"), drop_failed: true }, "folder_not_found");
+    assert.deepStrictEqual(counts(), before);
+
+    root.subfolders = true;
+    const v = await post("/api/library", { op: "add", url: url("set-new"), dir: inside, drop_failed: true });
+    assert.ok(!v.error && v.tracks, JSON.stringify(v).slice(0, 300));
+    assert.deepStrictEqual(counts(), [before[0] + 1, before[1]], "covered: no new folder");
+    // without drop_failed the same folder is refused, as before
+    await refused("/api/library", { op: "add", url: url("set-newer"), dir: inside }, "folder_inside");
+    // no folder at all is fine
+    const w = await post("/api/library", { op: "add", url: url("set-bare"), drop_failed: true });
+    assert.ok(!w.error && w.tracks, JSON.stringify(w).slice(0, 300));
+  } finally {
+    outside = prev;
+    if (subfolders) root.subfolders = true; else delete root.subfolders;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    core.saveState();
+  }
+});
+
+test("later: folders, settings and the player are saved at once, and the rescan behind has the new folder", async () => {
+  const keep = { libraries: core.STATE.libraries.slice(), active: core.STATE.active };
+  const folder = path.join(tmp, "later");
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, "Glass Lantern - Held Scan.wav");
+  fs.copyFileSync(audioFile(), file);
+  // a playlist read that waits holds the file queue, as a long read of the folders does
+  HOSTS.length = 0;
+  const h = hold("soundcloud.com");
+  try {
+    const held = post("/api/library", { op: "add", url: "https://soundcloud.com/velourstatic/sets/set-held", drop_failed: true });
+    await h.until();
+    let read = false;
+    const rescan = post("/api/collection", { op: "rescan" }).then((v) => { read = true; return v; });
+    const saved = await post("/api/collection", { op: "add_root", dir: folder, subfolders: false, later: true });
+    assert.ok(saved.ok && !saved.tracks, JSON.stringify(saved).slice(0, 300));
+    const root = saved.roots.find((r) => r.path === folder);
+    assert.ok(root && root.subfolders === false);
+    const on = await post("/api/collection", { op: "subfolders", id: root.id, on: true, later: true });
+    assert.strictEqual(on.roots.find((r) => r.id === root.id).subfolders, true);
+    assert.deepStrictEqual(await post("/api/settings", { auto_move: false, later: true }), { ok: true });
+    assert.deepStrictEqual(await post("/api/device", { device: core.STATE.device, later: true }), { ok: true });
+    await refused("/api/collection", { op: "add_root", dir: path.join(tmp, "not there"), later: true }, "folder_not_found");
+    await refused("/api/collection", { op: "rescan", later: true }, "bad_request");
+    assert.strictEqual(read, false, "all of that answered before the queue moved");
+    h.release();
+    await held;
+    const view = await rescan;
+    assert.ok(view.collection.roots.some((r) => r.path === folder));
+    assert.ok(core.lastScan().some((f) => f.path === file), "the new folder's file is read");
+  } finally {
+    h.release();
+    await post("/api/collection", { op: "remove_root", dir: folder });
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    core.saveState();
+  }
+});
+
+// ---------------- subfolders off, and one playlist's Clean up ----------------
+
+test("subfolders off says how many tracks lost their file, and on again brings them back with their pins", async () => {
+  const keep = { libraries: core.STATE.libraries.slice(), active: core.STATE.active };
+  const folder = path.join(tmp, "nested"), deep = path.join(folder, "deep");
+  fs.mkdirSync(deep, { recursive: true });
+  const names = ["Harbour Glass", "Violet Ledger", "Northern Tide", "Copper Atlas"];
+  const source = audioFile();
+  // two files found by their names, two pinned by hand
+  const files = names.map((n, i) => path.join(deep, i < 2 ? `Glass Lantern - ${n}.wav` : `take ${i}.wav`));
+  for (const f of files) fs.copyFileSync(source, f);
+  const tracks = names.map((n, i) => ({ id: String(9001 + i), title: `Glass Lantern - ${n}`, user: "Glass Lantern", pub_artist: "Glass Lantern",
+    dur: 30000, url: songUrl(9001 + i), art: "", added: 0 }));
+  const url = "https://soundcloud.com/velourstatic/sets/nested";
+  try {
+    core.STATE.libraries = [{ id: "libN9", uid: "e1e1e1e1e1e10001", dir: "", url, playlist: { title: "Nested", url, tracks }, seen_mark: 1000, acq_init: true }];
+    core.STATE.active = "libN9";
+    for (const i of [2, 3]) core.STATE.assigned[tracks[i].id] = files[i];
+    let v = await post("/api/collection", { op: "add_root", dir: folder, subfolders: true });
+    const have = (view) => view.tracks.filter((t) => t.file && t.file.startsWith(deep)).length;
+    assert.strictEqual(have(v), 4, JSON.stringify(v.tracks).slice(0, 400));
+    const root = v.collection.roots.find((r) => r.path === folder);
+    v = await post("/api/collection", { op: "subfolders", id: root.id, on: false });
+    assert.strictEqual(v.subfolders_report.lost_count, 4);
+    assert.strictEqual(have(v), 0);
+    v = await post("/api/collection", { op: "subfolders", id: root.id, on: true });
+    assert.ok(!v.subfolders_report, "only the switch off reports");
+    assert.strictEqual(have(v), 4);
+    assert.deepStrictEqual([2, 3].map((i) => core.STATE.assigned[tracks[i].id]), [files[2], files[3]], "the pins are kept");
+  } finally {
+    await post("/api/collection", { op: "remove_root", dir: folder });
+    for (const t of tracks) delete core.STATE.assigned[t.id];
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    core.saveState();
+  }
+});
+
+test("Clean up of one playlist leaves another's backups", async () => {
+  const keep = { libraries: core.STATE.libraries.slice(), active: core.STATE.active };
+  const mk = (id) => {
+    const url = "https://soundcloud.com/velourstatic/sets/" + id;
+    return { id, uid: id.padEnd(16, "0"), dir: "", url, playlist: { title: id, url, tracks: [] } };
+  };
+  const backup = (id) => path.join(DATA, "originals", id, "@r1", "old.wav");
+  try {
+    core.STATE.libraries = [mk("cleanone"), mk("cleantwo")];
+    core.STATE.active = "cleanone";
+    for (const id of ["cleanone", "cleantwo"]) {
+      fs.mkdirSync(path.dirname(backup(id)), { recursive: true });
+      fs.writeFileSync(backup(id), "synthetic");
+    }
+    await post("/api/clean-backups", {});
+    assert.ok(!fs.existsSync(backup("cleanone")), "the open playlist's copies are gone");
+    assert.ok(fs.existsSync(backup("cleantwo")), "the other's stay");
+  } finally {
+    fs.rmSync(path.join(DATA, "originals", "cleantwo"), { recursive: true, force: true });
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    core.saveState();
   }
 });
 

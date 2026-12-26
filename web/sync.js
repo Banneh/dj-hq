@@ -464,10 +464,9 @@ function syncRevPaint() {
   const want = R.focus || (inside && a.dataset.cf ? { id: a.dataset.cf, side: a.dataset.side } : inside && a.dataset.k ? { k: a.dataset.k } : null);
   R.focus = null;
   const body = R.dlg.querySelector('.dlg-body'), top = body ? body.scrollTop : 0;
-  const wasOpen = !!R.dlg.querySelector('.sync-cf-bulk[open]');
+  if (typeof MENU === 'object' && MENU && R.dlg.contains(MENU._anchor)) closeMenu();   // its button is drawn anew
   R.html = html; R.dlg.innerHTML = html;
   R.dlg.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => R.done(null); });
-  const bulk = R.dlg.querySelector('.sync-cf-bulk'); if (bulk && wasOpen) bulk.open = true;
   const nb = R.dlg.querySelector('.dlg-body'); if (nb) nb.scrollTop = top;
   const el = !want ? null : want.k ? R.dlg.querySelector(`[data-k="${want.k}"]`)
     : [...R.dlg.querySelectorAll('input[data-cf]')].find(x => x.dataset.cf === want.id && x.dataset.side === want.side);
@@ -483,8 +482,8 @@ function syncDocGroup(doc) {
   if (/^shared\/playlists\//.test(d)) return 'playlist';
   return ['settings', 'collection', 'tracks', 'files', 'playlist'].includes(d) ? d : 'other';
 }
-/** the differences first, each with both values; under them, closed, a choice for all of them (it only
- *  selects: every pick can still be changed, and nothing is written before Apply selected) */
+/** the differences, each with both values; in the foot, after the count, a choice for all of them (it
+ *  only selects: every pick can still be changed, and nothing is written before Apply selected) */
 function syncRevHtml(R) {
   const items = R.items;
   const head = `<div class="dlg-head"><h3>${esc(t('sync.cf.title'))}</h3><div class="sub">${th('sync.cf.sub')}</div></div>`;
@@ -492,18 +491,15 @@ function syncRevHtml(R) {
   if (!items) body = `<div class="da-wait" role="status">${spin()}<span>${esc(t('sync.cf.loading'))}</span></div>`;
   else if (!items.length) body = R.err ? '' : noteHtml(th('sync.cf.none'), '', 'green');
   else {
-    const other = syncCfOther(items);
     const groups = new Map();
     items.forEach((x, i) => { const g = syncDocGroup(x.doc); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(syncCfItemHtml(R, x, i)); });
-    const bulk = `<details class="sync-cf-bulk"><summary data-k="bulk">${icon('chevronRight')}${esc(t('sync.cf.bulk'))}</summary><div class="sync-cf-bulk-acts">
-      <button class="btn btn-sm" data-k="all-local" onclick="syncRevAll('local')">${icon('monitor')}${esc(t('sync.cf.allLocal'))}</button>
-      <button class="btn btn-sm" data-k="all-remote" onclick="syncRevAll('remote')">${icon('cloud')}${esc(other ? t('sync.cf.allRemote', { machine: other }) : t('sync.cf.allRemoteAny'))}</button></div></details>`;
-    body = `<div class="sync-cf-list">${[...groups].map(([g, list]) => `<div class="sync-cf-group"><h4>${esc(t('sync.doc.' + g))}</h4>${list.join('')}</div>`).join('')}</div>` + bulk;
+    body = `<div class="sync-cf-list">${[...groups].map(([g, list]) => `<div class="sync-cf-group"><h4>${esc(t('sync.doc.' + g))}</h4>${list.join('')}</div>`).join('')}</div>`;
   }
   const n = Object.keys(R.picks).length, has = !!(items && items.length);
   // a failed load offers another try in its note; a failed apply keeps the picks and Apply selected tries again
   const err = R.err ? noteHtml(R.err, !has ? `<button class="btn btn-sm" data-k="retry" onclick="syncRevRetry()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` : '', 'red', 'alert') : '';
-  const foot = `<div class="dlg-foot">${has ? `<span class="faint sync-count" role="status">${esc(t('sync.cf.chosen', { n: I18N.num(n), total: I18N.num(items.length) }))}</span>` : ''}<span class="spacer"></span>
+  const foot = `<div class="dlg-foot">${has ? `<span class="faint sync-count" role="status">${esc(t('sync.cf.chosen', { n: I18N.num(n), total: I18N.num(items.length) }))}</span>
+    <button class="btn" data-k="bulk" aria-haspopup="menu" onclick="syncRevBulk(this)" ${R.busy ? 'disabled' : ''}>${esc(t('sync.cf.bulk'))}</button>` : ''}<span class="spacer"></span>
     <button class="btn" data-close>${esc(t(has ? 'common.cancel' : 'common.close'))}</button>
     ${has ? `<button class="btn btn-primary" data-k="apply" onclick="syncRevApply()" ${n && !R.busy ? '' : 'disabled'}>${R.busy ? spin() : icon('check')}${esc(t(R.busy ? 'sync.cf.applying' : 'sync.cf.apply'))}</button>` : ''}</div>`;
   return head + `<div class="dlg-body sync-body">${err}${body}</div>` + foot;
@@ -552,7 +548,7 @@ function syncCfLabel(x) {
 const SYNC_SET_WORDS = {
   'setting.key_format': 'settings.keys.formats.', 'setting.key_names': 'settings.keys.nameOpts.', 'setting.wave_style': 'keys.wstyle.',
   'setting.cue_view': 'keys.cue.view.', 'setting.refresh_min': 'settings.interval.label.', 'setting.bandcamp_days': 'settings.bandcamp.days.',
-  'setting.sc_open': 'settings.links.', 'setting.originals': 'settings.conv.orig.', 'pref.lang': 'common.lang.', 'pref.theme': 'common.theme.',
+  'setting.sc_open': 'settings.links.', 'pref.lang': 'common.lang.', 'pref.theme': 'common.theme.',
   'pref.updateEvery': 'settings.about.everyOpts.h',
 };
 function syncSettingWord(lk, v) {
@@ -659,6 +655,15 @@ function syncRevAll(side) {
   const R = SYNC.rev; if (!R || !R.items) return;
   R.items.forEach(x => { R.picks[x.id] = side === 'remote' ? 'remote' : 'local'; });
   syncRevPaint();
+}
+/** the menu of the choice for every difference */
+function syncRevBulk(el) {
+  const R = SYNC.rev; if (!R || R.busy || !R.items) return;
+  const other = syncCfOther(R.items);
+  showMenu(el, [
+    { label: t('sync.cf.allLocal'), icon: 'monitor', onclick: () => syncRevAll('local') },
+    { label: other ? t('sync.cf.allRemote', { machine: other }) : t('sync.cf.allRemoteAny'), icon: 'cloud', onclick: () => syncRevAll('remote') },
+  ]);
 }
 /** Apply selected: one call. All settled: the dialog closes. Some left: the list is read again and the
  *  focus goes to the first one left. A failure keeps the picks (of the ids still there) and the place. */
@@ -1191,7 +1196,7 @@ function syncBlocked() {
 function syncViewSig(v, prefs) {
   if (!v) return '';
   const s = v.settings || {}, p = prefs || {};
-  const shared = ['auto_move', 'refresh_min', 'like_on_add', 'sc_enabled', 'sc_open', 'aiff_auto', 'convert_rules', 'originals', 'bandcamp', 'bandcamp_days',
+  const shared = ['auto_move', 'refresh_min', 'like_on_add', 'sc_enabled', 'sc_open', 'aiff_auto', 'convert_rules', 'bandcamp', 'bandcamp_days',
     'key_format', 'key_names', 'wave_style', 'cue_view', 'cue_colors', 'grid_round'];
   return JSON.stringify([(v.libraries || []).map(l => [l.id, l.name, l.url, l.target]), v.device, shared.map(k => s[k]),
     ['theme', 'palette', 'lang', 'updateEvery', 'keys'].map(k => p[k]), v.tracks ? v.tracks.length : 0, v.have, v.missing, v.new_count]);

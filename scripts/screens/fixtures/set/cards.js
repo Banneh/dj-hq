@@ -160,6 +160,8 @@ const states = [
   rbxCard("SET-04b", () => ({ on: true, db_found: true, backup: "master.db.djhq-backup", sync: { min: 5, at: at(), n: 12, error: null, copy: false } }),
     { has: "input[type=checkbox]:checked", text: "t('settings.rbx.restore')" }),
   rbxCard("SET-04c", { on: true, db_found: true, running: true, waiting: 3, held: true, analysis: "add", last: { added: 2 } }, { has: "[onclick='openRbSave()']", text: "tn('settings.rbx.pending', 3)" }),
+  // switched off with a backup there: Restore is off and the card says why
+  rbxCard("SET-10x", { on: false, db_found: true, backup: "master.db.djhq-backup" }, { has: "button[disabled][aria-describedby=st-rbx-restoreoff]", text: "t('settings.rbx.restoreOff')" }),
   rbxCard("SET-04d", { driver: false, db_found: false }, { has: ".st-path-row", text: "t('settings.rbx.noDriver')" }),
   {
     id: "SET-04e", kind: "part", profile: "typical", layers: ["core", "min"], covers: [], crop: "[data-shot]",
@@ -213,7 +215,10 @@ const states = [
   // ---- SET-06: file conversion ----
   card("SET-06a", { has: "#st-originals" }, { has: "#st-aiff-count", text: "t('settings.conv.todoNone')", prep: "DATA.aiff = { on: false, wav: 0, todo: 0 }; render(); return true;" }),
   card("SET-06b", { has: "#st-originals" }, { has: "#st-aiff-convert:not(:disabled)", text: "tn('settings.conv.todo', 7)", prep: "DATA.aiff = { on: false, wav: 12, todo: 7 }; render(); return true;" }),
-  card("SET-06c", { has: "#st-originals" }, { has: "#st-aiff-convert:disabled", text: "stAiffText()", prep: "DATA.aiff = { on: false, wav: 12, todo: 7 }; ST_AIFF = { done: 3, total: 7 }; render(); return true;" }),
+  card("SET-06c", { has: "#st-originals" }, { has: "#st-aiff-convert:disabled", text: "stAiffText()", prep: "DATA.aiff = { on: false, wav: 12, todo: 7 }; ST_AIFF = { done: 3, total: 7, run: 'run-held' }; render(); return true;" }),
+
+  // while sync is on, the rule for the originals says it is this computer's own
+  card("SET-06e", { has: "#st-originals" }, { has: "#st-orig-local", text: "t('settings.conv.origLocal')", prep: "DATA.sync = { state: 'synced', gen: 0, conflicts: 0 }; DATA.aiff = { on: false, wav: 0, todo: 0 }; render(); return true;" }),
 
   card("SET-06d", { has: "[onclick='openBackups()']" }, { has: "[onclick='openBackups()']", text: "t('backups.open')", prep: "DATA.backup_bytes = 1.8e9; render(); return true;" }),
 
@@ -271,7 +276,7 @@ const states = [
   card("SET-09f", { has: "#st-cueview" }, { has: "#st-cueview", text: "t('settings.keys.cuesTitle')" }),
   // SET-09o: the built-in template (read only, "Copy to change"); SET-09p: a template of the user's with a phrase rule, given
   // to the first playlist; SET-09q: an edit with a pad used twice and a rule with nothing to add, Save off; SET-09r: Delete asks first
-  card("SET-09o", CUE_CARD, { has: "#ctpl [data-f='r0-loop']:disabled", text: "t('keys.tpl.readOnly')", prep: `${cueTemplates([], "default")} render(); return true;`, leave: CUE_LEAVE }),
+  card("SET-09o", CUE_CARD, { has: "#ctpl .ctpl-list li", text: "t('keys.tpl.readOnly')", prep: `${cueTemplates([], "default")} render(); return true;`, leave: CUE_LEAVE }),
   card("SET-09p", CUE_CARD, { has: ".ctpl-rule [data-f='r0-nth']", text: "ctplPreview(DATA.settings.cue_templates[0].rules[0])", layers: ["core", "min", "palettes"],
     prep: `${cueTemplates(CUE_OWN, "mine", "{ [DATA.libraries[0].uid]: 'mine' }")} render(); return true;`, leave: CUE_LEAVE }),
   {

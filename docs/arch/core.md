@@ -193,13 +193,15 @@ Tests: `scripts/test-tidal.js` (invented fixtures `scripts/fixtures/tidal/`; the
 - `appError(code, text, vars?)` → Error with stable `code`; `errItem(name, e)` → `ErrorItem` for per-file
   error lists (`*_report.error_items`). Every code needs a string in web/lang/{en,pl}/err.js (or an
   area's `code.*`); the UI resolves it with `errText` (see i18n).
-- Settings: `getSettings()`, `setSettings(data)` (POST /api/settings), `convertRules`, `allowedDirs()` (collection roots + inbox: what /api/file may serve).
+- Settings: `getSettings()`, `setSettings(data)` (POST /api/settings; its saving half is `saveSettings`, with `saveDevice` for the player), `convertRules`, `allowedDirs()` (collection roots + inbox: what /api/file may serve).
 - `activeLib()`, `libName()`, `requireLib()` (throws `no_library`). `DEV_MODE` env flag.
 
 **the collection** — `collection()`, `collRoots()`, `rootOf(p)` (deepest root), `rootRelKey(p)` →
 `"@r1/rel/path"` (backup keys), `backupKeyPath`, `collDisplay(p)` (rel path, root name prefixed when >1
 root). Root ops: `collectionOp` (POST /api/collection: add_root, remove_root, subfolders, set_move_target,
-rescan), `addRoot`, `moveTargets`, `moveDest`.
+rescan; `changeRoots` / `saveRoots` are the saving half without a scan), `addRoot`, `moveTargets`, `moveDest`.
+Removing a folder, or turning its subfolders off, leaves the records of the tracks whose files are no longer in the
+collection (`lostUnder`); turning subfolders off names them in `view.subfolders_report` `{lost, lost_count}`.
 
 **soundcloud / account / likes** — `playlistKey(url)` (what names a playlist or likes page whatever the
 link's spelling, null when it can't be told) and `libraryKey` (a library's, from its link or snapshot);
@@ -356,16 +358,18 @@ those of `in[0]`), names, `tagged`, `incompat`, `found`, `no_sc`,
 the other libraries of the same SoundCloud playlist (`how: "link"`) or with exactly the same tracks
 (`how: "tracks"`). Restarts like buildView.
 
-**actions** — tag runs: `TAG_RUN {running, kind: tags|art|aiff|convert, done, total, report, run, started}`,
+**actions** — tag runs: `TAG_RUN {running, kind: tags|art|aiff|convert, done, total, report, run, started, stop}`,
 `tagIdle()` (throws `tag_running`/`art_running`/`aiff_running`/`convert_running`), `claimTagRun(kind, run?)` (`run`: the
 page's id for the attempt, else one made here; a refused claim leaves the last run's `run` and `report`),
+`stopRun(run)` (POST `/api/tag/stop`: a conversion, `convert` or `aiff`, going under that id stops before its next
+file; its report then has `cancelled: true, left`, while `stopped` still means a lost file lease),
 `tagAll`/`tagRun` (preview, replace, keep_file, seen, all, only, loose; `tagTodo` takes the files in no
 playlist with `loose` or `only`, also in the `all` run (the page sends `all` with `loose`), and writes the playlist's genre into those in a folder of its files only; before writing one,
 or a file whose names `keep_file` takes over (not in the `all` run), it copies the file to a folder of its own in replaced/ (`tagCopyPath`), which its Undo puts back; `dropTagCopy` then
 removes that copy and, when nothing else is in it, its folder; each name `keep_file` changes is a `name` line of the track's or
 the file's history, first in `tag_report.undo`, where `original` marks a line whose Undo restores a conversion's backup),
 `addArt`/`artRun`.
-**originals**: Convert `convertAll({only?})`/`convertRun` works on `convertFilesOf`: the open playlist's matched files and the files in no playlist that lie in a folder of its files (`view.loose` rows with `near`, one rule with the genre: `dirsOfFiles`; `view.incompatible_loose` counts those), no longer `matchedFilesOf` alone (that stays for `aiffRun`, which takes the playlist's files only); `only` names one file of any folder, which may be another playlist's (its originals then go under that playlist), and the report then carries `undo` (the history refs); a loose file's original goes under `originals/_loose/` (`looseLib`, see storage). (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
+**originals**: Convert `convertAll({only?, files?, preview?})`/`convertRun` works on what `convertSelection` picks from `convertFilesOf`: the open playlist's matched files and the files in no playlist that lie in a folder of its files (`view.loose` rows with `near`, one rule with the genre: `dirsOfFiles`; `view.incompatible_loose` counts those), no longer `matchedFilesOf` alone (that stays for `aiffRun`, which takes the playlist's files only); `only` names one file of any folder, which may be another playlist's (its originals then go under that playlist), and the report then carries `undo` (the history refs); a loose file's original goes under `originals/_loose/` (`looseLib`, see storage). With a playlist open a `files` array cuts the work of `convertFilesOf` and `tagRun` down to those files (an empty one does nothing). `preview` (`convertPreview`, same selection, writes nothing and claims no run) answers `{total, same, renamed: [{from, to, n}], blocked, kept_rules, cloud_only, loose, bytes, loose_bytes, free_bytes, backup_dir, loose_backup_dir, rb_lost}`; `rb_lost` (also in the `/api/aiff` preview) is how many files that get a new name rekordbox has (`setRbKnown`, `knownCount` in `src/rekordbox.ts`; 0 without a database, null when it can't be read). (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
 next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for
 preview), `coverFile`, `setTrash`. A conversion for a player always keeps the original;
 `settings.originals` (`originalsPolicy`) decides only for the conversion rules (`wavToAiff`, `toCopy`'s

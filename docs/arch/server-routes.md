@@ -29,16 +29,22 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 
 - **Every-file runs** (`/api/tag`, `/api/art`, `/api/convert`, `/api/aiff`): refused while another run
   works on the files, then `core.claimTagRun` and `route`; progress is `GET /api/tag/progress`
-  (`TAG_RUN`, not queued: polled while the run holds the queue). `/api/convert` takes the page's `{run}` id, so a page
-  whose request failed tells its own run's report from an earlier one (`ppConvAfter` in `web/pages/prepare.js`).
+  (`TAG_RUN`, not queued: polled while the run holds the queue; `stopping` while a Stop waits for the current file).
+  `/api/convert` takes the page's `{run}` id, so a page whose request failed tells its own run's report from an earlier
+  one (`ppConvAfter` in `web/pages/prepare.js`). `/api/convert` and `/api/aiff` with `{preview: true}` claim no run.
+  **`/api/tag/stop`** `{run}` (`direct`): stops the conversion going under that id before its next file (`core.stopRun`).
 - **`/api/library`** `set_dir` is refused during a run (it would follow the old folder). `remove` refuses the last
   playlist (`last_library`), except the wizard's `setup: true` on a never-read one (`playlist` null): `libraries`
   is then `[]` and the active scope is the whole collection (`ALL_ID`); with other playlists left `setup` changes nothing.
 - **The whole collection** (no playlist, or `select` of `_all`): `/api/tag`, `/api/convert` and `/api/aiff` work
   on the request's `files` (or one file, `only`), `/api/rename` on its `keys` (else `scope_files`); what needs a playlist answers
-  `scope_playlist` (`/api/find-all` does not: it looks up the files in no playlist). The inbox routes work: nothing is matched and a download moves to the collection's move target.
+  `scope_playlist` (`/api/find-all` does not: it looks up the files in no playlist; `/api/export-xml` does not either: it writes every playlist). The inbox routes work: nothing is matched and a download moves to the collection's move target.
 - **`/api/scan/progress`** (`direct`): `{busy, found, probed}` of the scan running now, asked while the view
   that scans holds the queue.
+- **`later: true`** on `/api/collection` (`add_root`, `subfolders`), `/api/settings` and `/api/device`: the first-run
+  wizard's direct save while its folders are read. `core.saveRoots`, `saveSettings` and `saveDevice` check, change and
+  save at once; the answer is `{ok, roots}` or `{ok}`, with no view and no scan. The wizard queues `{op: "rescan"}`
+  behind the last folder. Every other caller takes the queued route and gets the full view.
 - **`/api/rename`**: the preview is `route`, the run `idle`.
 - **`/api/dl-dead`** marks a link dead, then starts the link search (`linksearch.start`).
 - **`/api/proposals`** (queued) answers a suggestion (`lookups.answer`): the view with `proposal_was` and,
@@ -52,8 +58,9 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **`/api/peaks`, `/api/peaks/fine`, `/api/track/grid-detect`, `GET /api/cover`, `GET /api/file`**: only for
   paths under `core.allowedDirs` (collection roots + inbox). `/api/file` streams with Range; `.m4a` goes
   through `core.previewAs` (WAV), AIFF as `audio/wav` via `aifAsWav`.
-- **`/api/reveal`** only reveals `core.rekordboxXmlPath`, `core.cuesXmlPath`, the last saved config, or an
-  existing file under a collection root; else 400 `reveal_not_exported`.
+- **`/api/reveal`** only reveals `core.rekordboxXmlPath`, `core.cuesXmlPath`, the last saved config, the copies of the
+  previous data the last configuration import made (`import_report.backups`), or an existing file under a collection
+  root; else 400 `reveal_not_exported`.
 - **Save dialogs** (`/api/config/export`, `/api/state/raw`): headless answers `{unsupported: true}` and the
   page downloads the GET route of the same name instead. `/api/config/import/plan` takes `{pick: true}` (a
   file dialog) or `{text}` (headless).

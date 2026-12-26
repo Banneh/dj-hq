@@ -9,7 +9,7 @@ const PREP = "DATA.aiff = { on: false, wav: 7, todo: 5 }; render(); return true;
 const STRESS = ["core", "min", "stress", "stress-min"];
 const KEPT = ["Castellan - Orbital Drift (Club Mix).wav", "Ida Lennox - Second Sun (Extended Mix).wav"];
 const preview = (o) => (req) => (req.body && req.body.preview ? { json: o } : { json: { error: "unexpected conversion call" } });
-const ASK = () => ({ convert: 5, wav: 7, skip: { format: 1, exists: 1 }, kept: KEPT, originals: "keep", bytes: 126e6, free_bytes: 48e9, backup_dir: L.data("originals"), cloud_only: 2 });
+const ASK = () => ({ convert: 5, wav: 7, skip: { format: 1, exists: 1 }, kept: KEPT, originals: "keep", bytes: 126e6, free_bytes: 48e9, backup_dir: L.data("originals"), cloud_only: 2, rb_lost: 5 });
 
 /** a state that starts at the page's Convert button, so the question the preview raises is shown */
 const ask = (id, kind, covers, answer, text, { layers = ["core", "min"], clicks = [], prep = PREP } = {}) => ({

@@ -50,7 +50,7 @@ after a backup. Tests must use a copy.
 overrides, names, N/A, dead links, Bandcamp, release card), `shared/files` (by path key `@<root uid>/<rel>`:
 found, no_sc, names, cues, hand grid), `shared/playlists/<uid>`, `shared/moves`, `shared/addon-<id>`,
 `machines/<id>`. **Never synced:** absolute paths, downloads folder, rekordbox setup,
-history/Undo, caches, active playlist, `acquired`, `sets`, inbox hidden files, `link-lookups.json`, djhq.db itself.
+what happens to originals after conversion (`settings.originals`), history/Undo, caches, active playlist, `acquired`, `sets`, inbox hidden files, `link-lookups.json`, djhq.db itself.
 
 **Old fields:** data of an older DJ HQ may carry `do_all` (stored settings, a configuration file, a sync
 machine document or lease claim); it loads and is ignored.

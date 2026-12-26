@@ -664,11 +664,22 @@ function kbRender(flash) {
   dlg.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => { kbReset([b.dataset.reset]); kbSay(); kbRender(); });
   const rn = dlg.querySelector('[data-reset-notes]');
   if (rn) rn.onclick = () => { kbReset(KB_DEF.filter(d => d.g === 'note').map(d => d.id)); kbSay(); kbRender(); };
-  dlg.querySelector('[data-reset-all]').onclick = () => { kbReset(KB_DEF.map(d => d.id)); kbSay(); kbRender(); };
+  dlg.querySelector('[data-reset-all]').onclick = kbAskResetAll;
   dlg.querySelector('[data-close]').onclick = () => KBE.done(null);
   dlg.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => kbAnswer(b.dataset.ask === '1'));
   if (KBE.ask) { const y = dlg.querySelector('[data-ask="1"]'); if (y) y.focus({ preventScroll: true }); return; }
   const w = KBE.wait && dlg.querySelector(`[data-id="${KBE.wait}"]`);
   if (w) w.focus({ preventScroll: true });
   else if (flash) { const f = dlg.querySelector(`[data-id="${flash}"]`); if (f) { f.focus({ preventScroll: true }); f.classList.add('flash'); } }
+}
+/** Restore all defaults asks first: it names how many keys the user set himself */
+async function kbAskResetAll() {
+  const n = kbChanged().length;
+  if (!n) return;
+  KBE.wait = ''; kbSay(); kbRender();
+  const ok = await uiConfirm({ title: t('shortcuts.reset.title'), body: `<p>${esc(tn('shortcuts.reset.text', n))}</p>`,
+    ok: t('shortcuts.reset.ok'), danger: true, safe: true });
+  if (!ok || !KBE) return;   // Cancel: the focus is back on the button by itself
+  kbReset(KB_DEF.map(d => d.id)); kbSay(); kbRender();
+  KBE.dlg.querySelector('[data-close]').focus();   // the button it came from is off now
 }

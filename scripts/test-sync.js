@@ -773,6 +773,29 @@ test("codec: one change on one computer reaches the other; a conflict waits for 
   syncRound(A, folder);
   assert.deepStrictEqual([A.st.settings.key_format, B.st.settings.key_format], ["musical", "musical"]);
 });
+test("codec: originals after conversion is each computer's own: never sent or taken, and an older DJ HQ's value stays in the folder", () => {
+  const { A, B, folder } = joined();
+  syncRound(A, folder);
+  A.st.settings.originals = "delete";
+  syncRound(A, folder);
+  syncRound(B, folder);
+  assert.ok(!("originals" in folder.get(DOC.settings).settings), "not sent");
+  assert.strictEqual(B.st.settings.originals, undefined, "not taken");
+  // an older DJ HQ had shared "keep" (A knew it), then wrote "trash": no question, nothing taken,
+  // and A's next write still holds that record
+  folder.get(DOC.settings).settings.originals = "trash";
+  const base = clone(A.bases.get(DOC.settings));
+  base.settings.originals = "keep";
+  A.bases.set(DOC.settings, base);
+  A.st.settings.key_format = "openkey";
+  const ra = syncRound(A, folder);
+  assert.deepStrictEqual(ra.conflicts, []);
+  assert.ok(ra.published.includes(DOC.settings));
+  assert.strictEqual(A.st.settings.originals, "delete");
+  assert.deepStrictEqual([folder.get(DOC.settings).settings.originals, folder.get(DOC.settings).settings.key_format], ["trash", "openkey"]);
+  const next = syncRound(A, folder);
+  assert.deepStrictEqual([next.published, next.conflicts, folder.get(DOC.settings).settings.originals], [[], [], "trash"]);
+});
 test("codec: of two playlist snapshots the newer read wins, without asking", () => {
   const { A, B, folder } = joined();
   A.st.libraries[0].playlist = pl("one", [1, 2, 4]); A.st.libraries[0].snap_at = 3000;
@@ -2667,6 +2690,50 @@ function loseTo(dir, env, copyName) {
   return D.writeDoc(dir, env);
 }
 const copiesIn = (dir) => fs.readdirSync(path.join(dir, "shared")).filter((f) => /conflicted|\(\d\)/.test(f));
+
+test("originals after conversion (the engine): with sync on, a \"delete\" from before goes back to keeping once, with a notice, and the next conversion keeps the original", async () => {
+  const E = await lineageEngine("originals-own", {});
+  try {
+    const notices = require("../dist/notices");
+    const told = () => notices.list().items.filter((n) => n.kind === "originals_local");
+    /** as an older version left it: a value without the mark */
+    const before = (originals) => { const s = core.STATE.settings; s.originals = originals; delete s.originals_local; core.saveState(); };
+    const start = () => { E.sync.stop(); restart(E); };
+    const now = () => [core.STATE.settings.originals, core.STATE.settings.originals_local, told().length];
+    // sync off: the value stays, only the mark is saved
+    before("delete");
+    start();
+    assert.deepStrictEqual(now(), ["delete", true, 0]);
+    await E.sync.enable({ folder: E.cloud, scope: { settings: true, playlists: false, files: false }, private_links: "declined" });
+    await E.sync.now();
+    before("trash");
+    start();
+    assert.deepStrictEqual(now(), ["keep", true, 1]);
+    assert.strictEqual(told()[0].tone, "warn");
+    start();
+    assert.deepStrictEqual(now(), ["keep", true, 1], "said once");
+    // chosen here afterwards: it stays
+    core.saveSettings({ originals: "delete" });
+    start();
+    assert.deepStrictEqual(now(), ["delete", true, 1]);
+    before("delete");
+    start();
+    assert.deepStrictEqual(now(), ["keep", true, 2]);
+    const music = tmpDir("originals-own-music"), a = path.join(music, "a.wav");
+    const orig = tune(a, 2, 16, { d: 2 });
+    await core.collectionOp({ op: "add_root", dir: music });
+    core.STATE.libraries = [ownLib("lib1", L1, TWO, pl("two", [1]))];
+    core.STATE.active = "lib1";
+    core.STATE.assigned["1"] = a;
+    core.STATE.settings.aiff_auto = true;
+    core.saveState();
+    core.claimTagRun("aiff", "originals-own");
+    assert.deepStrictEqual((await core.aiffAll()).aiff_report.errors, []);
+    assert.ok(!fs.existsSync(a));
+    const kept = path.join(E.data, "originals", "lib1", "@" + core.STATE.collection.roots[0].id, "a.wav");
+    assert.ok(fs.readFileSync(kept).equals(orig), "the original is in the backups");
+  } finally { E.restore(); }
+});
 
 test("lineage: a version of the folder that names no version this computer knows is merged two-way: nothing deleted, nothing undone", async () => {
   const E = await lineageEngine("two-way", { 1001: "have", 1002: "missing", 1003: "have" });

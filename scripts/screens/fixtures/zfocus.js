@@ -83,7 +83,7 @@ module.exports = {
       await win.waitFor("!!(SYNC.rev && SYNC.rev.items)");
       await win.js(`syncRevPick(0, 'remote'); return true;`);
       await win.idle();
-    }, { want: [".dialog input[type=radio]", ".dialog input[type=radio]:checked", ".dialog .sync-cf-bulk > summary", ".dialog .btn-primary", ".dialog [data-close]"], min: 8 }),
+    }, { want: [".dialog input[type=radio]", ".dialog input[type=radio]:checked", '.dialog [data-k="bulk"]', ".dialog .btn-primary", ".dialog [data-close]"], min: 8 }),
     area("FOC-menu", async (win) => {
       await win.js(`go('all'); return true;`);
       await win.idle();

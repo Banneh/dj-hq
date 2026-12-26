@@ -490,9 +490,12 @@ test('the differences dialog: loading, side by side, picks, nothing chosen for y
     assert.ok((h.match(/checked/g) || []).length === 2 && !/syncRevApply\(\)" disabled/.test(h));
     if (lang === 'en') {
       const tx = seen(h).text;
-      assert.ok(/Selected 2 of 5\./.test(tx) && /Apply selected/.test(tx) && /Select versions from Studio PC/.test(tx), tx);
-      // the differences first, the choice for all of them after the list
-      assert.ok(h.indexOf('sync-cf-list') < h.indexOf('sync-cf-bulk'), 'the bulk choice comes first');
+      assert.ok(/Selected 2 of 5\./.test(tx) && /Apply selected/.test(tx) && /Choose for all…/.test(tx), tx);
+      // the choice for all of them stands in the foot, after the count, and is not part of the list
+      assert.ok(!h.includes('<details class="sync-cf-bulk"'));
+      const foot = h.slice(h.indexOf('class="dlg-foot"'));
+      assert.ok(foot.indexOf('sync-count') < foot.indexOf('data-k="bulk"') && foot.indexOf('data-k="bulk"') < foot.indexOf('data-close'), foot);
+      assert.ok(/data-k="bulk" aria-haspopup="menu" onclick="syncRevBulk\(this\)" >/.test(foot), foot);
       assert.ok(/Settings/.test(tx) && /Tracks/.test(tx) && /Files/.test(tx), 'grouped by document');
       assert.ok(/Kessler & Monroe - Half Light \(2\)\.wav \(matched by hand\)/.test(tx) && /B 1:04\.5/.test(tx) && /B 1:05\.0/.test(tx) && /Memory 1:36\.2 break/.test(tx), tx);
       // the engine's kinds (track_pin, file_cues, track_edit) tagged in words
@@ -634,6 +637,17 @@ function withPages(P) {
   for (const f of ['listkit.js', 'pages/playlist.js', 'pages/extras.js', 'pages/prepare.js', 'pages/keys.js', 'pages/settings.js']) P.run(read(f));
   return P;
 }
+
+test('Originals after conversion: Settings says it is for this computer only while sync is on', () => {
+  for (const lang of ['en', 'pl']) {
+    const P = withPages(page(lang));
+    P.run(read('pages/inbox.js'));
+    const body = (sync) => { P.run(`DATA = Object.assign({}, __P.view, { sync: ${JSON.stringify(sync)}, settings: { originals: 'keep' }, devices: [] })`); return P.run(`PAGES.settings.body()`); };
+    const line = lang === 'en' ? 'Only for this computer.' : 'Tylko na tym komputerze.';
+    assert.ok(body({ enabled: true, state: 'synced', conflicts: 0 }).includes(line));
+    assert.ok(!body(null).includes('st-orig-local'), 'nothing to say with sync off');
+  }
+});
 
 test('files only in the cloud: a label on rows, reports and previews say what was left out, a stopped run says why', async () => {
   for (const lang of ['en', 'pl']) {
@@ -1282,6 +1296,31 @@ test('the join keeps a folder set by Browse or a count, whatever its field showe
   assert.strictEqual(P.run('syncRootsReady(SYNC.wiz)'), false);
   assert.strictEqual(P.run(`syncProbeOf(SYNC.wiz, 'c3c3c3c3c3c3c3c3')`), null, 'the old count is not shown for the new path');
   P.run(`SYNC.wiz.dlg = null;`);
+});
+
+test('the differences: Choose for all… marks every one, sends nothing, each can still be changed', async () => {
+  for (const [lang, local, remote] of [['en', 'Select versions from this computer', 'Select versions from Studio PC'],
+    ['pl', 'Wybierz wersje z tego komputera', 'Wybierz wersje z komputera Studio PC']]) {
+    const P = page(lang);
+    P.fixture('conflicts');
+    P.run(`SYNC.rev = { dlg: null, done: () => {}, items: null, picks: {}, busy: false, err: '', html: '' };
+      var MENUS = []; showMenu = (el, items) => MENUS.push(items);`);
+    await P.run('syncRevLoad()');
+    // 200 differences: the button is in the foot, which does not scroll
+    P.run(`SYNC.rev.items = Array.from({ length: 200 }, (_, i) => ({ ...SYNC.rev.items[0], id: 'm' + i }));`);
+    const html = P.run('syncRevHtml(SYNC.rev)');
+    assert.ok(html.indexOf('data-k="bulk"') > html.lastIndexOf('</div></div></div><div class="dlg-foot"'), 'in the foot');
+    const calls = P.mock.S.calls.length;
+    P.run(`syncRevPick(3, 'remote'); syncRevBulk({});`);
+    assert.deepStrictEqual(plain(P.run('MENUS[0].map(x => x.label)')), [local, remote]);
+    P.run('MENUS[0][0].onclick()');
+    assert.deepStrictEqual(plain(P.run('[Object.keys(SYNC.rev.picks).length, SYNC.rev.picks.m3]')), [200, 'local'], 'a picked one too');
+    P.run(`syncRevPick(3, 'remote');`);
+    assert.deepStrictEqual(plain(P.run('[SYNC.rev.picks.m2, SYNC.rev.picks.m3]')), ['local', 'remote']);
+    assert.strictEqual(P.mock.S.calls.length, calls, 'nothing is sent before Apply selected');
+    P.run('SYNC.rev.busy = true');
+    assert.ok(/data-k="bulk" aria-haspopup="menu" onclick="syncRevBulk\(this\)" disabled>/.test(P.run('syncRevHtml(SYNC.rev)')), 'disabled while applying');
+  }
 });
 
 test('the differences: load, pick, apply what was chosen, the rest stays', async () => {

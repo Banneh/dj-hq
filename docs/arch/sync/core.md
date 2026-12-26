@@ -79,10 +79,16 @@ Record values in detail:
 | `f.<key>.cues / grid` | as in the state | `STATE.cues`, `STATE.grids` (by path) |
 | `f.<key>.hint` | `{size?, dur?}` | `dur_cache` (size, length); written once, then it sticks |
 
-**Shared settings**: `auto_move, refresh_min, like_on_add, sc_open, aiff_auto, convert_rules, originals,
+**Shared settings**: `auto_move, refresh_min, like_on_add, sc_open, aiff_auto, convert_rules,
 bandcamp, bandcamp_days, key_format, key_names, wave_style, cue_view, cue_colors, grid_round, bar_marks, bar_phrase, cue_templates, cue_template,
 cue_template_libs`,
 `STATE.device`, prefs `theme, palette, lang, updateEvery, keys`.
+
+**Not shared: `originals`** (what happens to originals after conversion) is each computer's own. A
+value an older DJ HQ put in `shared/settings` is a record of another version: it passes through
+untouched. `originals_local` (never shared or exported) marks a choice made or checked here; at the
+first start without it, with sync on, `trash` and `delete` go back to `keep` with a notice
+(`claimOriginals` in `src/sync.ts`).
 
 **Shortcuts** (`prefs.keys`): `{"$v": 2, "<id>": "Mod+KeyL"}` in the folder, `Mod` = the platform's
 primary modifier. A set without `"$v"` (a DJ HQ that keeps physical modifiers) is read with its

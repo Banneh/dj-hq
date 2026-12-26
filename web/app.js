@@ -690,9 +690,12 @@ async function tagOne(key) {
 /** Convert one file for the target player (Collection's row menu, Prepare's rows for files in no playlist): the
  *  original is kept, the toast offers Undo. The server decides what happens by the conversion rules. */
 async function convertOne(key) {
+  if (typeof ppConvertOneAsk === 'function' && !(await ppConvertOneAsk(key))) return;   // pages/prepare.js
+  if (typeof ppTrying === 'function') ppTrying([key]);   // Prepare marks a failed file until the next attempt
   try {
     DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', oneFile(key)));
     const rep = DATA.convert_report || {};
+    if (typeof ppNoteFails === 'function') ppNoteFails(rep);
     if (typeof COLL !== 'undefined' && COLL && typeof loadCollection === 'function') try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
     render();
     if ((rep.error_items || []).length) toast(t('common.error', { msg: errText(rep.error_items[0]) }), true);
@@ -1651,7 +1654,7 @@ function applyLang(redraw) {
 /* A filled (accent) count waits for you: New, Missing, Downloads, Prepare. A plain count is a
    total: All tracks, Have, Collection. In the narrow rail only the waiting ones keep a dot. */
 /** the files Prepare lists (pages/prepare.js), for its count in the sidebar */
-const prepareCount = () => typeof ppAttention === 'function' && DATA.tracks ? ppAttention().length : 0;
+const prepareCount = () => typeof ppAttention === 'function' && DATA.tracks ? ppAttention().filter(r => !r.kept).length : 0;
 const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is drawn
   { id: 'new', label: 'app.nav.new', icon: 'listMusic', count: () => DATA.new_count, kind: () => DATA.new_count ? 'accent' : '', when: () => !scopeAll() },
   { sec: 'app.nav.secDig', n: 1, when: () => integration('soundcloud').on() },
@@ -1944,27 +1947,35 @@ function themeMenu(anchor) {
 }
 
 /* ---------- library actions (shared by sidebar + onboarding) ---------- */
+/** what follows a playlist added, or found here already (`view`): it opens on Missing */
+function libraryAdded(view) {
+  DATA = view;
+  const known = !!DATA.library_known;   // here already: that playlist is opened, nothing was read
+  if (!known) freshDone(DATA.active, DATA);
+  PAGE = 'missing';
+  render();
+  const unread = unreadableNote(DATA.fetch_report);
+  if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 400);
+  if (typeof loadInbox === 'function') loadInbox();
+  toast(known ? t('app.lib.known') : t('app.lib.added') + unread);
+}
+/** what follows a failed add: the reason in a toast, the view read again */
+async function libraryAddFailed(e) {
+  toast(t('app.lib.addFailed', { msg: errText(e) }), true);
+  try {
+    DATA = await api('/api/state');
+    // the server keeps a library whose read failed, new or tried again, and names it: its status says why
+    if (e.vars && e.vars.library === DATA.active && !DATA.ready) freshOf(DATA.active).err = e;
+  } catch {}
+  render();
+}
 async function addLibrary(dir, url) {
   toast(t('app.lib.adding'));
   try {
-    DATA = await api('/api/library', { op: 'add', dir, url });
-    const known = !!DATA.library_known;   // here already: that playlist is opened, nothing was read
-    if (!known) freshDone(DATA.active, DATA);
-    PAGE = 'missing';
-    render();
-    const unread = unreadableNote(DATA.fetch_report);
-    if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 400);
-    if (typeof loadInbox === 'function') loadInbox();
-    toast(known ? t('app.lib.known') : t('app.lib.added') + unread);
+    libraryAdded(await api('/api/library', { op: 'add', dir, url }));
     return true;
   } catch (e) {
-    toast(t('app.lib.addFailed', { msg: errText(e) }), true);
-    try {
-      DATA = await api('/api/state');
-      // the server keeps a library whose read failed, new or tried again, and names it: its status says why
-      if (e.vars && e.vars.library === DATA.active && !DATA.ready) freshOf(DATA.active).err = e;
-    } catch {}
-    render();
+    await libraryAddFailed(e);
     return false;
   }
 }
@@ -2029,7 +2040,7 @@ async function removeLibrary(id = DATA.active) {
   const ok = await uiConfirm({
     title: lib ? t('app.lib.removeTitle', { name: lib.name }) : t('app.lib.removeTitleAnon'),
     body: body.filter(Boolean).map(p => `<p>${p}</p>`).join(''),
-    ok: t('common.remove'), danger: true, icon: 'trash',
+    ok: t('common.remove'), danger: true, icon: 'trash', safe: true,
   });
   if (!ok) return;
   try {
@@ -2379,7 +2390,8 @@ async function boot() {
   renderSidebarFoot();
   document.addEventListener('keydown', e => {
     if (kbIs(e, 'app.search') && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && !document.querySelector('.overlay')) {
-      e.preventDefault(); const q = $('#q'); if (!q.hidden) q.focus();
+      // the header's search, else the field a page marks as its own
+      e.preventDefault(); const q = $('#q'), own = q.hidden ? $('#page-body [data-page-search]') : q; if (own) own.focus();
     }
     pageKey(e);
   });

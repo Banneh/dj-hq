@@ -104,7 +104,7 @@ I18N.add('en', 'inbox', {
 I18N.add('en', 'settings', {
   rbx: {
     title: 'rekordbox collection',
-    text: 'DJ HQ adds the files it moves in to your rekordbox collection and updates tracks whose files it renames, converts or restores. It writes only while rekordbox is closed and copies its database first.',
+    text: 'DJ HQ reads keys, BPM, cues and playlists from rekordbox. Reading never changes your library.',
     checking: 'Checking…',
     noDriver: 'Not available in this build',
     noDb: 'No rekordbox 6 or 7 database on this computer',
@@ -115,8 +115,10 @@ I18N.add('en', 'settings', {
     pending: { one: '{n} change waiting', other: '{n} changes waiting' },
     lastAdded: { one: 'last run added {n} track', other: 'last run added {n} tracks' },
     lastFailed: 'last run failed: {msg}',
-    on: 'Keep rekordbox in step with my files',
-    onHint: 'Adds new tracks and updates changed files. Playlists, cue points and grids stay.',
+    on: 'Update rekordbox together with my files',
+    onHint: 'DJ HQ will add new files, change file paths after renaming and conversion, and let you edit playlists. It backs up the database first and writes only while rekordbox is closed.',
+    offHint: 'When the switch is off, DJ HQ writes nothing to rekordbox, including cues, phrases and playlists.',
+    restoreOff: 'Turn the switch on to restore a backup.',
     toastOn: 'rekordbox will follow your files',
     toastOff: 'rekordbox is left alone',
     flush: 'Review and save…',

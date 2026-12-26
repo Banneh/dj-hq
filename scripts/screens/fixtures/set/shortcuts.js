@@ -24,6 +24,20 @@ const editor = (id, covers, script, check, { layers = ["core", "min"], prep = ""
 const has = (expr, why) => async (win) => (await win.js(`return !!(${expr}) || ${JSON.stringify(why)}`));
 
 const states = [
+  // Restore all defaults asks first; the changed key is set in the page only and taken back after the state
+  {
+    id: "SET-12h", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["kbAskResetAll"],
+    async enter(win) {
+      await L.begin(win);
+      await win.js(`kbGet(''); window.__kb = KB.map; KB.map = Object.assign({}, KB.map, { 'app.search': 'KeyK' }); ${OPEN} return true;`);
+      await win.idle();
+      await win.js(L.press(".kb-dlg [data-reset-all]"));
+      await win.idle();
+    },
+    assert: async (win) => (await win.js(`const a = document.activeElement; if (!a || !a.matches('.dialog [data-close]')) return 'Cancel does not have the focus';
+      return document.body.textContent.includes(tn('shortcuts.reset.text', 1)) || 'the question is not asked'`)),
+    async leave(win) { await L.finish(win); await win.js(`KB.map = window.__kb; delete window.__kb; return true;`); },
+  },
   editor("SET-12a", ["openShortcuts"], "", has("document.querySelector('.kb-piano') && document.querySelectorAll('.kb-key').length > 20", "the list is not drawn"), { layers: ["core", "min", "focus"] }),
   // a key waits for its press
   editor("SET-12b", [], click("app.search"), has("document.querySelector('.kb-key.wait[data-id=\"app.search\"]')", "no key is waiting")),

@@ -102,8 +102,8 @@ Every hook is guarded with `typeof … === 'function'`, so a page without `sync.
    - The other computer's per-computer settings (downloads folder, rekordbox) are offered unticked.
 6. **Differences.** Each item shows this computer's value and the other computer's, side by side (one under the other
    when a side would not fit), grouped by document; a long value has "Show value" (`syncValFull`; links are never shown
-   wider). Under the list, closed, "Choose for all differences" only selects. Nothing is preselected, and Apply selected
-   waits for a choice. After a partial apply the list is read again and the focus goes to the first difference left; a
+   wider). In the foot, after the count, "Choose for all…" opens a menu with the two sides; a choice only selects, every
+   difference, and can be changed one by one. Nothing is preselected, and Apply selected waits for a choice. After a partial apply the list is read again and the focus goes to the first difference left; a
    redraw keeps the focus on the same side of the same difference (by id). A failed load offers Try again.
 7. **Stop syncing.** Three choices: keep the sync folder, also take this computer out of it, or delete the whole sync folder for every computer. The last one names the computers it stops and asks again.
 8. **Conflict copies of music files.** For each copy:

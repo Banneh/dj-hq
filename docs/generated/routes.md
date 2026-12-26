@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (111)
+## POST (112)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/beatport/start` | direct | `beatport.start` |
 | `/api/buy-lookup` | direct | `core.scBuyLookup` |
 | `/api/clean-backups` | idle | `core.cleanBackups` |
-| `/api/collection` | route | `core.collectionOp`, `watch.sync` |
+| `/api/collection` | direct / route | `core.saveRoots`, `watch.sync`, `core.collectionOp` |
 | `/api/collection/delete` | idle | `core.deleteFiles` |
 | `/api/collection/view` | route | `core.collectionView` |
 | `/api/config/export` | inline | `config.buildExport`, `config.exportFileName` |
@@ -66,7 +66,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/config/import/probe` | direct | `config.probe` |
 | `/api/convert` | route | `core.claimTagRun`, `core.convertAll` |
 | `/api/cue-fix` | route | `cueFixRoute` |
-| `/api/device` | route | `core.setDevice` |
+| `/api/device` | direct / route | `core.saveDevice`, `core.setDevice` |
 | `/api/dl-dead` | route | `core.setDlDead`, `linksearch.refresh`, `linksearch.start` |
 | `/api/edit` | route | `core.setEdit` |
 | `/api/export-xml` | route | `core.exportRekordboxXml` |
@@ -114,7 +114,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/sets/m3u` | inline | `setbuilder.setM3u` |
 | `/api/sets/mix` | direct | `setbuilder.mix` |
 | `/api/sets/txt` | inline | `setbuilder.setFileName`, `setbuilder.setOf` |
-| `/api/settings` | route | `core.setSettings` |
+| `/api/settings` | direct / route | `core.saveSettings`, `core.setSettings` |
 | `/api/state/raw` | inline | `stateOut` |
 | `/api/sync/audio-conflicts/resolve` | idle | `syncmusic.resolveAudioConflicts` |
 | `/api/sync/check` | syncRoute | `sync.check` |
@@ -132,6 +132,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/sync/roots/map` | syncRoute | `sync.rootsMap`, `watch.sync` |
 | `/api/sync/status` | syncRoute | `sync.status` |
 | `/api/tag` | route | `core.claimTagRun`, `core.tagAll` |
+| `/api/tag/stop` | direct | `core.stopRun` |
 | `/api/tidal/cancel` | direct |  |
 | `/api/tidal/connect` | direct |  |
 | `/api/tidal/disconnect` | direct |  |

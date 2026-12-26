@@ -1143,8 +1143,39 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
   return r.added.length ? { added: true } : { added: false, skipped: "already" };
 }
 
+/** Of `paths`, the collection's files that rekordbox can take and has no row for. A file with a rename that
+ *  waits is not new: rekordbox has it under its earlier name. `unreadable`: its database can't be read, so
+ *  none can be told. Reads only. */
+function newFiles(paths: unknown): { paths: string[]; unreadable: boolean } {
+  const rows = resolved().away ? null : rowsNow();
+  if (!rows) return { paths: [], unreadable: true };
+  const list = (Array.isArray(paths) ? paths : []).filter((p): p is string => typeof p === "string" && !!p).map((p) => path.resolve(p));
+  const there = (p: string) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
+  return { paths: [...new Set(list)].filter((p) => !!FILE_TYPE[path.extname(p).toLowerCase()] && !!core.rootOf(p) && there(p) && !rowIn(rows, p)
+    && !renameList().some((x) => x.to === p)), unreadable: false };
+}
+/** Those files into the queue of new tracks, on the user's click, whatever the auto analysis choice says: the
+ *  Save window is where they are written, so nothing is swept from here. */
+async function queueNew(paths: unknown): Promise<any> {
+  if (!isOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
+  const pending = pendingList(), add = newFiles(paths).paths.filter((p) => !pending.includes(p));
+  if (add.length) { pending.push(...add); core.saveState(); }
+  return status();
+}
+
+/** Of files about to get new names, how many rekordbox has a row for: 0 without a database on this computer, null
+ *  when it can't be read (its drive away, or not readable). Reads only, so it works with the switch off. */
+export function knownCount(paths: string[]): number | null {
+  const r = resolved();
+  if (r.away) return null;
+  if (!paths.length || !fs.existsSync(r.path)) return 0;
+  const rows = rowsNow();
+  return rows ? paths.filter((p) => rowIn(rows, p)).length : null;
+}
+
 /** POST /api/rekordbox: {op: "status"} · {op: "set", on} · {op: "plan"} · {op: "flush", stamp?, adds?, remember?}
- *  · {op: "discard", stamp} · {op: "analysis", value} · {op: "add", path} · {op: "sync_set", min} · {op: "sync"} · {op: "restore", backup, db_path} (both as the status showed them)
+ *  · {op: "discard", stamp} · {op: "analysis", value} · {op: "add", path}
+ *  · {op: "new_files", paths} (which of them rekordbox has no row for; reads only) · {op: "queue_new", paths} (those into the queue) · {op: "sync_set", min} · {op: "sync"} · {op: "restore", backup, db_path} (both as the status showed them)
  *  · {op: "detect"} (the first-run wizard: rekordbox installed or not, its database, its music folders; reads only) */
 export async function op(data: any): Promise<any> {
   const what = String(data?.op || "status");
@@ -1185,6 +1216,8 @@ export async function op(data: any): Promise<any> {
     return status();
   }
   if (what === "add") return addOne(String(data?.path || ""));
+  if (what === "new_files") return newFiles(data?.paths);
+  if (what === "queue_new") return queueNew(data?.paths);
   if (what === "sync_set") {
     const m = Number(data?.min);
     if (!SYNC_STEPS.includes(m)) throw core.appError("bad_request", "unknown sync interval");
@@ -1218,6 +1251,7 @@ export function init(): void {
   core.setRbChangeHook((p, was) => queueChanged(p, was));
   core.setRbBackHook((at, to, restored) => queueBack(at, to, restored));
   core.setRbView(viewState);
+  core.setRbKnown(knownCount);
   if (isOn() && queued()) scheduleSweep();
   syncSchedule();
   if (syncMin()) setTimeout(() => syncNow(false), 3000).unref?.();

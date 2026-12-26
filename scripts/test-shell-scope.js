@@ -9,7 +9,9 @@
  * - the whole collection and a playlist each come back to the page they were left on;
  * - a page's key opens it where the sidebar would, a failed task turns the dot red, a closed toast is out of reach;
  * - Prepare in the whole collection lists the WAV files the AIFF rule covers with check boxes, and sends exactly
- *   the picked ones to /api/aiff with `files`.
+ *   the picked ones to /api/aiff with `files`;
+ * - the question before a conversion (files, originals, rekordbox), Stop, and the rules' question;
+ * - Prepare's rekordbox step: what it says and sends with writing off and on.
  *
  * Nothing is read but the web folder: no server, no data folder, no music file. */
 const assert = require('assert');
@@ -390,6 +392,12 @@ test('U-108: the time waits while the pointer or the focus is in the toast, and 
 
 // ---------------- U34: WAV to AIFF in Prepare, whole collection ----------------
 
+/** the steps as the page draws them: the rows on screen read first, as body() does */
+const steps = P => P.run('ppVisible(); ppStepsHtml(PP_ROWS, ppFiles())');
+/** pick those files, as their check boxes do */
+const pick = (P, ...paths) => P.run(`ppVisible(); PP_PICK.set(${JSON.stringify(paths)})`);
+const aiffButton = html => /<button[^>]*id="pp-aiff"[^>]*>/.exec(html);
+
 test('U34: Prepare lists the WAV files the AIFF rule covers, with check boxes; others are not', () => {
   const P = page(VIEW_ALL());
   const rows = plain(P.run('ppAttention()'));
@@ -397,53 +405,97 @@ test('U34: Prepare lists the WAV files the AIFF rule covers, with check boxes; o
   assert.deepStrictEqual(names, ['one.wav', 'two.wav'], 'the cloud-only WAV and the mp3 are not covered');
   assert.ok(rows.every(r => r.aiff));
   const html = P.run('ppRow(ppAttention()[0])');
-  assert.ok(/class="pp-ck"/.test(html) && /Conversion rule/.test(html), 'a check box and the tag');
+  assert.ok(/class="pick-ck"/.test(html) && /Conversion rule/.test(html) && /data-key="/.test(html), 'a check box, the tag and the row\'s key');
 });
 
 test('Prepare, whole collection: the box in the list head picks every row shown, and again none', () => {
   const P = page(VIEW_ALL());
   const paths = plain(P.run('ppAttention()')).map(r => r.path);
   assert.ok(paths.length >= 2);
-  const head = () => P.run('ppPickAllHtml(ppAttention())');
-  assert.ok(/id="pp-ck-all"/.test(head()) && !/ checked/.test(head()) && /data-some=""/.test(head()), 'nothing picked: empty');
-  P.run(`PP_PICK.add(${JSON.stringify(paths[0])})`);
-  assert.ok(/data-some="1"/.test(head()) && !/ checked/.test(head()), 'some picked: half');
-  P.run(`document.querySelectorAll = (s) => s === '.pp-ck' ? ${JSON.stringify(paths)}.map(p => ({ dataset: { path: p } })) : []; render = () => {}`);
-  P.run('ppPickAll()');
-  assert.deepStrictEqual(plain(P.run('[...PP_PICK]')).sort(), [...paths].sort(), 'all picked');
-  assert.ok(/ checked/.test(head()) && /data-some=""/.test(head()));
-  P.run('ppPickAll()');
-  assert.deepStrictEqual(plain(P.run('[...PP_PICK]')), [], 'all picked: the box clears them');
-  assert.ok(/<div class="thead pp-tr" role="row"><input type="checkbox" class="pp-ck-all"/.test(P.run('PAGES.prepare.body()')), 'the box is in the head');
+  const body = () => P.run('PAGES.prepare.body()');
+  assert.ok(/role="columnheader"><input type="checkbox" class="pick-ck" id="pick-prepare-all"/.test(body()), 'the box is in the head');
+  assert.ok(!/id="pick-prepare-all"[^>]* checked/.test(body()), 'nothing picked: empty');
+  P.run('PP_PICK.all()');
+  assert.deepStrictEqual(plain(P.run('PP_PICK.list()')).sort(), [...paths].sort(), 'all picked');
+  assert.ok(/id="pick-prepare-all"[^>]* checked/.test(body()));
+  P.run('PP_PICK.all()');
+  assert.deepStrictEqual(plain(P.run('PP_PICK.list()')), [], 'all picked: the box clears them');
+});
+
+test('Prepare: the bar of the picks carries a button per step with files to do, and counts only rows on screen', () => {
+  const P = page(VIEW_ALL());
+  P.run('PAGES.prepare.body()');
+  assert.strictEqual(P.run('PAGES.prepare.selbar()'), '', 'nothing picked: no bar');
+  pick(P, HOME + '/Music/one.wav', HOME + '/Music/two.wav');
+  let bar = P.run('PAGES.prepare.selbar()');
+  assert.ok(/Apply rules \(2\)/.test(bar) && !/Write tags|Rename \(|Convert \(/.test(bar), bar);
+  assert.strictEqual((bar.match(/btn-primary/g) || []).length, 1);
+  assert.ok(!/btn-primary/.test(steps(P)), 'no step button is the main one while the bar shows');
+  P.run(`ppSearch('two')`);
+  bar = P.run('PAGES.prepare.selbar()');
+  assert.ok(/Apply rules \(1\)/.test(bar), 'the hidden pick is not taken: ' + bar);
+  P.run(`ppSearch('')`);
+  assert.ok(/Apply rules \(2\)/.test(P.run('PAGES.prepare.selbar()')), 'it is picked still');
+});
+
+test('Prepare: the Show menu and the search narrow the list; in a playlist the steps take what is shown', async () => {
+  const view = VIEW_PL();
+  view.loose = [loose('a.wav', { tagged: false }), loose('b.wav', { tagged: false }), loose('c.wav', { rename: 'C.wav' })];
+  const P = page(view);
+  let body = P.run('PAGES.prepare.body()');
+  assert.ok(/id="show-prepare"/.test(body) && /id="pp-q"/.test(body) && !/class="pick-ck"/.test(body), 'a Show button and a search; no selection in a playlist');
+  P.run(`ppSearch('a.wav')`);
+  body = P.run('PAGES.prepare.body()');
+  assert.ok(/Shown: 1 of 2/.test(body) && /class="list-n"/.test(body), body);
+  P.run(`qTask = (l, fn) => fn(); ppRun = () => {}; writeTagsAsking = async (all, progress, loose, files) => { __P.wrote = files; return null; }`);
+  await P.run('ppTag()');
+  assert.deepStrictEqual(plain(P.wrote), ['a.wav'], 'the files shown');
+  P.run(`ppSearch('no such file')`);
+  assert.ok(/No file matches\./.test(P.run('PAGES.prepare.body()')));
+  P.run(`ppSearch(''); PP_SHOW.set(['rename'])`);
+  body = P.run('PAGES.prepare.body()');
+  assert.ok(/data-key="[^"]*c\.wav"/.test(body) && !/data-key="[^"]*a\.wav"/.test(body), body);
+  P.run('PP_SHOW.set([])');
+});
+
+test('Prepare: a file only your rules leave gets a plain tag, comes last and is not counted', () => {
+  const view = VIEW_PL();
+  view.loose = [loose('kept.flac', { incompat: 'FLAC', can_convert: false }), loose('a.wav', { tagged: false })];
+  const P = page(view);
+  assert.deepStrictEqual(plain(P.run('ppAttention()')).map(r => [r.name, r.kept]), [['a.wav', false], ['kept.flac', true]]);
+  assert.strictEqual(P.run('prepareCount()'), 1);
+  const body = P.run('PAGES.prepare.body()');
+  assert.ok(/Left by your rules/.test(body) && /class="badge[^"]*">1</.test(body), body);
 });
 
 test('U34: with the rule off, or in a playlist, nothing is listed for AIFF', () => {
   const off = page(VIEW_ALL());
   off.run(`DATA.convert_rules.wav = 'keep'; DATA.loose.forEach(r => { delete r.rule; })`);   // (the server names no rule for a file no rule covers)
   assert.deepStrictEqual(plain(off.run('ppAttention()')), []);
-  assert.ok(!/pp-aiff/.test(off.run('ppStepsHtml(ppAttention(), ppFiles())')));
+  assert.ok(!/pp-aiff/.test(steps(off)));
   const pl = page(VIEW_PL());
   assert.deepStrictEqual(plain(pl.run('ppAttention()')), []);
-  assert.ok(!/pp-aiff/.test(pl.run('ppStepsHtml(ppAttention(), ppFiles())')));
+  assert.ok(!/pp-aiff/.test(steps(pl)));
 });
 
 test('U34: the step has its button, disabled until files are picked', () => {
   const P = page(VIEW_ALL());
-  let html = P.run('ppStepsHtml(ppAttention(), ppFiles())');
-  const btn = /<button[^>]*id="pp-aiff"[^>]*>/.exec(html);
-  assert.ok(btn, 'a Convert to AIFF button');
-  assert.ok(/disabled/.test(btn[0]), 'nothing picked: disabled');
-  assert.ok(/Covered by your conversion rules: 2/.test(html), 'the count of files covered');
-  P.run(`PP_PICK.add(${JSON.stringify(HOME + '/Music/one.wav')})`);
-  html = P.run('ppStepsHtml(ppAttention(), ppFiles())');
-  assert.ok(!/disabled/.test(/<button[^>]*id="pp-aiff"[^>]*>/.exec(html)[0]), 'a file picked: enabled');
+  let html = steps(P);
+  assert.ok(aiffButton(html), 'a Convert to AIFF button');
+  assert.ok(/disabled/.test(aiffButton(html)[0]), 'nothing picked: disabled');
+  assert.ok(/Selected: 0 of 2/.test(html), 'none of the two files covered');
+  pick(P, HOME + '/Music/one.wav');
+  html = steps(P);
+  assert.ok(!/disabled/.test(aiffButton(html)[0]), 'a file picked: enabled');
+  assert.ok(/Selected: 1 of 2/.test(html));
 });
 
 test('U34: the run sends exactly the picked files the rule covers, to /api/aiff with `files`', async () => {
   const P = page(VIEW_ALL());
   const one = HOME + '/Music/one.wav', mp3 = HOME + '/Music/three.mp3';
   P.answers['/api/aiff'] = b => b && b.preview ? { convert: 1, wav: 1, originals: 'keep', bytes: 10, backup_dir: HOME + '/b' } : { ...JSON.parse(JSON.stringify(VIEW_ALL())), aiff_report: { done: 1 } };
-  P.run(`uiConfirm = async () => true; qTask = (l, fn) => fn(); followRun = () => () => {}; PP_PICK.add(${JSON.stringify(one)}); PP_PICK.add(${JSON.stringify(mp3)});`);
+  P.run(`uiConfirm = async () => true; qTask = (l, fn) => fn(); followRun = () => () => {};`);
+  pick(P, one, mp3);
   await P.run('ppAiff()');
   await tick();
   const sent = plain(P.sent('/api/aiff').map(c => c.body));
@@ -457,11 +509,12 @@ test('U34: AIFF to WAV (no WAV rule) is offered too: the step lists the AIFF fil
   view.loose = [loose('one.aif', { rule: 'wav' }), loose('plain.wav'), loose('cloud.aif', { cloud_only: true })];
   const P = page(view);
   assert.deepStrictEqual(plain(P.run('ppAttention()')).map(r => r.name), ['one.aif']);
-  const html = P.run('ppStepsHtml(ppAttention(), ppFiles())');
-  assert.ok(/id="pp-aiff"/.test(html) && /Covered by your conversion rules: 1/.test(html), 'the rules step is there without a WAV rule');
+  const html = steps(P);
+  assert.ok(/id="pp-aiff"/.test(html) && /Selected: 0 of 1/.test(html), 'the rules step is there without a WAV rule');
   const one = HOME + '/Music/one.aif';
   P.answers['/api/aiff'] = b => b && b.preview ? { convert: 1, wav: 1, originals: 'keep', bytes: 10, backup_dir: HOME + '/b' } : { ...JSON.parse(JSON.stringify(view)), aiff_report: { done: 1 } };
-  P.run(`uiConfirm = async () => true; qTask = (l, fn) => fn(); followRun = () => () => {}; PP_PICK.add(${JSON.stringify(one)}); PP_PICK.add(${JSON.stringify(HOME + '/Music/plain.wav')});`);
+  P.run(`uiConfirm = async () => true; qTask = (l, fn) => fn(); followRun = () => () => {};`);
+  pick(P, one, HOME + '/Music/plain.wav');
   await P.run('ppAiff()');
   await tick();
   assert.deepStrictEqual(plain(P.sent('/api/aiff').map(c => c.body)), [{ preview: true, files: [one] }, { files: [one] }]);
@@ -473,14 +526,14 @@ test('U34: a FLAC or ALAC rule ("always AIFF") shows the step as well', () => {
   view.convert_rules = { wav: 'keep', aiff: 'keep', flac: 'aiff', alac: 'auto', other: 'aiff' };
   view.loose = [loose('a.flac', { rule: 'aiff' })];
   const P = page(view);
-  assert.ok(/id="pp-aiff"/.test(P.run('ppStepsHtml(ppAttention(), ppFiles())')));
+  assert.ok(/id="pp-aiff"/.test(steps(P)));
   P.run(`DATA.convert_rules.flac = 'auto'; DATA.loose.forEach(r => { delete r.rule; })`);
-  assert.ok(!/pp-aiff/.test(P.run('ppStepsHtml(ppAttention(), ppFiles())')), '"auto" and "keep" are no rule to apply');
+  assert.ok(!/pp-aiff/.test(steps(P)), '"auto" and "keep" are no rule to apply');
 });
 
 test('U34: with no covered file picked no request is made', async () => {
   const P = page(VIEW_ALL());
-  P.run(`PP_PICK.add(${JSON.stringify(HOME + '/Music/three.mp3')})`);
+  pick(P, HOME + '/Music/three.mp3');
   await P.run('ppAiff()');
   assert.deepStrictEqual(P.sent('/api/aiff'), []);
   assert.strictEqual(P.toasts.length, 1);
@@ -495,12 +548,138 @@ test('U34: Settings still sends the every-file run without `files`', async () =>
 });
 
 test('U34: every new string exists in both languages', () => {
-  const keys = ['prepare.ops.aiff', 'prepare.ops.aiffTip', 'prepare.step.aiff', 'prepare.step.aiffTodo', 'prepare.list.aiff', 'prepare.list.aiffTip', 'prepare.scope.noneAiff'];
+  const keys = ['prepare.ops.aiff', 'prepare.ops.aiffTip', 'prepare.step.aiff', 'prepare.step.selected', 'prepare.step.shown', 'prepare.sel.aiff', 'prepare.list.aiff', 'prepare.list.aiffTip', 'prepare.scope.noneAiff',
+    'prepare.show.name', 'prepare.show.noTags', 'prepare.show.rename', 'prepare.show.incompat', 'prepare.show.rule', 'prepare.show.failed', 'prepare.show.kept', 'prepare.search.ph', 'prepare.sort.base', 'prepare.list.noMatch', 'prepare.list.kept', 'prepare.list.failed', 'prepare.others', 'prepare.othersPick'];
   const P = page(VIEW_ALL());
   for (const lang of ['en', 'pl']) {
     P.run(`I18N.init('${lang}')`);
     for (const k of keys) assert.ok(P.run(`t(${JSON.stringify(k)}, { n: 1 })`) !== k, `${lang}: ${k}`);
   }
+});
+
+// ---------------- the conversion's question, Stop, and the rules' question ----------------
+
+/** dialogs recorded instead of drawn: what was asked and which button had the focus */
+const DIALOGS = `dialog = o => { const el = n => ({ focus() { __P.focused = n; } });
+  const els = { '[data-a=ok]': el('ok'), '[data-close]': el('cancel'), '[data-a=undo]': el('undo') };
+  __P.dlg = o; __P.focused = '';
+  if (o.open) o.open({ querySelector: s => els[s] || null, classList: { add() {} }, setAttribute() {}, addEventListener() {} }, () => {});
+  return Promise.resolve(null); };`;
+const PREVIEW = (over = {}) => ({ total: 5, same: 2, renamed: [{ from: 'FLAC', to: 'AIFF', n: 3 }], blocked: 0, kept_rules: 0, cloud_only: 0, loose: 0,
+  bytes: 1.4e9, loose_bytes: 0, free_bytes: 44.7e9, backup_dir: HOME + '/b', loose_backup_dir: HOME + '/l', rb_lost: 3, ...over });
+/** the whole text of the question a preview gets */
+const convAsk = (P, over) => { P.run(`ppConvertAsk(${JSON.stringify(PREVIEW(over))})`); return { ...P.dlg, text: P.dlg.title + P.dlg.body + P.dlg.foot }; };
+const convPage = (rbOn = false) => { const P = page(VIEW_PL()); P.run(DIALOGS); P.run(`DATA.rb = { on: ${rbOn}, waiting: 0 }`); return P; };
+
+test('conversion dialog: a line for what stays and for each pair of formats, the originals, and the warning with writing off', () => {
+  const P = convPage(false);
+  const d = convAsk(P);
+  assert.ok(/<b>2 files<\/b> change in the same place/.test(d.body), d.body);
+  assert.ok(/<b>3 FLAC files<\/b> get new AIFF files with new names/.test(d.body), d.body);
+  assert.ok(!/Left as they are/.test(d.body), 'nothing blocked: no line');
+  assert.ok(/keeps the originals: .*free space: /.test(d.body), d.body);
+  assert.ok(/Writing to rekordbox is off\.<\/b> rekordbox will lose 3 files with new names/.test(d.body) && /Turn on writing in Settings/.test(d.body) && /note-amber/.test(d.body), d.body);
+  assert.ok(/Convert 5 files</.test(d.foot) && !/disabled/.test(d.foot), d.foot);
+  assert.strictEqual(P.focused, 'cancel');
+  assert.ok(/Left as they are, because the new name is taken or the format can’t be read: 2\./.test(convAsk(P, { blocked: 2 }).body));
+});
+
+test('conversion dialog: the rekordbox part with writing on, with nothing rekordbox has, unreadable, and with no new names', () => {
+  const on = convAsk(convPage(true), {});
+  assert.ok(/follows the new files/.test(on.body) && !/note-amber/.test(on.body), on.body);
+  const P = convPage(false);
+  assert.ok(!/pp-conv-h3/.test(convAsk(P, { rb_lost: 0 }).body), 'rekordbox has none of them: no section');
+  assert.ok(/can’t read the rekordbox database/.test(convAsk(P, { rb_lost: null }).body));
+  assert.ok(!/pp-conv-h3/.test(convAsk(P, { renamed: [], same: 5 }).body), 'no new name: no section');
+});
+
+test('conversion dialog: no room for the originals disables Convert and says so', () => {
+  const d = convAsk(convPage(true), { free_bytes: 1e9 });
+  assert.ok(/note-red/.test(d.body) && /Not enough free space/.test(d.body), d.body);
+  assert.ok(/data-a="ok" disabled/.test(d.foot), d.foot);
+});
+
+test('Convert files: a preview of nothing is a toast, no dialog and no run', async () => {
+  const P = convPage(false);
+  P.answers['/api/convert'] = () => PREVIEW({ total: 0, same: 0, renamed: [], blocked: 2 });
+  P.run('DATA.incompatible = 2; render = () => {}');
+  await P.run('ppConvert()');
+  assert.deepStrictEqual(plain(P.sent('/api/convert').map(c => c.body)), [{ preview: true }]);
+  assert.ok(!P.dlg && P.toasts.length === 1 && /can’t be read: 2/.test(P.toasts[0]), P.toasts.join());
+});
+
+test('convertOne: converts at once unless rekordbox would lose the file or the original has no room', async () => {
+  for (const [rbOn, over, asks] of [[false, { rb_lost: 0 }, false], [true, { rb_lost: 1 }, false], [false, { rb_lost: 1 }, true], [false, { rb_lost: null }, true], [true, { free_bytes: 1 }, true]]) {
+    const P = convPage(rbOn);
+    P.answers['/api/convert'] = b => b.preview ? PREVIEW({ total: 1, ...over }) : { ...JSON.parse(JSON.stringify(VIEW_PL())), convert_report: { done: 1 } };
+    P.run(`qTask = (l, fn) => fn(); undoAction = () => null;`);
+    await P.run(`convertOne('one.wav')`);
+    assert.strictEqual(!!P.dlg, asks, JSON.stringify([rbOn, over]));
+    assert.strictEqual(P.sent('/api/convert').length, asks ? 1 : 2, 'the dialog was cancelled, or the file went at once');
+  }
+});
+
+test('the rules question: Cancel has the focus whatever happens to the originals; delete names it on a red button', async () => {
+  for (const originals of ['keep', 'trash', 'delete']) {
+    const P = convPage(false);
+    P.answers['/api/aiff'] = () => ({ convert: 3, wav: 3, originals, bytes: 10, free_bytes: 1e9, backup_dir: HOME + '/b', rb_lost: 3 });
+    await P.run('stAiffAsk()');
+    assert.strictEqual(P.focused, 'cancel', originals);
+    assert.ok(/rekordbox will lose 3 files/.test(P.dlg.body), P.dlg.body);
+    assert.strictEqual(/btn-danger-solid/.test(P.dlg.foot), originals === 'delete', originals);
+    assert.strictEqual(/Convert and delete originals/.test(P.dlg.foot), originals === 'delete', originals);
+  }
+});
+
+test('dangerous questions of Settings: Cancel has the focus, so Enter changes nothing', async () => {
+  const P = convPage(false);
+  P.run(`render = () => {}; DATA.backup_bytes = 10; kbGet('');`);
+  const asks = [
+    ['backups', `stCleanBackups()`, 'btn-danger-solid'],
+    ['loose backups', `stCleanBackups(true)`, 'btn-danger-solid'],
+    ['folder', `stRemoveRoot('r1', '/Music/A')`],
+    ['cue template', `DATA.settings = { ...DATA.settings, cue_templates: [{ id: 'x', name: 'X', rules: [] }] }; CTPL.draft = null; CTPL.shown = 'x'; ctplDelete()`],
+    ['playlist', `removeLibrary(DATA.active)`],
+    ['shortcuts', `KB.map = { ...KB.map, 'app.search': 'KeyK' }; KBE = { wait: '' }; kbRender = () => {}; kbSay = () => {}; kbAskResetAll()`],
+  ];
+  for (const [name, call, cls] of asks) {
+    P.run(`__P.dlg = null`);
+    await P.run(call);
+    assert.ok(P.dlg, name + ': no question');
+    assert.strictEqual(P.focused, 'cancel', name);
+    if (cls) assert.ok(P.dlg.foot.includes(cls) && P.dlg.foot.includes('Delete for good'), name + ': ' + P.dlg.foot);
+  }
+  P.answers['/api/library'] = () => ({ confirm: { had: 14, same: 6, of: 9, unreadable: 1 } });
+  P.run(`__P.dlg = null`);
+  await P.run(`stSetLink('https://soundcloud.com/you/sets/other', false, DATA.active)`);
+  assert.ok(P.dlg && P.focused === 'cancel', 'the link question');
+  assert.deepStrictEqual(P.sent('/api/clean-backups'), [], 'cancelled: nothing was cleaned');
+});
+
+test('Stop sends the id of the run that goes, once, and the bar says it is stopping', async () => {
+  const P = convPage(false);
+  P.answers['/api/tag/stop'] = () => ({ stopping: true });
+  P.run(`PP_CONV = { done: 2, total: 5, run: 'conv-1' }`);
+  assert.ok(/id="pp-run-stop" onclick="ppStop\(\)">Stop</.test(P.run('ppJobHtml()')));
+  await P.run('ppStop()');
+  await P.run('ppStop()');
+  assert.deepStrictEqual(plain(P.sent('/api/tag/stop').map(c => c.body)), [{ run: 'conv-1' }]);
+  const html = P.run('ppJobHtml()');
+  assert.ok(/Stopping after the current file…/.test(html) && /id="pp-run-stop"[^>]* disabled/.test(html), html);
+  // a rules run has the same bar and button
+  P.run(`PP_CONV = null; ST_AIFF = { done: 1, total: 3, run: 'run-2' }`);
+  assert.ok(/id="pp-run-stop"/.test(P.run('ppJobHtml()')));
+});
+
+test('a stopped run says how many were not started, in both reports', () => {
+  const P = convPage(false);
+  const s = 'Stopped. Converted: 1, not started: 3.';
+  assert.ok(P.run(`ppRepSay({ done: 1, cancelled: true, left: 3 }).parts.join(' ')`).includes(s));
+  assert.strictEqual(P.run(`ppConvSummary({ report: { done: 1, cancelled: true, left: 3 } })[0]`), s);
+  P.run(`stAiffToast({ done: 1, cancelled: true, left: 3, run: 'run-2' })`);
+  assert.ok(P.dlg.body.includes(s) && /data-a="undo"/.test(P.dlg.foot), 'the originals are kept: Undo conversion');
+  P.run(`__P.dlg = null; DATA.settings.originals = 'delete'; stAiffToast({ done: 1, cancelled: true, left: 3, run: 'run-2' })`);
+  assert.ok(!P.dlg && P.toasts.includes(s), 'nothing to put back: a toast');
 });
 
 // ---------------- Find all and the SoundCloud switch on the Collection page ----------------
@@ -590,6 +769,76 @@ test('Free DL: a link the app no longer knows opens in the browser', async () =>
   assert.strictEqual(r, false, 'nothing here can fetch it');
   const src = read('app.js');
   assert.ok(/freeDownload\(a\.dataset\.freedl[^\n]*r === false\) window\.open\(a\.dataset\.freedl/.test(src), 'the click handler opens the link then');
+});
+
+// ---------------- Settings' rekordbox card ----------------
+test('rekordbox card: with the switch off the backup cannot be restored and the card says why', () => {
+  const P = page(VIEW_PL());
+  const card = on => P.run(`ST_RBX = { driver: true, db_found: true, on: ${on}, backup: 'master.db.djhq-backup', waiting: 0 }; stRbxCard()`);
+  const off = card(false);
+  assert.ok(/<button class="btn btn-sm" onclick="stRbxRestore\(\)" disabled aria-describedby="st-rbx-restoreoff">/.test(off) && /Turn the switch on to restore a backup\./.test(off), off);
+  assert.ok(/writes nothing to rekordbox, including cues, phrases and playlists/.test(off), off);
+  const on = card(true);
+  assert.ok(!/disabled aria-describedby/.test(on) && !/Turn the switch on to restore/.test(on), on);
+});
+
+// ---------------- Prepare's rekordbox step ----------------
+const PL_FILES = ['a.wav', 'b.wav', 'c.wav'].map((f, i) => ({ id: i + 1, file: f, path: `${HOME}/Music/${f}`, title: f, artist: 'A', tagged: true }));
+/** a playlist of three files; rekordbox lacks a and b */
+function rbPage(on, waiting = 0, lacks = [PL_FILES[0].path, PL_FILES[1].path]) {
+  const P = page(VIEW_PL());
+  P.run(`DATA.tracks = ${JSON.stringify(PL_FILES)}; DATA.have = 3; DATA.local_count = 3; DATA.loose = []; DATA.rb = { on: ${on}, waiting: ${waiting} };
+    PAGE = 'prepare'; ppVisible(); openRbSave = () => { __P.saveOpened = (__P.saveOpened || 0) + 1; }; rbStatus = () => {};`);
+  P.answers['/api/rekordbox'] = b => b.op === 'new_files' ? { paths: lacks, unreadable: false } : { on: true, waiting: lacks.length };
+  return P;
+}
+const rbStep = P => plain(P.run('ppRbStep()'));
+
+test('rekordbox step, writing off: says so, offers the export and the way to the switch, and asks the server nothing', () => {
+  const P = rbPage(false);
+  P.run('ppRbLook()');
+  const s = rbStep(P);
+  assert.strictEqual(s.text, 'Writing to rekordbox is off');
+  assert.ok(/exportXml\(\)/.test(s.btns) && /ppRbTurnOn\(\)[^>]*>Turn on writing</.test(s.btns) && !/ppRbSave/.test(s.btns), s.btns);
+  assert.strictEqual(P.sent('/api/rekordbox').length, 0);
+  P.run('ppRbSettings = () => { __P.went = "settings"; }; ppRbTurnOn()');
+  assert.strictEqual(P.went, 'settings');
+  P.run('var rbTurnOn = () => { __P.went = "asked"; }; ppRbTurnOn()');
+  assert.strictEqual(P.went, 'asked');
+});
+
+test('rekordbox step, writing on: counts the new files and queues exactly those before the Save window', async () => {
+  const P = rbPage(true);
+  P.run('ppRbLook(); ppRbLook()');
+  await tick(); await tick(); await tick();
+  const s = rbStep(P);
+  assert.strictEqual(s.text, 'Connected, writing is on · New files: 2');
+  assert.ok(/ppRbSave\(\)[^>]*>.*Save new files to rekordbox</.test(s.btns) && !/exportXml/.test(s.btns), s.btns);
+  assert.deepStrictEqual(plain(P.sent('/api/rekordbox').map(c => c.body)), [{ op: 'new_files', paths: PL_FILES.map(f => f.path) }], 'asked once');
+  await P.run('ppRbSave()');
+  assert.deepStrictEqual(plain(P.sent('/api/rekordbox')[1].body), { op: 'queue_new', paths: [PL_FILES[0].path, PL_FILES[1].path] });
+  assert.strictEqual(P.saveOpened, 1);
+});
+
+test('rekordbox step, writing on with nothing new: says so, or offers what waits', async () => {
+  for (const waiting of [0, 2]) {
+    const P = rbPage(true, waiting, []);
+    await P.run('ppRbAsk(ppRbFiles())');
+    const s = rbStep(P);
+    assert.strictEqual(s.text, waiting ? 'Connected, writing is on' : 'rekordbox has these files');
+    assert.strictEqual(/openRbSave\(\)[^>]*>.*Review what is waiting</.test(s.btns), !!waiting, s.btns);
+    if (!waiting) assert.strictEqual(s.btns, '');
+  }
+});
+
+test('rekordbox step, whole collection without a pick: the button is off and says why', () => {
+  const P = page(VIEW_ALL());
+  P.run(`DATA.rb = { on: true, waiting: 0 }; PAGE = 'prepare'; ppVisible()`);
+  const s = rbStep(P);
+  assert.ok(/id="pp-rb-save"[^>]* disabled title="/.test(s.btns), s.btns);
+  assert.ok(!/exportXml/.test(s.btns), s.btns);
+  P.run('DATA.rb.on = false');
+  assert.ok(/exportXml/.test(rbStep(P).btns), 'the export takes every playlist');
 });
 
 (async () => {
