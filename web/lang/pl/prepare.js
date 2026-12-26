@@ -200,6 +200,15 @@ I18N.add('pl', 'prepare', {
   },
   othersPick: 'Zaznacz je w całej kolekcji',
   list: { noMatch: 'Żaden plik nie pasuje.', kept: 'Zostawione przez reguły', keptTip: 'Twoje reguły konwersji zostawiają ten format bez zmian. Zmienisz je w Ustawieniach.', failed: 'Nie udało się', aiff: 'Reguła konwersji', aiffTip: 'Twoje reguły konwersji zmienią ten plik', track: 'Utwór i plik', stale: 'Z poprzedniego sprawdzenia', noPl: 'Na żadnej playliście', convert: 'Konwertuj', convertTip: 'Skonwertuj tylko ten plik dla {player}. Oryginał zostaje zachowany.', convertTipAny: 'Skonwertuj tylko ten plik dla odtwarzacza. Oryginał zostaje zachowany.', scope: 'Playlista {playlist} i pliki bez playlisty' },
+  rb: {
+    on: 'Połączony, zapis włączony',
+    new: 'Nowe pliki: {n}',
+    has: 'rekordbox ma te pliki',
+    off: 'Zapis do rekordboxa wyłączony',
+    save: 'Zapisz nowe pliki w rekordboxie',
+    review: 'Sprawdź, co czeka',
+    turnOn: 'Włącz zapis',
+  },
   aux: {
     rbSettings: 'Ustawienia rekordboxa',
     export: 'Eksportuj XML',

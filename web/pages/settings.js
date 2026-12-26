@@ -374,7 +374,7 @@ function stRbxCard() {
     if (s.on && s.last) lines.push(esc(s.last.error ? t('settings.rbx.lastFailed', { msg: s.last.error }) : tn('settings.rbx.lastAdded', s.last.added)));
     // not in this build: the note alone, no switch that can't be switched
     if (s.driver) controls = `<label class="st-switch">
-        <input type="checkbox" ${s.on ? 'checked' : ''} ${s.db_found ? '' : 'disabled'} onchange="stRbxToggle(this)">
+        <input type="checkbox" id="st-rbx-on" ${s.on ? 'checked' : ''} ${s.db_found ? '' : 'disabled'} onchange="stRbxToggle(this)">
         <span class="st-track" aria-hidden="true"></span>
         <span class="st-lbl"><b>${esc(t('settings.rbx.on'))}</b>
           <span>${th('settings.rbx.onHint')}</span></span>
@@ -385,7 +385,7 @@ function stRbxCard() {
       ${s.db_found ? stRbxSyncRow(s.sync || { min: 0 }) : ''}`;
   }
   return stCard('disc', 'blue', esc(t('settings.rbx.title')), th('settings.rbx.text'),
-    `<div class="st-path-row st-wide"><span class="faint">${lines.join(' · ')}</span></div>${controls}`);
+    `<div class="st-path-row st-wide" id="st-rbx"><span class="faint">${lines.join(' · ')}</span></div>${controls}`);
 }
 /** periodic sync: how often DJ HQ refreshes its copy of rekordbox's database, when it last did */
 /** what happens to new tracks, which rekordbox's auto analysis may take over */

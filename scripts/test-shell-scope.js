@@ -10,7 +10,8 @@
  * - a page's key opens it where the sidebar would, a failed task turns the dot red, a closed toast is out of reach;
  * - Prepare in the whole collection lists the WAV files the AIFF rule covers with check boxes, and sends exactly
  *   the picked ones to /api/aiff with `files`;
- * - the question before a conversion (files, originals, rekordbox), Stop, and the rules' question.
+ * - the question before a conversion (files, originals, rekordbox), Stop, and the rules' question;
+ * - Prepare's rekordbox step: what it says and sends with writing off and on.
  *
  * Nothing is read but the web folder: no server, no data folder, no music file. */
 const assert = require('assert');
@@ -743,6 +744,65 @@ test('Free DL: a link the app no longer knows opens in the browser', async () =>
   assert.strictEqual(r, false, 'nothing here can fetch it');
   const src = read('app.js');
   assert.ok(/freeDownload\(a\.dataset\.freedl[^\n]*r === false\) window\.open\(a\.dataset\.freedl/.test(src), 'the click handler opens the link then');
+});
+
+// ---------------- Prepare's rekordbox step ----------------
+const PL_FILES = ['a.wav', 'b.wav', 'c.wav'].map((f, i) => ({ id: i + 1, file: f, path: `${HOME}/Music/${f}`, title: f, artist: 'A', tagged: true }));
+/** a playlist of three files; rekordbox lacks a and b */
+function rbPage(on, waiting = 0, lacks = [PL_FILES[0].path, PL_FILES[1].path]) {
+  const P = page(VIEW_PL());
+  P.run(`DATA.tracks = ${JSON.stringify(PL_FILES)}; DATA.have = 3; DATA.local_count = 3; DATA.loose = []; DATA.rb = { on: ${on}, waiting: ${waiting} };
+    PAGE = 'prepare'; ppVisible(); openRbSave = () => { __P.saveOpened = (__P.saveOpened || 0) + 1; }; rbStatus = () => {};`);
+  P.answers['/api/rekordbox'] = b => b.op === 'new_files' ? { paths: lacks, unreadable: false } : { on: true, waiting: lacks.length };
+  return P;
+}
+const rbStep = P => plain(P.run('ppRbStep()'));
+
+test('rekordbox step, writing off: says so, offers the export and the way to the switch, and asks the server nothing', () => {
+  const P = rbPage(false);
+  P.run('ppRbLook()');
+  const s = rbStep(P);
+  assert.strictEqual(s.text, 'Writing to rekordbox is off');
+  assert.ok(/exportXml\(\)/.test(s.btns) && /ppRbTurnOn\(\)[^>]*>Turn on writing</.test(s.btns) && !/ppRbSave/.test(s.btns), s.btns);
+  assert.strictEqual(P.sent('/api/rekordbox').length, 0);
+  P.run('ppRbSettings = () => { __P.went = "settings"; }; ppRbTurnOn()');
+  assert.strictEqual(P.went, 'settings');
+  P.run('var rbTurnOn = () => { __P.went = "asked"; }; ppRbTurnOn()');
+  assert.strictEqual(P.went, 'asked');
+});
+
+test('rekordbox step, writing on: counts the new files and queues exactly those before the Save window', async () => {
+  const P = rbPage(true);
+  P.run('ppRbLook(); ppRbLook()');
+  await tick(); await tick(); await tick();
+  const s = rbStep(P);
+  assert.strictEqual(s.text, 'Connected, writing is on · New files: 2');
+  assert.ok(/ppRbSave\(\)[^>]*>.*Save new files to rekordbox</.test(s.btns) && !/exportXml/.test(s.btns), s.btns);
+  assert.deepStrictEqual(plain(P.sent('/api/rekordbox').map(c => c.body)), [{ op: 'new_files', paths: PL_FILES.map(f => f.path) }], 'asked once');
+  await P.run('ppRbSave()');
+  assert.deepStrictEqual(plain(P.sent('/api/rekordbox')[1].body), { op: 'queue_new', paths: [PL_FILES[0].path, PL_FILES[1].path] });
+  assert.strictEqual(P.saveOpened, 1);
+});
+
+test('rekordbox step, writing on with nothing new: says so, or offers what waits', async () => {
+  for (const waiting of [0, 2]) {
+    const P = rbPage(true, waiting, []);
+    await P.run('ppRbAsk(ppRbFiles())');
+    const s = rbStep(P);
+    assert.strictEqual(s.text, waiting ? 'Connected, writing is on' : 'rekordbox has these files');
+    assert.strictEqual(/openRbSave\(\)[^>]*>.*Review what is waiting</.test(s.btns), !!waiting, s.btns);
+    if (!waiting) assert.strictEqual(s.btns, '');
+  }
+});
+
+test('rekordbox step, whole collection without a pick: the button is off and says why', () => {
+  const P = page(VIEW_ALL());
+  P.run(`DATA.rb = { on: true, waiting: 0 }; PAGE = 'prepare'; ppVisible()`);
+  const s = rbStep(P);
+  assert.ok(/id="pp-rb-save"[^>]* disabled title="/.test(s.btns), s.btns);
+  assert.ok(!/exportXml/.test(s.btns), s.btns);
+  P.run('DATA.rb.on = false');
+  assert.ok(/exportXml/.test(rbStep(P).btns), 'the export takes every playlist');
 });
 
 (async () => {

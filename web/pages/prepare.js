@@ -287,7 +287,7 @@ function ppConvOutHtml() {
   const last = !r && o.last && o.last.report ? o.last : null;
   const acts = [
     r && r.run && r.done ? `<button class="btn btn-sm" onclick="openBackups(PP_CONV_OUT.report.run)">${icon('history')}${esc(t('backups.undoRun'))}</button>` : '',
-    s.ext ? `<button class="btn btn-sm" onclick="ppOpenRules()">${esc(t('prepare.rep.exportSettings'))}</button>` : '',
+    s.ext && !(DATA.rb && DATA.rb.on) ? `<button class="btn btn-sm" onclick="ppOpenRules()">${esc(t('prepare.rep.exportSettings'))}</button>` : '',   // writing on: rekordbox follows the new names
     s.items.length ? `<button class="btn btn-sm btn-ghost" aria-expanded="${!!o.open}" aria-controls="pp-rep-list" onclick="ppConvDetails()">${esc(t(o.open ? 'prepare.rep.hide' : 'prepare.rep.details'))}</button>` : '',
     last ? `<button class="btn btn-sm btn-ghost" id="pp-rep-lastb" aria-expanded="${!!o.lastOpen}" aria-controls="pp-rep-last" onclick="ppConvLast()">${esc(t(o.lastOpen ? 'prepare.rep.lastHide' : 'prepare.rep.lastShow'))}</button>` : '',
     `<button class="btn btn-sm btn-ghost btn-icon" onclick="ppConvClose()" title="${esc(t('prepare.rep.close'))}" aria-label="${esc(t('prepare.rep.close'))}">${icon('x')}</button>`,
@@ -314,6 +314,75 @@ function ppFiles() {
 }
 /** the collection has no file at all: no steps, one sentence (files of other playlists keep the steps) */
 const ppNoFiles = () => !(DATA.local_count || 0);
+/* ---------- the rekordbox step: write the new files, or export ---------- */
+/** what rekordbox lacks of the files the step is about, asked once for each DATA, set of files and queue */
+let PP_RB = { data: null, key: '', n: null, paths: [], unreadable: false, asking: null };
+/** there is a rekordbox for this system */
+const ppRbHere = () => typeof wzRbPlatform === 'function' && wzRbPlatform();
+/** the files the step is about: in a playlist its own (those on screen while the list is narrowed), in the whole
+ *  collection the picked ones on screen */
+function ppRbFiles() {
+  if (scopeAll()) return PP_PICK.list();
+  const mine = [...new Set((DATA.tracks || []).filter(r => r.file && r.path).map(r => r.path))];
+  if (!ppNarrowed()) return mine;
+  const on = new Set(PP_KEYS);
+  return mine.filter(p => on.has(p));
+}
+const ppRbKey = files => `${(DATA.rb && DATA.rb.waiting) || 0}\n${files.join('\n')}`;
+/** the answer for those files, asked for when it isn't known; the step is painted again when it comes */
+function ppRbAsk(files) {
+  const key = ppRbKey(files);
+  if (PP_RB.data === DATA && PP_RB.key === key) return PP_RB.asking;
+  const q = PP_RB = { data: DATA, key, n: null, paths: [], unreadable: false, asking: null };
+  q.asking = (files.length ? api('/api/rekordbox', { op: 'new_files', paths: files }) : Promise.resolve({ paths: [] }))
+    .then(r => { q.paths = r.paths || []; q.unreadable = !!r.unreadable; q.n = q.unreadable ? null : q.paths.length; },
+      () => { q.unreadable = true; })
+    .then(() => { if (PP_RB === q) ppRbPaint(); return q; });
+  return q.asking;
+}
+/** after a paint: what rekordbox lacks is asked for while writing to it is on */
+function ppRbLook() { if (PAGE === 'prepare' && ppRbHere() && DATA.rb && DATA.rb.on && !ppNoFiles()) ppRbAsk(ppRbFiles()); }
+/** the step's text and buttons; null when it has nothing to offer (the whole collection without a rekordbox) */
+function ppRbStep() {
+  const all = scopeAll();
+  const button = (id, ico, label, run, more = '') => `<button class="btn btn-sm${ico ? '' : ' btn-ghost'}" id="${id}" onclick="${run}" aria-describedby="pp-step-rekordbox"${more}>${ico ? icon(ico) : ''}${esc(t(label))}</button>`;
+  // the export takes every playlist
+  const xml = (all ? (DATA.libraries || []).length : DATA.have) ? button('pp-export', 'upload', 'prepare.aux.export', 'exportXml()') : '';
+  if (!ppRbHere()) return all ? null : { text: t('prepare.step.rb'), btns: xml };
+  if (!(DATA.rb && DATA.rb.on)) return { text: t('prepare.rb.off'), btns: xml + button('pp-rb-on', '', 'prepare.rb.turnOn', 'ppRbTurnOn()') };
+  const files = ppRbFiles(), known = PP_RB.data === DATA && PP_RB.key === ppRbKey(files) ? PP_RB : null;
+  const waiting = DATA.rb.waiting > 0;
+  const review = waiting ? button('pp-rb-review', 'disc', 'prepare.rb.review', 'openRbSave()') : '';
+  const save = more => button('pp-rb-save', 'disc', 'prepare.rb.save', 'ppRbSave()', more);
+  const on = t('prepare.rb.on');
+  if (!files.length) return { text: on, btns: review || (all ? save(` disabled title="${esc(t('prepare.scope.none'))}"`) : '') };
+  if (known && known.unreadable) return { text: on, btns: review };
+  if (known && known.n === 0) return waiting ? { text: on, btns: review } : { text: t('prepare.rb.has'), btns: '' };
+  return { text: known && known.n ? `${on} · ${t('prepare.rb.new', { n: I18N.num(known.n) })}` : on, btns: save('') };
+}
+/** the step's text and buttons drawn again where they are, the focus kept on its button */
+function ppRbPaint() {
+  const li = PAGE === 'prepare' && $('#pp-steps-box [data-step="rekordbox"]');
+  const s = li && ppRbStep();
+  if (!s) return;
+  const held = li.contains(document.activeElement);
+  li.querySelector('.pp-step-v').textContent = s.text;
+  li.querySelector('.pp-step-acts').innerHTML = s.btns;
+  const next = held && (li.querySelector('button:not(:disabled)') || $('#pp-more'));
+  if (next) next.focus();
+}
+/** the counted files into the queue, then the window that writes them */
+async function ppRbSave() {
+  const q = await ppRbAsk(ppRbFiles());
+  if (!q.paths.length) return;
+  try { rbStatus(await api('/api/rekordbox', { op: 'queue_new', paths: q.paths })); }
+  catch (e) { toast(t('common.error', { msg: errText(e) }), true); return; }
+  ppPaintSteps();
+  openRbSave();
+}
+/** rbTurnOn() asks and turns writing on where there is one; else the switch in Settings */
+function ppRbTurnOn() { if (typeof rbTurnOn === 'function') rbTurnOn(); else ppRbSettings(); }
+
 /** the steps in order, each with what it has left. A green check stands only for files that were read, and
  *  none after a look at them that failed, until one works (ppUnchecked); rekordbox is never checked.
  *  `rows`: the whole list (ppAttention) */
@@ -369,10 +438,9 @@ function ppStepsHtml(rows, f) {
     <span class="pp-step-acts">${button}</span></li>`;
   const button = s => !s.btn ? '' : `<button class="btn btn-sm${s === first ? ' btn-primary' : ''}" id="${s.btn.id}" onclick="${s.btn.run}" aria-describedby="pp-step-${s.id}" ${
     busy ? `disabled title="${busyTip}"` : nothing(s) ? (all ? `disabled title="${esc(t('prepare.scope.none'))}"` : 'disabled') : s.btn.tip ? `title="${esc(s.btn.tip)}"` : ''}>${s.btn.html || `${icon(s.btn.icon)}${esc(s.btn.label)}`}</button>`;
-  const rb = { id: 'rekordbox', name: 'rekordbox', text: t('prepare.step.rb') };
-  // the rekordbox export is of a playlist
+  const rb = ppRbStep();
   return `<ol class="pp-steps" aria-label="${esc(t('prepare.step.label'))}">${steps.map((s, i) => li(s, i, button(s))).join('')}${
-    all ? '' : li(rb, steps.length, DATA.have ? `<button class="btn btn-sm" id="pp-export" onclick="exportXml()" aria-describedby="pp-step-rekordbox">${icon('upload')}${esc(t('prepare.aux.export'))}</button>` : '')}</ol>`;
+    rb ? li({ id: 'rekordbox', name: 'rekordbox', text: rb.text }, steps.length, rb.btns) : ''}</ol>`;
 }
 /** under the steps, in a playlist: the files in other folders the player can't play, and the way to them */
 function ppOthersHtml() {
@@ -381,7 +449,7 @@ function ppOthersHtml() {
 }
 const ppStepsBoxHtml = () => (ppNoFiles() ? '' : ppStepsHtml(PP_ROWS, ppFiles()) + ppOthersHtml());
 /** the steps' counts and buttons drawn again where they are (a pick or a search changed them) */
-function ppPaintSteps() { const box = $('#pp-steps-box'); if (box) box.innerHTML = ppStepsBoxHtml(); }
+function ppPaintSteps() { const box = $('#pp-steps-box'); if (box) box.innerHTML = ppStepsBoxHtml(); ppRbLook(); }
 /** the whole collection, with those files picked and nothing narrowing the list */
 async function ppPickOthers() {
   const paths = ppOthers().map(r => r.path);
@@ -415,7 +483,7 @@ PAGES.prepare = {
   },
   actions: () => `<button class="btn pp-more" id="pp-more" onclick="ppMore(this)" aria-haspopup="menu">${icon('more')}${esc(t('prepare.more'))}</button>`,
   search: false,
-  after: () => PP_NAV.sync(),
+  after: () => { PP_NAV.sync(); ppRbLook(); },
   // the bar of the picks (whole collection): the steps' actions over the picked rows on screen
   selbar: () => {
     if (!scopeAll()) return '';
@@ -480,8 +548,22 @@ function ppOpenRules() {
   go('settings');
   setTimeout(() => { const c = document.getElementById('st-aiff-convert') || document.getElementById('st-originals'); const box = c && (c.closest('.card, .st-card, section') || c); if (box) box.scrollIntoView({ block: 'start' }); }, 50);
 }
-/** Settings, at rekordbox: the state of the link is read there */
-function ppRbSettings() { go('settings'); setTimeout(() => { if (typeof stJump === 'function') stJump('integrations'); }, 300); }
+/** Settings, at the rekordbox card, the focus on its switch (on its heading when it has none). Turns nothing on */
+function ppRbSettings() {
+  go('settings');
+  let tries = 0;
+  const at = () => {
+    if (PAGE !== 'settings') return;
+    const row = $('#st-rbx'), card = row && row.closest('.card');
+    // the card's switch comes with the status the page asks for, its id with the section index
+    if ((typeof ST_RBX === 'undefined' || !ST_RBX || !card || !card.id) && ++tries < 30) { setTimeout(at, 100); return; }
+    if (!card || !card.id) return;
+    stJumpCard(card.id, 'integrations');
+    const sw = $('#st-rbx-on');
+    if (sw && !sw.disabled) sw.focus({ preventScroll: true });
+  };
+  setTimeout(at, 300);
+}
 /** Change next to the player's name: the list of players in a small popover */
 function ppDevicePop(anchor) {
   const m = showPopover(anchor, `<div class="pop-title">${esc(t('prepare.device.title'))}</div>
@@ -510,6 +592,8 @@ function ppMore(anchor) {
     { label: t('prepare.rulesOpen'), icon: 'swap', onclick: ppOpenRules },
     '-',
     { label: t('prepare.cues.button'), icon: 'sliders', hint: t('prepare.cues.tip'), onclick: ppCueFix },
+    // with writing on, the step saves to rekordbox: the export is here
+    ...(!all && DATA.have && DATA.rb && DATA.rb.on && ppRbHere() ? [{ label: t('prepare.aux.export'), icon: 'upload', onclick: exportXml }] : []),
     { label: t('prepare.aux.rbSettings'), icon: 'settings', onclick: ppRbSettings },
   ].filter((x, i, all) => x !== '-' || (i > 0 && all[i - 1] !== '-'));
   showMenu(anchor, items, { align: 'right' });

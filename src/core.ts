@@ -8929,7 +8929,6 @@ export const rekordboxXmlPath = () => path.join(DATA_DIR, "rekordbox.xml");
 /** Write every library's matched files as a rekordbox playlist, in playlist
  *  order, to one fixed file (point rekordbox at it once; re-export any time). */
 export async function exportRekordboxXml(): Promise<any> {
-  requireLib();
   let id = 0;
   const coll: string[] = [], lists: string[] = [];
   const playlists: { playlist: string; tracks: number }[] = [];

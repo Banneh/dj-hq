@@ -191,6 +191,15 @@ I18N.add('en', 'prepare', {
   },
   othersPick: 'Pick them in the whole collection',
   list: { noMatch: 'No file matches.', kept: 'Left by your rules', keptTip: 'Your conversion rules leave this format as it is. Change them in Settings.', failed: 'Failed', aiff: 'Conversion rule', aiffTip: 'Your conversion rules convert this file', track: 'Track and file', stale: 'From the previous check', noPl: 'In no playlist', convert: 'Convert', convertTip: 'Convert only this file for {player}. The original is kept.', convertTipAny: 'Convert only this file for the player. The original is kept.', scope: 'Playlist {playlist} and files in no playlist' },
+  rb: {
+    on: 'Connected, writing is on',
+    new: 'New files: {n}',
+    has: 'rekordbox has these files',
+    off: 'Writing to rekordbox is off',
+    save: 'Save new files to rekordbox',
+    review: 'Review what is waiting',
+    turnOn: 'Turn on writing',
+  },
   aux: {
     rbSettings: 'rekordbox settings',
     export: 'Export XML',

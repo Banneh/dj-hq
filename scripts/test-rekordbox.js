@@ -1036,6 +1036,49 @@ rbTest("the previews say how many files with a new name rekordbox has, or that i
   assert.strictEqual((await core.convertAll({ preview: true })).rb_lost, 0);
 });
 
+rbTest("Prepare's new files: which of them rekordbox lacks, and putting exactly those in the queue, never its database", async () => {
+  const w = await rbWorld("rb-new-files");
+  const known = w.file("known.wav"), a = w.file("new-a.wav"), b = w.file("new-b.wav"), outside = path.join(w.inbox, "outside.wav");
+  for (const p of [known, a, b, outside]) tone(p);
+  masterDb([known]);
+  const bytes = fs.readFileSync(dbFile);
+  const ask = [known, a, b, a, outside, w.file("gone.wav")];
+  const lists = (r) => assert.deepStrictEqual(r, { paths: [a, b], unreadable: false });
+
+  // writing off: the question is answered, nothing may be queued
+  await rb.op({ op: "set", on: false });
+  lists(await rb.op({ op: "new_files", paths: ask }));
+  await assert.rejects(rb.op({ op: "queue_new", paths: ask }), code("rb_off"));
+  assert.deepStrictEqual(queue(), EMPTY);
+  same(dbFile, bytes, "writing off");
+
+  // writing on: exactly those files wait, once
+  await rb.op({ op: "set", on: true });
+  lists(await rb.op({ op: "new_files", paths: ask }));
+  assert.strictEqual((await rb.op({ op: "queue_new", paths: ask })).adds, 2);
+  assert.strictEqual((await rb.op({ op: "queue_new", paths: [a, outside, known] })).adds, 2);
+  assert.deepStrictEqual(queue().pending, [a, b]);
+  same(dbFile, bytes, "writing on: only Save writes");
+
+  // "Don't add them": the user asked for these
+  await rb.op({ op: "analysis", value: "skip" });
+  assert.deepStrictEqual(queue(), EMPTY);
+  assert.strictEqual((await rb.op({ op: "queue_new", paths: [a] })).adds, 1);
+  assert.deepStrictEqual(queue().pending, [a]);
+  same(dbFile, bytes, "with Don't add them");
+
+  // a database that can't be read: nothing can be told, nothing is queued
+  await rb.op({ op: "analysis", value: "ask" });
+  core.STATE.settings.rekordbox.pending = [];
+  fs.writeFileSync(dbFile, "not a database");
+  const junk = fs.readFileSync(dbFile);
+  assert.deepStrictEqual(await rb.op({ op: "new_files", paths: ask }), { paths: [], unreadable: true });
+  await rb.op({ op: "queue_new", paths: ask });
+  assert.deepStrictEqual(queue(), EMPTY);
+  same(dbFile, junk, "unreadable");
+  opened();
+});
+
 rbTest("a converted, renamed and restored file stays the same rekordbox track", async () => {
   const w = await rbWorld("rb-follow");
   const a = w.file("a.wav"), b = w.file("b.flac"), c = w.file("c.wav");

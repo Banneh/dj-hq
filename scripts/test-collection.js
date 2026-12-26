@@ -124,9 +124,12 @@ test("no playlist: the view is the whole collection, every file in it", async ()
 });
 
 test("what needs a playlist says so", async () => {
-  for (const route of ["/api/art", "/api/refresh", "/api/seen", "/api/gone/forget", "/api/export-xml"])
+  for (const route of ["/api/art", "/api/refresh", "/api/seen", "/api/gone/forget"])
     await refused(route, {}, "scope_playlist");
   await refused("/api/art", { preview: true }, "scope_playlist");
+  // the rekordbox XML takes every playlist, so the whole collection has it too
+  const x = await post("/api/export-xml", {});
+  assert.ok(!x.code && x.path && Array.isArray(x.playlists), JSON.stringify(x).slice(0, 300));
 });
 
 test("tags: without files nothing runs; with them only the named files are written", async () => {

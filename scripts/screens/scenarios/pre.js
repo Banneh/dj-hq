@@ -29,10 +29,10 @@ const TWO_LOOSE = `${NOTHING_OPEN}
   DATA.loose_untagged = 1; DATA.loose_renames = 1; DATA.loose_names = 1; render(); return true;`;
 /** the playlist has one file to convert and two files in no playlist do too (a 24-bit WAV and a FLAC), each with its own Convert */
 const LOOSE_CONVERT = `${NOTHING_OPEN}
-  const row = (name, more) => ({ id: null, name, file: name, base: name, disp: name, file_disp: name, path: name, dur: '6:41', tagged: true, check_name: false, rename: '', lossy: false, in: [], can_convert: true, ...more });
+  const row = (name, more) => ({ id: null, name, file: name, base: name, disp: name, file_disp: name, path: name, dur: '6:41', tagged: true, check_name: false, rename: '', lossy: false, in: [], can_convert: true, near: true, ...more });
   DATA.loose = [row('test artist - long mix.wav', { artist: 'Test Artist', title: 'Long Mix', incompat: '24-bit' }),
     row('test artist - lossless.flac', { artist: 'Test Artist', title: 'Lossless', incompat: 'FLAC unsupported' })];
-  DATA.tracks[0].incompat = '24-bit'; DATA.incompatible = 1; DATA.incompatible_loose = 2; DATA.loose_backup_dir = DATA.backup_dir.replace(/[^/\\\\]+$/, '_loose'); render(); return true;`;
+  const mine = DATA.tracks.find(x => x.file); mine.incompat = '24-bit'; mine.can_convert = true; DATA.incompatible = 1; DATA.incompatible_loose = 2; DATA.loose_backup_dir = DATA.backup_dir.replace(/[^/\\\\]+$/, '_loose'); render(); return true;`;
 /** a conversion done once: Restore comes first on the Player compatibility card */
 const HAS_BACKUPS = `${SAVE} DATA.incompatible = 0; DATA.backups = 2;
   for (const x of DATA.tracks) x.incompat = false; render(); return true;`;
@@ -223,7 +223,7 @@ const AIFF_RULE = `DATA.convert_rules = { ...(DATA.convert_rules || {}), wav: 'a
 const wholeAiff = async (win) => { await win.js(`go('prepare'); ${WHOLE} ${AIFF_RULE} PP_PICK.clear(); render(); return true;`); };
 const wholeStates = [
   { id: "PRE-08a", kind: "page", profile: "typical", layers: ["core", "min"], covers: [], enter: whole,
-    assert: both(stepButtons(true), inPage(`!document.getElementById('pp-export') && !document.querySelector('.pp-scope') && !document.querySelector('.pp-table .via')`,
+    assert: both(stepButtons(true), inPage(`!document.querySelector('.pp-scope') && !document.querySelector('.pp-table .via')`,
       "the page speaks of a playlist")), leave: leaveWhole },
   { id: "PRE-08b", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) { await whole(win); await win.js(pickRange); },
@@ -474,7 +474,7 @@ module.exports = {
       async enter(win) { await win.js(`go('prepare'); ${LOOSE_CONVERT}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
       assert: both(CANCEL_FOCUSED, async (win) => (await win.js(`return ${TOP}.textContent.includes(t('prepare.conv.loose', { n: I18N.num(2) }))`)) || "the confirmation does not name the files in no playlist"), leave: leaveView },
     { id: "PRE-04n", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
-      routes: { "POST /api/convert": convRoute() },
+      routes: { "POST /api/convert": convRoute(), "POST /api/rekordbox": () => ({ json: { paths: [], unreadable: false } }) },
       async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: true, waiting: 0 }; render(); return true;`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
       assert: both(CANCEL_FOCUSED, convHas("prepare.conv.rbOn")), leave: leaveView },
     // writing to rekordbox off and rekordbox has files that get new names: the question warns and leads to the switch
@@ -482,7 +482,7 @@ module.exports = {
       routes: { "POST /api/convert": convRoute(undefined, { total: 12, same: 9, renamed: [{ from: "FLAC", to: "AIFF", n: 3 }], rb_lost: 3 }) },
       async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: false, waiting: 0 }; render(); return true;`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
       assert: both(CANCEL_FOCUSED, shows(".dialog .note-amber .pp-conv-link")), leave: leaveView },
-    // no room for the originals: Convert is off and the question says why
+    // no room for the originals: Convert is off and the question says why (PRE-09g and 09h: the rekordbox step)
     { id: "PRE-09e", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
       routes: { "POST /api/convert": convRoute(undefined, { bytes: 9.2e9, free_bytes: 2.1e9, blocked: 1 }) },
       async enter(win) { await win.js(`go('prepare'); ${SAVE} return true;`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
@@ -500,6 +500,19 @@ module.exports = {
       },
       assert: async (win) => (await win.js(`const x = document.getElementById('pp-conv-out').textContent;
         return [t('prepare.rep.cancelled', { done: I18N.num(1), left: I18N.num(3) }), t('backups.undoRun')].every(w => x.includes(w)) || 'the report misses a part: ' + x`)),
+      leave: leaveView },
+
+    // the rekordbox step with writing on: how many of the playlist's files rekordbox lacks, and the way to save them
+    { id: "PRE-09g", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "POST /api/rekordbox": (req) => ({ json: req.body && req.body.op === "new_files" ? { paths: req.body.paths.slice(0, 2), unreadable: false } : { on: true, waiting: 0 } }) },
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: true, waiting: 0 }; render(); return true;`); await win.waitFor("PP_RB.n === 2"); },
+      assert: both(onPage("prepare"), async (win) => (await win.js(`return document.getElementById('pp-step-rekordbox').textContent === t('prepare.rb.on') + ' · ' + t('prepare.rb.new', { n: I18N.num(2) })
+        && !!document.getElementById('pp-rb-save') && !document.getElementById('pp-export')`)) || "the step does not count the new files"),
+      leave: leaveView },
+    // the same step with writing off: the export, and the way to the switch
+    { id: "PRE-09h", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: false, waiting: 0 }; render(); return true;`); },
+      assert: both(onPage("prepare"), shows("#pp-export"), shows("#pp-rb-on"), async (win) => (await win.js(`return document.getElementById('pp-step-rekordbox').textContent === t('prepare.rb.off')`)) || "the step does not say writing is off"),
       leave: leaveView },
 
     // Restore originals: the list, nothing kept, and the question before a whole conversion is undone
