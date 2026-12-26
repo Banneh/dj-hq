@@ -10289,9 +10289,10 @@ function sameVersion(a: VersionSig, b: VersionSig): boolean {
 
 /** the words two names must share to be surely the same one: every letter and digit of every alphabet, case and
  *  Unicode form aside. Only what names the plain version ("Original Mix", "(Extended)") is left out: no other
- *  word, however short, and no sign over a letter */
-function exactWords(s: string): string[] {
-  return cleanTitle(s.replace(/\.(wav|mp3|aiff?|flac|m4a|ogg)$/i, "")).normalize("NFKC").toLowerCase()
+ *  word, however short, and no sign over a letter. `bare`: accents of Latin letters aside ("Café" = "Cafe") */
+function exactWords(s: string, bare = false): string[] {
+  const all = cleanTitle(s.replace(/\.(wav|mp3|aiff?|flac|m4a|ogg)$/i, "")).normalize("NFKC").toLowerCase();
+  return (bare ? all.normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC") : all)
     .replace(/[([](?:original|extended)[)\]]/g, " ")
     .replace(/\b(?:original|extended|club)[\s_-]+(?:mix|version)\b/g, " ")
     .replace(/['’‘`´]/g, "")
@@ -10312,8 +10313,8 @@ function onlyArtists(words: string[], artists: string[]): boolean {
   return covered[words.length];
 }
 /** is the name the title's words in a row and nothing besides them but the artists? */
-function exactName(file: string, title: string, artists: string[]): boolean {
-  const f = exactWords(file), t = exactWords(title);
+function exactName(file: string, title: string, artists: string[], bare = false): boolean {
+  const f = exactWords(file, bare), t = exactWords(title, bare);
   if (!t.length) return false;
   for (let i = 0; i + t.length <= f.length; i++)
     if (t.every((w, j) => f[i + j] === w) && onlyArtists(f.slice(0, i), artists) && onlyArtists(f.slice(i + t.length), artists)) return true;
@@ -10339,15 +10340,18 @@ function couldBeExact(f: InboxFile, t: PlTrack, sameName: boolean): boolean {
  *  for word with nothing but the track's artists beside it, both name the same version, and no tag of the file
  *  names another artist or another version */
 function inboxSameName(f: InboxFile, t: PlTrack, shown: { artist: string; title: string }, namePart: number): boolean {
-  if (namePart < 0.999) return false;
   const artists = [shown.artist, ...nameParts(shown.artist), ...(t.pub_artist ? [t.pub_artist, ...nameParts(t.pub_artist)] : [])].filter((a) => compact(a));
   const title = STATE.edits[String(t.id)]?.title || (sourceOfId(t.id) === "youtube" ? ytTitle(t.title) : t.title);
   const version = versionSig(title, artists);
   if (!sameVersion(version, versionSig(f.base, artists))) return false;
   // a zip's entry is also read without its track number and album (zipMatchNames), never as its title alone
   const names = f.zip ? f.matchNames.slice(0, f.matchNames.length > 2 ? 2 : 1) : [f.base];
-  if (!names.some((n) => exactName(n, shown.title, artists) || exactName(n, title, artists))) return false;
   const said = (i: 0 | 1) => [f.tags?.[i], f.id3?.[i], f.info?.[i]].map((v) => (v || "").trim()).filter(Boolean);
+  // where the tags give the artist and the whole title, the file name may leave the accents out
+  const titled = said(1), words = (v: string) => exactWords(v).join(" ");
+  const tagged = said(0).length > 0 && titled.length > 0 && titled.every((v) => words(v) === words(shown.title) || words(v) === words(title));
+  // (the score's name part splits a word at an accent inside it, so it says nothing where the tags carry the title)
+  if ((namePart < 0.999 && !tagged) || !names.some((n) => exactName(n, shown.title, artists, tagged) || exactName(n, title, artists, tagged))) return false;
   // a tag names the artist as a whole, or as one of the names it joins: "Justice System" is not "Justice"
   const by = said(0), whole = new Set(artists.map(compact));
   if (by.length && !by.some((v) => [v, ...v.split(/[;/\0]/).flatMap(nameParts)].some((n) => whole.has(compact(n))))) return false;

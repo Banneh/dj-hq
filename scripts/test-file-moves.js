@@ -567,6 +567,18 @@ test("a track that could be the file by the unsure second still keeps another fr
   assert.deepStrictEqual((await post("/api/inbox")).items.map((i) => i.exact), [false]);
 });
 
+test("tags that agree in full let a file name without the accents be exact", async () => {
+  const exact = (title, file, said = title) => exactOf(title, `Velour Static - ${file}.wav`,
+    { tags: ["-metadata", "artist=Velour Static", "-metadata", `title=${said}`] });
+  assert.strictEqual(await exact("Café", "Cafe"), true);
+  assert.strictEqual(await exact("Été Indien", "Ete Indien"), true);
+  // the name alone is not enough, nor are tags that leave the accent out too
+  assert.strictEqual(await exactOf("Café", "Velour Static - Cafe.wav"), false);
+  assert.strictEqual(await exact("Café", "Cafe", "Cafe"), false);
+  // other letters stay other letters
+  for (const [title, file] of [["Прилив", "Отлив"], ["Søn", "Sæn"], ["Мой", "Мои"]]) assert.strictEqual(await exact(title, file), false, `${title} / ${file}`);
+});
+
 test("of a WAV and an MP3 for one track the WAV is best; the other stays as a spare until Undo", async () => {
   for (const order of [["mp3", "wav"], ["wav", "mp3"]]) {
     const w = await fresh([[1, "Velour Static", "Tide", 30]]);

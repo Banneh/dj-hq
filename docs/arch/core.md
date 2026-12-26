@@ -549,7 +549,8 @@ moves with the file (`dl_origin` under its new path) so the found record can sti
 **What the list says of a matched file** (`items`): `same_name` (the track's own Free DL, from a zip only when it
 holds one audio file, or `inboxSameName`: the score's name part is full; the title is in the name word for word
 (`exactWords`: any alphabet, signs over letters kept, only "Original" / "Extended Mix" left out) with nothing
-beside it but the track's artists (`onlyArtists`); `versionSig` of both names agrees (`sameVersion`); no tag of
+beside it but the track's artists (`onlyArtists`; where the tags give the artist and the whole title, accents of
+Latin letters may be missing from the name); `versionSig` of both names agrees (`sameVersion`); no tag of
 the file names another artist or version; a tag names an artist as a whole name among the track's, never a part of
 one), `exact` (`inboxExact`: `same_name` and the file's unrounded length surely within 2 s of the track's (`dur_ms`,
 SoundCloud's own; a row with whole seconds only may be up to a second longer, so the second is unsure),
