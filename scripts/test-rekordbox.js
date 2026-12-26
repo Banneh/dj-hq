@@ -4017,12 +4017,16 @@ rbTest("Undo once more leaves the comments changed in rekordbox as they are, and
     const before = (await tree()).nodes.length;
     const r = await setbuilder.exportSet({ id, mode: "alts", mark_alts: true });
     const mark = r.undo[r.undo.length - 1];
+    const record = () => core.STATE.history[mark.key].find((e) => e.at === mark.at).undo.rows;
+    const other = record().find((x) => x.id !== "1004");
     sql("UPDATE djmdContent SET Commnt = 'mine now' WHERE ID = '1004'");   // typed in rekordbox since
     const first = (await core.historyUndo({ refs: r.undo })).undo_report;
     assert.deepStrictEqual([first.done, first.error_items[0].code, first.error_items[0].vars], [0, "undo_comments_left", { n: 1, names: "e.wav" }]);
+    assert.strictEqual(comment(other.id), other.before);
+    sql("UPDATE djmdContent SET Commnt = ? WHERE ID = ?", other.after, other.id);   // the mark typed again, by hand
     const second = (await core.historyUndo({ refs: r.undo })).undo_report;
     assert.deepStrictEqual([second.errors, second.done], [[], r.undo.length]);
-    assert.deepStrictEqual([comment("1004"), (await tree()).nodes.length], ["mine now", before]);
+    assert.deepStrictEqual([comment("1004"), comment(other.id), (await tree()).nodes.length], ["mine now", other.after, before]);
     assert.ok(core.STATE.history[mark.key].find((e) => e.at === mark.at).undone);
   } finally { opened(); }
   assert.deepStrictEqual(quickCheck(), ["ok"]);
