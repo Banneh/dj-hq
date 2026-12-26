@@ -2706,18 +2706,20 @@ export async function undoPlaylists(u: PlUndo): Promise<void> {
   }
   if (!playlistBackedUp()) { backupMaster(); BACKED_UP_PL = BACKED_UP_SESSION = masterDbPath(); }
   const bad = () => plErr("rb_pl_verify_failed", "DJ HQ's check after the change failed, so it put everything back");
-  // the playlist file first (checked by reading it back); the rows after it, and a failure there puts the file back
   const putFile = xmlNext != null && xmlBefore != null && xmlNext !== xmlBefore;
-  if (putFile) {
-    stillClosed();
-    try { xmlSave(xmlNext!); if (fs.readFileSync(plXmlPath(), "utf8") !== xmlNext) throw bad(); }
-    catch (err) { try { xmlSave(xmlBefore!); } catch { /* ignore */ } throw err; }
-  }
+  // the database and the playlist file change together: the database is opened and locked before the file is
+  // touched, and whatever fails after that, the commit too, rolls the rows back and puts the file back
   const db = openDb(false);
+  let filePut = false;
   try {
     // checked inside the transaction: a result that doesn't check out is rolled back, as if nothing happened
     underLock(db, () => {
       plUntouched(db, u, changed);
+      if (putFile) {
+        filePut = true;
+        xmlSave(xmlNext!);
+        if (fs.readFileSync(plXmlPath(), "utf8") !== xmlNext) throw bad();
+      }
       plRevert(db, u, plUsn(db), rbNow());
       for (const x of u.inserted) if (db.prepare(`SELECT 1 FROM ${x.table} WHERE ID = ?`).get(x.id)) throw bad();
       for (const x of u.deleted) if (!db.prepare(`SELECT 1 FROM ${x.table} WHERE ID = ?`).get(String(x.row.ID))) throw bad();
@@ -2725,7 +2727,7 @@ export async function undoPlaylists(u: PlUndo): Promise<void> {
       if (q.length !== 1 || Object.values(q[0])[0] !== "ok" || testVerifyFails()) throw bad();
     });
   } catch (err) {
-    if (putFile) { try { xmlSave(xmlBefore!); } catch { /* ignore */ } }
+    if (filePut) { try { xmlSave(xmlBefore!); } catch { /* ignore */ } }
     throw err;
   } finally { try { db.close(); } catch { /* ignore */ } afterWrite(); }
 }

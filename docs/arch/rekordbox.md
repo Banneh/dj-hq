@@ -83,8 +83,7 @@ or rewrites are not the database and don't ask. Tested by `npm run test:rb-off`.
 
 **A rekordbox started while a write is on its way.** `assertWritable` looks first; a backup of a large database takes
 a while after it, so `openDb` looks again (`stillClosed`, synchronous) when it has a writable open of the database in
-use, `replaceFile` before it writes an .EXT, `restoreBackup` between its copies and its renames and `undoPlaylists`
-before the playlist file. Every change then runs in `underLock` (`BEGIN IMMEDIATE`, the checks inside), so a database
+use, `replaceFile` before it writes an .EXT and `restoreBackup` between its copies and its renames. Every change then runs in `underLock` (`BEGIN IMMEDIATE`, the checks inside), so a database
 someone else is writing answers `rb_running` with nothing changed, and what waits stays queued. Only the take-back of
 a playlist edit that failed its own check skips the second look. What is left: a rekordbox started in the moment
 between that look and the write. For the database its own lock keeps the two writes apart, but it may have read the
@@ -234,7 +233,9 @@ tree's or the list's `ver` the page drew (a mismatch refreshes the sync copy and
   differs from the state the edit left, a deleted ID exists again or a node of the file changed, or Undo would leave a row
   without what holds it (`plOrphans`: a folder or playlist the edit made holds something put there since, or the folder or
   playlist a row goes back into is gone); else one transaction under a new
-  number (restored rows get it and a new `updated_at`), checked inside it (a failed check rolls it back), then the file.
+  number (restored rows get it and a new `updated_at`), checked inside it (a failed check rolls it back). The database and
+  the playlist file change together: the database is opened and locked before the file is touched, the file is written
+  inside the transaction, and any failure after that, the commit too, puts the file back byte for byte.
 - **The page's Undo.** Only the rekordbox page's own edits carry `page: 1` in their undo record (`rblibrary.edit(data, {page: true})`,
   set by the route of `/api/rblib/edit`; a Set builder export goes without it). Every tree answer (`tree` and an edit's) has
   `last_undo`: `{key: "rb:lib", at, kind, vars}` of the newest line of `rb:lib` that has an Undo, when the page made it, else

@@ -4002,6 +4002,40 @@ rbTest("Undo of a marked export names the comments changed in rekordbox since, a
   assert.deepStrictEqual(quickCheck(), ["ok"]);
 });
 
+rbTest("Undo of a playlist edit changes the database and the playlist file together, or neither", async () => {
+  const w = await rbWorld("pl-together");
+  playlistDb(w);
+  const state = () => [tables().pl.map(({ rb_local_usn, updated_at, ...x }) => x), fs.readFileSync(xmlFile).toString("hex")];
+  const before = state();
+  await doEdit({ op: "create", parent: "root", name: "New" });
+  const u = lines()[lines().length - 1].undo, after = state();
+  assert.notStrictEqual(after[1], before[1], "the playlist file has the new list");
+
+  // the database refuses at the commit
+  withDb((db) => db.exec(`CREATE TABLE t_p (id PRIMARY KEY); CREATE TABLE t_c (p REFERENCES t_p (id) DEFERRABLE INITIALLY DEFERRED);
+    CREATE TRIGGER t_late AFTER DELETE ON djmdPlaylist BEGIN INSERT INTO t_c VALUES (1); END`));
+  closed();
+  try { await assert.rejects(rb.undoPlaylists(u), /FOREIGN KEY/); } finally { opened(); }
+  assert.deepStrictEqual(state(), after, "the commit failed: both as they were");
+  withDb((db) => db.exec("DROP TRIGGER t_late"));
+
+  // the database can't be opened at the second look at the process list, however many looks the write takes
+  const childProcess = require("child_process"), real = childProcess.execFile, realSync = childProcess.execFileSync;
+  let looks = 0;
+  childProcess.execFile = (cmd, args, opts, done) => setImmediate(() => done(cmd === "tasklist" ? null : Object.assign(new Error("no match"), { code: 1 }), ""));
+  childProcess.execFileSync = (cmd, ...rest) => {
+    if (cmd !== "pgrep" && cmd !== "tasklist") return realSync(cmd, ...rest);
+    if (++looks > 1) return Buffer.from(cmd === "pgrep" ? "4711\n" : "rekordbox.exe 4711\n");
+    if (cmd === "tasklist") return Buffer.from("INFO: No tasks\n");
+    throw Object.assign(new Error("no match"), { status: 1 });
+  };
+  delete process.env.DJHQ_TEST_RB_RUNNING;
+  let answer;
+  try { answer = await rb.undoPlaylists(u).then(() => "done", (e) => e.code); }
+  finally { childProcess.execFile = real; childProcess.execFileSync = realSync; opened(); }
+  assert.deepStrictEqual(state(), answer === "done" ? before : after, "answered " + answer);
+});
+
 // ---------------- the header's Undo on the rekordbox page: the tree's last_undo ----------------
 
 /** an edit as the page's route sends it (POST /api/rblib/edit) */
