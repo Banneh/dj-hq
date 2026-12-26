@@ -3619,7 +3619,7 @@ test("Undo change: every click takes back one step, also with clicks while a sav
     await letGo(waiting);
     await Promise.all(done);
     await autosaved(p);
-    assert.deepStrictEqual([out(), shown(), p.run("SB.drafts.size"), p.run("SB.busy.size")], [want, want === "none" ? 0 : want, 0, 0], clicks + " clicks");
+    assert.deepStrictEqual([out(), shown(), p.run("SB.drafts.size"), p.run("SB.queued.size")], [want, want === "none" ? 0 : want, 0, 0], clicks + " clicks");
     assert.deepStrictEqual(waiting.map((x) => x.body.op === "trans_remove" ? "none" : def - x.body.out_ms), [3000, 2000, 1000, "none"].slice(0, 1 + Math.min(clicks, 3)), "one save per click, in order");
   }
 });
@@ -3710,6 +3710,162 @@ test("Undo change: the window closed before the clicks are carried out sends whe
     p.fireWindow("pagehide");
     assert.deepStrictEqual(sent.map((x) => x.op === "trans_remove" ? "none" : def - x.out_ms), [want], clicks + " clicks");
     await letGo(waiting);
+  }
+});
+
+test("Undo change: a queued save sends what it was queued with, a later change stays on top", async () => {
+  const { p, def, out, shown } = await twoSteps();
+  const waiting = holdSaves(p);
+  const at = (back) => p.run(`sbDeckPoint('a', ${def - back})`);
+  at(3000);
+  await p.pass(600);              // the first change is on its way
+  at(4000);
+  const undo = p.run("sbDeckUndo()");   // before the second one's delay is over
+  at(5000);                       // and a third before the first is answered
+  await letGo(waiting);
+  await undo;
+  await p.pass(600);              // the third one's delay is over
+  await letGo(waiting);
+  assert.deepStrictEqual(waiting.map((x) => def - x.body.out_ms), [3000, 4000, 3000, 5000], "the second change, its undo to the first, the third");
+  assert.deepStrictEqual([out(), shown(), p.run("SB.drafts.size")], [5000, 5000, 0]);
+});
+
+/** the transition of one pair as Undo change is meant to keep it, without the page: values are how far the out point
+ *  is before its default, null: no transition. Saves and clicks take their turns one at a time, in the order made */
+function undoModel() {
+  const m = {
+    server: null, hist: [], unsaved: null,   // saved; what it was before each save; what could not be saved
+    pending: null,                           // a change still waiting for its delay
+    draft: null, queue: [], panel: 0, away: false, n: 0,
+    edit(v) {
+      const id = ++m.n;
+      m.panel = v;
+      if (v === m.server && !m.queue.length) m.pending = m.draft = m.unsaved = null;
+      else m.pending = m.draft = { v, id, click: false };
+    },
+    send() { if (m.pending) m.queue.push({ type: "save", ...m.pending }); m.pending = null; },
+    click() { m.send(); m.queue.push({ type: "click", id: ++m.n }); },
+    retry() { if (m.draft && m.draft.failed) { m.draft.failed = false; m.queue.push({ type: "save", v: m.draft.v, id: m.draft.id, click: m.draft.click }); } },
+    leave() { m.send(); m.away = true; },
+    back() { m.away = false; m.panel = m.draft ? m.draft.v ?? 0 : m.server ?? 0; },
+    /** what Undo change does with history `hist` from state `from`: the value it goes to, undefined: none */
+    step(hist, from) { let v; do { if (!hist.length) return; v = hist.pop(); } while (v === from); return v; },
+    /** the clicks whose turn has come are carried out up to their request */
+    pump() {
+      while (m.queue.length && m.queue[0].type === "click") {
+        const { id } = m.queue[0], newer = !!m.draft && m.draft.id > id, u = m.unsaved;
+        if (u && !u.click) {
+          m.queue.shift(); m.unsaved = null;
+          if (!newer) { m.draft = m.pending = null; if (!m.away) m.panel = m.server ?? 0; }
+          continue;
+        }
+        const to = m.step(m.hist, u ? u.v : m.server);
+        if (to === undefined) { m.queue.shift(); continue; }
+        m.queue[0] = { type: "save", v: to, id, click: true };
+        if (!newer) { m.draft = { v: to, id, click: true }; if (!m.away) m.panel = to ?? 0; }
+      }
+    },
+    answer(ok) {
+      const e = m.queue.shift(), same = !!m.draft && m.draft.id === e.id;
+      if (ok) {
+        if (!e.click && e.v !== m.server) m.hist.push(m.server);
+        m.server = e.v; m.unsaved = null;
+        if (same) m.draft = null;
+      } else {
+        m.unsaved = { v: e.v, click: e.click };
+        if (same) m.draft.failed = true;
+      }
+    },
+    /** what the pair is to be if the window closes now: every save and click still waiting goes through */
+    atClose() {
+      if (m.pending) return m.pending.v;
+      let server = m.server, unsaved = m.unsaved;
+      const hist = [...m.hist];
+      for (const e of m.queue) {
+        let to = e.v;
+        if (e.type === "click") {
+          if (unsaved && !unsaved.click) { unsaved = null; continue; }
+          to = m.step(hist, unsaved ? unsaved.v : server);
+          if (to === undefined) continue;
+        } else if (!e.click && to !== server) hist.push(server);
+        server = to; unsaved = null;
+      }
+      return unsaved ? unsaved.v : server;
+    },
+  };
+  return m;
+}
+/** a small repeatable random source */
+const seeded = (seed) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+
+test("Undo change: random orders of change, click, answer, failure, pair change and window close match the model", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  const def = p.deck().out, waiting = holdSaves(p), closing = [];
+  p.ctx.fetch = (url, o) => { closing.push(JSON.parse(o.body)); return Promise.resolve(); };
+  const value = (x) => x.op === "trans_remove" ? null : def - x.out_ms;
+  const server = () => transOf(p)[0] ? def - transOf(p)[0].out_ms : null;
+  /** a wait that never ends fails, saying which order it was in */
+  const within = (wait, why) => {
+    let timer;
+    const limit = new Promise((_, refuse) => { timer = setTimeout(() => refuse(new Error("no answer in 2 s, " + why())), 2000); });
+    return Promise.race([wait, limit]).finally(() => clearTimeout(timer));
+  };
+  let answered = 0;
+  process.stdout.write("     orders:");
+  // each order takes longer than the one before (the world keeps their Undo lines): more of them is a sweep by hand
+  for (let seed = 1; seed <= 30; seed++) {
+    process.stdout.write(" " + seed + (seed === 30 ? "\n" : ""));   // before it runs: a run that stops names it
+    const m = undoModel(), random = seeded(seed * 7919), log = [], why = () => `seed ${seed}: ${log.join(", ")}`;
+    p.run("sbDeckClose(); SB.drafts.clear(); SB.steps.clear(); SB.failed.clear(); SB.timers.clear()");
+    if (transOf(p).length) op({ op: "trans_remove", id: p.id, a: p.a, b: p.b });
+    await within(p.run("sbReload()"), why);
+    await within(p.open(p.a, p.b), why);
+    const answer = async (ok) => { waiting[answered++].release(ok ? undefined : new Error("the disk is full")); await settle(); m.answer(ok); };
+    const events = {
+      change: async () => { const v = 100 * (1 + Math.floor(random() * 6)); log.push("change " + v); p.run(`sbDeckPoint('a', ${def - v})`); m.edit(v); },
+      delay: async () => { log.push("delay"); await p.pass(600); m.send(); },
+      click: async () => { log.push("click"); p.run("sbDeckUndo()"); m.click(); },
+      ok: async () => { log.push("ok"); await answer(true); },
+      fail: async () => { log.push("fail"); await answer(false); },
+      leave: async () => { log.push("leave"); await within(p.open(p.b, p.c), why); m.leave(); },
+      back: async () => { log.push("back"); await within(p.open(p.a, p.b), why); m.back(); },
+      retry: async () => { log.push("retry"); p.run("sbDeckRetry()"); m.retry(); },
+    };
+    const check = async () => {
+      await settle();
+      m.pump();
+      assert.deepStrictEqual([server(), m.away ? null : def - p.deck().out, waiting.length - answered],
+        [m.server, m.away ? null : m.panel, m.queue.length ? 1 : 0], why());
+      // the window closed here: what is sent, or else what is on its way already, leaves the pair where the model does
+      closing.length = 0;
+      p.fireWindow("pagehide");
+      const head = m.queue[0];
+      assert.strictEqual(closing.length ? value(closing[0]) : head ? head.v : m.server, m.atClose(), "closed at " + why());
+    };
+    for (let i = 0; i < 24; i++) {
+      const can = [["change", m.away ? 0 : 30], ["delay", 18], ["click", m.away ? 0 : 20], ["ok", m.queue.length ? 24 : 0], ["fail", m.queue.length ? 8 : 0],
+        ["leave", m.away ? 0 : 4], ["back", m.away ? 12 : 0], ["retry", !m.away && m.draft && m.draft.failed ? 6 : 0]];
+      let pick = random() * can.reduce((n, [, w]) => n + w, 0);
+      await events[can.find(([, w]) => (pick -= w) < 0)[0]]();
+      await check();
+    }
+    // everything goes through, then Undo change all the way back gives the model's history
+    let turns = 0;
+    const drain = async () => { while (m.queue.length) { assert.ok(++turns < 200, "the queue does not end, " + why()); await events.ok(); await check(); } };
+    if (m.away) { await events.back(); await check(); }
+    await events.delay(); await check();
+    await drain();
+    for (;;) {
+      assert.ok(++turns < 200, "Undo change does not end, " + why());
+      // nothing further back ends it, also while a failed Undo change stays Not saved
+      const before = m.server, left = m.hist.length;
+      await events.click(); await check();
+      await drain();
+      if (!left && m.server === before) break;
+    }
+    await within(p.run("SB.chain"), why);
+    assert.strictEqual(p.run("SB.queued.size"), 0, why());
   }
 });
 
@@ -6196,6 +6352,10 @@ test("page: the set's time counts the overlap (the next track comes in earlier) 
   assert.strictEqual(time(), 90 + 81, "A's exit loop sounds with B: the set is no longer for it");
 });
 
+// a test that waits for something that never comes lets Node run out of work: that is a failure, not the end of the run
+let summed = false;
+process.on("exit", () => { if (!summed) { console.log("FAIL the run ended inside a test"); process.exitCode = 1; } });
+
 (async () => {
   for (const [name, fn] of tests) {
     if (process.env.ONLY && !name.includes(process.env.ONLY)) continue;   // a run of the tests whose name has this
@@ -6206,5 +6366,6 @@ test("page: the set's time counts the overlap (the next track comes in earlier) 
   core.shutdown();
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`\n${passed} passed, ${failed} failed`);
+  summed = true;
   process.exit(failed ? 1 : 0);
 })();

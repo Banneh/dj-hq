@@ -1173,8 +1173,9 @@ function sbDeckSetHere(side) {
 /* ---------- drafts and saving ----------
    A transition saves itself: SB_SAVE_MS after the last change of a pair, at once when the pair is left. Until it is
    sent, or when it can't be, the change is kept per set and pair in SB.drafts until the app is closed. Each save adds
-   one step to SB.steps, which Undo change goes back through. A click of Undo change takes its turn after what was sent
-   before it (SB.backs holds the clicks still waiting), so each one finds the step of the save before it. */
+   one step to SB.steps, which Undo change goes back through. Saves, clicks of Undo change and Clear take their turns
+   one at a time, in the order made (SB.queued); a save sends what the pair held when it was queued, so a change made
+   later goes after it. What a turn could not save is kept in SB.failed for the click that follows. */
 const SB_SAVE_MS = 600, SB_STEPS = 50;
 const sbDraftKey = d => JSON.stringify([d.set, d.a.path, d.b.path]);
 /** the nudges of a saved transition, [A, B] ms: a record saved before there were any reads as 0 */
@@ -1212,10 +1213,13 @@ function sbDeckDirty(d) {
 function sbDeckKeep(d) {
   if (!d.b) return;
   const key = sbDraftKey(d);
-  if (sbDeckDirty(d) || SB.busy.get(key)) {
+  if (sbDeckDirty(d) || SB.queued.has(key)) {
     SB.drafts.set(key, { out: d.out, inn: d.inn, note: d.note, nudge: [...d.nudge], lap: d.lap, loops: [...d.loops], touched: !!d.touched, rev: ++SB.changes });
     sbTransSoon(key);
-  } else sbTransDrop(key);
+  } else {
+    sbTransDrop(key);
+    SB.failed.delete(key);
+  }
   sbDeckPaintState();
 }
 function sbTransSoon(key) {
@@ -1228,19 +1232,24 @@ function sbTransDrop(key) {
   SB.timers.delete(key);
   SB.drafts.delete(key);
 }
-/** `run` after everything sent before it: the server gets the changes of the transitions one at a time, in order */
-function sbTransQueue(run) { return SB.chain = SB.chain.then(run, run); }
-/** one more send of the pair is on its way; answers what counts it off again */
-function sbTransBusy(key) {
-  SB.busy.set(key, (SB.busy.get(key) || 0) + 1);
-  return () => { const n = SB.busy.get(key) - 1; if (n) SB.busy.set(key, n); else SB.busy.delete(key); };
+/** `run` after everything sent before it: the server gets the changes of the transitions one at a time, in order. Until
+ *  it is done, `turn` stands in SB.queued for the pair: { rev, x: the change it sends, null for a click of Undo change
+ *  whose turn has not come } */
+function sbTransQueue(key, turn, run) {
+  SB.queued.set(key, [...(SB.queued.get(key) || []), turn]);
+  const done = () => {
+    const rest = SB.queued.get(key).filter(o => o !== turn);
+    if (rest.length) SB.queued.set(key, rest); else SB.queued.delete(key);
+  };
+  const go = () => run().finally(done);
+  return SB.chain = SB.chain.then(go, go);
 }
-/** the pair's waiting change goes now */
+/** the pair's waiting change goes now, as it is now */
 function sbTransSend(key) {
   clearTimeout(SB.timers.get(key));
   SB.timers.delete(key);
-  const done = sbTransBusy(key);
-  return sbTransQueue(() => sbTransPost(key).finally(done));
+  const x = SB.drafts.get(key);
+  return x ? sbTransQueue(key, { rev: x.rev, x }, () => sbTransPost(key, x)) : SB.chain;
 }
 /** every waiting change goes now; answers once all that was sent is answered */
 function sbTransFlush() {
@@ -1256,24 +1265,30 @@ function sbTransBody(key, x) {
   return { op: 'trans_set', id, a, b, out_ms: Math.round(x.out), in_ms: Math.round(x.inn), note: x.note, nudge_a: x.nudge[0], nudge_b: x.nudge[1],
     lap: x.lap, loop_a: x.loops[0], loop_b: x.loops[1] };
 }
-async function sbTransPost(key, x = SB.drafts.get(key)) {
-  const body = x && sbTransBody(key, x);
-  if (!body) return;
-  const [id, a, b] = JSON.parse(key), rev = x.rev, was = sbSavedPair(id, a, b), seq = ++SB.seq;
+async function sbTransPost(key, x) {
+  const body = sbTransBody(key, x);
+  if (!body) return SB.failed.set(key, x);   // its points never came: not saved
+  const [id, a, b] = JSON.parse(key), was = sbSavedPair(id, a, b), seq = ++SB.seq;
   let r = null, err = null;
   try {
     r = await api('/api/sets', body);
     sbTakeSets(r, seq);
   } catch (e) { err = e; }
   const set = r && r.sets.find(s => s.id === id), now = set ? sbPair(set, a, b) : null, y = SB.drafts.get(key);
+  const same = !!y && y.rev === x.rev;   // nothing was changed since this was queued
   // an answer without the pair: one of its files is gone
   if (r && set && (x.remove ? !now : now)) {
     if (!x.undo) sbStepAdd(key, was, now);
-    if (y && y.rev === rev) SB.drafts.delete(key);
+    SB.failed.delete(key);
+    if (same) SB.drafts.delete(key);
   } else if (err && err.code === 'set_gone') {
     SB.drafts.delete(key);
+    SB.failed.delete(key);
     SB.steps.delete(key);
-  } else if (y) y.err = err ? errText(err) : t('setbuilder.track.goneTip');
+  } else {
+    SB.failed.set(key, x);
+    if (same) y.err = err ? errText(err) : t('setbuilder.track.goneTip');
+  }
   sbDeckPaintState();
   if (r && SB.setId === id) sbTransPaint();
 }
@@ -1285,29 +1300,30 @@ function sbTransPaint() {
 /** the window is left or hidden, or goes: what waits is sent */
 function sbTransHidden() { if (document.hidden) sbTransFlush(); }
 function sbTransUnload() {
-  for (const key of new Set([...SB.drafts.keys(), ...SB.backs.keys()])) {
+  for (const key of new Set([...SB.drafts.keys(), ...SB.queued.keys()])) {
     const x = sbTransAtClose(key), body = x && sbTransBody(key, x);
     if (body) fetch('/api/sets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true }).catch(() => {});
   }
 }
-/** what the pair is to be when the page goes: its waiting change, or, with clicks of Undo change still waiting, where
- *  they lead once the saves before them are answered */
+/** what is left to send of the pair when the page goes: its waiting change, or, with turns still waiting that are not
+ *  older than it, where they lead if every save goes through */
 function sbTransAtClose(key) {
-  const x = SB.drafts.get(key), clicks = SB.backs.get(key);
-  if (!clicks) return x;
+  const x = SB.drafts.get(key), queue = SB.queued.get(key);
+  if (!queue || (x && queue.every(o => o.rev < x.rev))) return x;
   const [id, a, b] = JSON.parse(key), list = (SB.steps.get(key) || []).map(s => ({ ...s }));
-  // a change on its way counts as saved where it stands among the clicks
-  let edit = x && !x.undo && !x.err && sbTransBody(key, x) ? x : null, held = edit ? undefined : x, out = x, saved = sbSavedPair(id, a, b);
-  for (const rev of clicks) {
-    if (edit && edit.rev < rev) {
-      const now = sbTransBody(key, edit);
-      sbStepPush(list, !held ? saved : held.remove ? null : sbTransBody(key, held), now);
-      saved = now; held = edit = null;
-    }
-    const back = sbStepBack(key, rev, held, list, saved, null);
-    if (back !== undefined) out = held = back;
+  let saved = sbSavedPair(id, a, b), failed = SB.failed.get(key), out = x && x.err ? x : null;
+  for (const turn of queue) {
+    const next = turn.x || sbStepBack(key, turn.rev, failed, list, saved, null);
+    if (next === undefined) continue;
+    failed = null;
+    if (next === null) { out = null; continue; }
+    const body = sbTransBody(key, next);
+    if (!body) { failed = next; continue; }
+    const now = next.remove ? null : body;
+    if (!next.undo) sbStepPush(list, saved, now);
+    saved = now; out = next;
   }
-  return edit || out;
+  return out;
 }
 /** the changes that could not be saved are sent again */
 function sbTransAgain() {
@@ -1334,14 +1350,13 @@ function sbStepPush(list, was, now) {
   if (!(note && list.length && list[list.length - 1].note)) list.push({ rec: was || null, note });
   if (list.length > SB_STEPS) list.shift();
 }
-/** one click of Undo change, numbered `rev` among the changes. `x`: the pair's waiting change, `list`: its steps (the
- *  one used is taken off), `saved`: what is saved, `def`: the default points. Answers the change to send, null when the
- *  waiting one is to be dropped, undefined when there is nothing further back. A change made after the click goes on
- *  top of it. A waiting change that a click made (its save failed) is where the next click goes on from */
-function sbStepBack(key, rev, x, list, saved, def) {
-  if (x && x.rev > rev) x = null;
-  if (x && !x.undo) return null;
-  const from = !x ? saved : x.remove ? null : sbTransBody(key, x);
+/** one click of Undo change, numbered `rev` among the changes. `failed`: what the turn before it could not save, `list`:
+ *  the pair's steps (the one used is taken off), `saved`: what is saved, `def`: the default points. Answers the change to
+ *  send, null when the unsaved one is all there is to take back, undefined when there is nothing further back. After a
+ *  click whose save failed, the next one goes on from where that one led */
+function sbStepBack(key, rev, failed, list, saved, def) {
+  if (failed && !failed.undo) return null;
+  const from = !failed ? saved : failed.remove ? null : sbTransBody(key, failed);
   let step;
   do { step = list.pop(); } while (step && sbSameTrans(step.rec, from));
   if (!step) return;
@@ -1364,21 +1379,22 @@ function sbDeckUndo() {
   if (!d || !d.b) return;
   const key = sbDraftKey(d);
   if (SB.timers.has(key)) sbTransSend(key);
-  const rev = ++SB.changes, done = sbTransBusy(key);
-  SB.backs.set(key, [...(SB.backs.get(key) || []), rev]);
-  return sbTransQueue(() => sbTransBack(key, rev, d).finally(done));
+  const turn = { rev: ++SB.changes, x: null };
+  return sbTransQueue(key, turn, () => sbTransBack(key, turn, d));
 }
-/** the turn of one click: the pair's steps and what is saved now include everything sent before it */
-async function sbTransBack(key, rev, d) {
-  const rest = SB.backs.get(key).slice(1);
-  if (rest.length) SB.backs.set(key, rest); else SB.backs.delete(key);
+/** the turn of one click: the pair's steps, what is saved and what failed now include everything made before it */
+async function sbTransBack(key, turn, d) {
   const [id, a, b] = JSON.parse(key), here = () => SB.deck && SB.deck.b && sbDraftKey(SB.deck) === key ? SB.deck : null;
-  const x = SB.drafts.get(key), newer = !!x && x.rev > rev;   // changed since the click: the panel keeps that
-  const back = sbStepBack(key, rev, x, SB.steps.get(key) || [], sbSavedPair(id, a, b), (here() || d).def);
+  const y = SB.drafts.get(key), newer = !!y && y.rev > turn.rev;   // changed since the click: the panel keeps that
+  const back = sbStepBack(key, turn.rev, SB.failed.get(key), SB.steps.get(key) || [], sbSavedPair(id, a, b), (here() || d).def);
   if (back === null) {
-    sbTransDrop(key);
-    if (here()) sbDeckShowValues(here(), sbDeckBase(here()));
+    SB.failed.delete(key);
+    if (!newer) {
+      sbTransDrop(key);
+      if (here()) sbDeckShowValues(here(), sbDeckBase(here()));
+    }
   } else if (back) {
+    turn.x = back;
     if (!newer) {
       SB.drafts.set(key, back);
       if (here()) sbDeckShowValues(here(), back);
@@ -1443,9 +1459,11 @@ async function sbDeckClear() {
   if (!d || !d.b) return;
   const key = sbDraftKey(d), [id, a, b] = JSON.parse(key);
   sbTransDrop(key);
-  await sbTransQueue(async () => {
+  const rev = ++SB.changes;
+  await sbTransQueue(key, { rev, x: { remove: true, rev } }, async () => {
     const was = sbSavedPair(id, a, b);
     await sbRemove('trans_remove', { id, a, b }, t('setbuilder.mix.cleared'));
+    if (!sbSavedPair(id, a, b)) SB.failed.delete(key);
     if (was && !sbSavedPair(id, a, b)) sbStepAdd(key, was, null);
   });
   // nothing is saved for the pair now (a refused Clear leaves it): the panel shows the default points again
