@@ -113,12 +113,14 @@ kind, pad, time, loop end, comment, palette colour, auto loop):
 | `none` | no draft, or rekordbox doesn't have the file or can't be read | nothing to save now |
 | `same` | draft equals rekordbox | saved |
 | `newer` | draft equals its base, rekordbox differs | no change in DJ HQ: `trackOf` answers `cues: null`, rekordbox's show |
-| `unsaved` | rekordbox equals the base; or no base and every cue of rekordbox is in the draft unchanged | can be saved |
-| `ask` | anything else, and an empty draft where rekordbox has cues | the user decides |
+| `unsaved` | rekordbox equals the base | can be saved |
+| `ask` | anything else: also a draft without a base that differs (a cue of it may have been deleted in rekordbox since), and an empty draft where rekordbox has cues | the user decides |
 
 `setTrackCues` keeps the base it is sent only when the draft is new (`keepDraft`). A draft without a base (made before
 DJ HQ kept one) takes one when first looked at (`lookAt`): rekordbox's cues when they are the same, else the `after` of
-the file's newest `rb_cues` history line not undone; without either the last two rows decide. A phrase draft whose `sha`
+the file's newest `rb_cues` history line not undone; without either it is `same` or `ask`, so it is never written unasked.
+A draft made for a file rekordbox doesn't have takes no cues as its base; one made while rekordbox can't be read (or the
+connection is off) has none, and so has a draft synced from another computer. A phrase draft whose `sha`
 is the file's is `unsaved`, else `ask`.
 Routes: `/api/track` also answers `state`, `prev` (boolean), `wait`, `phr_draft`, `phr_state`. `/api/track/cues` takes
 `{path, cues, base}` (`keep_prev: true`: what was there can come back), `{path, take: "rb"}` (set the draft aside) and

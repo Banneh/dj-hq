@@ -8428,11 +8428,6 @@ const cueColorIdx = (c: TrackCue): number => c.color ? rbColorIndex(c.color) : c
 const cueKey = (c: TrackCue) => JSON.stringify([c.kind, c.slot ?? -1, c.ms, c.out || 0, c.comment || "", cueColorIdx(c), c.active ? 1 : 0]);
 const cueSig = (l: TrackCue[]) => JSON.stringify(cleanCues(l).map(cueKey));
 export const sameCues = (a: TrackCue[], b: TrackCue[]) => cueSig(a) === cueSig(b);
-/** every cue of `part` is in `all`, unchanged */
-const cuesWithin = (part: TrackCue[], all: TrackCue[]) => {
-  const have = new Set(cleanCues(all).map(cueKey));
-  return cleanCues(part).every((c) => have.has(cueKey(c)));
-};
 
 // ---------------- drafts, the waiting list and conflicts (docs/arch/track-analysis.md) ----------------
 
@@ -8468,7 +8463,8 @@ export function cueState(draft: TrackCue[] | undefined, base: TrackCue[] | undef
   if (sameCues(draft, rb)) return "same";
   if (base && sameCues(draft, base)) return "newer";
   if (!draft.length && rb.length) return "ask";   // removing every cue is never done unasked
-  return (base ? sameCues(rb, base) : cuesWithin(rb, draft)) ? "unsaved" : "ask";
+  // without a base, a cue of the draft that rekordbox lacks may be one deleted there since: the user decides
+  return base && sameCues(rb, base) ? "unsaved" : "ask";
 }
 /** `sha` of the file's analysis as it is now: null when it has none, undefined when rekordbox doesn't have the file or can't be read */
 const phraseState = (d: PhraseDraft | undefined, sha: string | null | undefined): PhraseState =>
@@ -8863,7 +8859,8 @@ export async function setMemoryCues(data: any, since = rbOffs()): Promise<any> {
       if (r.undo) out.undo.push(...r.undo);
     } else {
       cueMap()[s.p] = cues;
-      if (!own) { if (read) baseMap()[s.p] = cleanCues(read); else delete baseMap()[s.p]; }   // a new draft starts from rekordbox's cues
+      // a new draft starts from rekordbox's cues (none for a file it doesn't have; unknown where it can't be read)
+      if (!own) { if (read || !info.error) baseMap()[s.p] = cleanCues(read || []); else delete baseMap()[s.p]; }
       delete prevMap()[s.p];
       saveState();
       out.drafts++;

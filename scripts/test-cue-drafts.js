@@ -159,7 +159,7 @@ const view = (f) => ok("/api/track", { path: f });
 /** a draft as the page keeps it: with rekordbox's cues as the base */
 async function draft(f, cues) {
   const t = await view(f);
-  return ok("/api/track/cues", { path: f, cues, base: t.rb.in_rb ? t.rb.cues : null });
+  return ok("/api/track/cues", { path: f, cues, base: t.rb.in_rb ? t.rb.cues : t.rb.error ? null : [] });
 }
 /** Save as the page presses it */
 async function save(f, cues) {
@@ -190,7 +190,9 @@ test("the state table, row by row", async () => {
   assert.strictEqual(at(a, b, a), "same");
   assert.strictEqual(at(a, a, b), "newer");
   assert.strictEqual(at(b, a, a), "unsaved", "rekordbox equals the base");
-  assert.strictEqual(at(b, undefined, a), "unsaved", "no base, every cue of rekordbox is in the draft unchanged");
+  assert.strictEqual(at(b, undefined, a), "ask", "no base: a cue of the draft may have been deleted in rekordbox");
+  assert.strictEqual(at(a, undefined, []), "ask", "no base: all of them may have been deleted in rekordbox");
+  assert.strictEqual(at(b, [], []), "unsaved", "made where rekordbox had none, and it still has none");
   assert.strictEqual(at(c, undefined, a), "ask", "no base, a cue of rekordbox is not in the draft");
   assert.strictEqual(at([hot(0, 1000, { comment: "x" })], undefined, a), "ask", "no base, a cue of rekordbox is changed");
   assert.strictEqual(at(c, a, b), "ask", "both changed");
@@ -204,7 +206,7 @@ test("no draft, not in rekordbox, rekordbox unreadable: nothing to save", async 
   assert.strictEqual((await view(a)).state, "none");
   await draft(out, [mem(100)]);
   assert.strictEqual((await view(out)).state, "none");
-  assert.ok(!(out in (core.STATE.cue_base || {})), "no base for a file rekordbox doesn't have");
+  assert.deepStrictEqual(core.STATE.cue_base[out], [], "a file rekordbox doesn't have starts from no cues");
   await draft(a, [mem(100)]);
   fs.renameSync(dbFile, dbFile + ".away");
   try {
@@ -255,14 +257,39 @@ test("drafts from before this version: a base from rekordbox when equal, else fr
   await save(b, [hot(0, 1000)]);
   core.STATE.cues[b] = [hot(0, 1200)]; forget(b);
   assert.strictEqual((await view(b)).state, "unsaved");
-  // no history: every cue of rekordbox in the draft means unsaved
+  // no history: the draft may hold cues deleted in rekordbox since, so it asks even with every cue of rekordbox in it
   addCueInRekordbox(c, 500);
   core.STATE.cues[c] = [...(await view(c)).rb.cues, hot(0, 900)]; forget(c);
-  assert.strictEqual((await view(c)).state, "unsaved");
+  assert.strictEqual((await view(c)).state, "ask");
   // else ask
   addCueInRekordbox(d, 500);
   core.STATE.cues[d] = [hot(0, 900)]; forget(d);
   assert.strictEqual((await view(d)).state, "ask");
+});
+
+test("an old draft without a base that differs from rekordbox is never written by itself or by Save all", async () => {
+  core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
+  const a = track(), b = track(), page = await cuePage();
+  addCueInRekordbox(a, 500);
+  core.STATE.cues[a] = [...(await view(a)).rb.cues, mem(2000)];   // 2000 was deleted in rekordbox since
+  core.STATE.cues[b] = [mem(3000)];   // and so was the only cue of this one
+  const all = await saveAll();
+  assert.deepStrictEqual([all.saved, all.ask], [0, 2]);
+  assert.deepStrictEqual([times(a), times(b)], ["500", ""]);
+  page.run("DATA.settings.cue_autosave = true");
+  for (const f of [a, b]) { await page.open(f); await page.run("kcAutoRun(KSEL)"); }
+  assert.deepStrictEqual([times(a), times(b)], ["500", ""]);
+});
+
+test("cues made for a file rekordbox did not have are saveable once it is added with none", async () => {
+  const a = track(false), b = track(false), page = await cuePage();
+  await page.open(a);
+  page.run(`KC.cues.push({ kind: "memory", ms: 100 }); kcKeep(0)`);
+  await sleep(100);
+  assert.strictEqual(await page.run("kcFlush(KSEL)"), true);
+  await core.setMemoryCues({ a: b, b, out_ms: 90, in_ms: 500 });
+  addToRekordbox([a, b]);
+  assert.deepStrictEqual([(await view(a)).state, (await view(b)).state], ["unsaved", "unsaved"]);
 });
 
 // ---------------- writing with what the page showed as the check ----------------

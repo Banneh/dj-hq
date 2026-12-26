@@ -201,8 +201,8 @@ async function kcLoad(p) {
     KC.rb = r.rb; KC.state = r.state || 'none'; KC.wait = r.wait || null; KC.prev = !!r.prev;
     f.inRb = !!(r.rb && r.rb.in_rb && !r.rb.error); f.ask = r.state === 'ask';
     // `seen` is the rekordbox state the cues on screen were edited from: a newer read never becomes the base of an
-    // older edit (not in rekordbox when it was made: from none)
-    if (!kcDirty(f)) f.seen = f.inRb ? (r.rb.cues || []).map(c => ({ ...c })) : null;
+    // older edit; a file rekordbox doesn't have starts from none, one that can't be read from nothing known
+    if (!kcDirty(f)) f.seen = f.inRb ? (r.rb.cues || []).map(c => ({ ...c })) : r.rb && !r.rb.error ? [] : null;
     else if (f.inRb && !f.seen) f.seen = [];
     KC.hand = r.grid; KC.cmp = null; KC.phr = Number.isInteger(r.phrase_bar) ? r.phrase_bar : 1; KC.plen = KC_BAR_PHRASES.includes(r.phrase_len) && r.phrase_len > 0 ? r.phrase_len : null;
     // an edit DJ HQ has not confirmed yet is newer than anything a read brings (the read may even come before the
@@ -551,7 +551,7 @@ async function kcUndoCues(p, before, after) {
     try { r = await api('/api/track', { path: p }); } catch (e) { toast(errText(e), true); return; }
     f.inRb = !!(r.rb && r.rb.in_rb && !r.rb.error); f.ask = r.state === 'ask';
     // the read's cues are the base only while they are not changed against the list's (else the list's base stays)
-    if (!f.ask && !(r.rb && r.rb.error)) f.seen = f.inRb ? copy(r.rb.cues || []) : null;
+    if (!f.ask && r.rb && !r.rb.error) f.seen = f.inRb ? copy(r.rb.cues || []) : [];
     now = open() ? KC.cues : kcDirty(f) ? f.cues : r.cues || (r.rb && r.rb.cues) || [];
   }
   if (!kcSameCues(now, after)) { toast(t('keys.cue.changedSince'), false, 0, null, 'info'); return; }
