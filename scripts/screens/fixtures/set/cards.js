@@ -160,6 +160,8 @@ const states = [
   rbxCard("SET-04b", () => ({ on: true, db_found: true, backup: "master.db.djhq-backup", sync: { min: 5, at: at(), n: 12, error: null, copy: false } }),
     { has: "input[type=checkbox]:checked", text: "t('settings.rbx.restore')" }),
   rbxCard("SET-04c", { on: true, db_found: true, running: true, waiting: 3, held: true, analysis: "add", last: { added: 2 } }, { has: "[onclick='openRbSave()']", text: "tn('settings.rbx.pending', 3)" }),
+  // switched off with a backup there: Restore is off and the card says why
+  rbxCard("SET-10x", { on: false, db_found: true, backup: "master.db.djhq-backup" }, { has: "button[disabled][aria-describedby=st-rbx-restoreoff]", text: "t('settings.rbx.restoreOff')" }),
   rbxCard("SET-04d", { driver: false, db_found: false }, { has: ".st-path-row", text: "t('settings.rbx.noDriver')" }),
   {
     id: "SET-04e", kind: "part", profile: "typical", layers: ["core", "min"], covers: [], crop: "[data-shot]",

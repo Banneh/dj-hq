@@ -31,9 +31,9 @@ I18N.add('pl', 'welcome', {
     found: 'DJ HQ znalazł twoją bibliotekę rekordboxa: {path}',
     moved: 'Twoja biblioteka rekordboxa jest na innym dysku: {path}. DJ HQ będzie z niej korzystać tam.',
     read: 'DJ HQ czyta z rekordboxa tonacje, BPM, cue i playlisty. Czytanie nigdy nie zmienia twojej biblioteki.',
-    write: 'Pozwól DJ HQ zapisywać w bazie rekordboxa',
-    writeHint: 'Pliki przeniesione do kolekcji trafiają do rekordboxa. DJ HQ najpierw robi kopię bazy i zapisuje tylko wtedy, gdy rekordbox jest zamknięty. Możesz to zmienić później w Ustawieniach.',
-    writeWarn: 'Zapis zmienia twoją bibliotekę rekordboxa. Włącz go tylko, jeśli chcesz, żeby DJ HQ to robił.',
+    write: 'Aktualizuj rekordboxa razem z moimi plikami',
+    writeHint: 'DJ HQ doda nowe pliki, zmieni ścieżki plików po zmianie nazwy i konwersji oraz pozwoli ci edytować playlisty. Najpierw robi kopię bazy i zapisuje tylko wtedy, gdy rekordbox jest zamknięty. Możesz to zmienić później w Ustawieniach.',
+    writeWarn: 'Gdy przełącznik jest wyłączony, DJ HQ niczego nie zapisuje w rekordboksie, także cue, fraz i playlist.',
     rb5: 'DJ HQ znalazł rekordboxa 5. Współpracuje z rekordboxem 6 i 7, więc tej biblioteki nie przeczyta.',
     none: 'DJ HQ nie znalazł rekordboxa na tym komputerze. Możesz korzystać z DJ HQ bez niego i podłączyć go później w Ustawieniach.',
     noDriver: 'Ta wersja DJ HQ nie może otworzyć bazy rekordboxa na tym komputerze.',
@@ -55,6 +55,7 @@ I18N.add('pl', 'welcome', {
 
   // the wizard's streaming step
   sc: {
+    other: 'Playlisty z YouTube, TIDAL i Apple Music dodasz później przyciskiem Dodaj playlistę.',
     title: 'Serwisy streamingowe',
     text: 'Korzystasz z SoundCloud? DJ HQ może porównać twoje playlisty i polubienia z SoundCloud z kolekcją i pokazać, skąd wziąć to, czego brakuje.',
     yes: 'Tak, korzystam z SoundCloud',
@@ -140,5 +141,7 @@ I18N.add('pl', 'welcome', {
   loadError: {
     title: 'Nie udało się wczytać biblioteki.',
     perm: '<b>macOS blokuje dostęp do folderu z muzyką.</b> Otwórz Ustawienia systemowe > Prywatność i ochrona > Pliki i foldery, zezwól na dostęp dla DJ HQ i spróbuj ponownie.',
+    permWin: '<b>Windows blokuje dostęp do folderu z muzyką.</b> Sprawdź, czy twoje konto może otworzyć ten folder. Jeśli w Zabezpieczeniach Windows działa kontrolowany dostęp do folderów, zezwól tam na DJ HQ i spróbuj ponownie.',
+    permOther: '<b>System blokuje dostęp do folderu z muzyką.</b> Sprawdź uprawnienia do folderu i spróbuj ponownie.',
   },
 });

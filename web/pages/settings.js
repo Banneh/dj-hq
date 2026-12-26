@@ -379,9 +379,11 @@ function stRbxCard() {
         <span class="st-lbl"><b>${esc(t('settings.rbx.on'))}</b>
           <span>${th('settings.rbx.onHint')}</span></span>
       </label>
+      <div class="st-path-row st-wide"><span class="faint">${esc(t('settings.rbx.offHint'))}</span></div>
       ${s.on ? stRbxAutoRow(s.analysis || 'ask') : ''}
       ${s.on && s.waiting ? `<button class="btn btn-sm" onclick="openRbSave()">${icon('folderIn')}${esc(t('settings.rbx.flush'))} ${badge(s.waiting)}</button>` : ''}
-      ${s.backup ? `<button class="btn btn-sm" onclick="stRbxRestore()" title="${esc(t('settings.rbx.restoreHint', { file: s.backup }))}">${icon('undo')}${esc(t('settings.rbx.restore'))}</button>` : ''}
+      ${s.backup ? `<button class="btn btn-sm" onclick="stRbxRestore()" ${s.on ? `title="${esc(t('settings.rbx.restoreHint', { file: s.backup }))}"` : 'disabled aria-describedby="st-rbx-restoreoff"'}>${icon('undo')}${esc(t('settings.rbx.restore'))}</button>` : ''}
+      ${s.backup && !s.on ? `<div class="st-path-row st-wide"><span class="faint" id="st-rbx-restoreoff">${esc(t('settings.rbx.restoreOff'))}</span></div>` : ''}
       ${s.db_found ? stRbxSyncRow(s.sync || { min: 0 }) : ''}`;
   }
   return stCard('disc', 'blue', esc(t('settings.rbx.title')), th('settings.rbx.text'),

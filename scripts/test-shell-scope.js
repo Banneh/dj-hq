@@ -746,6 +746,17 @@ test('Free DL: a link the app no longer knows opens in the browser', async () =>
   assert.ok(/freeDownload\(a\.dataset\.freedl[^\n]*r === false\) window\.open\(a\.dataset\.freedl/.test(src), 'the click handler opens the link then');
 });
 
+// ---------------- Settings' rekordbox card ----------------
+test('rekordbox card: with the switch off the backup cannot be restored and the card says why', () => {
+  const P = page(VIEW_PL());
+  const card = on => P.run(`ST_RBX = { driver: true, db_found: true, on: ${on}, backup: 'master.db.djhq-backup', waiting: 0 }; stRbxCard()`);
+  const off = card(false);
+  assert.ok(/<button class="btn btn-sm" onclick="stRbxRestore\(\)" disabled aria-describedby="st-rbx-restoreoff">/.test(off) && /Turn the switch on to restore a backup\./.test(off), off);
+  assert.ok(/writes nothing to rekordbox, including cues, phrases and playlists/.test(off), off);
+  const on = card(true);
+  assert.ok(!/disabled aria-describedby/.test(on) && !/Turn the switch on to restore/.test(on), on);
+});
+
 // ---------------- Prepare's rekordbox step ----------------
 const PL_FILES = ['a.wav', 'b.wav', 'c.wav'].map((f, i) => ({ id: i + 1, file: f, path: `${HOME}/Music/${f}`, title: f, artist: 'A', tagged: true }));
 /** a playlist of three files; rekordbox lacks a and b */

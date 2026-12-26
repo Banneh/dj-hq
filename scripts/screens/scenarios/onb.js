@@ -263,6 +263,11 @@ module.exports = {
       async enter() {},
       assert: both(shows(".wl-error"), loadErrorShown, async (win) => (await win.js(`return BOOT_ERR !== null && /permission denied/i.test(BOOT_ERR.message) && !!document.querySelector('.wl-error .note')`)) || "the permission note is not shown"),
       async leave() {} },
+    // the same refusal on Windows: its own advice (05b is the Mac's)
+    { id: "ONB-05e", kind: "page", profile: "typical", layers: ["core", "min"], boot: "loadErrorPerm", covers: [],
+      async enter(win) { await win.js(`window.__platform = APP.platform; APP.platform = 'win32'; document.getElementById('welcome').innerHTML = PAGES.welcome.loadError(BOOT_ERR); return true;`); },
+      assert: both(shows(".wl-error"), async (win) => (await win.js(`const n = document.querySelector('.wl-error .note'); return !!n && n.textContent.includes('Windows')`)) || "no advice for Windows"),
+      async leave(win) { await win.js(`APP.platform = window.__platform; return true;`); } },
     // Try again pressed twice (Enter, and once more by the page's own handler) while the answer is held: one
     // request, the loading line in place of the error
     { id: "ONB-05c", kind: "page", profile: "typical", layers: ["core", "min"], boot: "loadError", covers: ["bootRetry"],

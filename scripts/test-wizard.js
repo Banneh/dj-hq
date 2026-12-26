@@ -519,6 +519,40 @@ test('U79-d: the shortcut is held where the button is hidden (no data, no guide 
   assert.strictEqual(Q.press(), 0);
 });
 
+// ---------------- the switch's words and the advice by system ----------------
+test('the load error gives the advice of the system it runs on, and only for a refused folder', () => {
+  const P = page();
+  const note = platform => { P.run(`APP.platform = '${platform}'`); return P.run(`PAGES.welcome.loadError('EACCES: permission denied')`); };
+  assert.ok(/macOS is blocking access/.test(note('darwin')) && !/Windows/.test(note('darwin')));
+  assert.ok(/Windows is blocking access/.test(note('win32')) && /Controlled folder access/.test(note('win32')) && !/macOS/.test(note('win32')));
+  assert.ok(/The system is blocking access/.test(note('linux')) && !/macOS|Windows/.test(note('linux')));
+  assert.ok(!/blocking access/.test(P.run(`PAGES.welcome.loadError('unexpected end of JSON input')`)));
+});
+
+test('the first run and Settings say the same words about the switch, in both languages', () => {
+  const P = page();
+  for (const lang of ['en', 'pl']) {
+    P.run(`I18N.init('${lang}')`);
+    const t = key => P.run(`t('${key}')`);
+    assert.strictEqual(t('settings.rbx.on'), t('welcome.rb.write'), lang);
+    assert.strictEqual(t('settings.rbx.offHint'), t('welcome.rb.writeWarn'), lang);
+    assert.strictEqual(t('settings.rbx.text'), t('welcome.rb.read'), lang);
+    assert.ok(t('welcome.rb.writeHint').startsWith(t('settings.rbx.onHint') + ' '), lang);
+    P.set('WZ.det', { driver: true, db_found: true, db_path: '/Users/you/master.db', supported: true, running: false, folders: [] });
+    const first = P.run('wzRbHtml().body');
+    for (const key of ['welcome.rb.write', 'welcome.rb.writeHint', 'welcome.rb.writeWarn', 'welcome.rb.read']) assert.ok(first.includes(t(key)), lang + ' ' + key);
+  }
+});
+
+test('the streaming step says where other services are added, whatever is answered', () => {
+  const P = page();
+  P.set('DATA', view());
+  for (const sc of ['null', 'true', 'false']) {
+    P.run(`WZ.sc = ${sc}`);
+    assert.ok(P.run('wzScHtml().body').includes('You can add playlists from YouTube, TIDAL and Apple Music later with Add a playlist.'), sc);
+  }
+});
+
 (async () => {
   let ok = 0, bad = 0;
   for (const [name, fn] of tests) {

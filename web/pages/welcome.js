@@ -302,6 +302,7 @@ function wzScHtml() {
     title: th('welcome.sc.title'), lead: th('welcome.sc.text'),
     body: `<div class="card su-card">${suSection('', '',
       `<fieldset class="tr-choice wz-sc-choice"><legend class="tr-legend">${esc(t('welcome.sc.title'))}</legend>${choice('yes', true)}${choice('no', false)}</fieldset>
+       <p class="wz-note">${th('welcome.sc.other')}</p>
        ${more}`)}</div>`,
   };
 }
@@ -596,7 +597,7 @@ PAGES.welcome = {
   },
 
   /** /api/state itself failed (e: the Error from api(), or a message): the reason in the user's language,
-   *  the macOS permission hint when it is one, and Try again, which asks for the data once more (bootRetry) */
+   *  this system's permission hint when it is one, and Try again, which asks for the data once more (bootRetry) */
   loadError: e => {
     const perm = /operation not permitted|EPERM|EACCES|permission denied/i.test(String((e && e.message) || e || ''));
     return `
@@ -607,7 +608,8 @@ PAGES.welcome = {
           <p class="wl-errmsg">${errHtml(e)}</p>
           <div class="acts"><button class="btn btn-primary" id="wl-retry" onclick="bootRetry()">${icon('refresh')}${esc(t('common.tryAgain'))}</button></div>
         </div>
-        ${perm ? noteHtml(th('welcome.loadError.perm'), '', 'amber') : ''}
+        ${perm ? noteHtml(APP.platform === 'darwin' ? th('welcome.loadError.perm')
+          : APP.platform === 'win32' ? th('welcome.loadError.permWin') : th('welcome.loadError.permOther'), '', 'amber') : ''}
       </div>
     </div>`;
   },
