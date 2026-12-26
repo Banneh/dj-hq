@@ -9109,7 +9109,7 @@ export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after
   dropWait(p, "cues");
   if (!r.undo) { saveState(); return { unchanged: true }; }
   const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) },
-    { type: "rbcues", file: p, before: r.before, after, rows: r.undo, ...(draft ? { draft: draft.before, ...(oldBase ? { draft_base: oldBase } : {}) } : {}) });
+    { type: "rbcues", file: p, before: r.before, after, rows: r.undo, ...(draft ? { draft: draft.before, draft_after: draft.after, ...(oldBase ? { draft_base: oldBase } : {}) } : {}) });
   saveState();
   return { written: cues.length, backup: r.backup ? path.basename(r.backup) : null, undo: [ref] };
 }
@@ -9224,11 +9224,21 @@ async function undoRbPhrases(u: any): Promise<void> {
   if (!RB_TRACK || !RB_TRACK.phrasesUndo) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   await RB_TRACK.phrasesUndo(u);
 }
+/** the file's draft holds changes made after the write that `u` undoes: it is none of the lists the write knew. A record
+ *  made before `draft_after` was kept: the draft it had, with cues of the write added */
+function newerDraft(u: any): boolean {
+  const draft = cueMap()[String(u.file)];
+  if (!draft || [u.after, u.before, u.draft, u.draft_after].some((l) => l && sameCues(draft, l))) return false;
+  if (!u.draft || u.draft_after) return true;
+  const has = (list: TrackCue[]) => { const keys = new Set(cleanCues(list).map(cueKey)); return (c: TrackCue) => keys.has(cueKey(c)); };
+  return !(cleanCues(u.draft).every(has(draft)) && cleanCues(draft).every(has([...u.draft, ...(u.after || [])])));
+}
 async function undoRbCues(u: any): Promise<void> {
   if (!RB_TRACK) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   const now = RB_TRACK.info(String(u.file));
   if (now.error) throw appError(now.error, "the rekordbox database could not be read");
-  if (!sameCues(now.cues, u.after || [])) throw appError("undo_cues_changed", "the cues of {name} were changed in rekordbox since, so they stay", { name: path.basename(String(u.file)) });
+  const changed = () => appError("undo_cues_changed", "the cues of {name} were changed since, so they stay", { name: path.basename(String(u.file)) });
+  if (!sameCues(now.cues, u.after || []) || newerDraft(u)) throw changed();
   // the row-level record brings back exactly what was there; an older record writes the cues back
   if (u.rows) await RB_TRACK.undo(String(u.file), u.rows);
   else await RB_TRACK.write(String(u.file), u.before || []);

@@ -685,6 +685,33 @@ test("Save all: waits while open; closed, it writes everything it may and leaves
   assert.deepStrictEqual(Object.keys(p.files), [c]);
 });
 
+const undo = async (refs) => (await ok("/api/undo", { refs })).undo_report;
+
+test("Undo of a cue write leaves a newer draft as it is, and nothing is undone", async () => {
+  const a = track();
+  const r = await save(a, [hot(0, 1000)]);
+  await draft(a, [hot(0, 1000), mem(2000)]);
+  const refused_ = await undo(r.undo);
+  assert.deepStrictEqual([refused_.done, refused_.error_items[0]?.code], [0, "undo_cues_changed"]);
+  assert.deepStrictEqual([times(a), (await view(a)).cues.length], ["1000", 2]);
+  // the newer cues set aside, the Undo goes through
+  await ok("/api/track/cues", { path: a, take: "rb" });
+  assert.strictEqual((await undo(r.undo)).done, 1);
+  assert.strictEqual(times(a), "");
+});
+
+test("Undo of an export's cues brings back the draft the file had, also for a record made by an earlier version", async () => {
+  for (const old of [false, true]) {
+    const a = track(), b = track();
+    await draft(a, [hot(0, 100)]);
+    const r = await core.setMemoryCues({ a, b, out_ms: 900, in_ms: 500 });
+    const ref = r.undo.find((x) => x.key === "f:" + a);
+    if (old) delete core.STATE.history[ref.key].find((e) => e.at === ref.at).undo.draft_after;
+    assert.strictEqual((await undo([ref])).done, 1, old ? "old record" : "new record");
+    assert.deepStrictEqual((await view(a)).cues.map((c) => c.kind), ["hot"]);
+  }
+});
+
 // ---------------- the list on the page ----------------
 
 /** Track analysis' list as the app loads it (web/pages/keys.js with its editors), against this run's server */
