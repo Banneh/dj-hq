@@ -375,7 +375,10 @@ body.pg-setbuilder .page-body > .note, body.pg-setbuilder .page-body > .safety-n
 .sbl-save label { font-size: var(--fs-meta); font-weight: 600; color: var(--text-2); }
 /* narrow enough that the row, state and all, stays on one line in the smallest window */
 .sbl-save .input { flex: 1 1 160px; width: auto; }
-.sbl-state { font-size: var(--fs-control); color: var(--text-2); }
+.sbl-state { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-control); color: var(--green); }
+.sbl-state.bad { color: var(--red); }
+/* the memory cues write into rekordbox: apart from Clear, and behind their divider also on a line of their own */
+.sbl-cuesave { display: flex; align-items: stretch; gap: var(--sp-2); margin-left: auto; }
 /* a window lower than 760 px: the overviews go, the close-ups are shorter, and the columns under the decks may be
    lower so that the page does not scroll */
 @media (max-height: 759px) {

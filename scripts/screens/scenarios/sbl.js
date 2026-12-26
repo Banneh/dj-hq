@@ -1,7 +1,7 @@
 /* The Set builder page (group sbl): no set yet; a set with its Bank, slots, alternatives, hints and a saved
  * transition (SBL-01); adding tracks from the collection and a playlist (SBL-02); the transition preview with
  * cues, with suggestions only and without a beat grid, with an alternative picked on a deck, and as a stretch with an
- * overlap and a loop at each marker (SBL-03f, at the default zoom; SBL-03g zoomed out); its menus
+ * overlap and a loop at each marker (SBL-03f, at the default zoom; SBL-03g zoomed out), after a save that failed (SBL-03h); its menus
  * and name dialogs (SBL-04); the export to rekordbox, its report and its errors (SBL-05); the panel under the
  * columns (above them) without a track, with the first slot's pair, on its tab Together and after Listen together (SBL-06), and with both decks nudged (SBL-06f); the Bank and the hints folded to their rails (SBL-01g, SBL-01h); a set plan (SBL-01i, with long data SBL-01j, without phases
  * SBL-01k, with a base level set by hand and a fixed phase SBL-01l; SBL-01b shows the strip without a plan), the
@@ -65,6 +65,7 @@ const together = async (win) => {
 const nudged = async (win) => {
   await together(win);
   await win.js(`sbDeckJogSet(SB.deck, 'a', -3, 0.5); sbDeckJogSet(SB.deck, 'b', 12.5, 0.5); return true;`);
+  await until(win, "SB.drafts.size === 0");
   await win.idle();
 };
 /** Listen together between slots 1 and 2 */
@@ -76,7 +77,7 @@ const listening = async (win) => {
   await win.idle();
 };
 /** the exit of deck A set where its play head was moved with the arrow, a note typed, another slot chosen and
- *  the pair opened again */
+ *  the pair opened again: the change saved itself */
 const drafted = async (win) => {
   await deck(P(0), P(1))(win);
   await win.js(`document.querySelector('#sbl-deck [data-sbk="wave:a"]').focus(); return true;`);
@@ -84,7 +85,14 @@ const drafted = async (win) => {
   await win.click('#sbl-deck [data-sbk="here:a"]');
   await win.js(`const n = document.getElementById('sbl-note'); n.value = 'Cut the bass, then the highs'; n.dispatchEvent(new Event('input', { bubbles: true }));
     sbChoose('l3'); void sbDeckOpen(${JSON.stringify(P(0))}, ${JSON.stringify(P(1))}, 'l2'); return true;`);
-  await until(win, "SB.deck && SB.deck.a.wave && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4");
+  await until(win, "SB.drafts.size === 0 && SB.deck && SB.deck.a.wave && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4");
+  await win.idle();
+};
+/** a note typed whose save the server refuses */
+const refused = async (win) => {
+  await deck(P(0), P(1))(win);
+  await win.js(`const n = document.getElementById('sbl-note'); n.value = 'Cut the bass, then the highs'; n.dispatchEvent(new Event('input', { bubbles: true })); return true;`);
+  await until(win, "!!document.querySelector('#sbl-dk-state.bad')");
   await win.idle();
 };
 /** slot 2 chosen, whose main has two alternatives: the alternative is picked on deck A in its head, both waveforms read */
@@ -96,11 +104,11 @@ const picked = async (win) => {
   await win.idle();
 };
 /** the saved pair of slot 1 as a stretch: B comes in 16 bars before A's exit, A loops 4 bars twice at its exit, B 2 bars
- *  three times at its entry (a draft); `zoom` the close-ups' set beats */
+ *  three times at its entry, saved; `zoom` the close-ups' set beats */
 const stretched = (zoom) => async (win) => {
   await deck(P(0), P(1))(win);
   await win.js(`sbDeckLap(16); sbDeckMarkLoop('a', 4); sbDeckMarkLoopN('a', 2); sbDeckMarkLoop('b', 2); sbDeckMarkLoopN('b', 3); SB.zoom = ${zoom}; sbDeckLook(SB.deck); sbDeckPaint(); sbDeckReveal(); return true;`);
-  await until(win, "SB.deck.lap === 16 && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4");
+  await until(win, "SB.drafts.size === 0 && SB.deck.lap === 16 && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4");
   await win.idle();
 };
 /** what every preview state shows: both decks drawn, nothing playing */
@@ -212,22 +220,27 @@ module.exports = {
 
     // ---- the transition preview ----
     state("SBL-03a", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: deck(P(0), P(1)),
-      assert: both(decks, barFits, inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-dk-state", "setbuilder.mix.stSaved"), holds("document.getElementById('sbl-note').value === 'Cut the bass at the break'", "the saved note is not there"), says(".sbl-marks", "setbuilder.mix.mem"), says(".sbl-marks", "setbuilder.mix.outro")) }),
+      assert: both(decks, barFits, inWindow("#sbl-note", "#sbl-dk-undo", "#sbl-dk-clear"), says("#sbl-dk-state", "setbuilder.mix.stAuto"), holds("document.getElementById('sbl-note').value === 'Cut the bass at the break'", "the saved note is not there"), says(".sbl-marks", "setbuilder.mix.mem"), says(".sbl-marks", "setbuilder.mix.outro")) }),
     // no cues: the suggested places, on a grid DJ HQ guessed
     state("SBL-03b", "page", CORE, { routes: D.routes(lib, { mixes: { [P(1)]: { points: true, src: "auto" }, [P(2)]: { points: true, src: "auto" } } }), enter: deck(P(1), P(2)),
-      assert: both(decks, inWindow("#sbl-note", "#sbl-dk-save"), says(".sbl-marks", "setbuilder.mix.noCues"), says(".sbl-marks", "setbuilder.mix.drop"), says("#sbl-deck", "setbuilder.deck.guessTag"), holds("document.querySelector('#sbl-deck .sbl-dkline .tag-warn').title === t('setbuilder.mix.guess')", "the full sentence is not the tag's tooltip")) }),
+      assert: both(decks, inWindow("#sbl-note", "#sbl-dk-undo", "#sbl-dk-clear"), says(".sbl-marks", "setbuilder.mix.noCues"), says(".sbl-marks", "setbuilder.mix.drop"), says("#sbl-deck", "setbuilder.deck.guessTag"), holds("document.querySelector('#sbl-deck .sbl-dkline .tag-warn').title === t('setbuilder.mix.guess')", "the full sentence is not the tag's tooltip")) }),
     // no beat grid, no cues, no suggestions
     state("SBL-03c", "page", CORE, { routes: D.routes(lib, { mixes: { [P(1)]: { src: null }, [P(2)]: { src: null } } }), enter: deck(P(1), P(2)),
-      assert: both(decks, inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-deck", "setbuilder.deck.noGridShort"), count("#sbl-deck .sbl-mark", 0)) }),
-    // left without saving and opened again: the draft is there
+      assert: both(decks, inWindow("#sbl-note", "#sbl-dk-undo", "#sbl-dk-clear"), says("#sbl-deck", "setbuilder.deck.noGridShort"), count("#sbl-deck .sbl-mark", 0)) }),
+    // changed, left and opened again: the change saved itself
     state("SBL-03d", "page", CORE, { routes: D.routes(lib), enter: drafted,
-      assert: both(onPage("setbuilder"), inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-dk-state", "setbuilder.mix.stDirty"),
-        holds("document.getElementById('sbl-note').value === 'Cut the bass, then the highs' && SB.deck.out !== 222608", "the draft is not there")) }),
+      assert: both(onPage("setbuilder"), inWindow("#sbl-note", "#sbl-dk-undo", "#sbl-dk-clear"), says("#sbl-dk-state", "setbuilder.mix.stAuto"),
+        holds("document.getElementById('sbl-note').value === 'Cut the bass, then the highs' && SB.deck.out !== 222608", "the change is not there"),
+        holds("(() => { const tr = sbPair(sbSet(), SB.deck.a.path, SB.deck.b.path); return SB.drafts.size === 0 && !!tr && tr.out_ms === Math.round(SB.deck.out) && tr.note === 'Cut the bass, then the highs'; })()", "the change did not save itself")) }),
+    // a save the server refuses: Not saved with Try again, the values stay
+    state("SBL-03h", "page", CORE, { routes: { ...D.routes(lib), "POST /api/sets": (req) => req.body.op === "trans_set" ? failed("internal", "the disk is full")() : { json: { sets: lib.sets, templates: [], ...(req.body.op === "list" ? {} : { unchanged: true }) } } }, enter: refused,
+      assert: both(onPage("setbuilder"), inWindow("#sbl-note", "#sbl-dk-retry", "#sbl-dk-undo", "#sbl-dk-clear"), says("#sbl-dk-state", "setbuilder.mix.stFailed"), says("#sbl-dk-retry", "common.tryAgain"),
+        holds("document.getElementById('sbl-note').value === 'Cut the bass, then the highs' && SB.drafts.size === 1", "the values are not kept")) }),
 
     // a transition as a stretch: the overlap's buttons (16 on), the B comes in marker and the band, a loop at each marker
     // with its count, Use as loop next to a rekordbox loop cue; at the default zoom and zoomed out to show it whole
     ...[["SBL-03f", 64], ["SBL-03g", 128]].map(([id, zoom]) => state(id, "page", CORE, { routes: D.routes(lib), enter: stretched(zoom),
-      assert: both(decks, barFits, inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-dk-state", "setbuilder.mix.stDirty"), count('#sbl-deck [data-sbk^="dk:lap:"]', 6),
+      assert: both(decks, barFits, inWindow("#sbl-note", "#sbl-dk-undo", "#sbl-dk-clear"), says("#sbl-dk-state", "setbuilder.mix.stAuto"), count('#sbl-deck [data-sbk^="dk:lap:"]', 6),
         holds("document.querySelector('#sbl-deck [data-sbk=\"dk:lap:16\"]').getAttribute('aria-pressed') === 'true' && document.getElementById('sbl-lap').textContent === tn('setbuilder.lap.now', 16)", "the overlap of 16 bars is not shown"),
         holds("document.querySelector('[data-sbk=\"mloop:a\"]').value === '4' && document.querySelector('[data-sbk=\"mloopn:a\"]').value === '2' && document.querySelector('[data-sbk=\"mloop:b\"]').value === '2' && document.querySelector('[data-sbk=\"mloopn:b\"]').value === '3'", "the loops at the markers are not shown"),
         count('#sbl-deck [data-sbk^="cueloop:"]', 2), inWindow('#sbl-deck [data-sbk="mloopn:a"]', '#sbl-deck [data-sbk="mloopn:b"]')) })),
@@ -356,7 +369,7 @@ module.exports = {
     state("SBL-06f", "page", [...CORE, "palettes"], { routes: D.routes(lib), enter: nudged,
       assert: both(decks, inWindow("#sbl-deck .sbl-jogs"), holds("document.getElementById('sbl-jog-ms-a').textContent === sbNudgeText(-3) && /3[.,]0/.test(sbNudgeText(-3)) && sbNudgeText(-3).includes('-')", "deck A's readout is not -3.0 ms"),
         holds("document.getElementById('sbl-jog-ms-b').textContent === sbNudgeText(12.5) && /\\+12[.,]5/.test(sbNudgeText(12.5))", "deck B's readout is not +12.5 ms"),
-        holds("SB.deck.nudge[0] === -3 && SB.deck.nudge[1] === 12.5 && SB.drafts.size === 1", "the nudges are not a draft of the pair"),
+        holds("(() => { const tr = sbPair(sbSet(), SB.deck.a.path, SB.deck.b.path); return SB.deck.nudge[0] === -3 && SB.deck.nudge[1] === 12.5 && SB.drafts.size === 0 && !!tr && tr.nudge_a === -3 && tr.nudge_b === 12.5; })()", "the nudges are not saved with the pair"),
         holds("!document.getElementById('sbl-jog-reset-a').disabled && !document.getElementById('sbl-jog-reset-b').disabled", "a reset button is off"),
         holds("(() => { const j = document.querySelector('#sbl-deck .sbl-jogs').getBoundingClientRect(), m = document.querySelector('#sbl-deck .sbl-mixer').getBoundingClientRect(), a = document.querySelector('#sbl-deck .sbl-jog.a').getBoundingClientRect(), b = document.querySelector('#sbl-deck .sbl-jog.b').getBoundingClientRect(); return Math.abs(j.left - m.left) < 1 && Math.abs(j.right - m.right) < 1 && a.right <= b.left && j.top >= m.bottom - 1; })()", "the strips are not under the mixer, A's before B's"),
         holds("document.querySelector('#sbl-deck [data-sbk=\"dk:jog:b\"]').getAttribute('aria-valuenow') === '12.5'", "the slider does not say its value"))}),

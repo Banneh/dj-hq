@@ -130,8 +130,18 @@ function routes(lib, o = {}) {
   const by = new Map(lib.files.map((f) => [named(f.path), f]));
   const mixes = new Map(Object.entries(o.mixes || {}).map(([p, v]) => [named(p), v]));
   const file = (req) => by.get(named(req.body.path)) || lib.files[0];
+  // a saved or removed transition is kept in the state's own copy of the sets, until the page reads the list again
+  let sets = lib.sets;
+  const trans = ({ op, id, a, b, ...values }) => sets.map((set) => set.id !== id ? set : { ...set,
+    trans: [...set.trans.filter((x) => named(x.a) !== named(a) || named(x.b) !== named(b)),
+      ...(op === "trans_set" ? [{ a: by.get(named(a)).path, b: by.get(named(b)).path, ...values }] : [])] });
   return {
-    "POST /api/sets": (req) => ({ json: { sets: lib.sets, templates: lib.templates || [], ...(req.body.op === "list" ? {} : { unchanged: true }) } }),
+    "POST /api/sets": (req) => {
+      const { op } = req.body, saves = op === "trans_set" || op === "trans_remove";
+      if (op === "list") sets = lib.sets;
+      if (saves) sets = trans(req.body);
+      return { json: { sets, templates: lib.templates || [], ...(op === "list" || saves ? {} : { unchanged: true }) } };
+    },
     "POST /api/sets/library": (req) => req.body.lib ? { json: { files: lib.files.slice(0, 14).map((f) => f.path), away: 3 } } : { json: { files: lib.files } },
     "POST /api/sets/energy": (req) => ({ json: { energy: Object.fromEntries(req.body.paths.map((p) => [p, lib.energy && named(p) in lib.energy ? { e: lib.energy[named(p)] } : loudness(p)])), left: 0 } }),
     "POST /api/sets/mix": (req) => ({ json: mix(file(req), mixes.get(named(req.body.path)) || { cues: true, points: true }) }),

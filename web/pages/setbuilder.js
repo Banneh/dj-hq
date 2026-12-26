@@ -49,7 +49,12 @@ const SB = {
   deck: null,          // the pair on the two decks (pages/setdeck.js, as everything down to `planId`)
   cand: null,          // the pair picked by hand: { set, main (the chosen slot's main then), a, b }
   pick: {},            // the alternative a deck plays instead of its slot's main, not saved: { setId: { slotId: path } }
-  drafts: new Map(),   // unsaved transitions by [set, a, b], until the app is closed
+  drafts: new Map(),   // changes of transitions not saved yet, by [set, a, b], until the app is closed (pages/setdeck.js)
+  timers: new Map(),   // key of a draft -> the timer that sends it
+  busy: new Map(),     // key -> how many sends of it are not answered yet
+  chain: Promise.resolve(), changes: 0,   // the sends, one after another; the number of the last change
+  steps: new Map(),    // key -> what Undo change goes back to, the newest last: [{ rec (the pair's record or null), note }]
+  transHeld: false,    // a save wants the head and the slot list redrawn, and waits for the press or the drag
   sound: null, snd: null,   // the engine: its promise, and { ac, node } once it is there
   held: new Set(),     // the tracks decoded for the engine since the last reload
   asks: new Map(), askId: 0,   // what was asked of the engine and not answered yet
@@ -265,6 +270,7 @@ function sbPointerUp() {
     if (SB.energyHeld) sbEnergyRefresh();
     if (SB.hintsHeld) sbHintsRefresh();
     if (SB.tempoHeld) sbTempoRefresh();
+    if (SB.transHeld) sbTransPaint();
   }, 0);
 }
 /** Space presses a button when it is let go, so until then it is a press like the pointer's. Enter clicks at once,
@@ -412,6 +418,7 @@ async function sbRenameSet() {
 async function sbDeleteSet() {
   const set = sbSet();
   if (!set) return;
+  await sbTransFlush();
   const r = await sbOp('delete', { id: set.id });
   if (r && r.undo_ref) toast(t('setbuilder.set.deleted', { name: set.name }), false, 0, sbUndoAct(r.undo_ref, set.id));
 }
@@ -422,6 +429,7 @@ async function sbSaveM3u() {
   if (!set) return;
   const mode = ['alts', 'main', 'end'].includes(PREFS.setBuilderExport) ? PREFS.setBuilderExport : 'alts';
   try {
+    await sbTransFlush();
     const r = await api('/api/sets/m3u', { id: set.id, mode });
     if (r.path) toast(tn('setbuilder.m3u.done', r.n, { path: shortPath(r.path) }));
   } catch (e) { toast(errText(e), true); }
@@ -452,6 +460,7 @@ function sbSetText(set) {
   return out.join('\n') + '\n';
 }
 async function sbSaveTxt() {
+  await sbTransFlush();
   const set = sbSet();
   if (!set) return;
   try {
@@ -548,7 +557,7 @@ function sbBetweenHtml(set, s, next) {
   const args = `${sbArg(a)}, ${sbArg(b)}, ${sbArg(s.id)}, ${sbArg(next.id)}`;
   return `<div class="sbl-between">
     <button class="btn btn-ghost btn-sm" data-sbk="${esc('listen:' + s.id)}" onclick="sbListen(${args})">${icon('headphones')}${esc(t('setbuilder.listen.btn'))}</button>
-    <button class="btn btn-ghost btn-sm" data-sbk="${esc('between:' + s.id)}" onclick="sbDeckOpen(${args})"${tip ? ` title="${esc(tip)}"` : ''}>${icon(saved ? 'pin' : 'sliders')}${esc(t('setbuilder.mix.preview'))}${saved ? tag(t('setbuilder.mix.stSaved'), 'ok') : ''}</button>
+    <button class="btn btn-ghost btn-sm" data-sbk="${esc('between:' + s.id)}" onclick="sbDeckOpen(${args})"${tip ? ` title="${esc(tip)}"` : ''}>${icon(saved ? 'pin' : 'sliders')}${esc(t('setbuilder.mix.preview'))}${saved ? tag(t('setbuilder.mix.tagSaved'), 'ok') : ''}</button>
   </div>`;
 }
 /** the "Listen together" of an alternative or a hint `p` of a slot: the transition into it, marked when that pair is saved */
@@ -1150,7 +1159,7 @@ async function sbExport() {
   if (typeof got === 'object') setPref('setBuilderMarkAlts', mark);
   SB.exporting = true;
   sbPaint(['head']);
-  try { sbExported(await api('/api/sets/export', { id: set.id, mode, mark_alts: mark && mode !== 'main' })); }
+  try { await sbTransFlush(); sbExported(await api('/api/sets/export', { id: set.id, mode, mark_alts: mark && mode !== 'main' })); }
   catch (e) {
     toast(errText(e, 'rblib'), true, 0, e.code === 'rb_off' ? { label: t('setbuilder.export.settings'), icon: 'settings', onclick: kSyncSettings } : null);
   } finally {
@@ -1240,16 +1249,23 @@ PAGES.setbuilder = {
     if (SB.mq) SB.mq.addEventListener('change', sbNarrowChange);
     SB_PRESS.forEach(([name, fn]) => document.addEventListener(name, fn, true));
     window.addEventListener('blur', sbPointerUp);   // not captured: a control that loses the focus is no release
+    window.addEventListener('blur', sbTransFlush);
+    window.addEventListener('pagehide', sbTransUnload);
+    document.addEventListener('visibilitychange', sbTransHidden);
     document.addEventListener('keydown', sbKeydown);
+    sbTransAgain();
     sbReload();
     sbLoop();
   },
   onHide: () => {
     if (SB.shown) sbKeep();
     sbPlanDragEnd();
-    SB.shown = false; SB.eSeq++; SB.drag = null; SB.down = false; SB.energyHeld = false; SB.hintsHeld = false; SB.tempoHeld = false;
+    SB.shown = false; SB.eSeq++; SB.drag = null; SB.down = false; SB.energyHeld = false; SB.hintsHeld = false; SB.tempoHeld = false; SB.transHeld = false;
     SB_PRESS.forEach(([name, fn]) => document.removeEventListener(name, fn, true));
     window.removeEventListener('blur', sbPointerUp);
+    window.removeEventListener('blur', sbTransFlush);
+    window.removeEventListener('pagehide', sbTransUnload);
+    document.removeEventListener('visibilitychange', sbTransHidden);
     document.removeEventListener('keydown', sbKeydown);
     if (SB.mq) SB.mq.removeEventListener('change', sbNarrowChange);
     SB.mq = null;

@@ -12,7 +12,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const vm = require("vm");
-const { execFileSync } = require("child_process");
+const { execFileSync, spawn } = require("child_process");
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-sets-"));
 process.env.DJHQ_DATA_DIR = path.join(tmp, "data");
@@ -520,6 +520,41 @@ test("an Undo record of an older version (no op) puts its snapshot back whole; a
   assert.deepStrictEqual(lines().filter((e) => e.undo).map((e) => e.at), [three.undo_ref.at], "only the newest keeps its snapshot");
   assert.deepStrictEqual([await undo(one.undo_ref), await undo(two.undo_ref)], [["undo_gone"], ["undo_gone"]]);
   assert.deepStrictEqual(await undo(three.undo_ref), []);
+});
+
+test("a saved transition is on disk once it is answered for: the server killed right after has it", async () => {
+  const w = await world();
+  const [a, b] = ["a.wav", "b.wav"].map((n) => stub(w.file(n)));
+  const id = op({ op: "create", name: "Night" }).id;
+  core.STATE.libraries = [];
+  core.saveState();
+  await new Promise((r) => setTimeout(r, 1600));   // the history's own save, a moment after the operation
+  core.shutdown();
+  const home = path.join(tmp, "home");
+  fs.mkdirSync(home, { recursive: true });
+  const running = [];
+  const start = () => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(__dirname, "..", "dist", "server.js")], { stdio: ["ignore", "pipe", "inherit"],
+      env: { ...process.env, DJHQ_DATA_DIR: w.data, DJHQ_PORT: "0", HOME: home, USERPROFILE: home } });
+    running.push(child);
+    let said = "";
+    child.stdout.on("data", (x) => { said += x; const m = /localhost:(\d+)/.exec(said); if (m) resolve({ child, port: Number(m[1]) }); });
+    child.on("exit", (code) => reject(new Error("the server stopped " + code + ": " + said)));
+  });
+  const post = async (port, body) => (await fetch(`http://127.0.0.1:${port}/api/sets`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+  const kill = (child) => new Promise((r) => { child.once("exit", r); child.kill("SIGKILL"); });
+  try {
+    const one = await start();
+    const r = await post(one.port, { op: "trans_set", id, a, b, out_ms: 1000, in_ms: 2000, note: "kept" });
+    assert.strictEqual(r.sets[0].trans.length, 1, JSON.stringify(r));
+    await kill(one.child);
+    const two = await start();
+    const after = await post(two.port, { op: "list" });
+    assert.deepStrictEqual(after.sets[0].trans.map((t) => [t.a, t.b, t.out_ms, t.note]), [[a, b, 1000, "kept"]]);
+  } finally {
+    for (const child of running) if (child.exitCode === null && child.signalCode === null) await kill(child);
+    core.init(w.data, false);
+  }
 });
 
 test("the set tempo: stored rounded to 0.5, 60 to 200 or null; the same value changes nothing and has no Undo", async () => {
@@ -2917,8 +2952,8 @@ test("page U1: a new set, another set, an Undo of a deleted one and deleting all
   const other = p.sets().find((s) => s.name === "Other").id;
   assert.strictEqual(p.run("SB.setId"), other);
   assertClosedDeck(p, "create");
-  await p.run("sbDeckSave()");
-  assert.deepStrictEqual(p.sets().map((s) => s.trans), [[], []], "nothing of the old pair can be saved");
+  await autosaved(p);
+  assert.deepStrictEqual(p.sets().map((s) => s.trans), [[], []], "opening and playing a pair saves nothing");
 
   await playing();
   p.run(`sbPick(${JSON.stringify(p.id)})`);
@@ -2938,13 +2973,14 @@ test("page U1: a new set, another set, an Undo of a deleted one and deleting all
   assertClosedDeck(p, "the last set deleted");
 });
 
-test("page U1: Save and Clear name the set the preview was opened from", async () => {
+test("page U1: a change and Clear name the set the preview was opened from", async () => {
   const p = await pageWorld();
   const other = op({ op: "create", name: "Other" }).id;
   await p.run("sbReload()");
   await p.open(p.a, p.b);
   p.run(`SB.setId = ${JSON.stringify(other)}`);   // the chosen set changed without the page noticing
-  await p.run("sbDeckSave()");
+  p.run("sbDeckNote('mine')");
+  await autosaved(p);
   const sent = () => p.requests.filter((r) => r.url === "/api/sets" && r.body.op.startsWith("trans_")).pop().body;
   assert.deepStrictEqual([sent().op, sent().id], ["trans_set", p.id]);
 });
@@ -3127,7 +3163,7 @@ test("page U2: a drag holds the energy facts and the hints, also past a release,
 
 test("page U2: leaving the page removes every listener and holds nothing", async () => {
   const p = await pageWorld({ hold: true });
-  assert.deepStrictEqual(p.listening(), { document: { pointerdown: 1, pointerup: 1, pointercancel: 1, keydown: 2, keyup: 1 }, window: { blur: 1 } });
+  assert.deepStrictEqual(p.listening(), { document: { pointerdown: 1, pointerup: 1, pointercancel: 1, keydown: 2, keyup: 1, visibilitychange: 1 }, window: { blur: 2, pagehide: 1 } });
   p.fire("pointerdown", { target: p.by("bank:more:" + p.a) });
   while (p.waiting.length) await p.step();
   p.run("PAGES.setbuilder.onHide()");
@@ -3279,8 +3315,22 @@ test("page U9: when another file plays, the hints move the waveform with it", as
   assert.deepStrictEqual(waves(), [p.c]);
 });
 
-/** what the panel says next to Save, and whether Save and Discard changes can be pressed */
-const saveState = (p) => [p.$("#sbl-dk-state").textContent.replace("setbuilder.mix.", ""), !p.$("#sbl-dk-save").disabled, !p.$("#sbl-dk-discard").disabled];
+/** what the bar says of saving, and whether Undo change and Clear can be pressed */
+const saveState = (p) => [p.$("#sbl-dk-state").textContent.replace("setbuilder.mix.", ""), !p.$("#sbl-dk-undo").disabled, !p.$("#sbl-dk-clear").disabled];
+/** the clock goes past the delay of a save, and what was sent is answered */
+const autosaved = async (p) => { await p.pass(600); await p.run("SB.chain"); await settle(); };
+/** the transitions of the page's set */
+const transOf = (p) => p.sets().find((s) => s.id === p.id).trans;
+const transSent = (p) => p.requests.filter((r) => r.url === "/api/sets" && r.body.op.startsWith("trans_")).map((r) => r.body);
+/** every save waits until it is let go: the list of those waiting */
+function holdSaves(p) {
+  const api = p.ctx.api, waiting = [];
+  p.ctx.api = async (url, body) => {
+    if (body && /^trans_/.test(body.op)) await new Promise((release) => waiting.push({ body: copy(body), release }));
+    return api(url, body);
+  };
+  return waiting;
+}
 /** a waveform's key, as the browser hands it over; true when the key was taken */
 function waveKey(run, side, key, over = {}) {
   const took = { prevented: false, stopped: false };
@@ -3289,99 +3339,284 @@ function waveKey(run, side, key, over = {}) {
   return took.prevented;
 }
 
-test("page SB4: a draft stays after the panel closes and after another pair opens, and is not seen in another set", async () => {
+test("saving: a change goes by itself 600 ms after the last one; opening, playing and closing a pair save nothing", async () => {
+  const p = await pageWorld();
+  for (const [x, y] of [["a", "b"], ["b", "c"], ["c", "a"], ["b", "a"], ["a", "c"]]) {
+    await p.open(p[x], p[y]);
+    await act(p, "sbDeckStart()");
+    p.run("sbDeckClose()");
+    await autosaved(p);
+  }
+  assert.deepStrictEqual([transSent(p), transOf(p)], [[], []]);
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual(saveState(p), ["stAuto", false, false]);
+  const field = p.by("note");
+  field.focus();
+  p.run("sbDeckNote('cut')");
+  await p.pass(400);
+  p.run("sbDeckNote('cut the bass')");
+  await p.pass(400);
+  assert.deepStrictEqual([transSent(p), saveState(p)], [[], ["stAuto", true, false]], "each change starts the wait again");
+  await autosaved(p);
+  assert.deepStrictEqual(transSent(p).map((x) => [x.op, x.note]), [["trans_set", "cut the bass"]]);
+  assert.strictEqual(transOf(p)[0].note, "cut the bass");
+  assert.deepStrictEqual([p.run("SB.drafts.size"), saveState(p), p.toasts.length], [0, ["stAuto", true, true], 0], "no toast");
+  assert.strictEqual(p.by("note"), field, "the panel is not drawn again");
+  assert.strictEqual(p.ctx.document.activeElement, field);
+  // typing back to the saved note before the delay is over sends nothing
+  p.run("sbDeckNote('cut the bass!')");
+  p.run("sbDeckNote('cut the bass')");
+  await autosaved(p);
+  assert.strictEqual(transSent(p).length, 1);
+});
+
+test("saving: a point set on purpose is saved also at its default; a change before the points are there goes once they are", async () => {
   const p = await pageWorld();
   await p.open(p.a, p.b);
-  assert.deepStrictEqual(saveState(p), ["stNew", true, false]);
   const def = [p.deck().out, p.deck().inn];
-  p.run("sbDeckNote('cut the bass')");
-  p.run("sbDeckPoint('b', SB.deck.inn + 1000)");
-  assert.deepStrictEqual(saveState(p), ["stNew", true, true]);
-  const want = [def[0], def[1] + 1000, "cut the bass"];
-  const shown = () => [p.deck().out, p.deck().inn, p.by("note").value];
-  p.run("sbDeckClose()");
-  await p.open(p.a, p.b);
-  assert.deepStrictEqual(shown(), want, "after close");
-  await p.open(p.b, p.c);
-  assert.deepStrictEqual([p.deck().note, p.by("note").value], ["", ""], "another pair has its own");
-  await p.open(p.a, p.b);
-  assert.deepStrictEqual(shown(), want, "after another pair");
+  p.run(`sbDeckPoint('a', ${def[0]})`);
+  await autosaved(p);
+  assert.deepStrictEqual(transOf(p).map((x) => [x.a, x.b, x.out_ms, x.in_ms]), [[p.a, p.b, ...def]]);
+
+  const q = await savedPair("waits");
+  core.STATE.sets[q.id].trans.length = 0;
+  await q.run("sbReload()");
+  await q.start();
+  q.run("sbDeckNote('early')");
+  await autosaved(q);
+  assert.deepStrictEqual([transSent(q), q.run("SB.drafts.size")], [[], 1], "no points yet: it waits");
+  await q.loaded();
+  await autosaved(q);
+  assert.deepStrictEqual(transOf(q).map((x) => x.note), ["early"]);
+});
+
+test("saving: another pair or set sends the change at once, into its own; coming back before the answer shows it", async () => {
+  const p = await pageWorld();
   const other = op({ op: "create", name: "Other" }).id;
   op({ op: "bank_add", id: other, paths: [p.a, p.b] });
   await p.run("sbReload()");
-  p.run(`sbPick(${JSON.stringify(other)})`);
   await p.open(p.a, p.b);
-  assert.deepStrictEqual(shown(), [def[0], def[1], ""], "the same two tracks in another set");
+  const waiting = holdSaves(p);
+  p.run("sbDeckNote('first')");
+  await p.open(p.b, p.c);
+  await settle();
+  assert.deepStrictEqual(waiting.map((x) => [x.body.id, x.body.a, x.body.note]), [[p.id, p.a, "first"]], "sent at once, without the delay");
+  p.run("sbDeckNote('second')");
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual([p.deck().note, p.by("note").value], ["first", "first"], "before the answer");
+  await settle();
+  assert.strictEqual(waiting.length, 1, "one request at a time");
+  p.run(`sbPick(${JSON.stringify(other)})`);
+  waiting[0].release();
+  await settle();
+  assert.strictEqual(waiting.length, 2, "then the next, in order");
+  waiting[1].release();
+  await settle();
+  assert.deepStrictEqual(p.sets().map((s) => s.trans.map((x) => [x.a, x.note])), [[[p.a, "first"], [p.b, "second"]], []]);
+  assert.strictEqual(p.run("SB.drafts.size"), 0);
 });
 
-test("page SB5: the state by Save follows what is saved; typing back to the saved note is Saved", async () => {
+test("saving: a change made while the one before is on its way is sent after it, also back to what was saved", async () => {
   const p = await pageWorld();
   op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 30000, in_ms: 0, note: "go" });
   await p.run("sbReload()");
   await p.open(p.a, p.b);
-  assert.deepStrictEqual(saveState(p), ["stSaved", false, false]);
-  const field = p.by("note");
-  field.focus();
+  const waiting = holdSaves(p);
   p.run("sbDeckNote('going')");
-  assert.deepStrictEqual(saveState(p), ["stDirty", true, true]);
-  assert.strictEqual(p.by("note"), field, "typing redraws nothing");
+  await p.pass(600);
   p.run("sbDeckNote('go')");
-  assert.deepStrictEqual([saveState(p), p.run("SB.drafts.size")], [["stSaved", false, false], 0]);
+  await p.pass(600);
+  waiting[0].release();
+  await settle();
+  waiting[1].release();
+  await settle();
+  assert.deepStrictEqual([waiting.map((x) => x.body.note), transOf(p)[0].note, p.run("SB.drafts.size")], [["going", "go"], "go", 0]);
 });
 
-test("page SB4: Save, Clear and Discard drop the draft, a failed Save keeps it, and Play takes the lost focus", async () => {
+test("saving: a failed save keeps the values and says Not saved; Try again, the next change and opening the page send it", async () => {
   const p = await pageWorld();
-  const drafts = () => p.run("SB.drafts.size");
   await p.open(p.a, p.b);
-  const reopen = async () => { p.run("sbDeckClose()"); await p.open(p.a, p.b); };
-  const focused = () => p.ctx.document.activeElement;
+  const api = p.ctx.api;
+  const broken = () => { p.ctx.api = async (url, body) => { if (body && body.op === "trans_set") throw new Error("the disk is full"); return api(url, body); }; };
+  const mended = () => { p.ctx.api = api; };
+  const failed = async (note) => { broken(); p.run(`sbDeckNote('${note}')`); await autosaved(p); mended(); };
 
-  p.run("sbDeckNote('one')");
+  await failed("one");
+  assert.deepStrictEqual([saveState(p), p.$("#sbl-dk-state").title, p.$("#sbl-dk-retry").hidden], [["stFailed", true, false], "the disk is full", false]);
+  assert.strictEqual(p.toasts.length, 0);
+  p.run("sbDeckClose()");
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual([p.by("note").value, saveState(p)[0]], ["one", "stFailed"], "the values stay");
+  await autosaved(p);
+  assert.deepStrictEqual(transOf(p), [], "opening the pair sends nothing");
+  p.by("dk:retry").focus();
+  p.run("sbDeckRetry()");
+  await autosaved(p);
+  assert.deepStrictEqual([transOf(p)[0].note, saveState(p), p.$("#sbl-dk-retry").hidden], ["one", ["stAuto", true, true], true]);
+  assert.strictEqual(p.ctx.document.activeElement, p.by("dk:play"), "Try again went away");
+
+  await failed("two");
+  p.run("sbDeckNote('two, again')");
+  assert.strictEqual(saveState(p)[0], "stAuto");
+  await autosaved(p);
+  assert.strictEqual(transOf(p)[0].note, "two, again", "by the next change");
+
+  await failed("three");
+  p.run("sbDeckClose()");
+  p.ctx.PAGES.setbuilder.onHide();
+  p.ctx.PAGES.setbuilder.onShow();
+  p.ctx.render();
+  await autosaved(p);
+  assert.strictEqual(transOf(p)[0].note, "three", "by opening the page");
+});
+
+test("saving: a gone set drops its change, and a transition of a file that is gone reads as not saved", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  fs.unlinkSync(p.b);
+  p.run("sbDeckNote('x')");
+  await autosaved(p);
+  assert.deepStrictEqual([saveState(p)[0], p.$("#sbl-dk-state").title, transOf(p)], ["stFailed", "setbuilder.track.goneTip", []]);
+  op({ op: "delete", id: p.id });
+  p.run("sbDeckNote('y')");
+  await autosaved(p);
+  assert.strictEqual(p.run("SB.drafts.size"), 0);
+});
+
+test("saving: the window left, hidden or closed, and the files made of the set, send what waits", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  const note = (v) => p.run(`sbDeckNote('${v}')`), saved = () => (transOf(p)[0] || {}).note;
+  note("blur");
+  p.fireWindow("blur");
+  await settle();
+  assert.strictEqual(saved(), "blur");
+  note("hidden");
+  p.fire("visibilitychange");
+  await settle();
+  assert.strictEqual(saved(), "blur", "still shown");
+  p.ctx.document.hidden = true;
+  p.fire("visibilitychange");
+  await settle();
+  assert.strictEqual(saved(), "hidden");
+  p.ctx.document.hidden = false;
+
+  for (const [code, v] of [["sbSaveTxt()", "txt"], ["sbSaveM3u()", "m3u"], ["sbDeleteSet()", "delete"]]) {
+    note(v);
+    const from = p.requests.length;
+    await act(p, code);
+    const urls = p.requests.slice(from).filter((r) => r.body).map((r) => r.body.op === "trans_set" ? "save " + r.body.note : r.body.op || r.url);
+    assert.strictEqual(urls[0], "save " + v, v + " goes after the save: " + urls.join(", "));
+  }
+  await p.toasts.pop().action.onclick();   // the set comes back, with its transition
+  await settle();
+  assert.strictEqual(saved(), "delete");
+
+  await p.open(p.a, p.b);
+  const sent = [];
+  p.ctx.fetch = (url, o) => { sent.push([url, JSON.parse(o.body).note, o.keepalive]); return Promise.resolve(); };
+  note("bye");
+  p.fireWindow("pagehide");
+  assert.deepStrictEqual(sent, [["/api/sets", "bye", true]]);
+  p.ctx.PAGES.setbuilder.onHide();
+  p.fireWindow("pagehide");
+  assert.strictEqual(sent.length, 1, "the page left: its listeners are gone");
+});
+
+test("saving: Export sends what waits first", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  const api = p.ctx.api, asked = [];
+  p.ctx.api = async (url, body) => { if (url === "/api/sets/export") { asked.push((transOf(p)[0] || {}).note); return { name: "Night", added: 1, missing: [], repeated: [], empty: 0, undo: [] }; } return api(url, body); };
+  p.ctx.undoAction = () => null;
+  p.run("sbDeckNote('before the export')");
+  p.answers.push("main");
+  await act(p, "sbExport()");
+  assert.deepStrictEqual(asked, ["before the export"]);
+});
+
+test("Undo change: back one save at a time, per pair; saves that change only the note are one step", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  const def = p.deck().out, shown = () => [p.deck().out, p.by("note").value];
+  const change = async (code) => { p.run(code); await autosaved(p); };
+  const undo = async () => { await p.run("sbDeckUndo()"); await settle(); };
+  await change(`sbDeckPoint('a', ${def - 1000})`);
+  await change(`sbDeckPoint('a', ${def - 2000})`);
+  await change("sbDeckNote('a')");
+  await change("sbDeckNote('a b')");
+  await change("sbDeckNote('a b c')");
+  await undo();
+  assert.deepStrictEqual([shown(), transOf(p)[0].note], [[def - 2000, ""], ""], "the note typed in three saves is one step");
+  await undo();
+  assert.deepStrictEqual([shown(), transOf(p)[0].out_ms], [[def - 1000, ""], def - 1000]);
+  await change("sbDeckNote('n')");
+  await undo();
+  assert.deepStrictEqual(shown(), [def - 1000, ""], "a note after an undo is a step of its own");
+  // another pair and set in between: the steps stay
+  p.run("sbDeckClose()");
+  await p.open(p.b, p.c);
+  assert.deepStrictEqual(saveState(p), ["stAuto", false, false]);
+  await p.open(p.a, p.b);
+  p.by("dk:undo").focus();
+  await undo();
+  assert.deepStrictEqual([shown(), transOf(p), saveState(p)], [[def, ""], [], ["stAuto", false, false]], "back to no transition: the default points");
+  assert.strictEqual(p.ctx.document.activeElement, p.by("dk:play"), "Undo change turned itself off");
+  await autosaved(p);
+  assert.deepStrictEqual(transOf(p), [], "an undo is no change of its own");
+});
+
+test("Undo change: a change still waiting is sent first; one that can't be sent is dropped", async () => {
+  const p = await pageWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 30000, in_ms: 0, note: "go" });
+  await p.run("sbReload()");
+  await p.open(p.a, p.b);
+  p.run("sbDeckNote('waiting')");
+  await p.run("sbDeckUndo()");
+  await settle();
+  assert.deepStrictEqual([transSent(p).map((x) => x.note), transOf(p)[0].note, p.by("note").value], [["waiting", "go"], "go", "go"]);
   const api = p.ctx.api;
   p.ctx.api = async (url, body) => { if (body && body.op === "trans_set") throw new Error("the disk is full"); return api(url, body); };
-  await p.run("sbDeckSave()");
-  await reopen();
-  assert.deepStrictEqual([drafts(), p.by("note").value], [1, "one"], "a failed Save keeps the draft");
-  p.ctx.api = api;
-
-  p.by("dk:save").focus();
-  await p.run("sbDeckSave()");
-  assert.deepStrictEqual([drafts(), saveState(p)], [0, ["stSaved", false, false]]);
-  assert.strictEqual(focused(), p.by("dk:play"), "Save turned itself off");
-  await reopen();
-  assert.strictEqual(p.by("note").value, "one");
-
-  p.run("sbDeckNote('two')");
-  p.run("sbDeckPoint('a', SB.deck.out - 1000)");
-  const saved = p.sets().find((s) => s.id === p.id).trans[0];
-  assert.strictEqual(p.deck().out, saved.out_ms - 1000);
-  p.by("dk:discard").focus();
-  p.run("sbDeckDiscard()");
-  assert.deepStrictEqual([drafts(), p.deck().out, p.by("note").value, saveState(p)], [0, saved.out_ms, "one", ["stSaved", false, false]]);
-  assert.strictEqual(focused(), p.by("dk:play"), "Discard turned itself off");
-  await reopen();
-  assert.deepStrictEqual([p.deck().out, p.by("note").value], [saved.out_ms, "one"]);
-
-  // no saved pair: Discard goes back to the default points and an empty note
-  await p.open(p.b, p.c);
-  const def = p.deck().out;
-  p.run("sbDeckNote('three')");
-  p.run("sbDeckPoint('a', SB.deck.out - 10000)");
-  p.run("sbDeckDiscard()");
-  assert.deepStrictEqual([drafts(), p.deck().out, p.by("note").value, saveState(p)], [0, def, "", ["stNew", true, false]]);
-
-  await p.open(p.a, p.b);
-  p.run("sbDeckNote('four')");
-  assert.strictEqual(drafts(), 1);
-  p.by("dk:clear").focus();
-  await p.run("sbDeckClear()");
-  assert.strictEqual(drafts(), 0, "Clear drops the draft with the pair");
-  assert.strictEqual(focused(), p.by("dk:play"), "Clear turned itself off");
-  await reopen();
-  assert.strictEqual(p.by("note").value, "");
+  p.run("sbDeckNote('lost')");
+  await autosaved(p);
+  await p.run("sbDeckUndo()");
+  await settle();
+  assert.deepStrictEqual([p.by("note").value, saveState(p)[0], p.run("SB.drafts.size")], ["go", "stAuto", 0]);
 });
 
-test("page SB4: after Clear the panel shows the default points as not saved, and Undo brings the saved ones back", async () => {
+test("Clear drops the waiting change with the transition, and Undo change brings it back", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  const def = p.deck().out;
+  p.run("sbDeckNote('kept')");
+  await autosaved(p);
+  p.run(`sbDeckPoint('a', ${def - 5000})`);
+  p.by("dk:clear").focus();
+  await p.run("sbDeckClear()");
+  await autosaved(p);
+  assert.deepStrictEqual([transOf(p), p.deck().out, p.by("note").value, saveState(p)], [[], def, "", ["stAuto", true, false]]);
+  assert.strictEqual(p.ctx.document.activeElement, p.by("dk:play"), "Clear turned itself off");
+  assert.strictEqual(p.toasts.pop().msg, "setbuilder.mix.cleared");
+  await p.run("sbDeckUndo()");
+  await settle();
+  assert.deepStrictEqual([transOf(p).map((x) => [x.out_ms, x.note]), p.by("note").value], [[[def, "kept"]], "kept"]);
+});
+
+test("saving: a transition of today's shape opens unchanged and nothing is written", async () => {
+  const p = await pageWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 30000, in_ms: 100, note: "go" });
+  const rec = core.STATE.sets[p.id].trans[0];
+  delete rec.nudge_a; delete rec.nudge_b; delete rec.lap; delete rec.loop_a; delete rec.loop_b;
+  const was = copy(rec);
+  await p.run("sbReload()");
+  await p.open(p.a, p.b);
+  await autosaved(p);
+  p.run("sbDeckClose()");
+  await autosaved(p);
+  assert.deepStrictEqual([transSent(p), transOf(p)], [[], [was]]);
+});
+
+test("page SB4: after Clear the panel shows the default points, and the toast's Undo brings the saved ones back", async () => {
   const p = await pageWorld();
   op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 1000, in_ms: 2000, note: "go" });
   await p.run("sbReload()");
@@ -3393,24 +3628,24 @@ test("page SB4: after Clear the panel shows the default points as not saved, and
   const clear = async () => { await p.run("sbDeckClear()"); await settle(); };
   const undo = async () => { await p.toasts.pop().action.onclick(); await settle(); };
 
-  p.run("sbDeckNote('not saved')");
   await clear();
-  assert.deepStrictEqual([shown(), saveState(p), p.run("SB.drafts.size")], [def, ["stNew", true, false], 0]);
+  assert.deepStrictEqual([shown(), saveState(p)[2]], [def, false]);
   await reopen();
   assert.deepStrictEqual(shown(), def, "the same points after close and open");
   await undo();
-  assert.deepStrictEqual([shown(), saveState(p), p.run("SB.drafts.size")], [saved, ["stSaved", false, false], 0], "reopened, then Undo");
+  assert.deepStrictEqual([shown(), saveState(p)[2], p.run("SB.drafts.size")], [saved, true, 0], "reopened, then Undo");
 
   await clear();
   await undo();
-  assert.deepStrictEqual([shown(), saveState(p)], [saved, ["stSaved", false, false]], "Undo with the panel as Clear left it");
+  assert.deepStrictEqual(shown(), saved, "Undo with the panel as Clear left it");
 
-  // what was moved since Clear stays, as a draft against the restored transition
+  // what was moved just before the Undo stays, and is saved over the restored transition
   await clear();
   p.run("sbDeckPoint('b', SB.deck.inn + 1000)");
   const moved = p.deck().inn;
   await undo();
-  assert.deepStrictEqual([shown(), saveState(p), p.run("SB.drafts.size")], [[1000, moved, "go"], ["stDirty", true, true], 1]);
+  await autosaved(p);
+  assert.deepStrictEqual([shown(), transOf(p)[0].in_ms, transOf(p)[0].note], [[1000, moved, "go"], moved, "go"]);
 });
 
 /** a world with a saved transition a to b, whose deck B waveform answers as `waveB` says: it fails, or it waits
@@ -3445,12 +3680,13 @@ test("page SB4: Undo of Clear gives the saved points back when a waveform failed
   await p.clear();
   assert.deepStrictEqual(p.shown(), [null, null, ""]);
   await p.undo();
-  assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [[1000, 2000, "go"], ["stSaved", false, false], 0]);
-  // a note typed since Clear stays, as a draft against the restored transition
+  assert.deepStrictEqual([p.shown(), p.run("SB.drafts.size")], [[1000, 2000, "go"], 0]);
+  // a note typed just before the Undo stays, and is saved into the restored transition
   await p.clear();
   p.run("sbDeckNote('typed since')");
   await p.undo();
-  assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [[1000, 2000, "typed since"], ["stDirty", false, true], 1]);
+  await autosaved(p);
+  assert.deepStrictEqual([p.shown(), transOf(p)[0].note], [[1000, 2000, "typed since"], "typed since"]);
 });
 
 test("page SB4: Undo of Clear while a waveform still loads gives the saved points back, and loading keeps them", async () => {
@@ -3459,10 +3695,10 @@ test("page SB4: Undo of Clear while a waveform still loads gives the saved point
   await p.clear();
   await p.undo();
   const saved = [1000, 2000, "go"];
-  assert.deepStrictEqual([p.deck().def, p.shown(), saveState(p)], [null, saved, ["stSaved", false, false]]);
+  assert.deepStrictEqual([p.deck().def, p.shown()], [null, saved]);
   await p.loaded();
   assert.ok(p.deck().def.out !== 1000 && p.deck().def.inn !== 2000, "the default points are others");
-  assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [saved, ["stSaved", false, false], 0]);
+  assert.deepStrictEqual([p.shown(), p.run("SB.drafts.size")], [saved, 0]);
 });
 
 test("page SB4: Undo of Clear in a panel opened after it, still loading, gives the saved points back", async () => {
@@ -3474,9 +3710,9 @@ test("page SB4: Undo of Clear in a panel opened after it, still loading, gives t
   assert.deepStrictEqual(p.shown(), [null, null, ""], "opened with nothing saved");
   await p.undo();
   const saved = [1000, 2000, "go"];
-  assert.deepStrictEqual([p.shown(), saveState(p)], [saved, ["stSaved", false, false]]);
+  assert.deepStrictEqual(p.shown(), saved);
   await p.loaded();
-  assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [saved, ["stSaved", false, false], 0]);
+  assert.deepStrictEqual([p.shown(), p.run("SB.drafts.size")], [saved, 0]);
 });
 
 /** a and b on the decks, both with the mix given for them */
@@ -3688,7 +3924,7 @@ test("page SB10 and SB11: Export without a main track says why; the picker names
   op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 1000, in_ms: 0, note: "go" });
   await p.run("sbReload()");
   const between = () => p.by(`between:${p.s1}`);
-  assert.ok(between().textContent.includes("setbuilder.mix.stSaved"), between().textContent);
+  assert.ok(between().textContent.includes("setbuilder.mix.tagSaved"), between().textContent);
   op({ op: "slot_remove", id: p.id, slot: p.s2 });
   op({ op: "slot_remove", id: p.id, slot: p.s1 });
   await p.run("sbReload()");
@@ -3741,7 +3977,7 @@ test("decks U2: Space on a control of the panel is the control's; on a waveform 
   await settle();
   const space = () => { let taken = false; p.fire("keydown", { code: "Space", preventDefault: () => { taken = true; }, stopPropagation: () => {} }); return taken; };
   const playing = p.deck().playing;
-  const keys = ["dk:save", "dk:discard", "dk:play", "dk:restart", "dk:tab:trans", "dk:loop:4", "dk:free", "dk:lead", "dk:together", "note", "here:a", "mark:b:0"].filter((k) => p.by(k));
+  const keys = ["dk:undo", "dk:clear", "dk:play", "dk:restart", "dk:tab:trans", "dk:loop:4", "dk:free", "dk:lead", "dk:together", "note", "here:a", "mark:b:0"].filter((k) => p.by(k));
   assert.ok(keys.length >= 11, keys.join(" "));
   for (const key of keys) {
     p.by(key).focus();
@@ -3811,7 +4047,7 @@ test("decks U4: Set entry here in the silence before B and Set exit here past A'
   p.run("sbDeckSetHere('a')");
   await settle();
   assert.strictEqual(p.deck().out, 90000, "not past it");
-  await act(p, "sbDeckSave()");
+  await autosaved(p);
   const saved = p.sets().find((s) => s.id === p.id).trans;
   assert.deepStrictEqual(saved.map((x) => [x.out_ms, x.in_ms]), [[90000, 0]]);
 });
@@ -3879,7 +4115,7 @@ test("decks U2: with SoundCloud's bar shown, Space in the panel stays the panel'
   const sc = [];
   p.ctx.sc = sc;
   p.run("DC.barOn = true; dcKey = (combo) => sc.push(combo)");
-  for (const key of ["dk:save", "dk:play", "dk:tab:trans", "dk:together", "note"]) {
+  for (const key of ["dk:undo", "dk:play", "dk:tab:trans", "dk:together", "note"]) {
     p.by(key).focus();
     assert.ok(!press(p), key + ": its own Space, not taken on the way to it");
   }
@@ -3898,7 +4134,7 @@ test("decks U2: with SoundCloud's bar shown, Space in the panel stays the panel'
     return [...sc];
   };
   const theirs = [["KeyN", {}, "KeyN"], ["KeyP", {}, "KeyP"], ["KeyA", {}, "KeyA"], ["ArrowRight", { shift: true }, "KeyN"], ["KeyA", { shift: true }, "Shift+KeyA"]];
-  for (const key of ["dk:save", "dk:play", "dk:tab:trans"]) {
+  for (const key of ["dk:undo", "dk:play", "dk:tab:trans"]) {
     p.by(key).focus();
     for (const [code, extra, got] of theirs) assert.deepStrictEqual(sent(code, extra), [got], `${key}: ${extra.shift ? "Shift+" : ""}${code} reaches SoundCloud`);
   }
@@ -5246,34 +5482,32 @@ test("decks: paused, a nudge moves that deck's play head by the change and the n
   assert.deepStrictEqual([lastSent(p), plans(p).length], [{ type: "play" }, 2]);
 });
 
-test("page SB7: the nudges are a draft of the pair, shown by Save, saved with the transition, brought back by Discard, loaded with the pair", async () => {
+test("page SB7: the nudges are saved with the transition by themselves, Undo change brings them back, loaded with the pair", async () => {
   const p = await pageWorld();
   jogWords(p);
   const drafts = () => p.run("SB.drafts.size");
   op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 30000, in_ms: 0, note: "go", nudge_a: 0, nudge_b: 7.5 });
   await p.run("sbReload()");
   await p.open(p.a, p.b);
-  assert.deepStrictEqual([nudges(p), saveState(p), p.$("#sbl-jog-ms-b").textContent], [[0, 7.5], ["stSaved", false, false], 'setbuilder.deck.jogVal {"ms":"+7.5"}'], "the saved nudges are on the decks");
+  assert.deepStrictEqual([nudges(p), p.$("#sbl-jog-ms-b").textContent], [[0, 7.5], 'setbuilder.deck.jogVal {"ms":"+7.5"}'], "the saved nudges are on the decks");
   jogKey(p, "a", "ArrowRight");
-  assert.deepStrictEqual([nudges(p), saveState(p), drafts()], [[1, 7.5], ["stDirty", true, true], 1], "a nudge is an unsaved change");
-  p.run("sbDeckClose()");
-  await p.open(p.a, p.b);
-  assert.deepStrictEqual([nudges(p), saveState(p)], [[1, 7.5], ["stDirty", true, true]], "and a draft, as the points are");
-  p.by("dk:discard").focus();
-  p.run("sbDeckDiscard()");
-  assert.deepStrictEqual([nudges(p), saveState(p), drafts(), p.$("#sbl-jog-ms-a").textContent], [[0, 7.5], ["stSaved", false, false], 0, 'setbuilder.deck.jogVal {"ms":"0"}']);
+  assert.deepStrictEqual([nudges(p), drafts()], [[1, 7.5], 1], "a nudge is a change");
+  await autosaved(p);
+  assert.deepStrictEqual([transOf(p)[0].nudge_a, transOf(p)[0].nudge_b, drafts()], [1, 7.5, 0]);
+  p.by("dk:undo").focus();
+  await p.run("sbDeckUndo()");
+  await settle();
+  assert.deepStrictEqual([nudges(p), transOf(p)[0].nudge_a, p.$("#sbl-jog-ms-a").textContent], [[0, 7.5], 0, 'setbuilder.deck.jogVal {"ms":"0"}']);
   // back to the saved value by hand is no change
+  const before = p.requests.length;
   jogKey(p, "b", "ArrowRight");
   jogKey(p, "b", "ArrowLeft");
-  assert.deepStrictEqual([saveState(p), drafts()], [["stSaved", false, false], 0]);
-  // Save sends them and the set keeps them
+  await autosaved(p);
+  assert.deepStrictEqual([p.requests.length - before, drafts()], [0, 0]);
   jogKey(p, "b", "ArrowRight", { shiftKey: true });
   jogKey(p, "a", "ArrowLeft");
-  const before = p.requests.length;
-  await p.run("sbDeckSave()");
+  await autosaved(p);
   assert.deepStrictEqual(p.requests.slice(before).filter((r) => r.body && r.body.op === "trans_set").map((r) => [r.body.nudge_a, r.body.nudge_b, r.body.out_ms, r.body.note]), [[-1, 7.6, 30000, "go"]]);
-  const saved = () => p.sets().find((s) => s.id === p.id).trans[0];
-  assert.deepStrictEqual([saved().nudge_a, saved().nudge_b, saveState(p), drafts()], [-1, 7.6, ["stSaved", false, false], 0]);
   p.run("sbDeckClose()");
   await p.open(p.a, p.b);
   assert.deepStrictEqual(nudges(p), [-1, 7.6]);
@@ -5283,24 +5517,16 @@ test("page SB7: the nudges are a draft of the pair, shown by Save, saved with th
   delete core.STATE.sets[p.id].trans[0].nudge_b;
   await p.run("sbReload()");
   await p.open(p.a, p.b);
-  assert.deepStrictEqual([nudges(p), saveState(p)], [[0, 0], ["stSaved", false, false]], "an old record has none");
-  jogKey(p, "b", "ArrowRight");
-  assert.deepStrictEqual(saveState(p), ["stDirty", true, true]);
-  p.run("sbDeckDiscard()");
-  // a pair with no saved transition starts at none, and a nudge is a change of it
+  assert.deepStrictEqual([nudges(p), drafts()], [[0, 0], 0], "an old record has none");
+  // a pair with no saved transition starts at none, and a nudge makes one
   await p.open(p.b, p.c);
-  assert.deepStrictEqual([nudges(p), saveState(p)], [[0, 0], ["stNew", true, false]]);
-  jogKey(p, "a", "ArrowRight", { shiftKey: true });
-  assert.deepStrictEqual([nudges(p), saveState(p), drafts()], [[.1, 0], ["stNew", true, true], 1]);
-  p.run("sbDeckDiscard()");
-  assert.deepStrictEqual([nudges(p), saveState(p), drafts()], [[0, 0], ["stNew", true, false], 0]);
-  // the Together tab has the same nudges: found there, saved by Save on the Transition tab
+  assert.deepStrictEqual(nudges(p), [0, 0]);
+  // the Together tab has the same nudges
   await p.run("sbDeckTab('together')");
   jogKey(p, "b", "ArrowLeft");
+  await autosaved(p);
   await p.run("sbDeckTab('trans')");
-  assert.deepStrictEqual([nudges(p), saveState(p)], [[0, -1], ["stNew", true, true]]);
-  await p.run("sbDeckSave()");
-  assert.deepStrictEqual([p.sets().find((s) => s.id === p.id).trans.find((t) => t.a === p.b).nudge_b, saveState(p)], [-1, ["stSaved", false, false]]);
+  assert.deepStrictEqual([nudges(p), transOf(p).find((t) => t.a === p.b).nudge_b], [[0, -1], -1]);
   // Clear takes the transition and its nudges, and Undo brings them back
   await p.run("sbDeckClear()");
   assert.deepStrictEqual(nudges(p), [0, 0]);
@@ -5526,7 +5752,7 @@ test("decks: a saved cut stays a cut (B at the exit, A plays on), a new pair sta
   p.run("sbDeckToggle()");
   await p.open(p.b, p.c);
   const d = p.deck();
-  assert.deepStrictEqual([d.lap, copy(d.loops), p.run("sbDeckState(SB.deck).key")], [16, [null, null], "stNew"], "a new pair: 16 bars, not a change");
+  assert.deepStrictEqual([d.lap, copy(d.loops), p.run("SB.drafts.size")], [16, [null, null], 0], "a new pair: 16 bars, not a change");
   // the close-ups: B's entry under the place on A where it comes in, both at the middle of the overlap
   const s = p.run("sbDeckStretch(SB.deck)"), A = p.run("sbDeckClk(SB.deck, SB.deck.a)"), B = p.run("sbDeckClk(SB.deck, SB.deck.b)");
   // 64 set beats on the close-up: the 16 bars do not fit with room to spare, B's entry is a fifth from the left
@@ -5548,8 +5774,8 @@ test("decks: the overlap's buttons and the B comes in marker set the overlap, a 
   p.ctx.kcColor = () => "#30d26e";
   p.ctx.undoAction = () => null;
   await p.open(p.a, p.b);
-  const state = () => p.run("sbDeckState(SB.deck).key"), d = () => p.deck();
-  assert.deepStrictEqual([d().lap, state()], [16, "stNew"]);
+  const d = () => p.deck(), drafts = () => p.run("SB.drafts.size");
+  assert.deepStrictEqual([d().lap, drafts()], [16, 0]);
   assert.strictEqual(p.by("dk:lap:16").attrs["aria-pressed"], "true", "the button of the overlap is on");
   p.run("sbDeckLap(4)");
   assert.deepStrictEqual([d().lap, p.by("dk:lap:4").attrs["aria-pressed"], p.by("dk:lap:16").attrs["aria-pressed"], p.run("SB.drafts.size")], [4, "true", "false", 1]);
@@ -5570,14 +5796,15 @@ test("decks: the overlap's buttons and the B comes in marker set the overlap, a 
   p.run("sbDeckCueLoop('a', 0)");
   assert.deepStrictEqual([d().out, copy(d().loops[0])], [Math.round(beatA(160)), { bars: 4, n: 2 }]);
   assert.ok(p.by("cueloop:a:0"), "the cue's button is there");
-  await act(p, "sbDeckSave()");
+  await autosaved(p);
   const saved = p.sets().find((s) => s.id === p.id).trans[0];
-  assert.deepStrictEqual([saved.lap, copy(saved.loop_a), copy(saved.loop_b), state()], [4, { bars: 4, n: 2 }, { bars: 8, n: 5 }, "stSaved"]);
+  assert.deepStrictEqual([saved.lap, copy(saved.loop_a), copy(saved.loop_b), drafts()], [4, { bars: 4, n: 2 }, { bars: 8, n: 5 }, 0]);
   p.run("sbDeckLap(64)");
   p.run("sbDeckMarkLoop('a', 0)");
-  assert.strictEqual(state(), "stDirty");
-  p.run("sbDeckDiscard()");
-  assert.deepStrictEqual([d().lap, copy(d().loops), state()], [4, [{ bars: 4, n: 2 }, { bars: 8, n: 5 }], "stSaved"], "Discard: the saved stretch");
+  assert.strictEqual(drafts(), 1);
+  await p.run("sbDeckUndo()");
+  await settle();
+  assert.deepStrictEqual([d().lap, copy(d().loops), drafts()], [4, [{ bars: 4, n: 2 }, { bars: 8, n: 5 }], 0], "Undo change: the saved stretch");
   // memory cues: one where B comes in, the exit and the entry as loop cues
   const asked = [];
   const api = p.ctx.api;
@@ -5611,7 +5838,9 @@ test("decks: the B comes in marker is taken on A's close-up, dragged in whole ba
   p.run(`sbDeckDown(${ev(px(enter) + 2, { type: "pointerdown" })})`);
   p.run(`sbDeckMove(${ev(px(beatA(160 - 16)) + 2)})`);
   p.run(`sbDeckUp(${ev(px(beatA(160 - 16)), { type: "pointerup" })})`);
-  assert.deepStrictEqual([p.deck().lap, p.run("sbDeckState(SB.deck).key")], [4, "stDirty"], "released: a draft");
+  assert.deepStrictEqual([p.deck().lap, p.run("SB.drafts.size")], [4, 1], "released: a change");
+  await autosaved(p);
+  assert.strictEqual(p.sets().find((s) => s.id === p.id).trans[0].lap, 4);
 });
 
 test("page: the set's time counts the overlap (the next track comes in earlier) and B's entry loop (its passes after the first)", async () => {
