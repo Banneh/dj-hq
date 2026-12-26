@@ -187,6 +187,13 @@ async function world() {
   const exported = await ok("/api/sets/export", { id: set, mode: "alts", mark_alts: true });
   assert.strictEqual(exported.marked, 1);
   const [create, add, mark] = exported.undo;
+  // the header's Undo of the rekordbox page: its own route's edits, not the export's
+  const lastUndo = async () => (await ok("/api/rblib", { op: "tree" })).last_undo;
+  assert.strictEqual(await lastUndo(), null);
+  const renamed = await ok("/api/rblib/edit", { op: "rename", id: "101", name: "Mine", ver: await treeVer() });
+  assert.deepStrictEqual([renamed.last_undo.kind, (await lastUndo()).at], ["rb_pl_rename", renamed.undo[0].at]);
+  assert.strictEqual((await ok("/api/undo", { refs: renamed.undo })).undo_report.done, 1);
+  assert.strictEqual(await lastUndo(), null);
 
   // files that wait from before the switch went off: a new one, a renamed one and a rewritten one
   opened();

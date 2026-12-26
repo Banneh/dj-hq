@@ -144,8 +144,8 @@ async function rblRead() {
   if (RBL) rblReadAll();
 }
 function rblReload() { rblRead(); rblStatus(); }
-/** the connection was just turned on (rbTurnOn): read again, also over a read on its way, which may still say off */
-function rblSwitchedOn() { RBL_BUSY = false; rblReload(); }
+/** what a read on its way would say is old (the connection was just turned on, a change was just undone): read again over it */
+function rblReadAfresh() { RBL_BUSY = false; return rblRead(); }
 /** the lists on show, read again */
 function rblReadAll() {
   if (RBL_SEL === RBL_ALL || rblHasList(rblNode(RBL_SEL))) rblReadList(RBL_SEL, true);
@@ -233,7 +233,7 @@ async function rblStatus() {
   try {
     const st = await api('/api/rekordbox', { op: 'status' }), was = RBL_RUN;
     RBL_RUN = !!(st && st.running === true);
-    if (was !== RBL_RUN) rblDraw();
+    if (was !== RBL_RUN) rblDraw(true);   // the note and the header's buttons too, not only the lists
   } catch { /* the page stays as it is */ }
   if (RBL_RUN && rblPaged()) RBL_TIMER = setTimeout(rblStatus, 10000);
 }
@@ -668,14 +668,15 @@ function rblRefocus(pane) {
   const c = rblCursor(pane), row = c && document.querySelector(`#rbl-b-${pane} tr[data-key="${CSS.escape(c.key)}"]`), el = row || document.getElementById('rbl-b-' + pane);
   if (el) el.focus({ preventScroll: true });
 }
+/** a dialog, a menu or the tour is over the page */
+const rblCovered = () => (typeof TOUR !== 'undefined' && !!TOUR) || (typeof document === 'object' && !!document && !!document.querySelector('.overlay, .menu'));
 /** where the keys of the rows do not act: a field has the keyboard (a button of a pane only for the arrows, which a button does not use), a dialog, a menu or the tour is open */
 function rblKeysOff(e, arrows) {
   const el = e.target, tag = el && el.tagName, attr = a => (el && el.getAttribute ? el.getAttribute(a) : null);
   const btn = tag === 'BUTTON' || attr('role') === 'button';
   const own = arrows && btn && !attr('aria-haspopup') && !!(el.closest && el.closest('.rbl-p'));
   if (!own && (/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(tag || '') || btn || (el && el.isContentEditable))) return true;
-  if (typeof TOUR !== 'undefined' && TOUR) return true;
-  return typeof document === 'object' && !!document && !!document.querySelector('.overlay, .menu');
+  return rblCovered();
 }
 /** ArrowUp / ArrowDown / Home / End move through the tracks of the pane last used, Space plays or pauses the one it is on.
  *  Captured, before the player's own Space (which would toggle whatever was loaded, and a row is no button) */
@@ -705,7 +706,33 @@ function rblNavKey(e) {
 }
 
 /* ---------- changing things ---------- */
-/** one edit to the server: its answer replaces the tree and the lists, a toast says what was done (with Undo); a refusal says why */
+/* ---------- the header's Undo: one step, the last change made on this page (the tree's `last_undo`) ---------- */
+/** the words of the button: what it would take back */
+function rblUndoText(u) {
+  const v = u.vars || {}, op = String(u.kind).replace('rb_pl_', '');
+  const one = (op === 'add' || op === 'remove') && Number(v.n) === 1 && !!v.title;
+  return t('rblib.undo.' + (one ? op + '1' : op), { title: v.title, name: v.name, n: I18N.num(v.n || 0) });
+}
+function rblUndoBtn() {
+  const u = RBL && RBL.last_undo;
+  if (!u) return '';
+  const said = rblUndoText(u), why = rblHint() || (RBL.edit && RBL.edit.cloud ? t('rblib.note.cloud') : '');
+  const key = typeof kbComboText === 'function' ? kbComboText('Mod+KeyZ') : '';
+  const title = why ? said + '. ' + why : key ? `${said} (${key})` : said;
+  return `<button class="btn rbl-undo" type="button" id="rbl-undo" onclick="rblUndo()"${rblCan() ? '' : ' disabled'} title="${esc(title)}">${icon('undo')}<span class="rbl-undo-t">${esc(said)}</span></button>`;
+}
+async function rblUndo() {
+  const u = RBL && RBL.last_undo;
+  if (!u || !rblCan()) return;
+  RBL_EDIT = true; rblDraw(true);
+  await undoRefs([{ key: u.key, at: u.at }]);   // says itself whether it worked
+  await rblReadAfresh();   // the tree names what can be undone now, and the lists are read with it
+  rblStatus();
+  RBL_EDIT = false;
+  rblDraw(true);
+}
+
+/** one edit to the server: its answer replaces the tree and the lists, a toast says what was done (the header offers the Undo); a refusal says why */
 async function rblEdit(body, ctx = {}) {
   if (RBL_EDIT || !rblOn()) return false;
   RBL_EDIT = true; rblDraw(true);
@@ -715,7 +742,7 @@ async function rblEdit(body, ctx = {}) {
   let ok = false;
   try {
     const r = await api('/api/rblib/edit', body);
-    const { list, added, skipped, undo, unchanged, ...tree } = r;
+    const { list, added, skipped, undo, unchanged, ...tree } = r;   // `undo` (the line's ref) is not used here: the tree has `last_undo`
     RBL = tree; RBL_ERR = null;
     if (list) { const L = rblSeen(list); if (RBL_LIST && RBL_LIST.id === L.id) RBL_LIST = L; if (RBL_SLIST && RBL_SLIST.id === L.id) RBL_SLIST = L; }
     if (RBL_SEL !== RBL_ALL && !rblNode(RBL_SEL)) { RBL_SEL = ''; RBL_LIST = null; }
@@ -729,10 +756,7 @@ async function rblEdit(body, ctx = {}) {
       words.push(t('rblib.' + key, { name, n: I18N.num(body.op === 'add' ? added : ctx.n || 0) }));
     }
     if (skipped) words.push(t('rblib.done.skipped', { n: I18N.num(skipped) }));
-    if (words.length) {
-      const refs = undo || [];
-      toast(words.join(' '), false, 0, !unchanged && refs.length ? { label: t('common.undo'), onclick: async () => { await undoRefs(refs); rblRead(); } } : null);
-    }
+    if (words.length) toast(words.join(' '));
     if (body.op === 'create') { const fresh = RBL.nodes.find(n => !before.includes(n.id)); if (fresh) { RBL_REN = fresh.id; RBL_SHUT.delete(fresh.parent); } }
     // the rows' `in_pl` (how many playlists a track is in) ages with an edit of a playlist: the collection is read again
     if (orphans() !== orphansWere || (RBL_SHOW.has('orphans') && /^(add|remove|delete)$/.test(body.op))) {
@@ -821,11 +845,15 @@ function rblNudgeSel(dir) {
 }
 /** Remove from the keyboard: what the button does, and only when it could (rekordbox closed, writes on) */
 function rblRemoveKey() { if (rblCan() && RBL_PICK.tgt.size) return rblRemoveSel(); }
-/** the keys of the page (rbl.add, rbl.remove, rbl.up, rbl.down): not while a field has the keyboard */
+/** the keys of the page (rbl.add, rbl.remove, rbl.up, rbl.down, the system's undo key): not while a field has the keyboard */
 function rblKeydown(e) {
   if (!rblPaged() || e.defaultPrevented) return;
   const el = e.target, tag = el && el.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el && el.isContentEditable)) return;
+  if (kbUndo(e)) {   // what the header's button does; with nothing to undo, or covered, the key is left alone
+    if (RBL && RBL.last_undo && rblCan() && !e.isComposing && !rblCovered()) { e.preventDefault(); if (!e.repeat) rblUndo(); }
+    return;
+  }
   const fn = kbIs(e, 'rbl.add') ? rblAddKey : kbIs(e, 'rbl.remove') ? rblRemoveKey : kbIs(e, 'rbl.up') ? () => rblNudgeSel(-1) : kbIs(e, 'rbl.down') ? () => rblNudgeSel(1) : null;
   if (!fn) return;
   e.preventDefault();
@@ -925,8 +953,9 @@ PAGES.rblib = {
   sub: () => RBL ? factsHtml([
     RBL.source === 'copy' ? esc(t('rblib.sub.copy', { when: fmtDate(RBL.at) + ' ' + fmtTime(RBL.at) })) : esc(t('rblib.sub.live')),
     tnh('rblib.sub.playlists', RBL.nodes.filter(n => n.kind !== 'folder').length),
-  ]) : '',
-  actions: () => `${rblHasLibrary() ? `<div class="seg" role="radiogroup" aria-label="${esc(t('rblib.split.label'))}">
+    rblOn() ? esc(t('rblib.sub.live2')) : '',
+  ].filter(Boolean)) : '',
+  actions: () => `${rblUndoBtn()}${rblHasLibrary() ? `<div class="seg" role="radiogroup" aria-label="${esc(t('rblib.split.label'))}">
       <button type="button" role="radio" aria-checked="${RBL_SPLIT}" class="${RBL_SPLIT ? 'on' : ''}" onclick="rblSetSplit(true)">${esc(t('rblib.split.on'))}</button>
       <button type="button" role="radio" aria-checked="${!RBL_SPLIT}" class="${RBL_SPLIT ? '' : 'on'}" onclick="rblSetSplit(false)">${esc(t('rblib.split.off'))}</button></div>` : ''}
     <button class="btn" onclick="rblReload()" ${RBL_BUSY ? 'disabled' : ''} title="${esc(t('rblib.readAgainTip'))}">${RBL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('refresh')}${esc(t('rblib.readAgain'))}</button>`,

@@ -78,6 +78,14 @@ async function withFiles(rows: rekordbox.RbRowRead[]): Promise<any[]> {
   });
 }
 
+/** the change the rekordbox page's header offers to undo: the newest playlist line that has an Undo, and only when the page made it
+ *  (`page: 1`; a Set builder export and marked comments are newer lines without it), it isn't undone and rekordbox didn't change the
+ *  playlists since (`stale`) */
+function lastUndo(): { key: string; at: number; kind: string; vars: Record<string, string | number> } | null {
+  const e = [...(core.STATE.history?.["rb:lib"] || [])].reverse().find((x) => x.undo);
+  return e && e.undo.type === "rbpl" && e.undo.page && !e.undone && !e.stale ? { key: "rb:lib", at: e.at, kind: e.kind, vars: e.vars || {} } : null;
+}
+
 /** POST /api/rblib {op: "tree"}, {op: "list", id} or {op: "collection", only?: "orphans"}: read only, answers while rekordbox runs */
 export async function op(data: any): Promise<any> {
   const what = String(data?.op || "");
@@ -94,6 +102,7 @@ export async function op(data: any): Promise<any> {
     };
     return {
       source: lib.source, at: lib.at, cloud: lib.cloud, missing: lib.missing, tags: lib.tags, ver: lib.ver, collection: lib.collection,
+      last_undo: lastUndo(),
       // what an edit needs: the connection switch, no trace of Cloud Library Sync, the write schema (whether rekordbox is closed is asked at the edit)
       edit: { on: rekordbox.isOn(), cloud: lib.cloud, schema: lib.schema },
       nodes: lib.nodes.map(({ smart, ...n }) => {
@@ -123,12 +132,13 @@ export async function op(data: any): Promise<any> {
 /** POST /api/rblib/edit: one change of rekordbox's playlists, {op: "add" | "remove" | "reorder" | "create" | "rename" | "move" | "delete", ver, ...}
  *  (the fields of each op: rekordbox.planEdit; `ver` is the tree's or the list's `ver` the page drew). One action is one write and one
  *  Undo, logged under the key "rb:lib". Answers the tree as it is now, the target's list for an op on tracks, and `undo: [ref]`; a change
- *  that changes nothing answers `unchanged: true` and logs nothing. */
-export async function edit(data: any): Promise<any> {
+ *  that changes nothing answers `unchanged: true` and logs nothing. `page`: the rekordbox page asked, so its header offers the Undo
+ *  (the tree's `last_undo`); the Set builder's calls go without it. */
+export async function edit(data: any, { page = false }: { page?: boolean } = {}): Promise<any> {
   const r = await rekordbox.editPlaylists(data && typeof data === "object" ? data : {});
   const list = async (): Promise<any> => ["add", "remove", "reorder"].includes(String(data.op)) ? { list: await op({ op: "list", id: String(data.id) }) } : {};
   if (r.unchanged) return { ...(await op({ op: "tree" })), ...(await list()), unchanged: true, ...(r.skipped ? { skipped: r.skipped } : {}) };
-  const ref = core.historyLog("rb:lib", r.kind!, r.vars!, { type: "rbpl", ...r.undo });
+  const ref = core.historyLog("rb:lib", r.kind!, r.vars!, { type: "rbpl", ...r.undo, ...(page ? { page: 1 } : {}) });
   core.saveState();
   return { ...(await op({ op: "tree" })), ...(await list()), ...(r.added != null ? { added: r.added } : {}), ...(r.skipped != null ? { skipped: r.skipped } : {}), undo: [ref] };
 }

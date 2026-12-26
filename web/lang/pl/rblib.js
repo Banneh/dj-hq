@@ -6,6 +6,7 @@ I18N.add('pl', 'rblib', {
   sub: {
     live: 'Wczytane z rekordboxa przed chwilą',
     copy: 'Wczytane z kopii DJ HQ z {when}',
+    live2: 'zmiany zapisują się w rekordboxie od razu',
     playlists: { one: '<b>{n}</b> playlista', few: '<b>{n}</b> playlisty', many: '<b>{n}</b> playlist', other: '<b>{n}</b> playlisty' },
   },
   state: {
@@ -80,6 +81,10 @@ I18N.add('pl', 'rblib', {
   act: {
     add: 'Dodaj do {name}', remove: 'Usuń z playlisty', removeKeys: 'także Delete albo Backspace na wierszu playlisty', up: 'W górę', down: 'W dół',
     newPl: 'Nowa playlista', newFolder: 'Nowy folder', rename: 'Zmień nazwę', moveTo: 'Przenieś do', top: 'Najwyższy poziom', delete: 'Usuń', more: 'Więcej',
+  },
+  undo: {
+    add1: 'Cofnij: dodano „{title}”', add: 'Cofnij: dodano do {name}: {n}', remove1: 'Cofnij: usunięto „{title}”', remove: 'Cofnij: usunięto z {name}: {n}',
+    reorder: 'Cofnij: nowa kolejność w {name}', create: 'Cofnij: utworzono {name}', rename: 'Cofnij: zmieniono nazwę na {name}', move: 'Cofnij: przeniesiono {name}', delete: 'Cofnij: usunięto {name}',
   },
   done: {
     add: 'Dodano do {name}: {n}', skipped: 'Pominięto, już tam były: {n}', remove: 'Usunięto z {name}: {n}', reorder: 'Zapisano kolejność w {name}',

@@ -102,7 +102,7 @@ async function rbTurnOn(then) {
   if (typeof ST_RBX !== 'undefined') ST_RBX = s;   // the card in Settings shows what is true now
   rbStatus(s);
   render();
-  if (typeof rblPaged === 'function' && rblPaged()) rblSwitchedOn();   // that page reads the switch with its tree
+  if (typeof rblPaged === 'function' && rblPaged()) { rblReadAfresh(); rblStatus(); }   // that page reads the switch with its tree
   if (then) await then();
   return true;
 }

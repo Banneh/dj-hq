@@ -41,7 +41,7 @@ function world(over = {}) {
     esc: (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])),
     icon: () => "", tag: (x) => x, noteHtml: (x) => x, emptyHtml: (o) => o.title || "", factsHtml: (a) => a.join(" "),
     render: () => { state.renders++; },
-    ...(real ? {} : { kbPrim: () => "Meta", kbText: () => "", kbIs: (e, id) => e.kb === id }),
+    ...(real ? {} : { kbPrim: () => "Meta", kbText: () => "", kbIs: (e, id) => e.kb === id, kbUndo: (e) => e.kb === "undo", kbComboText: () => "⌘+Z" }),
     fetch: () => Promise.resolve({}), fmtDate: () => "", fmtTime: () => "",
     api: async (url, body) => {
       calls.push({ url, body: clone(body) });
@@ -230,7 +230,7 @@ test("a drop of one source row into the target at a gap sends add with at: k", a
   assert.deepStrictEqual(w.edits(), [{ op: "add", id: "p1", ver: "lv1", content_ids: ["c5"], at: 1 }]);
   assert.strictEqual(w.run("RBL_DRAG"), null, "the drag is over");
   assert.ok(/Added to Peak time: 0/.test(w.toasts[0].msg) || w.toasts[0].msg.startsWith("Added to Peak time"), w.toasts[0].msg);
-  assert.ok(w.toasts[0].action, "an Undo on the toast");
+  assert.ok(!w.toasts[0].action, "no Undo on the toast: the header has it");
 });
 
 test("a selection dragged from a row of it is added in the source's order, at the end past the last row", async () => {
@@ -844,14 +844,12 @@ test("Show: the two switches kept before are read once and removed; in_pl is rea
   assert.strictEqual(await add(world(), [], 1), 1);
 });
 
-test("answers: Undo on the toast, unchanged = no toast, skipped named, rb_pl_changed reads again, rb_running waits", async () => {
+test("answers: the toast says what was done without an Undo, unchanged = no toast, skipped named, rb_pl_changed reads again, rb_running waits", async () => {
   const w = world();
   w.run("RBL_PICK.src.add('c1')");
   w.run("rblAddSel()"); await settle();
   assert.strictEqual(w.toasts.length, 1);
-  assert.ok(w.toasts[0].action && w.toasts[0].action.label);
-  await w.toasts[0].action.onclick();
-  assert.deepStrictEqual(w.state.undone, [["u1"]]);
+  assert.ok(/Added to Peak time: 1/.test(w.toasts[0].msg) && !w.toasts[0].action, "the header has the Undo: " + w.toasts[0].msg);
   // unchanged, nothing skipped: silent
   w.state.answer = (b) => ({ nodes: clone(NODES), ver: "tv1", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, unchanged: true, list: { id: b.id, ver: "lv1", rows: TGT().rows } });
   w.toasts.length = 0;
@@ -891,7 +889,7 @@ test("the tree: New playlist and New folder (inside the chosen folder, else at t
   w4.state.answer = () => ({ nodes: [...clone(NODES), { id: "n7", parent: "root", seq: 9, kind: "playlist", name: "New playlist", special: false, n: 0 }], ver: "tv2", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, undo: ["u2"] });
   w4.run("rblCreate(false)"); await settle();
   assert.strictEqual(w4.run("RBL_REN"), "n7");
-  assert.ok(/Created New playlist/.test(w4.toasts[0].msg) && w4.toasts[0].action, "one toast with Undo");
+  assert.ok(/Created New playlist/.test(w4.toasts[0].msg) && !w4.toasts[0].action, "one toast, no Undo of its own");
 });
 
 test("rename: Enter or blur saves, Esc and an unchanged or empty name do not", async () => {
@@ -933,7 +931,7 @@ test("delete: a confirm that names the items inside a folder; no is no edit; one
   assert.ok(!/Items inside/.test(w.confirms[1].body));
   assert.deepStrictEqual(w.edits(), [{ op: "delete", id: "p2", ver: "tv1" }]);
   assert.strictEqual(w.toasts.length, 1);
-  assert.ok(w.toasts[0].action);
+  assert.ok(!w.toasts[0].action);
   // not a smart or special node
   await w.run("rblDelete('s1')"); await w.run("rblDelete('sp')");
   assert.strictEqual(w.confirms.length, 2);
@@ -1082,6 +1080,71 @@ test("rbOffAct: the toast's action is Turn on and it asks the same question; the
   w.run("I18N.set('pl')");
   assert.strictEqual(w.run("t('rekordbox.off.turnOn')"), "Włącz");
   assert.ok(/^DJ HQ będzie mógł zmieniać bazę rekordboxa/.test(w.run("t('rekordbox.off.body')")));
+});
+
+/* ---------- the header's Undo ---------- */
+const UNDO = { key: "rb:lib", at: 7, kind: "rb_pl_add", vars: { n: 1, name: "Warm up", title: "Low Tide" } };
+const withUndo = (u = UNDO) => { const w = world({ factsHtml: (a) => a.join(" | ") }); w.ctx.__u = u; w.run("RBL.last_undo = __u"); return w; };
+const head = (w) => w.run("PAGES.rblib.actions()");
+const undoKey = (w, target = { tagName: "DIV" }) => { const e = { kb: "undo", target, prevented: false, preventDefault() { this.prevented = true; } }; w.run("rblKeydown")(e); return e; };
+
+test("the header's Undo says what it takes back, in both languages; none without a change to undo", () => {
+  const w = world();
+  assert.ok(!head(w).includes("rbl-undo"), "nothing to undo");
+  const said = (kind, vars) => { w.ctx.__u = { key: "rb:lib", at: 1, kind: "rb_pl_" + kind, vars }; return w.run("rblUndoText(__u)"); };
+  const all = () => [said("add", { n: 1, name: "A", title: "Low Tide" }), said("add", { n: 3, name: "A" }), said("add", { n: 1, name: "A", title: "" }),
+    said("remove", { n: 1, name: "A", title: "Low Tide" }), said("remove", { n: 2, name: "A" }), said("reorder", { n: 9, name: "A" }),
+    said("create", { n: 1, name: "A" }), said("rename", { n: 1, name: "A" }), said("move", { n: 1, name: "A" }), said("delete", { n: 4, name: "A" })];
+  assert.deepStrictEqual(all(), ["Undo: added “Low Tide”", "Undo: added to A: 3", "Undo: added to A: 1", "Undo: removed “Low Tide”", "Undo: removed from A: 2",
+    "Undo: new order in A", "Undo: created A", "Undo: renamed to A", "Undo: moved A", "Undo: deleted A"]);
+  w.run("I18N.set('pl')");
+  assert.deepStrictEqual(all(), ["Cofnij: dodano „Low Tide”", "Cofnij: dodano do A: 3", "Cofnij: dodano do A: 1", "Cofnij: usunięto „Low Tide”", "Cofnij: usunięto z A: 2",
+    "Cofnij: nowa kolejność w A", "Cofnij: utworzono A", "Cofnij: zmieniono nazwę na A", "Cofnij: przeniesiono A", "Cofnij: usunięto A"]);
+});
+
+test("the header's Undo: first of the actions, the whole text and the key in its title; off with the reason, and the sentence in the subtitle goes", () => {
+  const w = withUndo({ ...UNDO, vars: { n: 1, name: "A", title: 'A "very" <long> title' } });
+  const btn = () => head(w).slice(0, head(w).indexOf("</button>"));
+  assert.ok(head(w).startsWith('<button class="btn rbl-undo" type="button" id="rbl-undo" onclick="rblUndo()" title="'), head(w).slice(0, 120));
+  assert.ok(btn().includes('title="Undo: added “A &quot;very&quot; &lt;long&gt; title” (⌘+Z)"'), btn());
+  assert.ok(btn().includes('<span class="rbl-undo-t">Undo: added “A &quot;very&quot; &lt;long&gt; title”</span>'), btn());
+  assert.ok(w.run("PAGES.rblib.sub()").includes("changes are saved in rekordbox right away"));
+  for (const [name, code, why] of [["off", "RBL.edit.on = false", "rekordbox connection is off"], ["running", "RBL_RUN = true", "rekordbox is open"], ["cloud", "RBL.edit.cloud = true", "Cloud Library Sync"]]) {
+    const v = withUndo();
+    v.run(code);
+    const b = head(v).slice(0, head(v).indexOf("</button>"));
+    assert.ok(/onclick="rblUndo\(\)" disabled title="Undo: added “Low Tide”\. /.test(b) && b.includes(why), name + ": " + b);
+    assert.ok(!v.run("PAGES.rblib.sub()").includes("right away"), name);
+    const e = undoKey(v);
+    assert.strictEqual(e.prevented, false, name);
+    assert.deepStrictEqual(v.state.undone, [], name);
+  }
+  const busy = withUndo();
+  busy.run("RBL_EDIT = true");
+  assert.ok(/onclick="rblUndo\(\)" disabled/.test(head(busy)), "while an edit runs");
+});
+
+test("the header's Undo and the system's undo key take the one step back and read the tree again; not in a field, under a dialog, a menu or the tour", async () => {
+  for (const by of ["button", "key"]) {
+    const w = withUndo();
+    if (by === "button") await w.run("rblUndo()");
+    else assert.strictEqual(undoKey(w).prevented, true);
+    await settle(); await settle();
+    assert.deepStrictEqual(clone(w.state.undone), [[{ key: "rb:lib", at: 7 }]], by);
+    assert.ok(w.calls.some((c) => c.url === "/api/rblib" && c.body.op === "tree"), by);
+    assert.strictEqual(w.run("RBL_EDIT"), false, by);
+    assert.ok(!head(w).includes("rbl-undo"), by + ": the tree names nothing more");
+    undoKey(w); await settle();
+    assert.strictEqual(w.state.undone.length, 1, "nothing to undo: nothing happens");
+  }
+  const w = withUndo();
+  assert.strictEqual(undoKey(w, { tagName: "INPUT" }).prevented, false, "a text field keeps its own undo");
+  w.ctx.document = { querySelector: () => ({}) };
+  assert.strictEqual(undoKey(w).prevented, false, "a dialog or a menu");
+  w.ctx.document = undefined; w.ctx.TOUR = {};
+  assert.strictEqual(undoKey(w).prevented, false, "the tour");
+  await settle();
+  assert.deepStrictEqual(w.state.undone, []);
 });
 
 /* ---------- the strings ---------- */

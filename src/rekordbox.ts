@@ -2000,7 +2000,7 @@ type Mut = { t: "ins"; table: PlTable; vals: Row } | { t: "upd"; table: PlTable;
 interface XmlPlan { add: { id: string; parent: string; attr: number }[]; parent: { id: string; parent: string }[]; stamp: string[]; remove: string[] }
 /** what must hold after the write (checked by reading it back) */
 interface PlExpect { lists: Map<string, string[]>; levels: Map<string, string[]>; names: { id: string; parent: string; name: string; folder: boolean }[]; gone: string[] }
-interface PlPlan { muts: Mut[]; xml: XmlPlan; expect: PlExpect; sids: Map<string, string[]>; kind: string; vars: { n: number; name: string }; added?: number; skipped?: number }
+interface PlPlan { muts: Mut[]; xml: XmlPlan; expect: PlExpect; sids: Map<string, string[]>; kind: string; vars: PlVars; added?: number; skipped?: number }
 
 /** the record of one write, for Undo (kept in the history line as `{type: "rbpl", ...}`) */
 export interface PlUndo {
@@ -2012,10 +2012,12 @@ export interface PlUndo {
   /** the nodes of masterPlaylists6.xml: removed (with the node before them), added, changed (the tag before and after); null: the file was not touched */
   xml: { removed: { id: string; text: string; after: string | null; lib?: string }[]; added: string[]; changed: { id: string; before: string; after: string }[] } | null;
 }
-export interface PlResult { unchanged?: true; skipped?: number; undo?: PlUndo; kind?: string; vars?: { n: number; name: string }; added?: number; target?: string }
+/** what a history line says: how many, the playlist's or folder's name, and the title when it is about one track */
+export interface PlVars { [key: string]: string | number; n: number; name: string }
+export interface PlResult { unchanged?: true; skipped?: number; undo?: PlUndo; kind?: string; vars?: PlVars; added?: number; target?: string }
 
 /** the rows a plan reads (SQL lives in plReader, below) */
-interface PlReader { nodes(): Row[]; songs(pid: string): Row[]; allSongs(pid: string): Row[]; hasContent(cid: string): boolean; freeId(): string }
+interface PlReader { nodes(): Row[]; songs(pid: string): Row[]; allSongs(pid: string): Row[]; hasContent(cid: string): boolean; title(cid: string): string; freeId(): string }
 const parentOf = (r: Row): string => r.ParentID == null || r.ParentID === "" ? "root" : String(r.ParentID);
 const idOf = (r: Row): string => String(r.ID);
 const bySeq = (a: Row, b: Row): number => (Number(a.Seq) || 0) - (Number(b.Seq) || 0) || (idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0);
@@ -2099,6 +2101,7 @@ export function planEdit(e: any, rd: PlReader): PlPlan {
         have.add(cid); fresh.push(cid);
       }
       plan.skipped = skipped; plan.added = fresh.length; plan.vars.n = fresh.length;
+      if (fresh.length === 1) plan.vars.title = rd.title(fresh[0]);
       if (!fresh.length) { plan.xml.stamp = []; return finish(); }
       const at = place(rows, e.at, rows.length);
       const added = fresh.map((cid) => ({ __new: true, vals: { ID: uuid4(), PlaylistID: pid, ContentID: cid, TrackNo: 0, UUID: uuid4() } as Row }));
@@ -2109,6 +2112,7 @@ export function planEdit(e: any, rd: PlReader): PlPlan {
       if (!sids.size) throw plErr("bad_request", "no tracks to remove");
       const gone = rows.filter((r) => sids.has(idOf(r)));
       plan.vars.n = gone.length;
+      if (gone.length === 1) plan.vars.title = rd.title(String(gone[0].ContentID));
       if (!gone.length) { plan.xml.stamp = []; return finish(); }
       for (const r of gone) plan.muts.push({ t: "del", table: "djmdSongPlaylist", id: idOf(r) });
       renumberList(pid, rows.filter((r) => !sids.has(idOf(r))));
@@ -2222,6 +2226,8 @@ function plReader(db: any): PlReader {
       if (!content.has(cid)) content.set(cid, !!db.prepare("SELECT 1 FROM djmdContent WHERE ID = ? AND rb_local_deleted = 0").get(cid));
       return content.get(cid)!;
     },
+    // only for the history line: a library without the column leaves the line with its count
+    title: (cid) => { try { return String((db.prepare("SELECT Title FROM djmdContent WHERE ID = ?").get(cid) as any)?.Title || ""); } catch { return ""; } },
     freeId: () => String(unusedId(db, "ID", "djmdPlaylist")),
   };
 }

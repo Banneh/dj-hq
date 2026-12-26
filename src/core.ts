@@ -7048,7 +7048,8 @@ function putSnap(s: Snap): void {
 
 /** one action on a track ("t:" + id) or a file ("f:" + key): `kind` and `vars` make its line in
  *  the page's language; `undo` is what Undo does (none: the line is only a record); `undone`: when */
-export interface HistEntry { at: number; kind: string; vars?: Record<string, string | number>; undo?: any; undone?: number; }
+/** `stale`: its Undo was refused because rekordbox changed the same playlists since (the rekordbox page stops offering it) */
+export interface HistEntry { at: number; kind: string; vars?: Record<string, string | number>; undo?: any; undone?: number; stale?: number; }
 export interface HistRef { key: string; at: number; }
 /** lines an item keeps, and items with lines (those of the last run over many files are not counted) */
 const HISTORY = { max: 10, keys: 5000 };
@@ -7229,7 +7230,10 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   else if (u.type === "key") await undoKey(u);
   else if (u.type === "rbcues") await undoRbCues(u);
   else if (u.type === "rbphrases") await undoRbPhrases(u);
-  else if (u.type === "rbpl") await undoRbPl(u);
+  else if (u.type === "rbpl") await undoRbPl(u).catch((err) => {
+    if (err?.code === "undo_pl_changed") { e.stale = Date.now(); saveState(); }
+    throw err;
+  });
   else if (u.type in UNDO_HOOKS) await UNDO_HOOKS[u.type](u);
   else if (u.type === "gone") undoForget(u);
   else if (u.type === "set") undoSet(u);

@@ -6,6 +6,7 @@ I18N.add('en', 'rblib', {
   sub: {
     live: 'Read from rekordbox just now',
     copy: 'Read from DJ HQ’s copy of {when}',
+    live2: 'changes are saved in rekordbox right away',
     playlists: { one: '<b>{n}</b> playlist', other: '<b>{n}</b> playlists' },
   },
   state: {
@@ -80,6 +81,10 @@ I18N.add('en', 'rblib', {
   act: {
     add: 'Add to {name}', remove: 'Remove from playlist', removeKeys: 'also Delete or Backspace on a row of the playlist', up: 'Move up', down: 'Move down',
     newPl: 'New playlist', newFolder: 'New folder', rename: 'Rename', moveTo: 'Move to', top: 'Top level', delete: 'Delete', more: 'More',
+  },
+  undo: {
+    add1: 'Undo: added “{title}”', add: 'Undo: added to {name}: {n}', remove1: 'Undo: removed “{title}”', remove: 'Undo: removed from {name}: {n}',
+    reorder: 'Undo: new order in {name}', create: 'Undo: created {name}', rename: 'Undo: renamed to {name}', move: 'Undo: moved {name}', delete: 'Undo: deleted {name}',
   },
   done: {
     add: 'Added to {name}: {n}', skipped: 'Left out, already there: {n}', remove: 'Removed from {name}: {n}', reorder: 'Order of {name} saved',

@@ -624,7 +624,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // the rekordbox page: the library as rekordbox keeps it, read only (works while rekordbox runs)
           case "/api/rblib":    return direct(() => rblibrary.op(data));
           // the same page's edits of the playlists: one action, one write, one Undo (closed rekordbox only; not a view)
-          case "/api/rblib/edit": return idle(() => rblibrary.edit(data));
+          case "/api/rblib/edit": return idle(() => rblibrary.edit(data, { page: true }));
           case "/api/keys":     return direct(async () => { const a = rekordbox.analysis(); return core.keysList(a.map, a.error); });
           case "/api/keys/set": return idle(() => core.setFileKey(data));
           // Set builder: the sets (each edit is one synchronous change in memory, so it never waits behind a tag run)

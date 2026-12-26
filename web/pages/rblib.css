@@ -6,6 +6,10 @@
 .rbl-treebox, .rbl-tags, .rbl-pane { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); min-width: 0; }
 .rbl-pane { padding: var(--sp-4); }
 
+/* the header's Undo says what it takes back, cut where it is long; off it still tells why when pointed at */
+.rbl-undo-t { display: block; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: var(--lh-control); }
+.rbl-undo:disabled { pointer-events: auto; }
+
 /* the tree: nested lists of buttons */
 .rbl-ul { list-style: none; margin: 0; padding: 0; }
 .rbl-ul .rbl-ul { padding-left: var(--sp-4); }

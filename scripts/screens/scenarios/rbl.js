@@ -151,6 +151,10 @@ module.exports = {
           await win.press("End");
           return (r.sel === "1001,1002" && r.top <= 2 && r.page === 0) || "Home, Down, Shift+Down: " + JSON.stringify(r);
         }) }),
+    // after a change: the header's button says what it would take back, and stays until the next change
+    state("RBL-03r", CORE, { routes: R3({ lastUndo: D.UNDO }), enter: split("p-warm"),
+      assert: both(onPage("rblib"), says("#rbl-undo", "rblib.undo.add1", { title: "Low Tide" }), says("#ph-title .sub", "rblib.sub.live2"),
+        holds("(() => { const b = document.getElementById('rbl-undo'); return !b.disabled && b.title.startsWith(b.textContent) && b === document.querySelector('#ph-actions button'); })()", "the button is off, has no full text in its title, or is not first")) }),
     // Show: not in this playlist. The 12 tracks of Warm up leave the collection, the count says 28 of 40, the button says what is chosen
     state("RBL-03m", CORE, { routes: R3(), enter: split("p-warm", `RBL_SHOW.toggle('notin');`, "RBL_SHOW.has('notin')"),
       assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 28 && document.querySelectorAll('#rbl-b-src .rbl-have-ic').length === 0", "the source does not hold the 28 tracks that are not in the playlist"),
