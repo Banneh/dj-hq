@@ -294,6 +294,7 @@ document.addEventListener('keydown', e => {
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag) || (el && el.isContentEditable)) return;
   if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
   if (kbWaveArrow(e)) return;   // a focused transition waveform's own arrows, also when previous / next are remapped to them (shortcuts.js)
+  if (typeof rblTreeOwnsKey === 'function' && rblTreeOwnsKey(e)) return;   // and the rekordbox tree's (pages/rblib.js)
   // Track analysis: the deck plays (the bar stays hidden), and previous / next work before anything is chosen
   if (PAGE === 'keys' && id !== 'queue.menu' && typeof kpStep === 'function') { e.preventDefault(); e.stopPropagation(); kpStep(id === 'queue.prev' ? -1 : 1); return; }
   if ($('#player').hidden) return;

@@ -196,6 +196,26 @@ module.exports = {
       assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 1000", "the source does not draw 1000 rows"),
         holds("document.querySelector('#rbl-c-src .list-n').textContent.trim() === t('common.count.firstTracks', { cap: I18N.num(1000), n: I18N.num(1200) }).replace(/<[^>]+>/g, '')", "the count does not say the first 1000 of 1200"),
         holds("!document.querySelector('#rbl-b-src .rbl-foot')", "a line is left under the list")) }),
+    // the tree by keyboard: from the chosen playlist one step down to the next node of the third level, which is not chosen by that
+    state("RBL-03u", [...CORE, "large"], { routes: R3(), enter: async (win) => {
+        await split("p-warm")(win);
+        await win.js(`document.querySelector('.rbl-row[data-node="p-warm"] [role="treeitem"]').focus(); return true;`);
+        // a hidden window's page is never focused, so the ring would not be drawn: the focus is emulated, until leave
+        const dbg = win.wc.debugger;
+        if (!dbg.isAttached()) dbg.attach("1.3");
+        await dbg.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+        await win.press("ArrowDown");
+        await win.idle();
+      },
+      async leave(win) {
+        const dbg = win.wc.debugger;
+        if (dbg.isAttached()) { await dbg.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false }); dbg.detach(); }
+        await leave(win);
+      },
+      assert: both(onPage("rblib"),
+        holds("(() => { const a = document.activeElement; return a.getAttribute('role') === 'treeitem' && a.closest('.rbl-row').dataset.node === 'p-peak' && a.getAttribute('aria-level') === '3' && a.tabIndex === 0 && RBL_SEL === 'p-warm' && a.matches(':focus-visible') && getComputedStyle(a).outlineStyle === 'solid' && parseFloat(getComputedStyle(a).outlineOffset) < 0; })()", "the focus is not on the third-level node below the chosen one"),
+        holds("document.querySelectorAll('.rbl-treebox [tabindex=\"0\"]').length === 1 && document.querySelectorAll('.rbl-treebox button:not([tabindex])').length === 0", "the tree is not one Tab stop"),
+        holds("innerWidth < 1600 || [...document.querySelectorAll('[role=\"treeitem\"][aria-level=\"3\"] .rbl-nm')].every(n => n.scrollWidth <= n.clientWidth)", "a third-level name is cut in a wide window")) }),
     // the connection switch is off: nothing can be dragged, the buttons are off, one line says why
     state("RBL-03d", CORE, { routes: R3({ edit: { on: false, cloud: false, schema: true } }), enter: split("p-warm"),
       assert: both(onPage("rblib"), says(".note", "rblib.edit.off"), says(".note .btn-primary", "rekordbox.off.turnOn"), holds("document.querySelectorAll('[draggable=\"true\"]').length === 0", "something can be dragged"),

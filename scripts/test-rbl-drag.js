@@ -1527,6 +1527,115 @@ test("an intelligent playlist is no source: the picker leaves it out and a chose
   assert.strictEqual(w.run("RBL_SRC"), "*all");
 });
 
+/* ---------- the tree by keyboard ---------- */
+/** a world whose document holds the tree as the page draws it: its items are read from the markup, again after every redraw */
+function treeWorld() {
+  const doc = { body: { tagName: "BODY", closest: () => null }, documentElement: {} };
+  doc.activeElement = doc.body;
+  let w = null, items = null;
+  const build = () => {
+    const html = w.run("rblAllEntry() + rblTree(RBL.nodes)");
+    return [...html.matchAll(/data-node="([^"]*)"[\s\S]*?<button class="rbl-node[^"]*"([^>]*)>(?:<[^s][^>]*>)*<span class="rbl-nm">([^<]*)<\/span>/g)].map(([, id, attrs, name]) => {
+      const at = Object.fromEntries([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+      const el = { tagName: "BUTTON", isConnected: true, tabIndex: +at.tabindex, attrs: at, classList: { contains: () => false },
+        getAttribute: (n) => (n in at ? at[n] : null), querySelector: () => ({ textContent: name }), focus() { doc.activeElement = this; w.run("rblTreeIn")({ target: this }); },
+        closest: (sel) => (sel === ".rbl-row" ? row : sel === ".rbl-treebox" ? {} : null) };
+      const more = { tagName: "BUTTON", classList: { contains: (c) => c === "rbl-more" }, getAttribute: () => null, closest: (sel) => (sel === ".rbl-row" ? row : sel === ".rbl-treebox" ? {} : null), focus() { doc.activeElement = this; w.run("rblTreeIn")({ target: this }); } };
+      const row = { dataset: { node: id }, querySelector: (s) => (s === ".rbl-more" ? (id === "*all" ? null : more) : el) };
+      el.more = more;
+      return el;
+    });
+  };
+  const list = () => items || (items = build());
+  doc.querySelectorAll = (sel) => (sel === '.rbl-treebox [role="treeitem"]' ? list() : []);
+  doc.querySelector = () => null;
+  doc.getElementById = () => null;
+  w = world({ document: doc, CSS: { escape: (x) => x }, $: () => null, render: () => { items = null; doc.activeElement = doc.body; } });
+  w.doc = doc; w.items = list;
+  w.ids = () => list().map((x) => x.closest(".rbl-row").dataset.node);
+  w.at = () => { const a = doc.activeElement; return a.closest && a.closest(".rbl-row") ? a.closest(".rbl-row").dataset.node : ""; };
+  w.tab = () => list().filter((x) => x.tabIndex === 0).map((x) => x.closest(".rbl-row").dataset.node);
+  w.press = (key, o = {}) => {
+    const e = { key, shiftKey: !!o.shift, altKey: false, ctrlKey: false, metaKey: false, isComposing: false, target: doc.activeElement, prevented: false, stopped: false,
+      preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
+    w.run("rblTreeKey")(e);
+    return e;
+  };
+  return w;
+}
+
+test("the tree is one Tab stop with the roles of a tree: the chosen node, later the last focused one", () => {
+  const w = treeWorld();
+  assert.deepStrictEqual(w.ids(), ["*all", "f1", "f2", "p3", "p1", "p2", "s1", "sp"]);
+  assert.deepStrictEqual(w.tab(), ["p1"]);
+  assert.deepStrictEqual(w.items().map((x) => x.getAttribute("aria-level")).join(), "1,1,2,3,2,1,1,1");
+  assert.deepStrictEqual(w.items().filter((x) => x.getAttribute("aria-selected") === "true").map((x) => x.closest(".rbl-row").dataset.node), ["p1"]);
+  assert.strictEqual(w.items()[1].getAttribute("aria-expanded"), "true");
+  assert.strictEqual(w.items()[4].getAttribute("aria-expanded"), null, "a playlist folds nothing");
+  const html = w.run("rblHtml()");
+  assert.ok(/<div class="rbl-treebox" role="tree" aria-label="[^"]+" onkeydown="rblTreeKey\(event\)"/.test(html), html.slice(0, 600));
+  assert.ok(/<ul class="rbl-ul" role="group">/.test(html));
+  assert.ok(!/<button class="rbl-tog" type="button" (?!tabindex="-1")/.test(html) && !/rbl-more" type="button" (?!tabindex="-1")/.test(html), "fold and More are no Tab stops");
+  assert.ok(/title="Sets \/ Warm up \/ Opening"/.test(html), "a cut name has its path in the title");
+  w.run("RBL_SEL = ''; RBL_NODE = ''");
+  assert.ok(/data-node="\*all"[\s\S]*?tabindex="0"/.test(w.run("rblAllEntry()")), "nothing chosen: the first");
+});
+
+test("arrows, Home, End and letters move without choosing; → and ← open, close and go in or out; Enter is the button's own", () => {
+  const w = treeWorld();
+  w.run("RBL_SHUT.add('f1'); RBL_SHUT.add('f2'); render()");
+  w.items().find((x) => x.tabIndex === 0).focus();
+  assert.strictEqual(w.at(), "*all", "the chosen one is inside a closed folder");
+  let e = w.press("ArrowDown");
+  assert.deepStrictEqual([w.at(), e.prevented, e.stopped], ["f1", true, true]);
+  w.press("ArrowRight");
+  assert.strictEqual(w.at(), "f1", "→ first opens");
+  assert.ok(w.ids().includes("f2"));
+  w.press("ArrowRight");
+  assert.strictEqual(w.at(), "f2", "→ then goes to the first child");
+  w.press("ArrowRight"); w.press("ArrowRight");
+  assert.strictEqual(w.at(), "p3");
+  assert.deepStrictEqual(w.calls, [], "nothing was read: the arrows choose nothing");
+  e = w.press("Enter");
+  assert.deepStrictEqual([e.prevented, e.stopped], [false, true], "the button presses itself, nobody else hears the key");
+  w.press("ArrowLeft");
+  assert.strictEqual(w.at(), "f2", "← on a playlist: its folder");
+  w.press("ArrowLeft");
+  assert.ok(w.at() === "f2" && !w.ids().includes("p3"), "← closes an open folder");
+  w.press("ArrowLeft");
+  assert.strictEqual(w.at(), "f1", "← on a closed folder: its parent");
+  w.press("End"); assert.strictEqual(w.at(), "sp");
+  w.press("Home"); assert.strictEqual(w.at(), "*all");
+  w.press("c"); assert.strictEqual(w.at(), "p2", "Closers");
+  w.press("f"); assert.strictEqual(w.at(), "s1", "Fast");
+  e = w.press("ArrowDown", { shift: true });
+  assert.ok(!e.stopped && w.at() === "s1", "a key with Shift is not the tree's");
+  assert.deepStrictEqual(w.tab(), ["s1"]);
+});
+
+test("F2 renames and the menu key opens More; after a redraw the keyboard is on the same node, after a delete on the one at its place", async () => {
+  const w = treeWorld();
+  w.items().find((x) => x.tabIndex === 0).focus();
+  w.press("ContextMenu");
+  assert.strictEqual(w.menus.length, 1);
+  const more = w.doc.activeElement.more;
+  more.focus();   // what closing the menu does: the focus back on the button it hung from
+  assert.strictEqual(w.at(), "p1");
+  assert.strictEqual(w.doc.activeElement.getAttribute("role"), "treeitem", "and on to the node");
+  w.press("F10", { shift: true });
+  assert.strictEqual(w.menus.length, 2);
+  w.items().find((x) => x.tabIndex === 0).focus();
+  w.press("F2");
+  assert.strictEqual(w.run("RBL_REN"), "p1");
+  w.run("RBL_REN = null; render()");
+  // deleted: the node now at its place
+  const left = NODES.filter((n) => n.id !== "p1");
+  w.state.answer = () => ({ nodes: clone(left), ver: "tv2", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, undo: ["u1"] });
+  w.items().find((x) => x.closest(".rbl-row").dataset.node === "p1").focus();
+  await w.run("rblDelete('p1')"); await settle();
+  assert.strictEqual(w.at(), "p2", "the next node is at its place");
+});
+
 (async () => {
   for (const [name, fn] of TESTS) {
     try { await fn(); passed++; console.log("ok   " + name); }

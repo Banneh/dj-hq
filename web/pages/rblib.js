@@ -28,6 +28,8 @@ let RBL_SEL = '';        // the chosen node's id, '' = none; '*all' = the collec
 let RBL_LIST = null;     // the chosen playlist's (or the collection's) tracks: { id, ver, rows } | { id, error } | { id, busy: true }
 let RBL_LSEQ = 0;        // the newest list read
 const RBL_SHUT = new Set();   // ids of the folders folded; every folder starts open
+let RBL_NODE = '';       // the node of the tree last focused: Tab goes back to it
+let RBL_MENU_BACK = false;   // the menu of a node was opened from the keys: the focus goes back to the node
 const RBL_CAP = 1000;    // tracks drawn of one list, after the search
 const RBL_ALL = '*all';  // the id of the collection (as the server names it)
 const RBL_SPLIT_LS = 'djhq.rblib.split';
@@ -243,7 +245,9 @@ function rblPickAll() {
 }
 function rblFold(id) {
   if (!RBL_SHUT.delete(id)) RBL_SHUT.add(id);
+  const sc = rblScrollGet();
   render();
+  rblScrollPut(sc);
 }
 function rblSetSplit(on) {
   if (RBL_SPLIT === !!on) return;
@@ -282,7 +286,7 @@ let RBL_REN = null;   // the id of the node being renamed inline
 function rblAllEntry() {
   const on = !RBL_SPLIT && RBL_SEL === RBL_ALL, from = RBL_SPLIT && RBL_SRC === RBL_ALL, n = RBL.collection && RBL.collection.n;
   const name = t('rblib.src.collection');
-  return `<div class="rbl-row rbl-all"><span class="rbl-tog-pad"></span><button class="rbl-node${from ? ' rbl-from' : ''}"${rblNames(name, from, n)}${on ? ' aria-current="true"' : ''} onclick="rblPickAll()">${icon('disc')}<span class="rbl-nm">${esc(name)}</span>${n == null ? '' : `<span class="rbl-n">${esc(I18N.num(n))}</span>`}</button></div>`;
+  return `<div class="rbl-row rbl-all" data-node="${RBL_ALL}"><span class="rbl-tog-pad"></span><button class="rbl-node${from ? ' rbl-from' : ''}"${rblItem(RBL_ALL, 1, on)}${rblNames(name, from, n)}${on ? ' aria-current="true"' : ''} onclick="rblPickAll()">${icon('disc')}<span class="rbl-nm">${esc(name)}</span>${n == null ? '' : `<span class="rbl-n">${esc(I18N.num(n))}</span>`}</button></div>`;
 }
 /** a tree button's title and, where the title says more than the text inside, its accessible name (with the track count) */
 function rblNames(title, from, n) {
@@ -296,8 +300,20 @@ function rblTreeBar() {
   return `<div class="rbl-bar"><button class="btn btn-sm" type="button" onclick="rblCreate(false)"${off}>${icon('plus')}${esc(t('rblib.act.newPl'))}</button>
     <button class="btn btn-sm" type="button" onclick="rblCreate(true)"${off}>${icon('folder')}${esc(t('rblib.act.newFolder'))}</button></div>`;
 }
+/** the node of the tree Tab stops on: the last focused one, else the chosen one, else the first (the collection's entry) */
+function rblTreeStopId() {
+  const seen = id => {
+    if (id === RBL_ALL) return true;
+    let n = rblNode(id);
+    for (let i = 0; n && n.parent !== 'root' && i < 50; i++) { if (RBL_SHUT.has(n.parent)) return false; n = rblNode(n.parent); }
+    return !!n;
+  };
+  return [RBL_NODE, RBL_SEL].find(id => id && seen(id)) || RBL_ALL;
+}
+/** what makes a node's button an item of the tree (the arrows move among them, rblTreeKey) */
+const rblItem = (id, level, chosen, stop = rblTreeStopId()) => ` role="treeitem" aria-level="${level}" aria-selected="${chosen}" tabindex="${id === stop ? 0 : -1}"`;
 function rblTree(nodes) {
-  const kids = new Map();
+  const stop = rblTreeStopId(), kids = new Map();
   for (const n of nodes) { if (!kids.has(n.parent)) kids.set(n.parent, []); kids.get(n.parent).push(n); }
   for (const list of kids.values()) list.sort((a, b) => a.seq - b.seq);
   const mark = n => (n.special ? tag(t('rblib.tree.special'), 'outline') : '') + (n.kind === 'other' ? tag(t('rblib.tree.other'), 'outline') : '');
@@ -306,37 +322,117 @@ function rblTree(nodes) {
   const src = n => RBL_SPLIT && RBL_SRC === n.id && RBL_SEL !== n.id;
   // an intelligent playlist has its own icon: what it is stands in its title and its accessible name, not in a tag
   const names = n => {
-    const smart = n.kind === 'smart' ? t('rblib.tree.smart') : '';
-    const title = smart ? `${n.name} (${smart})` : n.name;
+    const smart = n.kind === 'smart' ? t('rblib.tree.smart') : '', path = rblPath(n);   // a cut name is read whole, with where it is
+    const title = smart ? `${path} (${smart})` : path;
     if (src(n)) return rblNames(title, true, n.n);
-    return smart ? ` title="${esc(title)}" aria-label="${esc(`${n.name}, ${smart}`)}"` : ` title="${esc(n.name)}"`;
+    return smart ? ` title="${esc(title)}" aria-label="${esc(`${n.name}, ${smart}`)}"` : ` title="${esc(path)}"`;
   };
-  const level = parent => {
+  const level = (parent, depth) => {
     const list = kids.get(parent) || [];
-    return list.length ? `<ul class="rbl-ul">${list.map(item).join('')}</ul>` : '';
+    return list.length ? `<ul class="rbl-ul" role="${depth > 1 ? 'group' : 'none'}">${list.map(n => item(n, depth)).join('')}</ul>` : '';
   };
-  const more = n => `<button class="btn btn-sm btn-ghost btn-icon rbl-more" type="button" aria-label="${esc(t('rblib.act.more') + ': ' + n.name)}" title="${esc(t('rblib.act.more'))}" onclick="rblNodeMenu(this, ${rblArg(n.id)})">${icon('more')}</button>`;
+  const more = n => `<button class="btn btn-sm btn-ghost btn-icon rbl-more" type="button" tabindex="-1" aria-label="${esc(t('rblib.act.more') + ': ' + n.name)}" title="${esc(t('rblib.act.more'))}" onclick="rblNodeMenu(this, ${rblArg(n.id)})">${icon('more')}</button>`;
   const rename = n => `<input class="input rbl-ren" id="rbl-ren" type="text" maxlength="255" value="${esc(n.name)}" aria-label="${esc(t('rblib.act.rename'))}" onkeydown="rblRenKey(event)" onblur="rblRenDone(this.value)">`;
-  const item = n => {
+  const item = (n, depth) => {
     const drag = rblCan() && !n.special && (n.kind === 'playlist' || n.kind === 'folder');
     const row = `class="rbl-row" data-node="${esc(n.id)}" data-kind="${n.kind}"${drag ? ' draggable="true" ondragstart="rblDragStart(event)" ondragend="rblDragEnd()"' : ''} ondragenter="rblTreeOver(event)" ondragover="rblTreeOver(event)" ondrop="rblTreeDrop(event)" oncontextmenu="rblMenuAt(event, ${rblArg(n.id)})"`;
     const body = RBL_REN === n.id ? rename(n) : null;
     if (n.kind === 'folder') {
       const open = !RBL_SHUT.has(n.id), label = t(open ? 'rblib.tree.fold' : 'rblib.tree.unfold', { name: n.name });
-      return `<li><div ${row}><button class="rbl-tog" aria-expanded="${open}" aria-label="${esc(label)}" title="${esc(label)}" onclick="rblFold(${rblArg(n.id)})">${icon(open ? 'chevronDown' : 'chevronRight')}</button>
-        ${body || `<button class="rbl-node" title="${esc(n.name)}"${sel(n)} onclick="rblPick(${rblArg(n.id)})">${icon('folder')}<span class="rbl-nm">${esc(n.name)}</span></button>`}${more(n)}</div>${open ? level(n.id) : ''}</li>`;
+      return `<li role="none"><div ${row}><button class="rbl-tog" type="button" tabindex="-1" aria-expanded="${open}" aria-label="${esc(label)}" title="${esc(label)}" onclick="rblFold(${rblArg(n.id)})">${icon(open ? 'chevronDown' : 'chevronRight')}</button>
+        ${body || `<button class="rbl-node"${rblItem(n.id, depth, RBL_SEL === n.id, stop)} aria-expanded="${open}" title="${esc(rblPath(n))}"${sel(n)} onclick="rblPick(${rblArg(n.id)})">${icon('folder')}<span class="rbl-nm">${esc(n.name)}</span></button>`}${more(n)}</div>${open ? level(n.id, depth + 1) : ''}</li>`;
     }
     const count = n.n == null ? '' : `<span class="rbl-n">${esc(I18N.num(n.n))}</span>`;
-    return `<li><div ${row}><span class="rbl-tog-pad"></span>
-      ${body || `<button class="rbl-node${src(n) ? ' rbl-from' : ''}"${names(n)}${sel(n)} onclick="rblPick(${rblArg(n.id)})">${icon(rblIcon(n))}<span class="rbl-nm">${esc(n.name)}</span>${mark(n)}${count}</button>`}${more(n)}</div></li>`;
+    return `<li role="none"><div ${row}><span class="rbl-tog-pad"></span>
+      ${body || `<button class="rbl-node${src(n) ? ' rbl-from' : ''}"${rblItem(n.id, depth, RBL_SEL === n.id, stop)}${names(n)}${sel(n)} onclick="rblPick(${rblArg(n.id)})">${icon(rblIcon(n))}<span class="rbl-nm">${esc(n.name)}</span>${mark(n)}${count}</button>`}${more(n)}</div></li>`;
   };
-  return level('root');
+  return level('root', 1);
 }
 function rblTags(tags) {
   const body = tags.length ? tags.map(c => `<div class="rbl-cat"><h4 class="trunc" title="${esc(c.name)}">${esc(c.name)}</h4>
       <ul class="rbl-vals">${c.values.map(v => `<li><span class="rbl-nm" title="${esc(v.name)}">${esc(v.name)}</span><span class="rbl-n" title="${esc(tn('rblib.tags.values', v.n))}">${esc(I18N.num(v.n))}</span></li>`).join('')}</ul></div>`).join('')
     : `<p class="faint">${esc(t('rblib.tags.none'))}</p>`;
   return `<section class="rbl-tags" aria-label="${esc(t('rblib.tags.title'))}"><h3>${icon('tag')}${esc(t('rblib.tags.title'))}</h3>${body}</section>`;
+}
+
+/* ---------- the tree by keyboard: one Tab stop, the arrows move among the items without choosing (choosing reads a list) ---------- */
+const rblTreeItems = () => typeof document === 'object' && document && document.querySelectorAll ? [...document.querySelectorAll('.rbl-treebox [role="treeitem"]')] : [];
+/** the id of the node an element of the tree belongs to */
+const rblNodeOf = el => { const row = el && el.closest ? el.closest('.rbl-row') : null; return row ? row.dataset.node : ''; };
+/** the item Tab stops on from now */
+function rblTreeStop(item) {
+  RBL_NODE = rblNodeOf(item);
+  for (const x of rblTreeItems()) x.tabIndex = rblNodeOf(x) === RBL_NODE ? 0 : -1;
+}
+function rblTreeGo(item) { if (item) { rblTreeStop(item); item.focus(); } }
+/** where the keyboard is in the tree: the node and its place among the items, null when it is elsewhere */
+function rblTreeAt() {
+  const ae = typeof document === 'object' && document ? document.activeElement : null;
+  if (!ae || !ae.closest || !ae.closest('.rbl-treebox')) return null;
+  const id = rblNodeOf(ae);
+  return { id, i: rblTreeItems().findIndex(x => rblNodeOf(x) === id) };
+}
+/** after a redraw that lost the focus: the same node, or with the node gone the one now at its place */
+function rblTreeBack(at) {
+  if (!at) return;
+  const ae = document.activeElement;
+  if (ae && ae !== document.body && ae !== document.documentElement && ae.isConnected !== false && !(ae.closest && ae.closest('.rbl-treebox'))) return;
+  const items = rblTreeItems();
+  rblTreeGo(items.find(x => rblNodeOf(x) === at.id) || items[Math.min(Math.max(at.i, 0), items.length - 1)]);
+}
+function rblTreeIn(e) {
+  const el = e.target;
+  if (!el || !el.getAttribute) return;
+  if (el.getAttribute('role') === 'treeitem') { RBL_MENU_BACK = false; rblTreeStop(el); }
+  // a menu opened from the keys hands the focus back to the node, not to the "More" button it hung from
+  else if (RBL_MENU_BACK && !(typeof MENU !== 'undefined' && MENU) && el.classList.contains('rbl-more')) {
+    RBL_MENU_BACK = false;
+    const item = el.closest('.rbl-row').querySelector('[role="treeitem"]');
+    if (item) item.focus();
+  }
+}
+/** whether a key pressed in the tree is the tree's own, so that the players' keys leave it (their listeners are captured, so they hear it
+ *  first: pages/discover.js, player.js): the arrows, Space and a letter, without a modifier */
+function rblTreeOwnsKey(e) {
+  const el = document.activeElement;
+  if (!el || !el.closest || !el.closest('.rbl-treebox') || el.tagName === 'INPUT' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+  return /^Arrow(Left|Right|Up|Down)$/.test(e.key) || /^[ \p{L}\p{N}]$/u.test(e.key);
+}
+/** ↑ ↓ previous / next node, Home / End, → opens a folder or goes into it, ← closes it or goes to the parent, a letter the next node
+ *  that starts with it, F2 renames, the menu key and Shift+F10 open "More". Enter and Space press the item. A used key goes no
+ *  further, so neither the player nor the lists take it */
+function rblTreeKey(e) {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing || (e.target && e.target.tagName === 'INPUT') || rblCovered()) return;
+  const id = rblNodeOf(e.target), items = rblTreeItems(), i = items.findIndex(x => rblNodeOf(x) === id);
+  if (i < 0) return;
+  const item = items[i], level = x => +x.getAttribute('aria-level'), open = item.getAttribute('aria-expanded');
+  const used = () => { e.preventDefault(); e.stopPropagation(); };
+  if (e.key === 'Enter' || e.key === ' ') { if (e.target === item) e.stopPropagation(); return; }   // the button presses itself
+  if (e.key === 'F2') { used(); return rblRenameStart(id); }
+  if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+    const more = item.closest('.rbl-row').querySelector('.rbl-more');
+    if (more) { used(); RBL_MENU_BACK = true; rblNodeMenu(more, id); }
+    return;
+  }
+  if (e.shiftKey) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { used(); return rblTreeGo(items[i + (e.key === 'ArrowDown' ? 1 : -1)]); }
+  if (e.key === 'Home' || e.key === 'End') { used(); return rblTreeGo(items[e.key === 'Home' ? 0 : items.length - 1]); }
+  if (e.key === 'ArrowRight') {
+    used();
+    if (open === 'false') { rblFold(id); return rblTreeGo(rblTreeItems()[i]); }
+    if (open === 'true' && items[i + 1] && level(items[i + 1]) > level(item)) rblTreeGo(items[i + 1]);
+    return;
+  }
+  if (e.key === 'ArrowLeft') {
+    used();
+    if (open === 'true') { rblFold(id); return rblTreeGo(rblTreeItems()[i]); }
+    for (let k = i - 1; k >= 0; k--) if (level(items[k]) < level(item)) return rblTreeGo(items[k]);
+    return;
+  }
+  if (e.key.length !== 1 || !/[\p{L}\p{N}]/u.test(e.key)) return;
+  used();
+  const letter = e.key.toLocaleLowerCase(), name = x => x.querySelector('.rbl-nm').textContent.trim().toLocaleLowerCase();
+  rblTreeGo(items.slice(i + 1).concat(items.slice(0, i + 1)).find(x => name(x).startsWith(letter)));
 }
 
 /* ---------- an intelligent playlist's rules, as sentences ---------- */
@@ -815,6 +911,7 @@ async function rblUndo() {
 /** one edit to the server: its answer replaces the tree and the lists, a toast says what was done (the header offers the Undo); a refusal says why */
 async function rblEdit(body, ctx = {}) {
   if (RBL_EDIT || !rblOn()) return false;
+  const inTree = rblTreeAt();
   RBL_EDIT = true; rblDraw(true);
   const before = RBL ? RBL.nodes.map(n => n.id) : [];
   const had = new Set(RBL_LIST && RBL_LIST.rows ? RBL_LIST.rows.map(r => r.sid) : []);   // the playlist's rows before an add
@@ -857,7 +954,7 @@ async function rblEdit(body, ctx = {}) {
     const sc = rblScrollGet();
     if (!body.folder) await rblPick(made.id);
     RBL_REN = made.id; render(); rblScrollPut(sc); rblRenFocus();
-  } else rblRefocus(RBL_ACT);
+  } else { rblTreeBack(inTree); rblRefocus(RBL_ACT); }
   if (ok && body.op === 'add') rblShowNew(body.id, had);
   if (ok && ctx.view) rblShowRow('tgt', ctx.view);
   return ok;
@@ -966,8 +1063,9 @@ function rblRenameStart(id) {
   RBL_REN = id; render(); rblRenFocus();
 }
 function rblRenKey(e) {
-  if (e.key === 'Enter') { e.preventDefault(); rblRenDone(e.currentTarget.value); }
-  else if (e.key === 'Escape') { e.preventDefault(); RBL_REN = null; render(); }
+  const id = RBL_REN, back = () => rblTreeGo(rblTreeItems().find(x => rblNodeOf(x) === id));   // the field is gone: its node has the keyboard
+  if (e.key === 'Enter') { e.preventDefault(); rblRenDone(e.currentTarget.value); back(); }
+  else if (e.key === 'Escape') { e.preventDefault(); RBL_REN = null; render(); back(); }
 }
 /** Enter or leaving the field saves; an unchanged or empty name is no edit */
 function rblRenDone(value) {
@@ -1021,6 +1119,7 @@ function rblMenuAt(e, id) {
   const b = e.currentTarget.querySelector('.rbl-more');
   if (!b) return;
   e.preventDefault();
+  if (typeof MENU !== 'undefined' && MENU && MENU._anchor === b) return;
   rblNodeMenu(b, id);
 }
 
@@ -1037,7 +1136,7 @@ function rblHtml() {
   // My Tag that could not be read is named in the note above: no section that would say there are none
   const tags = RBL.missing.some(m => m === 'djmdMyTag' || m.startsWith('djmdMyTag.')) ? '' : rblTags(RBL.tags);
   if (!rblHasLibrary()) return notes + rblTreeBar() + emptyHtml({ title: esc(t('rblib.state.none')), text: esc(t(rblOn() ? 'rblib.state.noneEdit' : 'rblib.state.noneText')) }) + (RBL.tags.length ? tags : '');
-  const side = `<div class="rbl-side"><div class="rbl-treebox-w">${rblTreeBar()}<nav class="rbl-treebox" aria-label="${esc(t('rblib.tree.label'))}" ondragover="rblTreeScroll(event)" ondragleave="rblDragLeave(event)">${rblAllEntry()}${rblTree(RBL.nodes)}</nav></div>${tags}</div>`;
+  const side = `<div class="rbl-side"><div class="rbl-treebox-w">${rblTreeBar()}<div class="rbl-treebox" role="tree" aria-label="${esc(t('rblib.tree.label'))}" onkeydown="rblTreeKey(event)" onfocusin="rblTreeIn(event)" ondragover="rblTreeScroll(event)" ondragleave="rblDragLeave(event)">${rblAllEntry()}${rblTree(RBL.nodes)}</div></div>${tags}</div>`;
   return `${notes}<div class="rbl${RBL_SPLIT ? ' rbl-split' : ''}">${side}${RBL_SPLIT ? `<div class="rbl-panes">${rblPaneHtml('src')}${rblPaneHtml('tgt')}</div>` : rblDetail()}</div>`;
 }
 
