@@ -43,6 +43,7 @@ import * as crypto from "crypto";
 import * as core from "./core";
 import type { AppState } from "./core";
 import * as store from "./store";
+import * as notices from "./notices";
 import * as D from "./syncdir";
 import * as S from "./syncdocs";
 import * as C from "./cloudroots";
@@ -1795,6 +1796,7 @@ export function init(o: InitOptions): void {
   core.setRootGuard(rootGuard);
   core.setSyncView(viewInfo);
   addonStore.onDirty(markDirty);
+  claimOriginals();
   computeState();
   tellMusic();
   if (CFG?.enabled) {
@@ -1803,6 +1805,19 @@ export function init(o: InitOptions): void {
     START_TIMER = setTimeout(() => { START_TIMER = null; void cloudRoots().then(() => runRound("start")); }, 800);
     START_TIMER.unref?.();
   }
+}
+/** "Originals after conversion" is each computer's own, and was shared once: a "trash" or "delete"
+ *  found here with sync on may be another computer's choice, so at the first start it goes back to
+ *  keeping and says so. The mark (originals_local) keeps this from running again. */
+function claimOriginals(): void {
+  const s = core.STATE.settings;
+  if (!s?.originals || s.originals_local) return;
+  if (CFG?.enabled && (s.originals === "trash" || s.originals === "delete")) {
+    s.originals = "keep";
+    notices.add({ kind: "originals_local", tone: "warn" });
+  }
+  s.originals_local = true;
+  core.saveState();
 }
 /** something is left to send (a change not pushed yet, a round running) */
 export const wantsFlush = (): boolean => !!CFG?.enabled && (!!DIRTY_AT || !!RUNNING || !!PUSH_TIMER);

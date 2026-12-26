@@ -236,6 +236,12 @@ I18N.add('pl', 'settings', {
       few: 'Usunięto folder z kolekcji. {n} utwory nie mają teraz pliku.',
       many: 'Usunięto folder z kolekcji. {n} utworów nie ma teraz pliku.',
     },
+    subfoldersLost: {
+      one: 'Skanowany jest tylko sam folder. {n} utwór nie ma teraz pliku.',
+      few: 'Skanowany jest tylko sam folder. {n} utwory nie mają teraz pliku.',
+      many: 'Skanowany jest tylko sam folder. {n} utworów nie ma teraz pliku.',
+      other: 'Skanowany jest tylko sam folder. {n} utworu nie ma teraz pliku.',
+    },
     subfoldersOn: 'Podfoldery też są skanowane',
     subfoldersOff: 'Skanowany jest tylko sam folder',
     inboxReset: 'Znów obserwowany jest domyślny folder pobranych',
@@ -260,13 +266,13 @@ I18N.add('pl', 'settings', {
     title: 'Usunąć oryginały plików bez playlisty?',
     body1: 'Zwolni to <b>{size}</b>: usunięte zostaną oryginały zachowane przy konwersji plików bez playlisty dla odtwarzacza.',
     body2: 'Potem <b>Przywróć oryginały</b> nie odzyska już tych plików. Pliki w twoim folderze z muzyką pozostaną nietknięte.',
-    ok: 'Usuń oryginały',
+    ok: 'Usuń na zawsze',
   },
   cleanBackups: {
-    title: 'Usunąć kopie zapasowe?',
+    title: 'Usunąć kopie zapasowe playlisty {name}?',
     body1: 'Zwolni to <b>{size}</b>: usunięte zostaną zachowane oryginały przekonwertowanych plików, pliki MP3 zastąpione przez bezstratne pobrane pliki i kopie sprzed zapisu tagów w plikach bez playlisty oraz w plikach z playlisty po wyborze <b>Zachowaj nazwy z plików</b>.',
     body2: 'Potem <b>Przywróć oryginały</b> nie odzyska już tych plików. Nie da się też cofnąć zapisu tagów w plikach bez playlisty ani w plikach z playlisty po wyborze <b>Zachowaj nazwy z plików</b>. Pliki w twoim folderze z muzyką pozostaną nietknięte.',
-    ok: 'Usuń kopie zapasowe',
+    ok: 'Usuń na zawsze',
   },
 
   // Change link…
@@ -371,6 +377,7 @@ I18N.add('pl', 'settings', {
     opt: { keep: 'Zostaw bez zmian', alwaysAiff: 'Zawsze na AIFF', alwaysWav: 'Zawsze na WAV', autoAiff: 'Na AIFF, gdy odtwarzacz go nie czyta', autoWav: 'Na WAV, gdy odtwarzacz go nie czyta' },
     saved: 'Reguła zapisana',
     originals: 'Oryginały po konwersji według tych reguł',
+    origLocal: 'Tylko na tym komputerze.',
     origHint: 'Konwersja dla odtwarzacza zawsze zachowuje oryginały.',
     orig: { keep: 'Zachowaj w kopiach zapasowych (działa Cofnij)', trash: 'Przenieś do Kosza', delete: 'Usuń' },
     origSaved: { keep: 'Oryginały zostaną w kopiach zapasowych', trash: 'Oryginały trafią do Kosza', delete: 'Włączono usuwanie oryginałów po konwersji.' },
@@ -395,8 +402,8 @@ I18N.add('pl', 'settings', {
       trash: 'Oryginały trafiają do Kosza.',
       delete: 'Oryginały są <b>usuwane</b>: bez Cofnij i bez Przywróć oryginały.',
       skip: { one: '{n} plik zostaje bez zmian (jego formatu nie da się skonwertować albo jest już plik o nowej nazwie):', few: '{n} pliki zostają bez zmian (ich formatu nie da się skonwertować albo są już pliki o nowych nazwach):', many: '{n} plików zostaje bez zmian (ich formatu nie da się skonwertować albo są już pliki o nowych nazwach):', other: '{n} pliku zostaje bez zmian:' },
-      p3: 'rekordbox widzi przekonwertowane pliki jako nowe utwory. Potem użyj Zaktualizuj eksport z rekordbox…, aby zachować punkty cue i playlisty.',
       ok: 'Konwertuj',
+      okDelete: 'Konwertuj i usuń oryginały',
     },
     report: {
       keptHead: { one: '{n} plik zostaje bez zmian:', few: '{n} pliki zostają bez zmian:', many: '{n} plików zostaje bez zmian:', other: '{n} pliku zostaje bez zmian:' },

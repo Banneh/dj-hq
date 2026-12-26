@@ -131,13 +131,6 @@
 .sync-count { font-size: var(--fs-control); }
 
 /* the differences: both values side by side, a choice per item */
-/* the choice for all differences: under the list, closed until asked for */
-.sync-cf-bulk { margin: 12px 0 4px; font-size: var(--fs-control); }
-.sync-cf-bulk summary { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 28px; cursor: pointer; color: var(--accent-text); list-style: none; }
-.sync-cf-bulk summary::-webkit-details-marker { display: none; }
-.sync-cf-bulk summary .ic { width: 13px; height: 13px; transition: transform .12s; }
-.sync-cf-bulk[open] summary .ic { transform: rotate(90deg); }
-.sync-cf-bulk-acts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: 6px; }
 .sync-cf-group + .sync-cf-group { margin-top: 16px; }
 .sync-cf-group h4 { font-size: var(--fs-meta); font-weight: 700; color: var(--text-3); }
 .sync-cf-item { padding: 10px 0 12px; border-bottom: 1px solid var(--line); }

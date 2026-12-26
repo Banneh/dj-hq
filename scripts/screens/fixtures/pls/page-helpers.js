@@ -39,7 +39,8 @@ window.__pls = {
     if (this.bc !== undefined) { BC = this.bc; this.bc = undefined; }
     for (const id of this.got) FREEDL_GOT.delete(id);
     this.got = [];
-    MFILTER = 'all'; HFILTER = 'all'; Q = ''; EDIT_ID = null;
+    MV_SHOW.set(null); HV_SHOW.set(null); Q = ''; EDIT_ID = null;
+    for (const s of [MV_SORT, HV_SORT, AL_SORT, NW_SORT]) if (PREFS['sort.' + s.id]) s.set('');
     const q = document.getElementById('q'); if (q) q.value = '';
     render();
   },

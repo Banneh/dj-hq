@@ -31,9 +31,9 @@ I18N.add('pl', 'welcome', {
     found: 'DJ HQ znalazł twoją bibliotekę rekordboxa: {path}',
     moved: 'Twoja biblioteka rekordboxa jest na innym dysku: {path}. DJ HQ będzie z niej korzystać tam.',
     read: 'DJ HQ czyta z rekordboxa tonacje, BPM, cue i playlisty. Czytanie nigdy nie zmienia twojej biblioteki.',
-    write: 'Pozwól DJ HQ zapisywać w bazie rekordboxa',
-    writeHint: 'Pliki przeniesione do kolekcji trafiają do rekordboxa. DJ HQ najpierw robi kopię bazy i zapisuje tylko wtedy, gdy rekordbox jest zamknięty. Możesz to zmienić później w Ustawieniach.',
-    writeWarn: 'Zapis zmienia twoją bibliotekę rekordboxa. Włącz go tylko, jeśli chcesz, żeby DJ HQ to robił.',
+    write: 'Aktualizuj rekordboxa razem z moimi plikami',
+    writeHint: 'DJ HQ doda nowe pliki, zmieni ścieżki plików po zmianie nazwy i konwersji oraz pozwoli ci edytować playlisty. Najpierw robi kopię bazy i zapisuje tylko wtedy, gdy rekordbox jest zamknięty. Możesz to zmienić później w Ustawieniach.',
+    writeWarn: 'Gdy przełącznik jest wyłączony, DJ HQ niczego nie zapisuje w rekordboxie, także cue, fraz i playlist.',
     rb5: 'DJ HQ znalazł rekordboxa 5. Współpracuje z rekordboxem 6 i 7, więc tej biblioteki nie przeczyta.',
     none: 'DJ HQ nie znalazł rekordboxa na tym komputerze. Możesz korzystać z DJ HQ bez niego i podłączyć go później w Ustawieniach.',
     noDriver: 'Ta wersja DJ HQ nie może otworzyć bazy rekordboxa na tym komputerze.',
@@ -55,6 +55,7 @@ I18N.add('pl', 'welcome', {
 
   // the wizard's streaming step
   sc: {
+    other: 'Playlisty z YouTube, TIDAL i Apple Music dodasz później przyciskiem Dodaj playlistę.',
     title: 'Serwisy streamingowe',
     text: 'Korzystasz z SoundCloud? DJ HQ może porównać twoje playlisty i polubienia z SoundCloud z kolekcją i pokazać, skąd wziąć to, czego brakuje.',
     yes: 'Tak, korzystam z SoundCloud',
@@ -70,7 +71,8 @@ I18N.add('pl', 'welcome', {
   // the folder + link fields (the Add a library dialog; the link also in the wizard)
   field: {
     dir: 'Folder z muzyką',
-    dirHint: 'Folder, w którym są twoje utwory.',
+    dirOpt: 'Folder z muzyką (nieobowiązkowy)',
+    dirHint: 'Tylko wtedy, gdy pliki tej playlisty są w folderze, którego nie ma jeszcze w kolekcji.',
     dirExample: '/Users/ty/Music/Trance',
     urlExample: 'https://soundcloud.com/ty/sets/twoja-playlista',
     url: 'Link do playlisty',
@@ -78,7 +80,6 @@ I18N.add('pl', 'welcome', {
     urlHintAll: 'Playlista albo strona polubień na SoundCloud, publiczna playlista z YouTube lub Apple Music albo playlista z TIDAL. Prywatna playlista SoundCloud działa z linkiem z przycisku Share (udostępnianie).',
     urlHintNoSc: 'Publiczna playlista z YouTube lub Apple Music albo playlista z TIDAL',
     urlHint: 'Publiczna playlista, link prywatnej playlisty z przycisku Share (udostępnianie) na SoundCloud albo twoja strona polubień: https://soundcloud.com/ty/likes',
-    errDir: 'Wybierz lub wpisz folder, w którym jest twoja muzyka.',
     errUrl: 'Wklej link do swojej playlisty SoundCloud.',
     errUrlAny: 'Wklej link do swojej playlisty.',
     errNotLink: 'To nie wygląda na link do playlisty. Powinien zaczynać się od https://soundcloud.com/, https://www.youtube.com/, https://tidal.com/ albo https://music.apple.com/',
@@ -91,6 +92,7 @@ I18N.add('pl', 'welcome', {
 
   // the Add a library dialog
   add: {
+    checking: 'Sprawdzanie linku…',
     title: 'Dodaj playlistę',
     sub: 'Połącz kolejną playlistę z SoundCloud, YouTube, TIDAL albo Apple Music z kolekcją. Jeśli wybranego folderu nie ma jeszcze w kolekcji, zostanie dodany. Między playlistami przełączasz się na pasku bocznym.',
   },
@@ -140,5 +142,7 @@ I18N.add('pl', 'welcome', {
   loadError: {
     title: 'Nie udało się wczytać biblioteki.',
     perm: '<b>macOS blokuje dostęp do folderu z muzyką.</b> Otwórz Ustawienia systemowe > Prywatność i ochrona > Pliki i foldery, zezwól na dostęp dla DJ HQ i spróbuj ponownie.',
+    permWin: '<b>Windows blokuje dostęp do folderu z muzyką.</b> Sprawdź, czy twoje konto może otworzyć ten folder. Jeśli w Zabezpieczeniach Windows działa kontrolowany dostęp do folderów, zezwól tam na DJ HQ i spróbuj ponownie.',
+    permOther: '<b>System blokuje dostęp do folderu z muzyką.</b> Sprawdź uprawnienia do folderu i spróbuj ponownie.',
   },
 });

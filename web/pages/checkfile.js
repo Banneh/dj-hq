@@ -60,10 +60,14 @@ const cfCurrent = () => CF && CF.i < CF.ids.length ? cfRow(CF.ids[CF.i]) : null;
 async function cfSave(body, stayIfNew) {
   const cf = CF, r = cfCurrent(); if (!r || !r.file || cf.busy) return;
   cf.busy = true; cfRender();
+  const name = (r.artist ? r.artist + ' - ' : '') + r.title;
   try {
     const v = await api('/api/assign', { id: r.id, ...body });
-    delete v.undo_ref; delete v.unchanged;
+    const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
     DATA = v; inboxChanged();
+    // Undo shows the track again while the queue is open; a closed queue stays closed
+    if (!same) toast(body.confirm ? t('playlist.check.yesDone') : t('playlist.check.noDone', { name }), false, 0,
+      undoThen(ref, () => { if (CF && CF.ids.includes(r.id)) cfGoto(CF.ids.indexOf(r.id)); }));
     if (cf !== CF) { render(); return; }
     cf.busy = false;
     render();
@@ -119,6 +123,8 @@ function cfRender() {
   }
   const name = (r.artist ? r.artist + ' - ' : '') + r.title;
   const f = r.file ? (DATA.local_files || []).find(x => x.name === r.file) || { name: r.file, dur: '' } : null;
+  // the name whole, the folder under it
+  const shown = String((f && (r.file_disp || f.name)) || ''), cut = pathCut(shown);
   const pct = r.score != null ? Math.round(r.score * 100) : null;
   const art = `<button class="wt-art nc-art${r.art ? '' : ' none'}" onclick="window.open('${esc(r.url)}','_blank','noopener')" title="${esc(t(extSource(r) ? extSource(r).open : 'common.openOnSoundCloud'))}">${
     r.art ? `<img src="${esc(r.art)}" alt="" onerror="this.parentNode.classList.add('none');this.remove()">` : icon('music')}</button>`;
@@ -129,11 +135,11 @@ function cfRender() {
       <div class="wt-card">
         ${art}
         <div class="wt-info">
-          <div class="cf-line"><span class="nc-lbl">${esc(t('playlist.check.track'))}</span><span class="cf-val" title="${esc(name)}">${esc(name)}</span><span class="dur">${esc(r.dur)}</span></div>
+          <div class="cf-line"><span class="nc-lbl">${esc(t('playlist.check.track'))}</span><span class="cf-val">${esc(name)}</span><span class="dur">${esc(r.dur)}</span></div>
           <div class="cf-line cf-file"><span class="nc-lbl">${esc(t('playlist.check.file'))}</span>${f ? `${playBtn(filePath(f, f.name), name, '') || icon('music')}
-            <span class="cf-val" title="${esc(f.name)}">${esc(r.file_disp || f.name)}</span>${pct != null ? tag(t('tags.pctMatch', { pct }), 'outline') : ''}<span class="dur">${esc(f.dur || '')}</span>`
+            <span class="cf-val"><span class="cf-name">${esc(shown.slice(cut))}</span>${cut > 1 ? `<span class="cf-dir">${esc(shown.slice(0, cut - 1))}</span>` : ''}</span><span class="dur">${esc(f.dur || '')}</span>`
             : `<span class="cf-val faint">${esc(t('playlist.check.noFile'))}</span>`}</div>
-          <div class="nc-why">${cfState(r)}<span>${esc(why)}</span></div>
+          <div class="nc-why cf-why">${cfState(r)}${r.file && pct != null ? tag(t('tags.pctMatch', { pct }), 'outline') : ''}<span class="cf-reason">${esc(why)}</span></div>
         </div>
       </div>
       <div class="wt-keys">${th('playlist.check.keys')}</div>

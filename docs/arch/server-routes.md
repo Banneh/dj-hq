@@ -29,14 +29,16 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 
 - **Every-file runs** (`/api/tag`, `/api/art`, `/api/convert`, `/api/aiff`): refused while another run
   works on the files, then `core.claimTagRun` and `route`; progress is `GET /api/tag/progress`
-  (`TAG_RUN`, not queued: polled while the run holds the queue). `/api/convert` takes the page's `{run}` id, so a page
-  whose request failed tells its own run's report from an earlier one (`ppConvAfter` in `web/pages/prepare.js`).
+  (`TAG_RUN`, not queued: polled while the run holds the queue; `stopping` while a Stop waits for the current file).
+  `/api/convert` takes the page's `{run}` id, so a page whose request failed tells its own run's report from an earlier
+  one (`ppConvAfter` in `web/pages/prepare.js`). `/api/convert` and `/api/aiff` with `{preview: true}` claim no run.
+  **`/api/tag/stop`** `{run}` (`direct`): stops the conversion going under that id before its next file (`core.stopRun`).
 - **`/api/library`** `set_dir` is refused during a run (it would follow the old folder). `remove` refuses the last
   playlist (`last_library`), except the wizard's `setup: true` on a never-read one (`playlist` null): `libraries`
   is then `[]` and the active scope is the whole collection (`ALL_ID`); with other playlists left `setup` changes nothing.
 - **The whole collection** (no playlist, or `select` of `_all`): `/api/tag`, `/api/convert` and `/api/aiff` work
   on the request's `files` (or one file, `only`), `/api/rename` on its `keys` (else `scope_files`); what needs a playlist answers
-  `scope_playlist` (`/api/find-all` does not: it looks up the files in no playlist). The inbox routes work: nothing is matched and a download moves to the collection's move target.
+  `scope_playlist` (`/api/find-all` does not: it looks up the files in no playlist; `/api/export-xml` does not either: it writes every playlist). The inbox routes work: nothing is matched and a download moves to the collection's move target.
 - **A delete or a bulk move** (`/api/collection/delete`, `/api/inbox-move-many`): refused while an every-file run goes, then
   `core.claimFileRun` before it is queued (a second one: `files_running`) and `route`; its count is
   `GET /api/run/progress` → `{files, find}` (`FILE_RUN`, `FIND_RUN`; not queued).
@@ -44,7 +46,14 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   `/api/find-all/stop` (`direct`).
 - **`/api/scan/progress`** (`direct`): `{busy, found, probed}` of the scan running now, asked while the view
   that scans holds the queue.
+- **`later: true`** on `/api/collection` (`add_root`, `subfolders`), `/api/settings` and `/api/device`: the first-run
+  wizard's direct save while its folders are read. `core.saveRoots`, `saveSettings` and `saveDevice` check, change and
+  save at once; the answer is `{ok, roots}` or `{ok}`, with no view and no scan. The wizard queues `{op: "rescan"}`
+  behind the last folder. Every other caller takes the queued route and gets the full view.
 - **`/api/rename`**: the preview is `route`, the run `idle`.
+- **`/api/track/pending`**: `{op: "state"}` is `direct`, `save` is `idle`, `cancel` is `route`
+  ([track-analysis](track-analysis.md)). The server also has one timer for what waits for rekordbox to close
+  (`core.rbWaitRun` through the queue, 2 s after the start and every 15 s; cleared when the server closes).
 - **`/api/dl-dead`** marks a link dead, then starts the link search (`linksearch.start`).
 - **`/api/proposals`** (queued) answers a suggestion (`lookups.answer`): the view with `proposal_was` and,
   when nothing changed, `unchanged`. It writes `link-lookups.json` only: no history line, the page's Undo
@@ -57,8 +66,9 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **`/api/peaks`, `/api/peaks/fine`, `/api/track/grid-detect`, `GET /api/cover`, `GET /api/file`**: only for
   paths under `core.allowedDirs` (collection roots + inbox). `/api/file` streams with Range; `.m4a` goes
   through `core.previewAs` (WAV), AIFF as `audio/wav` via `aifAsWav`.
-- **`/api/reveal`** only reveals `core.rekordboxXmlPath`, `core.cuesXmlPath`, the last saved config, or an
-  existing file under a collection root; else 400 `reveal_not_exported`.
+- **`/api/reveal`** only reveals `core.rekordboxXmlPath`, `core.cuesXmlPath`, the last saved config, the copies of the
+  previous data the last configuration import made (`import_report.backups`), or an existing file under a collection
+  root; else 400 `reveal_not_exported`.
 - **Save dialogs** (`/api/config/export`, `/api/state/raw`): headless answers `{unsupported: true}` and the
   page downloads the GET route of the same name instead. `/api/config/import/plan` takes `{pick: true}` (a
   file dialog) or `{text}` (headless).
@@ -93,7 +103,11 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   null meanwhile, the next poll has it) and tried again 3 s after a failure.
 - **`/api/sets`** (`core.setsOp`) is `direct`: each edit of a set is one synchronous change in memory, so editing never
   waits behind a tag run. `{op: "list"}` answers `{sets, templates}`; every other op answers `{sets, templates, id?, skipped?, unchanged?, undo_ref?}`
-  (not a view); a removal's Undo is `POST /api/undo`, refused once the set was changed since (`undo_set_changed`).
+  (not a view). The removals and `put`, `slot_add`, `slot_move` (`UNDOABLE`) answer an `undo_ref` for `POST /api/undo`,
+  refused once the set was changed since (`undo_set_changed`); only the set's newest such line keeps its snapshot.
+  `{op: "trans_set"}` alone raises no `rev` (the page saves a transition while it is being tuned), so an Undo keeps the
+  transitions the set has then and only brings back those of pairs it has none for; the Undo of `trans_remove` is
+  refused once the pair has a transition again.
   `{op: "tempo_set", id, bpm}` stores the set tempo (60 to 200, rounded to 0.5) or, with `null`, goes back to the median
   of the main tracks (`applySetOp`; a set without `bpm` reads as `null`); no Undo.
   `{op: "aim_set", id, aims: {slot id: 1..10 | null}}` stores each named slot's own target energy (rounded to a whole
@@ -125,12 +139,13 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   one more on A where B comes in, and with `out_loop_ms` / `in_loop_ms` the out or in cue as a loop memory cue ending
   there (an end not after its start is `bad_request`): added to the file's cues and written into rekordbox as
   `rbWriteCues` does (one Undo per file), or kept as DJ HQ's draft of a file rekordbox does not have; a memory cue
-  within 50 ms already there is kept. `{written, drafts, had, undo, failed?}`: `written` counts cues, `drafts` and
-  `had` files.
+  within 50 ms already there is kept. `{written, drafts, had, undo, failed?, off?}`: `written` counts cues, `drafts` and
+  `had` files; `off` when a draft was kept because the connection is off.
 - **`/api/sets/export`** `{id, mode}` (`idle`) makes a rekordbox playlist of a set (`setbuilder.exportSet`; rekordbox
   closed): `mode` `"alts"` (each main track with its alternatives under it), `"end"` (all main tracks, then the
   alternatives slot by slot), else the main tracks only (`exportOrder`). `{name, added, missing, repeated, empty,
-  undo}`, not a view.
+  undo}`, not a view. With the connection off it is refused (`rb_off`), as every write to rekordbox is
+  ([rekordbox.md](rekordbox.md)).
 - **`/api/prefs`** is not queued: it must not wait behind a long run.
 - **`/api/menu/keys`** `{taken}` is not queued and not a SoundCloud route (no SoundCloud switch applies): the app menu stops
   registering the accelerators of these keys (`ServerOpts.menuKeys`, `src/main.ts` `freeMenuKeys`, `src/shortcuts.ts`

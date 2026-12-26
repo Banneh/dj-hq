@@ -45,16 +45,17 @@ const probe = (req) => {
   const b = req.body || {};
   return { json: { dir: b.dir, pins: b.root === 1 ? { total: 2, found: 1 } : { total: 6, found: 6 }, known: { total: 3, found: 3 }, needs_subfolders: false, ambiguous: 0 } };
 };
-const applied = async () => ({ json: await L.view({ import_report: {
+const applied = async (reveal) => ({ json: await L.view({ can_reveal: reveal, import_report: {
   libraries: [{ name: "Trance Selection", dir: L.music("Trance"), pins: 6, files_pending: false }, { name: "Warm-up sets", dir: L.music("Bandcamp purchases"), pins: 0, files_pending: true }],
-  backups: [L.data("state.json")] } }) });
-const importRoutes = () => ({ "POST /api/config/import/plan": () => ({ json: plan() }), "POST /api/config/import/probe": probe, "POST /api/config/import/apply": applied });
+  backups: [L.data("backups/20260314-120000-before-import.djhq.db")] } }) });
+const importRoutes = (reveal = false) => ({ "POST /api/config/import/plan": () => ({ json: plan() }), "POST /api/config/import/probe": probe,
+  "POST /api/config/import/apply": () => applied(reveal) });
 
 /** the import dialog at step `n` (0 file, 1 summary, 2 folders, 3 confirm, 4 done): each step's own button, pressed in turn */
-const importStep = (id, n, text, layers) => ({
+const importStep = (id, n, text, layers, reveal) => ({
   id, kind: "dialog", profile: "typical", layers: layers || ["core", "min"], covers: n === 0 ? ["cfImport"] : [],
   async enter(win) {
-    await L.begin(win, { routes: importRoutes(), prep: "DATA.can_pick = true; return true;" });
+    await L.begin(win, { routes: importRoutes(reveal), prep: "DATA.can_pick = true; return true;" });
     await win.js("cfImport(); return true;");
     await win.idle();
     for (let i = 0; i < n; i++) {
@@ -92,6 +93,8 @@ const states = [
   importStep("SET-14c", 2, "cfT('imTitle')", STRESS),
   importStep("SET-14d", 3, "cfT('imTitle')", STRESS),
   importStep("SET-14e", 4, "cfT('imTitle')", STRESS),
+  // in the app the copy of the data as it was can be shown in its folder
+  importStep("SET-14f", 4, "cfT('imDoneBackup')", ["core", "min"], true),
 ];
 
 module.exports = { states, missing: [] };

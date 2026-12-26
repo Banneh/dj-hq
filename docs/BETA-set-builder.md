@@ -20,8 +20,8 @@ utwory o różnym tempie, które znasz na pamięć.
    przez co najmniej 32 takty. Beaty nie powinny się rozjeżdżać, a obok suwaków głośności „Rozjazd” powinien
    pokazywać najwyżej kilka milisekund.
 2. **Spacja.** Kliknij w falę albo w puste miejsce panelu i naciśnij spację: odsłuch staje. Naciśnij jeszcze
-   raz: rusza dokładnie z tego samego miejsca. Gdy wybrany jest przycisk, pole albo pole wyboru (np. „Zapisz
-   przejście”), spacja działa na nim, a nie na odsłuch, także gdy na dole widać pasek SoundCloud. Po
+   raz: rusza dokładnie z tego samego miejsca. Gdy wybrany jest przycisk, pole albo pole wyboru (np. „Cofnij
+   zmianę”), spacja działa na nim, a nie na odsłuch, także gdy na dole widać pasek SoundCloud. Po
    przesunięciu crossfadera albo suwaka głośności spacja dalej zatrzymuje i wznawia odsłuch.
 3. **Fragmenty.** Kliknij „Następny fragment”, potem „Poprzedni fragment”. Oba decki przeskakują o 16 taktów
    i dalej grają równo.
@@ -43,8 +43,8 @@ utwory o różnym tempie, które znasz na pamięć.
    się nie przesuwają. Drugie kliknięcie wyłącza pętlę.
 10. **Przejście.** Ustaw wyjście i wejście: kliknięciem cue albo sugestii pod falą, kliknięciem fali z klawiszem
     Alt (Option na Macu) albo przyciskiem „Ustaw wyjście tutaj” i „Ustaw wejście tutaj”. Wyłącz pętlę i naciśnij
-    „Od początku przejścia”: B wchodzi dopiero w punkcie wejścia, równo z A. Wpisz notatkę i kliknij „Zapisz
-    przejście”.
+    „Od początku przejścia”: B wchodzi dopiero w punkcie wejścia, równo z A. Wpisz notatkę. Przejście zapisuje
+    się samo: obok notatki stoi „Zapisuje się samo”, a między utworami pojawia się znacznik „Zapisane”.
 11. **Okładki.** Utwory z okładką w pliku mają ją w Kreatorze setów (klikasz ją, żeby posłuchać w dolnym
     odtwarzaczu), na deckach, na stronie rekordbox i w Analizie utworu. Bez okładki widać nutę.
 12. **Eksport z alternatywami.** Zamknij rekordbox. Na osobnym secie testowym z alternatywami kliknij „Eksportuj
@@ -102,12 +102,12 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
 
 1. **Małe okno w Kreatorze setów.** Zmniejsz okno do najmniejszego rozmiaru. Bank i Set powinny stać obok siebie,
    więc utwór nadal da się przeciągnąć z Banku do slotu. Kliknij „Posłuchaj przejścia”: strona sama pokaże panel,
-   a notatka i „Zapisz przejście” trzymają się dolnej krawędzi okna.
-2. **Wybór innej pary bez zapisu.** Na zakładce „Przejście” zmień punkt i dopisz coś w notatce, a potem kliknij
-   inny slot i wróć. Punkt i notatka powinny być takie jak przed zmianą, z napisem „Niezapisane zmiany”
-   (dla przejścia, którego nigdy nie zapisano, „Jeszcze niezapisane”).
-3. **Odrzucenie zmian.** Kliknij „Odrzuć zmiany”. Wracają zapisane punkty i notatka, a jeśli nic nie było zapisane,
-   punkty domyślne i pusta notatka. Przycisk „Odrzuć zmiany” gaśnie.
+   a notatka i „Cofnij zmianę” trzymają się dolnej krawędzi okna.
+2. **Wybór innej pary.** Na zakładce „Przejście” zmień punkt i dopisz coś w notatce, a potem od razu kliknij
+   inny slot i wróć. Punkt i notatka są takie, jak je zostawiono, bo przejście zapisało się samo, a między utworami
+   stoi znacznik „Zapisane”.
+3. **Cofnięcie zmiany.** Kliknij „Cofnij zmianę”. Wraca stan sprzed ostatniej zmiany, a każde kolejne kliknięcie
+   cofa o jedną zmianę dalej, aż przycisk zgaśnie.
 4. **Głowica strzałkami.** Zaznacz dolną falę klawiszem Tab i naciśnij strzałkę w prawo, potem w lewo. Głowica
    przesuwa się o takt w przód i wraca, a z Shift o 16 taktów (bez beatgridu o sekundę, z Shift o 10 sekund).
    Dolny odtwarzacz nie przewija przy tym utworu.
@@ -117,9 +117,8 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
 6. **Strzałki na początku i końcu utworu.** Zaznacz dolną falę i naciskaj strzałkę w lewo, aż głowica stanie na
    początku utworu, potem w prawo, aż stanie na końcu. Nigdy nie powinna skoczyć w przeciwną stronę niż strzałka.
 7. **Wyczyszczenie przejścia.** Przy zapisanym przejściu kliknij „Wyczyść”. Wracają punkty domyślne i pusta
-   notatka, obok widać „Jeszcze niezapisane”, a „Odrzuć zmiany” jest wyłączone. Po wybraniu innego slotu
-   i powrocie punkty są te same. Kliknij „Cofnij” w komunikacie na dole (znika po kilku sekundach): wracają
-   zapisane punkty i notatka.
+   notatka, a znacznik „Zapisane” między utworami znika. „Cofnij zmianę” albo „Cofnij” w komunikacie na dole (znika
+   po kilku sekundach) przywraca zapisane punkty i notatkę.
 8. **Małe okno na stronie rekordbox.** Przy najmniejszym oknie wybierz w drzewie playlistę. Strona sama pokaże
    listy utworów: przy układzie „Obok siebie” obie obok siebie, przy „Jedna lista” wybraną. Nic nie powinno
    wychodzić poza okno w poziomie, także przy bardzo długiej nazwie playlisty.
@@ -136,7 +135,7 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
 12. **Zaokrąglanie tempa w trakcie analizy.** Zrób nowy set z utworów, których DJ HQ jeszcze nie analizował. Gdy
    ich tempo jest jeszcze czytane, wyłącz i po chwili włącz w Ustawieniach „Zaokrąglaj tempo do pełnych BPM”, po
    czym wróć do setu. „Tempo seta” ma być jedno, a każde przejście ma grać w tym samym tempie.
-13. **Skróty SoundCloud po zapisie przejścia.** Z paskiem SoundCloud na dole kliknij „Zapisz przejście”, a potem
+13. **Skróty SoundCloud po zmianie przejścia.** Z paskiem SoundCloud na dole kliknij „Cofnij zmianę”, a potem
    naciśnij N. SoundCloud przechodzi do następnego utworu. Spacja przy panelu nadal włącza i zatrzymuje decki.
 14. **Zbliżenie na samym brzegu utworu.** Na fali przewiń na sam początek utworu, ustaw wskaźnik myszy po lewej od
    początku i kilka razy przybliż. Kawałek fali (co najmniej ćwierć widoku) zostaje na ekranie.
@@ -169,7 +168,7 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
 25. **Przesunięcie decku (jog).** Pod suwakami decków stoją dwa paski z prążkami. Odtwórz oba decki razem i przeciągnij pasek
    decku B w prawo: B gra później (1 piksel to 0,5 ms, z Shiftem 0,1 ms), a odczyt obok pokazuje na przykład „+12,5 ms”.
    Strzałki na zaznaczonym pasku zmieniają o 1 ms (z Shiftem 0,1 ms), Home i podwójne kliknięcie zerują. Przesunięcie jest
-   płynne i bez kliknięcia. „Zapisz przejście” je zapamiętuje, „Odrzuć zmiany” przywraca zapisane.
+   płynne i bez kliknięcia. Przesunięcie zapisuje się samo razem z przejściem, „Cofnij zmianę” przywraca poprzednie.
 
 ## Znane ograniczenia
 
@@ -183,7 +182,8 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
 - Utwory dłuższe niż 20 minut nie dostają sugestii.
 - Utworów bez tonacji lub BPM nie ma w podpowiedziach.
 - Po dodaniu utworów energia pojawia się stopniowo.
-- Niezapisane przejście jest pamiętane tylko do zamknięcia aplikacji.
+- Gdy zapis przejścia się nie uda („Nie zapisano”), zmiany są pamiętane tylko do zamknięcia aplikacji.
+- „Cofnij zmianę” pamięta poprzednie stany przejścia tylko do zamknięcia aplikacji.
 - Po powrocie do starszej wersji aplikacji sety mogą się nie wyświetlać.
 
 ## Decyzje
@@ -215,9 +215,9 @@ Zmiany w rekordboxie rób przy zamkniętym rekordboxie i tylko na playliście te
   w rekordboxie, są wymienione w podsumowaniu.
 - **D15. Pliki dłuższe niż 20 minut nie dostają sugestii punktów miksu,** bo to zwykle całe miksy.
 - **D16. Strona nazywa się „Kreator setów” po polsku i „Set builder” po angielsku.**
-- **D17. Niezapisane punkty i notatka czekają w pamięci, osobno dla każdego seta i pary utworów, do zamknięcia
-  aplikacji.** Wybranie innej pary niczego nie gubi i aplikacja o nic nie pyta.
-- **D18. Panel przejścia ma skromny przycisk „Odrzuć zmiany”.** Skoro szkic przeżywa wybór innej pary, sam powrót
+- **D17. Zastąpione: przejście zapisuje się samo.** Wcześniej: niezapisane punkty i notatka czekają w pamięci, osobno dla każdego seta i pary utworów, do zamknięcia
+  aplikacji. Wybranie innej pary niczego nie gubi i aplikacja o nic nie pyta.
+- **D18. Zastąpione: zamiast „Odrzuć zmiany” jest „Cofnij zmianę”.** Wcześniej: panel przejścia ma skromny przycisk „Odrzuć zmiany”. Skoro szkic przeżywa wybór innej pary, sam powrót
   do pary nie przywraca zapisanych punktów.
 - **D19. Na stronie rekordbox w układzie „Obok siebie” kolorem wyróżniona jest tylko zmieniana playlista.** Lista,
   z której bierzesz utwory, ma spokojny znacznik, żeby nie pomylić jednej z drugą.

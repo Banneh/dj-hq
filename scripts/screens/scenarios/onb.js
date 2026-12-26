@@ -229,6 +229,9 @@ module.exports = {
       { layers: ["core", "min", "large", "focus"] }),
     soundcloud("ONB-12b", { sc: true }, [shows("#wz-url"), holds("#wz-form .su-controls", "welcome.sc.signIn")]),
     soundcloud("ONB-12c", { sc: false }, [holds("#wz-form .su-controls", "welcome.sc.noHint")]),
+    // the folders are still read on a later step
+    soundcloud("ONB-12f", { sc: true, scan: { busy: true, found: 1240, probed: 312 } },
+      [shows("#wz-url"), holds("#wz-scan", "welcome.fold.scanning", "{ probed: I18N.num(312), found: I18N.num(1240) }")]),
     step("ONB-12d", 3, async (win) => {
       await wizard(3, { det: detect(), sc: true, url: "https://example.com/trance-selection" }, { settings: { sc_choice: false } })(win);
       await win.js(`await wzNext(); return true;`);
@@ -263,6 +266,11 @@ module.exports = {
       async enter() {},
       assert: both(shows(".wl-error"), loadErrorShown, async (win) => (await win.js(`return BOOT_ERR !== null && /permission denied/i.test(BOOT_ERR.message) && !!document.querySelector('.wl-error .note')`)) || "the permission note is not shown"),
       async leave() {} },
+    // the same refusal on Windows: its own advice (05b is the Mac's)
+    { id: "ONB-05e", kind: "page", profile: "typical", layers: ["core", "min"], boot: "loadErrorPerm", covers: [],
+      async enter(win) { await win.js(`window.__platform = APP.platform; APP.platform = 'win32'; document.getElementById('welcome').innerHTML = PAGES.welcome.loadError(BOOT_ERR); return true;`); },
+      assert: both(shows(".wl-error"), async (win) => (await win.js(`const n = document.querySelector('.wl-error .note'); return !!n && n.textContent.includes('Windows')`)) || "no advice for Windows"),
+      async leave(win) { await win.js(`APP.platform = window.__platform; return true;`); } },
     // Try again pressed twice (Enter, and once more by the page's own handler) while the answer is held: one
     // request, the loading line in place of the error
     { id: "ONB-05c", kind: "page", profile: "typical", layers: ["core", "min"], boot: "loadError", covers: ["bootRetry"],
@@ -510,6 +518,35 @@ module.exports = {
       },
       assert: both(shows(".overlay #al-form"), fieldError("al-url", "err.td_sign_in"),
         async (win) => (await win.js(`return !document.getElementById('toast').classList.contains('show')`)) || "a toast says it too"),
+      leave: closeAll },
+
+    // the link is being read: the dialog stays, its fields and its button wait, Cancel does not
+    { id: "ONB-10j", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["uiAddLibrary"],
+      async enter(win) {
+        await win.js(`uiAddLibrary(); return true;`); await win.waitFor("#al-form");
+        const h = win.hold("POST /api/library");
+        await win.js(`document.getElementById('al-url').value = ${JSON.stringify(SC_URL)}; document.querySelector('.dialog [data-a=ok]').click(); return true;`);
+        await h.waitFor(1);
+        await win.idle();
+      },
+      assert: both(shows(".overlay #al-form"), async (win) => (await win.js(`const d = document.querySelector('.dialog'), ok = d.querySelector('[data-a=ok]');
+        return ok.disabled && ok.textContent.includes(t('welcome.add.checking')) && document.getElementById('al-url').disabled && !d.querySelector('[data-close]').disabled || 'the dialog does not wait'`))),
+      async leave(win) {
+        const h = win.held("POST /api/library");
+        if (h) h.releaseAll({ status: 400, json: { error: "private", code: "sc_playlist_private" } });
+        await win.idle();
+        await closeAll(win);
+      } },
+    // the server could not read it: the reason under the link, the link kept
+    { id: "ONB-10k", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["uiAddLibrary"],
+      async enter(win) {
+        await win.js(`uiAddLibrary(); return true;`); await win.waitFor("#al-form");
+        win.route("POST /api/library", () => ({ status: 400, json: { error: "private", code: "sc_playlist_private" } }));
+        await win.js(`document.getElementById('al-url').value = ${JSON.stringify(SC_URL)}; document.querySelector('.dialog [data-a=ok]').click(); return true;`);
+        await win.waitFor("#al-url.wl-invalid");
+      },
+      assert: both(shows(".overlay #al-form"), async (win) => (await win.js(`const f = document.getElementById('al-url'), e = document.getElementById('al-url-err');
+        return document.activeElement === f && f.value === ${JSON.stringify(SC_URL)} && !f.disabled && !e.hidden && e.textContent.includes(t('err.sc_playlist_private')) || 'the reason is not at the link'`))),
       leave: closeAll },
 
     // ---- the first frame before the data arrives (ONB-11): one line says the library is loading

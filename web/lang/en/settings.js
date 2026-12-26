@@ -234,6 +234,10 @@ I18N.add('en', 'settings', {
       one: 'Folder removed from the collection. {n} track has no file now.',
       other: 'Folder removed from the collection. {n} tracks have no file now.',
     },
+    subfoldersLost: {
+      one: 'Only the folder itself is scanned. {n} track has no file now.',
+      other: 'Only the folder itself is scanned. {n} tracks have no file now.',
+    },
     subfoldersOn: 'Subfolders are scanned too',
     subfoldersOff: 'Only the folder itself is scanned',
     inboxReset: 'Watching the default downloads folder again',
@@ -258,13 +262,13 @@ I18N.add('en', 'settings', {
     title: 'Delete the originals of files in no playlist?',
     body1: 'This frees <b>{size}</b> by deleting the originals kept when files in no playlist were converted for a player.',
     body2: 'Afterwards <b>Restore originals</b> won’t be able to bring those files back. The files in your music folder are not touched.',
-    ok: 'Delete originals',
+    ok: 'Delete for good',
   },
   cleanBackups: {
-    title: 'Delete the backups?',
+    title: 'Delete the backups of the playlist {name}?',
     body1: 'This frees <b>{size}</b> by deleting the backed-up originals of converted files, the MP3s that lossless downloads replaced and the copies kept from before tags were written into files in no playlist, or into playlist files after <b>Keep names from files</b>.',
     body2: 'Afterwards <b>Restore originals</b> won’t be able to bring those files back, and you won’t be able to undo the tags written into files in no playlist, or into playlist files after <b>Keep names from files</b>. The files in your music folder are not touched.',
-    ok: 'Delete backups',
+    ok: 'Delete for good',
   },
 
   // Change link…
@@ -361,6 +365,7 @@ I18N.add('en', 'settings', {
     opt: { keep: 'Leave as it is', alwaysAiff: 'Always to AIFF', alwaysWav: 'Always to WAV', autoAiff: 'To AIFF when the player can’t read it', autoWav: 'To WAV when the player can’t read it' },
     saved: 'Rule saved',
     originals: 'Originals after conversion by these rules',
+    origLocal: 'Only for this computer.',
     origHint: 'Converting for a player always keeps the originals.',
     orig: { keep: 'Keep in the backups (Undo works)', trash: 'Move to the trash', delete: 'Delete' },
     origSaved: { keep: 'Originals will be kept in the backups', trash: 'Originals will go to the trash', delete: 'Originals will be deleted after conversion.' },
@@ -385,8 +390,8 @@ I18N.add('en', 'settings', {
       trash: 'The originals go to the trash.',
       delete: 'The originals are <b>deleted</b>: no Undo and no Restore originals.',
       skip: { one: '{n} file stays as it is (its format can’t be converted, or a file with the new name is there):', other: '{n} files stay as they are (their format can’t be converted, or a file with the new name is there):' },
-      p3: 'rekordbox sees converted files as new tracks. Afterwards, use Update a rekordbox export… to keep cue points and playlists.',
       ok: 'Convert',
+      okDelete: 'Convert and delete originals',
     },
     report: {
       keptHead: { one: '{n} file stays as it is:', other: '{n} files stay as they are:' },

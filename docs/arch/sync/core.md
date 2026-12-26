@@ -79,10 +79,16 @@ Record values in detail:
 | `f.<key>.cues / grid` | as in the state | `STATE.cues`, `STATE.grids` (by path) |
 | `f.<key>.hint` | `{size?, dur?}` | `dur_cache` (size, length); written once, then it sticks |
 
-**Shared settings**: `auto_move, refresh_min, like_on_add, sc_open, aiff_auto, convert_rules, originals,
+**Shared settings**: `auto_move, refresh_min, like_on_add, sc_open, aiff_auto, convert_rules,
 bandcamp, bandcamp_days, key_format, key_names, wave_style, cue_view, cue_colors, grid_round, bar_marks, bar_phrase, cue_templates, cue_template,
 cue_template_libs`,
 `STATE.device`, prefs `theme, palette, lang, updateEvery, keys`.
+
+**Not shared: `originals`** (what happens to originals after conversion) is each computer's own. A
+value an older DJ HQ put in `shared/settings` is a record of another version: it passes through
+untouched. `originals_local` (never shared or exported) marks a choice made or checked here; at the
+first start without it, with sync on, `trash` and `delete` go back to `keep` with a notice
+(`claimOriginals` in `src/sync.ts`).
 
 **Shortcuts** (`prefs.keys`): `{"$v": 2, "<id>": "Mod+KeyL"}` in the folder, `Mod` = the platform's
 primary modifier. A set without `"$v"` (a DJ HQ that keeps physical modifiers) is read with its
@@ -111,7 +117,7 @@ and the music side takes the records along once the file moved here. The journal
 with the documents' (they don't count as files not here).
 
 **Never in the documents** (per computer): paths (except in the computer's own machine document),
-`settings.rekordbox`, `cue_autosave`, `cue_suggest`, `phrase_bar`, `phrase_len`, `inbox_dir`, `history`, `dl_origin`, `inbox_hidden`,
+`settings.rekordbox`, `cue_autosave`, `cue_suggest`, `phrase_bar`, `phrase_len`, `cue_base`, `cue_prev`, `phr_draft`, `rb_wait`, `inbox_dir`, `history`, `dl_origin`, `inbox_hidden`,
 `dur_cache`, `zip_cache`, `client_id`, `acquired`, `active`, `last_target`, `files_pending`, `acq_init`,
 legacy library fields, prefs `newsSeen, setupDone, setupPending, setupWz`, an extension's own files (its shared
 store is synced as `shared/addon-<id>`, `src/syncaddon.ts`).

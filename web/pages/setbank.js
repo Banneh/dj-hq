@@ -89,12 +89,13 @@ function sbPctHtml(bpm) {
  *  a column of its own, so they read down the set; elsewhere they follow the artist on the second line */
 function sbFactsHtml(tr, o, cols) {
   const f = tr.file;
+  // an alternative leaves out the change to the set tempo and the energy: its slot's main track says them, the title gets the room
   const bits = [
     tr.bpm ? `<span class="tnum" title="${esc(t('setbuilder.mix.bpm', { bpm: sbBpm(tr.bpm) }))}">${esc(sbBpm(tr.bpm))}</span>` : cols ? '<span></span>' : '',
-    tr.bpm ? sbPctHtml(tr.bpm) || (cols ? '<span></span>' : '') : cols ? '<span></span>' : '',
+    o.alt ? '' : tr.bpm ? sbPctHtml(tr.bpm) || (cols ? '<span></span>' : '') : cols ? '<span></span>' : '',
     tr.shown ? `<span class="sbl-key">${kShow(tr.shown)}</span>` : cols ? '<span></span>' : '',
     f ? `<span class="tnum">${fmtSecs(f.dur)}</span>` : cols ? '<span></span>' : '',
-    sbEnergyHtml(tr, o),
+    o.alt ? '' : sbEnergyHtml(tr, o),
   ];
   return `<div class="sbl-facts${cols ? ' cols' : ''}">${bits.join('')}</div>`;
 }
@@ -129,8 +130,8 @@ function sbRowHtml(tr, o) {
     ${cols ? facts : ''}<div class="sbl-acts">${o.acts || ''}</div>${wave}
   </div>`;
 }
-/** an icon button of a row */
-const sbIconBtn = (ico, label, onclick, key, more) => `<button class="btn btn-ghost btn-sm btn-icon" title="${esc(label)}" aria-label="${esc(label)}" data-sbk="${esc(key)}" onclick="${onclick}"${more || ''}>${icon(ico)}</button>`;
+/** an icon button of a row; `tip` is a tooltip that says more than the name */
+const sbIconBtn = (ico, label, onclick, key, more, tip) => `<button class="btn btn-ghost btn-sm btn-icon" title="${esc(tip || label)}" aria-label="${esc(label)}" data-sbk="${esc(key)}" onclick="${onclick}"${more || ''}>${icon(ico)}</button>`;
 
 /* ---------- the Bank column ---------- */
 function sbBankHtml() {
@@ -179,7 +180,9 @@ function sbUsed(set) {
 const sbUsedTag = (used, path) => used.has(path) ? tag(t('setbuilder.bank.used'), 'info') : '';
 function sbBankListHtml() {
   const set = sbSet();
-  if (!set.bank.length) return `<p class="sbl-line faint">${esc(t('setbuilder.bank.empty'))}</p>`;
+  // the first step of a set: the accent is here until a main track gives it to Export
+  if (!set.bank.length) return `<p class="sbl-line faint">${esc(t('setbuilder.empty.bank'))}</p>
+    <button type="button" class="btn btn-sm${sbMains(set) ? '' : ' btn-primary'} sbl-addmore" data-sbk="bank:add" onclick="sbAddMore()">${icon('plus')}${esc(t('setbuilder.bank.add'))}</button>`;
   const scale = sbScale(set), q = SB.q.trim().toLowerCase(), used = sbUsed(set);
   const rows = set.bank.map(p => sbTrack(p, scale)).filter(tr => sbMatch(tr, q));
   if (!rows.length) return `<p class="sbl-line faint">${esc(t('setbuilder.bank.noMatch'))}</p>`;
@@ -196,14 +199,11 @@ function sbBankMenu(anchor, path) {
   const items = [];
   if (sbFile(path)) {
     const into = (s, i) => [
-      { label: t('setbuilder.bank.asMain', { n: i + 1 }), onclick: () => sbOp('put', { slot: s.id, path, as: 'main' }) },
-      { label: t('setbuilder.bank.asAlt', { n: i + 1 }), onclick: () => sbOp('put', { slot: s.id, path, as: 'alt' }) }];
+      { label: t('setbuilder.bank.asMain', { n: i + 1 }), onclick: () => sbPut(s.id, path, 'main') },
+      { label: t('setbuilder.bank.asAlt', { n: i + 1 }), onclick: () => sbPut(s.id, path, 'alt') }];
     const chosen = set.slots.findIndex(s => s.id === SB.slot);
     if (chosen >= 0) items.push(...into(set.slots[chosen], chosen), '-');
-    items.push({ label: t('setbuilder.bank.newSlot'), icon: 'plus', onclick: () => sbNewSlot(path) });
-    // the empty slot at the end is the new slot itself: listed only when it is the chosen one
-    set.slots.forEach((s, i) => { if (i !== chosen && !sbIsTrail(set, s)) items.push('-', ...into(s, i)); });
-    items.push('-');
+    items.push({ label: t('setbuilder.bank.newSlot'), icon: 'listMusic', onclick: () => sbToEnd(path) }, '-');
   }
   items.push({ label: t('setbuilder.bank.remove'), icon: 'trash', danger: true, onclick: () => sbRemove('bank_remove', { paths: [path] }, tn('setbuilder.bank.removed', 1)) });
   showMenu(anchor, items);
@@ -252,7 +252,8 @@ function sbAddListHtml() {
   return away + `<div class="sbl-line"><button class="btn btn-sm" data-sbk="addall" onclick="sbAddShown()"${fresh ? '' : ' disabled'}>${icon('plus')}${esc(t('setbuilder.add.shown', { n: fresh }))}</button></div>`
     + shown.map(tr => sbRowHtml(tr, {
       col: 'add', drag: { from: 'add' },
-      acts: bank.has(tr.path) ? tag(t('setbuilder.add.inBank'), 'ok') : sbIconBtn('plus', t('setbuilder.add.one'), `sbOp('bank_add', { paths: [${sbArg(tr.path)}] })`, 'add:one:' + tr.path),
+      acts: (bank.has(tr.path) ? tag(t('setbuilder.add.inBank'), 'ok') : sbIconBtn('plus', t('setbuilder.add.one'), `sbOp('bank_add', { paths: [${sbArg(tr.path)}] })`, 'add:one:' + tr.path))
+        + sbIconBtn('listMusic', t('setbuilder.bank.newSlot'), `sbToEnd(${sbArg(tr.path)})`, 'add:end:' + tr.path),
     })).join('') + sbMoreLine(rows.length, 'add');
 }
 async function sbAddShown() {
@@ -400,7 +401,7 @@ function sbZoneDrop(e) {
   sbDragEnd();
   sbLeftPin();
   SB.slot = d.slot;
-  sbOp('put', { slot: d.slot, path, as: d.zone });
+  sbPut(d.slot, path, d.zone);
 }
 /** between the slots: where the pointer is among their middles */
 function sbGap(box, y) {
@@ -427,12 +428,13 @@ function sbListDrop(e) {
   let at = sbGap(e.currentTarget, e.clientY).at;
   sbDragEnd();
   if (!set) return;
-  if (D.kind === 'track') return sbNewSlot(D.path, at);
+  // no slot is drawn (an empty set): the track goes to the end, as To the end of the set does
+  if (D.kind === 'track') return sbNewSlot(D.path, sbBlank(set) ? undefined : at);
   const from = set.slots.findIndex(s => s.id === D.slot);
   if (from < 0) return;
   if (at > from) at--;   // the server counts the place in the list without the moved slot
   if (!sbIsTrail(set, set.slots[from])) at = Math.min(at, sbSlotCount(set) - 1);   // the empty slot at the end stays last
-  if (at !== from) sbOp('slot_move', { slot: D.slot, at });
+  if (at !== from) sbMove(D.slot, at);
 }
 function sbDragLeave(e) {
   const into = e.relatedTarget;

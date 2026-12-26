@@ -206,7 +206,7 @@ module.exports = {
     state("SYN-cloud-have", "page", { stress: true, large: true, covers: ["page:have"],
       async enter(win) {
         await fixture(win, "synced", "have");
-        await win.js(`HFILTER = 'all'; ` + CLOUD_ROWS + ` go('have'); render(); return true;`);
+        await win.js(`HV_SHOW.set([]); ` + CLOUD_ROWS + ` go('have'); render(); return true;`);
       },
       assert: both(onPage("have"), has("#page-body .tr", "common.cloud.label")) }),
     state("SYN-cloud-collection", "page", { stress: true, large: true, covers: ["page:collection"],
@@ -300,16 +300,26 @@ module.exports = {
     state("SYN-review-picked", "part", { crop: DIALOG,
       async enter(win) { await openReview(win); await win.js(`syncRevPick(0, 'remote'); syncRevPick(2, 'local'); return true;`); await win.idle(); await dialogEnd(win); },
       assert: check(`SYNC.rev && Object.keys(SYNC.rev.picks).length === 2`, "two choices were not made") }),
-    // the same keys around the choice for every difference (.sync-cf-bulk); nothing is chosen by them
+    // the menu of the choice for every difference, open over the foot of the dialog
+    state("SYN-review-bulk", "part", { crop: "body", covers: ["syncRevBulk"],
+      async enter(win) { await openReview(win); await win.js(`document.querySelector('.dialog [data-k="bulk"]').click(); return true;`); await win.idle(); },
+      assert: check(`!!document.querySelector('.menu.show') && document.querySelectorAll('.menu .menu-item').length === 2`, "the menu is not open") }),
+    // from the keyboard: the menu opens and closes, the focus is back on its button; nothing is chosen
     state("SYN-review-keys", "part", { crop: DIALOG,
-      async enter(win) { await openReview(win); await tabAroundSummary(win, ".dialog .sync-cf-bulk"); },
-      assert: both(check(`document.querySelector('.dialog .sync-cf-bulk').open && document.activeElement === document.querySelector('.dialog .sync-cf-bulk > summary')`,
-        "the choice for every difference is not open with the focus on its summary"), check(`SYNC.rev && !Object.keys(SYNC.rev.picks).length`, "a key chose a value")) }),
+      async enter(win) {
+        await openReview(win);
+        await win.js(`document.querySelector('.dialog [data-k="bulk"]').focus(); return true;`);
+        await win.press("Down"); await win.idle();
+        await win.press("Escape"); await win.idle();
+      },
+      // (a closed menu fades out: it is no longer .show)
+      assert: both(check(`!document.querySelector('.menu.show') && document.activeElement === document.querySelector('.dialog [data-k="bulk"]')`,
+        "the focus is not back on the choice for every difference"), check(`SYNC.rev && !Object.keys(SYNC.rev.picks).length`, "a key chose a value")) }),
     // a thousand differences (two radios each), the remote value of the fourth picked: one Tab stop per difference
     // (the picked radio, else the first), in the list's order, the same as the rule worked out radio by radio;
     // Tab and Shift+Tab go from one difference to the next and back, the last one on to the choice for every
     // difference; the median Tab in the dialog takes about one look at its controls (MANY_SCAN, MANY_TAB_MS)
-    state("SYN-review-many", "part", { crop: DIALOG,
+    state("SYN-review-many", "part", { stress: true, crop: DIALOG,
       async enter(win) {
         await fixture(win, "conflicts", "settings");
         await win.js(manyConflicts(MANY));
@@ -324,7 +334,7 @@ module.exports = {
         await win.press("Shift+Tab"); await step("Shift+Tab did not come back to the fourth difference's picked value", at("m3", "remote"));
         await win.press("Shift+Tab"); await step("Shift+Tab did not go to the third difference", at("m2", "local"));
         await win.js(`document.querySelector('.dialog input[data-cf="m${MANY - 1}"][data-side="local"]').focus(); return true;`);
-        await win.press("Tab"); await step("Tab from the last difference did not go on to the choice for every difference", "document.activeElement === document.querySelector('.dialog .sync-cf-bulk > summary')");
+        await win.press("Tab"); await step("Tab from the last difference did not go on to the choice for every difference", `document.activeElement === document.querySelector('.dialog [data-k="bulk"]')`);
         MANY_KEYS.set(win, keys.filter(Boolean));
         MANY_RUN.set(win, await win.js(manyMeasure(MANY)));
       },

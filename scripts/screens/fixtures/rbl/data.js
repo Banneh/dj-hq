@@ -65,8 +65,10 @@ function deepNodes() {
  *  playlist; `edit`: whether the page may change playlists (`on`: the connection switch; `schema`: the write tables are there) */
 function tree(o = {}) {
   return { source: o.source || "live", at: o.at || 0, cloud: !!o.cloud, missing: o.missing || [], nodes: o.nodes || plainNodes(o), tags: o.tags || TAGS,
-    ver: o.ver || "t1", collection: o.collection || { n: 40, orphans: 6 }, edit: o.edit || { on: true, cloud: !!o.cloud, schema: true } };
+    ver: o.ver || "t1", collection: o.collection || { n: 40, orphans: 6 }, edit: o.edit || { on: true, cloud: !!o.cloud, schema: true }, last_undo: o.lastUndo || null };
 }
+/** the page's last change, as the tree names it for the header's Undo */
+const UNDO = { key: "rb:lib", at: 1, kind: "rb_pl_add", vars: { n: 1, name: "Warm up", title: "Low Tide" } };
 
 const TITLES = ["Daybreak", "Night Drive", "Low Tide", "Glass Hours", "Afterglow", "Northern Lights", "Slow Fire", "Paper Moon", "Blue Hour", "Static"];
 const ARTISTS = ["Nova Pulse", "Mara Vale", "The Quiet Engine", "Juno Reyes", "Kite & Wire"];
@@ -108,4 +110,4 @@ const status = (running) => () => ({ json: { on: true, driver: true, db_found: t
 /** the answer when the tree can't be read: the code the server gives and its English words */
 const failure = (code, text) => () => ({ status: 500, json: { error: text, code } });
 
-module.exports = { SMART_RULES, TAGS, plainNodes, deepNodes, tree, rows, route, edit, status, failure };
+module.exports = { SMART_RULES, TAGS, UNDO, plainNodes, deepNodes, tree, rows, route, edit, status, failure };

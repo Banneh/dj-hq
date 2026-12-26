@@ -73,7 +73,7 @@ per-file records (over this computer's of the same key), the portable settings i
 per-track record stay, so sync does not read them as deleted. A root of this computer that the file's root of the same
 uid (else the same folder) maps to another folder moves every remembered path under it to the same relative path in
 the new folder (`remapPaths`: the keys of `found`, `edits`, `no_sc`, `sc_look`, `cues`, `grids`, `phrase_bar`,
-`phrase_len` and `dl_origin`, the values of `assigned` and `match_ok`, `rejected`, the sets, each playlist's `dir` and
+`phrase_len`, `cue_base`, `cue_prev`, `phr_draft`, `rb_wait` and `dl_origin`, the values of `assigned` and `match_ok`, `rejected`, the sets, each playlist's `dir` and
 `target`). A file path follows the file the import matched, not its old relative path, because the new folder may be
 laid out differently and another recording may sit at the old relative path: `applyV2` lists the remembered files
 (`rememberedFiles`, from the same lists `remapPaths` moves), resolves each by the import's own match of the file's keys
@@ -193,13 +193,15 @@ Tests: `scripts/test-tidal.js` (invented fixtures `scripts/fixtures/tidal/`; the
 - `appError(code, text, vars?)` → Error with stable `code`; `errItem(name, e)` → `ErrorItem` for per-file
   error lists (`*_report.error_items`). Every code needs a string in web/lang/{en,pl}/err.js (or an
   area's `code.*`); the UI resolves it with `errText` (see i18n).
-- Settings: `getSettings()`, `setSettings(data)` (POST /api/settings), `convertRules`, `allowedDirs()` (collection roots + inbox: what /api/file may serve).
+- Settings: `getSettings()`, `setSettings(data)` (POST /api/settings; its saving half is `saveSettings`, with `saveDevice` for the player), `convertRules`, `allowedDirs()` (collection roots + inbox: what /api/file may serve).
 - `activeLib()`, `libName()`, `requireLib()` (throws `no_library`). `DEV_MODE` env flag.
 
 **the collection** — `collection()`, `collRoots()`, `rootOf(p)` (deepest root), `rootRelKey(p)` →
 `"@r1/rel/path"` (backup keys), `backupKeyPath`, `collDisplay(p)` (rel path, root name prefixed when >1
 root). Root ops: `collectionOp` (POST /api/collection: add_root, remove_root, subfolders, set_move_target,
-rescan), `addRoot`, `moveTargets`, `moveDest`.
+rescan; `changeRoots` / `saveRoots` are the saving half without a scan), `addRoot`, `moveTargets`, `moveDest`.
+Removing a folder, or turning its subfolders off, leaves the records of the tracks whose files are no longer in the
+collection (`lostUnder`); turning subfolders off names them in `view.subfolders_report` `{lost, lost_count}`.
 
 **soundcloud / account / likes** — `playlistKey(url)` (what names a playlist or likes page whatever the
 link's spelling, null when it can't be told) and `libraryKey` (a library's, from its link or snapshot);
@@ -233,6 +235,8 @@ account keeps the track data (`LikesSnap.tracks`) of the ids still liked, in the
 (`false` after each read). `likedTracks` returns the data only when it is fresh, else fetches every liked id
 (40 per `tracks?ids=` request) once per read of the list, so a title or a Free DL link SoundCloud changed shows on the
 Likes page after each read, forced or quiet. `setLiked` leaves `fresh` as it is. A read for another account starts with none.
+`scLikesCheck`'s answer has `capped`: how many likes were read when there are more than the 1,000 a list is cut
+at, else 0.
 
 **music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts; it also holds the files
 from the background reads, `holdFiles`, see duplicates).
@@ -294,7 +298,6 @@ doesn't count it and `cleanBackups` leaves it.
 and the put-away files in `replaced/`; the rest of `replaced/` only counted), `keptByLib` (all of them; put-away files
 of a removed playlist are listed with the files in no playlist) → `backupsView` (/api/backups: per playlist, grouped by
 conversion, and by request for deleted and replaced files).
-
 **put away (deleted and replaced files)** — `STATE.put_away` (`PutAway {kind: deleted|replaced, at, run, lib, from,
 snap?}`, keyed by `backupId` of the file in `replaced/`): `notePutAway` writes one as soon as `deleteRun` or a move
 has moved a file there; `dropPutAway` removes it when the file goes back (`putBack`, `undoDelete`, `undoMove`), when
@@ -372,16 +375,18 @@ those of `in[0]`), names, `tagged`, `incompat`, `found`, `no_sc`,
 the other libraries of the same SoundCloud playlist (`how: "link"`) or with exactly the same tracks
 (`how: "tracks"`). Restarts like buildView.
 
-**actions** — tag runs: `TAG_RUN {running, kind: tags|art|aiff|convert, done, total, report, run, started}`,
+**actions** — tag runs: `TAG_RUN {running, kind: tags|art|aiff|convert, done, total, report, run, started, stop}`,
 `tagIdle()` (throws `tag_running`/`art_running`/`aiff_running`/`convert_running`), `claimTagRun(kind, run?)` (`run`: the
 page's id for the attempt, else one made here; a refused claim leaves the last run's `run` and `report`),
+`stopRun(run)` (POST `/api/tag/stop`: a conversion, `convert` or `aiff`, going under that id stops before its next
+file; its report then has `cancelled: true, left`, while `stopped` still means a lost file lease),
 `tagAll`/`tagRun` (preview, replace, keep_file, seen, all, only, loose; `tagTodo` takes the files in no
 playlist with `loose` or `only`, also in the `all` run (the page sends `all` with `loose`), and writes the playlist's genre into those in a folder of its files only; before writing one,
 or a file whose names `keep_file` takes over (not in the `all` run), it copies the file to a folder of its own in replaced/ (`tagCopyPath`), which its Undo puts back; `dropTagCopy` then
 removes that copy and, when nothing else is in it, its folder; each name `keep_file` changes is a `name` line of the track's or
 the file's history, first in `tag_report.undo`, where `original` marks a line whose Undo restores a conversion's backup),
 `addArt`/`artRun`.
-**originals**: Convert `convertAll({only?})`/`convertRun` works on `convertFilesOf`: the open playlist's matched files and the files in no playlist that lie in a folder of its files (`view.loose` rows with `near`, one rule with the genre: `dirsOfFiles`; `view.incompatible_loose` counts those), no longer `matchedFilesOf` alone (that stays for `aiffRun`, which takes the playlist's files only); `only` names one file of any folder, which may be another playlist's (its originals then go under that playlist), and the report then carries `undo` (the history refs); a loose file's original goes under `originals/_loose/` (`looseLib`, see storage). (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
+**originals**: Convert `convertAll({only?, files?, preview?})`/`convertRun` works on what `convertSelection` picks from `convertFilesOf`: the open playlist's matched files and the files in no playlist that lie in a folder of its files (`view.loose` rows with `near`, one rule with the genre: `dirsOfFiles`; `view.incompatible_loose` counts those), no longer `matchedFilesOf` alone (that stays for `aiffRun`, which takes the playlist's files only); `only` names one file of any folder, which may be another playlist's (its originals then go under that playlist), and the report then carries `undo` (the history refs); a loose file's original goes under `originals/_loose/` (`looseLib`, see storage). With a playlist open a `files` array cuts the work of `convertFilesOf` and `tagRun` down to those files (an empty one does nothing). `preview` (`convertPreview`, same selection, writes nothing and claims no run) answers `{total, same, renamed: [{from, to, n}], blocked, kept_rules, cloud_only, loose, bytes, loose_bytes, free_bytes, backup_dir, loose_backup_dir, rb_lost}`; `rb_lost` (also in the `/api/aiff` preview) is how many files that get a new name rekordbox has (`setRbKnown`, `knownCount` in `src/rekordbox.ts`; 0 without a database, null when it can't be read). (in place for readable FLAC/ALAC; `toCopy` → AIFF/WAV copy
 next to it for unreadable formats, original to backups, `aiff_from` record), `previewAs` (ALAC → WAV for
 preview), `coverFile`, `setTrash`. A conversion for a player always keeps the original;
 `settings.originals` (`originalsPolicy`) decides only for the conversion rules (`wavToAiff`, `toCopy`'s
@@ -422,7 +427,7 @@ captures previous values — only maps in `SNAP_MAPS` (assigned, by_hand, overri
 edits, dl_dead, found, dl_origin, no_sc, sc_look) can be restored by `putSnap`. `keptRef` / `answerWith`
 (no-op ⇒ no Undo, `unchanged: true`). `lastUndo(keys)` → a row's own Undo chip: newest undoable entry
 <24 h whose kind is in `ROW_UNDO_KINDS` (bulk runs like tags/convert stay out). `historyOf` (/api/history),
-`historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item), `undoOne` types:
+`historyUndo` (/api/undo, refs newest-last, only the newest undoable line per item; a refusal `undo_pl_changed` marks the line `stale`), `undoOne` types:
 `snap`, `move` (`undoMove`), `original` (`restoreOriginal`), `restore` (`undoRestore`), `tags` (`undoTags`: Write tags in a file in
 no playlist; the copy goes back when the audio is still the same, and a file changed since in any other
 way only after `undo_file_changed` is confirmed), `rename` (`renameOne` back), `deleted`
@@ -502,7 +507,8 @@ columns, base64, LRU 40; `round` picks the rounded or exact guessed grid, defaul
 
 **downloads inbox** — `scanInbox`, `scanInboxZips`, `inboxMatcher`, `inboxView`, `inboxMove`,
 `inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveMany` (/api/inbox-move-many: the listed files,
-`inbox_report`), `inboxMoveAll`, `inboxFind`, `setInboxHidden`, `setInboxNot`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen`,
+`inbox_report`), `inboxMoveAll`, `inboxFind`, `setInboxHidden`, `setInboxNot`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen` (/api/seen: answers
+`seen_was` `{lib, was, mark}`; `{undo: seen_was}` restores `was` only while the library's mark is still `mark`),
 `setEdit` (/api/edit: a track id, or a file name found among the view's `loose` rows; `lib` names the
 playlist whose row Collection shows, so that name saved as it is changes nothing).
 A download with a `dl_origin` record (`dlOriginKey`: the scanned path, either Unicode form) belongs to that
@@ -522,14 +528,12 @@ Auto-move and `inboxMoveAll` take `exact && best` with `action === "move"` only.
 files listed for it (`LAST_INBOX`) are marked `spare` and answered in `spares` while the track has a file.
 `STATE.inbox_marks` (`InboxMark`: `spare`, and `not`, the tracks `setInboxNot` said the file is not) is local, pruned
 like `inbox_hidden`, part of `SNAP_MAPS`. `setInboxHidden` with an `id` keeps a matched file in `hidden`.
-
 **Replacing** — `replacedBy` names the track's file a move would put into `originals/<lib>/replaced/`;
 `inboxMoveIn` throws `would_replace` before touching anything unless the request's `replace` is that file's key, lands
 a file only where none is (`name_taken`, the old file goes back) and records the replaced one (`notePutAway`). The
 track's own Free DL leaves a file only guessed by name, which needs no `replace`. A folder the system refuses is
 `move_denied` / `move_denied_src` (`moveDenied`). The `would_replace` error carries that key as `vars.key`, so a caller
 can ask and send the move again. A folder picked for a move is not remembered.
-
 Each item of `unmatched` and `hidden` carries `dl_track`: the id of the track its download was started for, from the
 record above (null when the download has none), in a playlist's view and in the whole collection alike, so a page
 can show which track a download belongs to although nothing is matched to it.

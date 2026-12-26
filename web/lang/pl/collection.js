@@ -86,7 +86,6 @@ I18N.add('pl', 'app', {
   },
   nav: { secDig: 'Dig', secGet: 'Get', secCrate: 'Crate', secReady: 'Ready' },
 });
-I18N.add('pl', 'tags', { link: { none: 'Brak linku' } });
 I18N.add('pl', 'tags', {
   inInbox: 'W folderze pobranych: {name}',
   inInboxTip: 'Świeżo pobrany plik tego utworu czeka w folderze pobranych. Otwórz Pobrane, żeby przenieść go do kolekcji',
@@ -122,7 +121,7 @@ I18N.add('pl', 'inbox', {
 I18N.add('pl', 'settings', {
   rbx: {
     title: 'Kolekcja rekordbox',
-    text: 'DJ HQ dopisuje przeniesione pliki do kolekcji rekordboxa i aktualizuje utwory, których pliki zmienia, konwertuje lub przywraca. Zapisuje tylko przy zamkniętym rekordboxie, a wcześniej kopiuje jego bazę.',
+    text: 'DJ HQ czyta z rekordboxa tonacje, BPM, cue i playlisty. Czytanie nigdy nie zmienia twojej biblioteki.',
     checking: 'Sprawdzam…',
     noDriver: 'Niedostępne w tej wersji aplikacji',
     noDb: 'Brak bazy rekordboxa 6 lub 7 na tym komputerze',
@@ -133,8 +132,10 @@ I18N.add('pl', 'settings', {
     pending: { one: '{n} zmiana czeka', few: '{n} zmiany czekają', many: '{n} zmian czeka', other: '{n} zmiany czeka' },
     lastAdded: { one: 'ostatni zapis dodał {n} utwór', few: 'ostatni zapis dodał {n} utwory', many: 'ostatni zapis dodał {n} utworów', other: 'ostatni zapis dodał {n} utworu' },
     lastFailed: 'ostatni zapis się nie udał: {msg}',
-    on: 'Aktualizuj rekordboxa razem z plikami',
-    onHint: 'Dodaje nowe utwory i aktualizuje zmienione pliki. Playlisty, punkty cue i siatki zostają.',
+    on: 'Aktualizuj rekordboxa razem z moimi plikami',
+    onHint: 'DJ HQ doda nowe pliki, zmieni ścieżki plików po zmianie nazwy i konwersji oraz pozwoli ci edytować playlisty. Najpierw robi kopię bazy i zapisuje tylko wtedy, gdy rekordbox jest zamknięty.',
+    offHint: 'Gdy przełącznik jest wyłączony, DJ HQ niczego nie zapisuje w rekordboxie, także cue, fraz i playlist.',
+    restoreOff: 'Włącz przełącznik, aby przywrócić kopię.',
     toastOn: 'rekordbox będzie aktualizowany razem z plikami',
     toastOff: 'rekordbox zostaje nietknięty',
     flush: 'Sprawdź i zapisz…',

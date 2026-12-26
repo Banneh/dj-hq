@@ -9,12 +9,17 @@ I18N.add('pl', 'likes', {
   add: 'Dodaj',
   addTip: 'Dodaj do playlisty na SoundCloud',
   head: 'Polubiony utwór',
+  sort: 'Od ostatnio polubionych',
+  waiting: 'Czeka',
+  added: 'Dodano „{title}” do {playlist}',
+  addedTrack: 'Dodano utwór do {playlist}',
   sub: {
     web: 'Które z utworów polubionych na SoundCloud są już w twojej kolekcji.',
     signedOut: 'Zaloguj się na stronie Discover, aby porównać polubienia ze swoją kolekcją.',
     reading: 'Wczytywanie polubień…',
     idle: 'Które z polubionych utworów są już w twojej kolekcji.',
     failed: 'Nie udało się wczytać polubień z SoundCloud.',
+    capped: 'Sprawdzono {n} najnowszych',
     total: {
       one: '{n} polubiony utwór',
       few: '{n} polubione utwory',

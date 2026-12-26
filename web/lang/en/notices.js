@@ -29,5 +29,9 @@ I18N.add('en', 'notices', {
       title: { one: '{n} download moved into the collection', other: '{n} downloads moved into the collection' },
       text: 'Moved automatically.',
     },
+    originals_local: {
+      title: 'Originals are kept again on this computer',
+      text: 'What happens to originals after conversion is now set on each computer. The old choice could have come from another computer, so DJ HQ went back to keeping them. You can change it in Settings.',
+    },
   },
 });

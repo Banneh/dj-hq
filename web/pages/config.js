@@ -471,11 +471,20 @@ function cfDoneHtml(R) {
   const libs = (r.libraries || []).map(l => `<li>${l.files_pending
     ? cfHtml('imDoneWaiting', { name: esc(l.name), dir: esc(shortPath(l.dir)) })
     : cfHtml('imDoneLib', { name: esc(l.name), dir: esc(shortPath(l.dir)), pins: cfT('imDonePins', { n: l.pins }) })}</li>`).join('');
-  const backup = (r.backups || []).find(p => /state\.json$/.test(p));
+  const backup = (r.backups || [])[0];   // the copy of the data as it was
   const linkGone = DATA && (DATA.libraries || []).some(l => !l.url);
   return noteHtml(`<b>${cfT('imDone')}</b><ul class="da-ul">${libs}</ul>`, '', 'green')
-    + (backup ? `<p class="cf-p faint">${cfT('imDoneBackup', { file: shortPath(backup) })}</p>` : '')
+    + (backup ? `<p class="cf-p faint">${cfT('imDoneBackup')}</p>
+      <div class="st-path-row"><div class="path" title="${esc(backup)}">${icon('folder')}<span>${esc(shortPath(backup))}</span></div>${
+        DATA && DATA.can_reveal ? `<button class="btn btn-sm" data-k="reveal" onclick="cfShowBackup()">${icon('folder')}${th('common.showInFolder')}</button>` : ''}</div>` : '')
     + (linkGone ? noteHtml(cfT('imDoneLink'), '', 'amber', 'link') : '');
+}
+
+/** Show in folder for the copy the import saved */
+function cfShowBackup() {
+  const p = CFG.imp && CFG.imp.result && (CFG.imp.result.backups || [])[0];
+  const show = p && revealItem(p);
+  if (show) show.onclick();
 }
 
 /** the import is in place: the app shows the new state (the theme may have come with it) */

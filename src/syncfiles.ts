@@ -95,6 +95,10 @@ export interface RemapState {
   grids?: Record<string, unknown>;
   phrase_bar?: Record<string, unknown>;
   phrase_len?: Record<string, unknown>;
+  cue_base?: Record<string, unknown>;
+  cue_prev?: Record<string, unknown>;
+  phr_draft?: Record<string, unknown>;
+  rb_wait?: Record<string, unknown>;
   sets?: Sets;
   [k: string]: unknown;
 }
@@ -159,6 +163,7 @@ export function remapRecords(st: RemapState, pairs: RemapPair[], o: { ready?: (p
   };
   keyed(st.found, "x:"); keyed(st.edits, "x:"); keyed(st.no_sc, "x:");
   keyed(st.dl_origin, ""); keyed(st.cues, ""); keyed(st.grids, ""); keyed(st.phrase_bar, ""); keyed(st.phrase_len, "");
+  keyed(st.cue_base, ""); keyed(st.cue_prev, ""); keyed(st.phr_draft, ""); keyed(st.rb_wait, "");
   keyed(st.dur_cache, "", converted);
   if (st.sets && typeof st.sets === "object" && remapSets(st.sets, to)) changed = true;
   if (st.history && typeof st.history === "object") {

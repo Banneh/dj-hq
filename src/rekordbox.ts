@@ -5,7 +5,8 @@
  *  plus the local update sequence number (agentRegistry.localUpdateCount), and nothing else.
  *  rekordbox analyses the track itself on its next start.
  *
- *  Safety rules, in order: the feature is off until switched on in Settings; writes happen
+ *  Safety rules, in order: the feature is off until switched on in Settings, and while it is off every way
+ *  of writing rekordbox's files is refused (mustBeOn; reading works); writes happen
  *  only while rekordbox itself is not running (the rekordboxAgent background process does
  *  not count, as in pyrekordbox), and what waited while it was open is held until the user
  *  confirms it; new tracks go in by themselves only when the user chose so; before the first write of a session master.db (and its
@@ -148,6 +149,11 @@ const rbSettings = () => {
   return (s as any).rekordbox || ((s as any).rekordbox = {});
 };
 export const isOn = (): boolean => !!rbSettings().on;
+/** The connection switch, asked by every way of writing rekordbox's files: while it is off nothing is written. It is
+ *  synchronous, so a write that asks and then writes without an await can't have it switched off in between. */
+function mustBeOn(): void {
+  if (!isOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
+}
 const pendingList = (): string[] => {
   const r = rbSettings();
   if (!Array.isArray(r.pending)) r.pending = [];
@@ -252,10 +258,12 @@ function notClosed(st: boolean | null, msg: string): Error | null {
   if (st === null) return core.appError("rb_check_failed", "DJ HQ couldn't check whether rekordbox is open, so it changed nothing; try again");
   return null;
 }
-/** a write goes ahead only when rekordbox is known to be closed */
-async function assertClosed(msg = "close rekordbox first: it keeps its database open"): Promise<void> {
+/** a write goes ahead only with the connection on and rekordbox known to be closed */
+async function assertWritable(msg = "close rekordbox first: it keeps its database open"): Promise<void> {
+  mustBeOn();
   const why = notClosed(await runningState(), msg);
   if (why) throw why;
+  mustBeOn();   // the switch can change while the process list is read
 }
 export function isRunning(): Promise<boolean> {
   const test = testRunning();
@@ -353,7 +361,7 @@ export async function restoreBackup(shown: { backup: unknown; dbPath: unknown })
       throw core.appError("rb_restore_changed", "rekordbox's database or its backup changed since Settings showed them, so nothing was restored");
   };
   check();
-  await assertClosed("close rekordbox first, then try again");
+  await assertWritable("close rekordbox first, then try again");
   check();
   const unreadable = () => core.appError("rb_db_unreadable", "the rekordbox database could not be read (an unsupported rekordbox version?)");
   if (path.basename(dst).toLowerCase() !== "master.db") throw unreadable();
@@ -406,8 +414,10 @@ export function applyKey(db: any): void {
   db.pragma("busy_timeout = 5000");
 }
 
-/** open master.db; throws rb_db_missing / rb_driver_missing / rb_db_unreadable */
+/** open master.db; throws rb_db_missing / rb_driver_missing / rb_db_unreadable, and rb_off for a writable open of the
+ *  database in use while the connection is off (DJ HQ's own copy of it, syncNow's, is not that database) */
 function openDb(readonly: boolean, file?: string): any {
+  if (!readonly && (!file || samePath(file, masterDbPath()))) mustBeOn();
   const Driver = loadDriver();
   if (!Driver) throw core.appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   const p = file || masterDbPath();
@@ -885,7 +895,9 @@ function mightWrite(adds: string[]): boolean {
 async function sweepNow(manual: boolean, confirm: Confirm): Promise<SweepResult | null> {
   const nothing: SweepResult = { added: [], skipped: [], errors: [], saved: 0, failed: 0 };
   const stale = () => manual && confirm.stamp !== undefined && confirm.stamp !== queueStamp();
-  if (!isOn()) { if (manual) throw core.appError("rb_off", "switch the rekordbox connection on first (Settings > Integrations)"); return null; }
+  /** off: nothing is written, and a confirmed write is told why */
+  const off = (): null => { if (manual) throw core.appError("rb_off", "switch the rekordbox connection on first (Settings > Integrations)"); return null; };
+  if (!isOn()) return off();
   if (!queued()) {
     if (stale()) throw planChanged();
     if (rbSettings().held) saveQueue();
@@ -893,6 +905,7 @@ async function sweepNow(manual: boolean, confirm: Confirm): Promise<SweepResult 
   }
   if (!manual && rbSettings().held) return null;
   const running = await runningState();
+  if (!isOn()) return off();   // the switch can change while the process list is read
   if (running !== false) {
     if (manual) throw notClosed(running, "close rekordbox first, then try again")!;
     if (running === true && queued()) { rbSettings().held = true; core.saveState(); }
@@ -1098,7 +1111,7 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
   const p = path.resolve(p0);
   if (!p0 || !fs.existsSync(p) || !fs.statSync(p).isFile()) throw core.appError("rb_add_gone", "{name} is not there any more", { name: path.basename(p) });
   if (!FILE_TYPE[path.extname(p).toLowerCase()]) throw core.appError("rb_add_format", "rekordbox can't take {name}: it doesn't play this format", { name: path.basename(p) });
-  await assertClosed("close rekordbox first, then try again");
+  await assertWritable("close rekordbox first, then try again");
   if (!sessionBackedUp()) { backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
   const failed = (error: string) => core.appError("rb_add_failed", "{name} could not be added to rekordbox: {error}", { name: path.basename(p), error });
   // rekordbox may have it under an earlier path that waits to be updated: that row comes, not a second one
@@ -1130,8 +1143,39 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
   return r.added.length ? { added: true } : { added: false, skipped: "already" };
 }
 
+/** Of `paths`, the collection's files that rekordbox can take and has no row for. A file with a rename that
+ *  waits is not new: rekordbox has it under its earlier name. `unreadable`: its database can't be read, so
+ *  none can be told. Reads only. */
+function newFiles(paths: unknown): { paths: string[]; unreadable: boolean } {
+  const rows = resolved().away ? null : rowsNow();
+  if (!rows) return { paths: [], unreadable: true };
+  const list = (Array.isArray(paths) ? paths : []).filter((p): p is string => typeof p === "string" && !!p).map((p) => path.resolve(p));
+  const there = (p: string) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
+  return { paths: [...new Set(list)].filter((p) => !!FILE_TYPE[path.extname(p).toLowerCase()] && !!core.rootOf(p) && there(p) && !rowIn(rows, p)
+    && !renameList().some((x) => x.to === p)), unreadable: false };
+}
+/** Those files into the queue of new tracks, on the user's click, whatever the auto analysis choice says: the
+ *  Save window is where they are written, so nothing is swept from here. */
+async function queueNew(paths: unknown): Promise<any> {
+  if (!isOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
+  const pending = pendingList(), add = newFiles(paths).paths.filter((p) => !pending.includes(p));
+  if (add.length) { pending.push(...add); core.saveState(); }
+  return status();
+}
+
+/** Of files about to get new names, how many rekordbox has a row for: 0 without a database on this computer, null
+ *  when it can't be read (its drive away, or not readable). Reads only, so it works with the switch off. */
+export function knownCount(paths: string[]): number | null {
+  const r = resolved();
+  if (r.away) return null;
+  if (!paths.length || !fs.existsSync(r.path)) return 0;
+  const rows = rowsNow();
+  return rows ? paths.filter((p) => rowIn(rows, p)).length : null;
+}
+
 /** POST /api/rekordbox: {op: "status"} · {op: "set", on} · {op: "plan"} · {op: "flush", stamp?, adds?, remember?}
- *  · {op: "discard", stamp} · {op: "analysis", value} · {op: "add", path} · {op: "sync_set", min} · {op: "sync"} · {op: "restore", backup, db_path} (both as the status showed them)
+ *  · {op: "discard", stamp} · {op: "analysis", value} · {op: "add", path}
+ *  · {op: "new_files", paths} (which of them rekordbox has no row for; reads only) · {op: "queue_new", paths} (those into the queue) · {op: "sync_set", min} · {op: "sync"} · {op: "restore", backup, db_path} (both as the status showed them)
  *  · {op: "detect"} (the first-run wizard: rekordbox installed or not, its database, its music folders; reads only) */
 export async function op(data: any): Promise<any> {
   const what = String(data?.op || "status");
@@ -1141,7 +1185,7 @@ export async function op(data: any): Promise<any> {
     rbSettings().on = !!data.on;
     if (!data.on) delete rbSettings().on;
     core.saveState();
-    if (data.on) scheduleSweep();
+    if (data.on) scheduleSweep(); else core.rbWaitClear();
     return status();
   }
   if (what === "plan") {
@@ -1172,6 +1216,8 @@ export async function op(data: any): Promise<any> {
     return status();
   }
   if (what === "add") return addOne(String(data?.path || ""));
+  if (what === "new_files") return newFiles(data?.paths);
+  if (what === "queue_new") return queueNew(data?.paths);
   if (what === "sync_set") {
     const m = Number(data?.min);
     if (!SYNC_STEPS.includes(m)) throw core.appError("bad_request", "unknown sync interval");
@@ -1198,13 +1244,15 @@ function viewState(): { on: boolean; waiting: number; held: boolean; ask: boolea
 }
 /** Wire the module in: core calls the hooks for every file a move, a conversion or their undo changed. */
 export function init(): void {
-  core.setRbTrack({ info: trackInfo, write: writeCues, undo: undoCues, phrases: writePhrases, phrasesUndo: undoPhrases });
+  core.setRbTrack({ info: trackInfo, write: writeCues, undo: undoCues, phrases: writePhrases, phrasesUndo: undoPhrases,
+    cuesOf, running: runningState, fresh: () => syncNow(false) });
   core.setRbLib({ undo: undoPlaylists });
   core.setRbHook((p, from, replaced) => queueAdd(p, from, replaced));
   core.setRbRenameHook((from, to) => queueRename(from, to), isOn);
   core.setRbChangeHook((p, was) => queueChanged(p, was));
   core.setRbBackHook((at, to, restored) => queueBack(at, to, restored));
   core.setRbView(viewState);
+  core.setRbKnown(knownCount);
   if (isOn() && queued()) scheduleSweep();
   syncSchedule();
   if (syncMin()) setTimeout(() => syncNow(false), 3000).unref?.();
@@ -1699,12 +1747,42 @@ export function trackInfo(p: string, hint?: { artist?: string; title?: string; d
   } finally { try { db.close(); } catch { /* ignore */ } }
 }
 
+/** rekordbox's cues of many files with one open database (one query over its tracks, one over its cues), by path, and
+ *  the fingerprint of the phrase analysis of those in `phrasesFor`; a file rekordbox doesn't have is not in the map */
+export function cuesOf(paths: string[], phrasesFor: Set<string> = new Set()): { map: Map<string, { cues: Cue[]; sha: string | null }> | null; error: string | null } {
+  let db: any;
+  try { db = openDb(true, readPath()); } catch (e: any) { return { map: null, error: String(e?.code || "rb_db_unreadable") }; }
+  try {
+    const rows = new Map<string, any>();
+    for (const r of db.prepare("SELECT ID, FolderPath, AnalysisDataPath FROM djmdContent WHERE rb_local_deleted = 0 AND FolderPath IS NOT NULL").all() as any[]) {
+      const k = core.rbPathKey(String(r.FolderPath));
+      if (!rows.has(k)) rows.set(k, r);
+    }
+    const map = new Map<string, { cues: Cue[]; sha: string | null }>(), byId = new Map<string, Cue[]>();
+    for (const p of paths) {
+      const c = rows.get(core.rbPathKey(p));
+      if (!c) continue;
+      const cues = byId.get(String(c.ID)) || [];
+      byId.set(String(c.ID), cues);
+      map.set(p, { cues, sha: phrasesFor.has(p) ? phrasesOf(extOf(c))?.sha ?? null : null });
+    }
+    for (const r of db.prepare(`SELECT ContentID, Kind, InMsec, OutMsec, Color, ColorTableIndex, ActiveLoop, Comment FROM djmdCue
+      WHERE rb_local_deleted = 0 ORDER BY InMsec`).all() as any[]) {
+      const list = byId.get(String(r.ContentID)), q = list && toCue(r);
+      if (q) list!.push(q);
+    }
+    return { map, error: null };
+  } catch {
+    return { map: null, error: "rb_db_unreadable" };
+  } finally { try { db.close(); } catch { /* ignore */ } }
+}
+
 /** Change a file's phrases in rekordbox's .EXT analysis (rekordbox closed): `edits` say where each
  *  phrase starts and which of the file's phrases it continues (phrases left out are merged into the
  *  one before). `sha` is the file as the page read it: a file changed since is not touched. The old
  *  file goes to <data>/rekordbox-backups/anlz/ first; the new one is written next to it and renamed. */
 export async function writePhrases(p: string, edits: phrases.PhraseEdit[], sha: string): Promise<{ unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string }> {
-  await assertClosed();
+  await assertWritable();
   let db: any;
   try { db = openDb(true, readPath()); } catch (e: any) { throw core.appError(String(e?.code || "rb_db_unreadable"), "the rekordbox database could not be read"); }
   let ext: string | null;
@@ -1726,7 +1804,7 @@ export async function writePhrases(p: string, edits: phrases.PhraseEdit[], sha: 
 }
 /** Put a phrase write back: the backed-up file returns, unless the file changed since the write. */
 export async function undoPhrases(u: { ext: string; backup: string; sha_before: string; sha_after: string }): Promise<void> {
-  await assertClosed();
+  await assertWritable();
   let now: Buffer;
   try { now = fs.readFileSync(u.ext); } catch { throw core.appError("undo_phrases_changed", "the phrases were changed in rekordbox since, so they stay"); }
   if (phrases.shaOf(now) !== u.sha_after) throw core.appError("undo_phrases_changed", "the phrases were changed in rekordbox since, so they stay");
@@ -1746,6 +1824,7 @@ function backupAnlz(file: string, bytes: Buffer): string {
 }
 /** write next to the file, then rename over it (keeps its mode); the rename is the only change */
 function replaceFile(file: string, bytes: Buffer): void {
+  mustBeOn();
   const tmp = file + ".djhq-tmp";
   let mode: number | undefined;
   try { mode = fs.statSync(file).mode & 0o777; } catch { /* new */ }
@@ -1771,8 +1850,8 @@ const rowKey = (kind: number, ms: number, out: number | null, comment: string) =
  *  and every column DJ HQ doesn't know; only its colour changes when DJ HQ's differs. Cues no longer
  *  wanted are deleted (as rekordbox deletes them), new ones inserted the way rekordbox writes its own.
  *  Rows of kinds DJ HQ doesn't model are left alone. Returns the cues before and what to undo. */
-export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promise<{ before: Cue[]; backup: string | null; undo: CueUndo | null }> {
-  await assertClosed();
+export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: Cue[]): Promise<{ before: Cue[]; backup: string | null; undo: CueUndo | null }> {
+  await assertWritable();
   const probe = openDb(true);
   let found: any;
   try { checkSchema(probe); checkCueSchema(probe); found = contentOf(probe, p); } finally { try { probe.close(); } catch { /* ignore */ } }
@@ -1784,6 +1863,9 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
     const c = contentOf(db, p), cid = String(c.ID);
     const rows = cueRows(db, cid);
     const before = rows.map(toCue).filter(Boolean) as Cue[];
+    // asked on the very rows this write changes: cues added or moved in rekordbox since the page showed them stay
+    if (seen && !core.sameCues(before, seen) && !core.sameCues(before, cues))
+      throw core.appError("rb_cues_changed", "the cues of {name} changed in rekordbox, so nothing was overwritten", { name: path.basename(p) });
     const crypto = require("crypto") as typeof import("crypto");
     const freeId = () => {
       for (;;) {
@@ -1809,6 +1891,8 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
     if (gone.some((r) => Object.values(r).some((v) => v !== null && typeof v === "object")))
       throw core.appError("rb_cue_unknown", "a cue of {name} holds data DJ HQ can't keep, so it is left as it is", { name: path.basename(p) });
     const colors = new Map<number, [number, number]>();
+    // the colour a kept row should have: the cue's, a hot cue's pad colour without one, none for such a memory cue
+    const keptColour = (q: Cue, kind: number): [number, number] => q.color || q.rb_color || q.kind === "hot" ? colourOf(q, kind) : [-1, 0];
     const colourOf = (q: Cue, kind: number): [number, number] => {
       if (q.color) {
         const idx = core.rbColorIndex(q.color);
@@ -1822,7 +1906,7 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
       return colors.get(kind)!;
     };
     const work = plan.filter((x) => !x.row).length + gone.length
-      + plan.filter((x) => x.row && x.q.color && core.rbColorIndex(x.q.color) !== Number(x.row.ColorTableIndex ?? 0)).length
+      + plan.filter((x) => x.row && keptColour(x.q, x.kind)[1] !== Number(x.row.ColorTableIndex ?? 0)).length
       + plan.filter((x) => x.row && x.kind === 0 && activeOf(x.q) !== (Number(x.row.ActiveLoop) === 1 ? 1 : 0)).length;
     if (!work) return { before, backup, undo: null };
     db.transaction(() => {
@@ -1844,8 +1928,7 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[]): Promis
             db.prepare("UPDATE djmdCue SET ActiveLoop = ?, rb_local_usn = COALESCE(?, rb_local_usn), updated_at = ? WHERE ID = ?")
               .run(activeOf(x.q), usn, now, String(x.row.ID));
           }
-          if (!x.q.color) continue;
-          const to = colourOf(x.q, x.kind);
+          const to = keptColour(x.q, x.kind);
           if (to[1] === Number(x.row.ColorTableIndex ?? 0)) continue;
           undo.recolored.push({ id: String(x.row.ID), from: [x.row.Color, x.row.ColorTableIndex], to });
           db.prepare("UPDATE djmdCue SET Color = ?, ColorTableIndex = ?, rb_local_usn = COALESCE(?, rb_local_usn), updated_at = ? WHERE ID = ?")
@@ -1874,7 +1957,7 @@ export interface CommentUndo { rows: { id: string; before: string | null; after:
 /** `mark` put in front of the comment of each file (rekordbox closed, master.db backed up once a session); a file
  *  rekordbox does not have, or whose comment starts with `mark` already, is left. Answers what it changed. */
 export async function markComments(paths: string[], mark: string): Promise<CommentUndo> {
-  await assertClosed();
+  await assertWritable();
   const probe = openDb(true);
   try { checkSchema(probe); if (!columns(probe).has("Commnt")) throw core.appError("rb_schema", "this rekordbox has no comment column"); }
   finally { try { probe.close(); } catch { /* ignore */ } }
@@ -1905,7 +1988,7 @@ export async function markComments(paths: string[], mark: string): Promise<Comme
 }
 /** the comments back as they were; a row whose comment changed since stays */
 export async function undoComments(u: CommentUndo): Promise<void> {
-  await assertClosed();
+  await assertWritable();
   if (!u || !Array.isArray(u.rows)) throw core.appError("undo_gone", "this change can no longer be undone");
   if (!sessionBackedUp()) { backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
   const db = openDb(false);
@@ -1923,7 +2006,7 @@ export async function undoComments(u: CommentUndo): Promise<void> {
   } finally { try { db.close(); } catch { /* ignore */ } }
 }
 export async function undoCues(p: string, u: CueUndo): Promise<void> {
-  await assertClosed();
+  await assertWritable();
   const changed = () => core.appError("undo_cues_changed", "the cues of {name} were changed in rekordbox since, so they stay", { name: path.basename(p) });
   const probe = openDb(true);
   let found: any;
@@ -1986,7 +2069,7 @@ type Mut = { t: "ins"; table: PlTable; vals: Row } | { t: "upd"; table: PlTable;
 interface XmlPlan { add: { id: string; parent: string; attr: number }[]; parent: { id: string; parent: string }[]; stamp: string[]; remove: string[] }
 /** what must hold after the write (checked by reading it back) */
 interface PlExpect { lists: Map<string, string[]>; levels: Map<string, string[]>; names: { id: string; parent: string; name: string; folder: boolean }[]; gone: string[] }
-interface PlPlan { muts: Mut[]; xml: XmlPlan; expect: PlExpect; sids: Map<string, string[]>; kind: string; vars: { n: number; name: string }; added?: number; skipped?: number }
+interface PlPlan { muts: Mut[]; xml: XmlPlan; expect: PlExpect; sids: Map<string, string[]>; kind: string; vars: PlVars; added?: number; skipped?: number }
 
 /** the record of one write, for Undo (kept in the history line as `{type: "rbpl", ...}`) */
 export interface PlUndo {
@@ -1998,10 +2081,12 @@ export interface PlUndo {
   /** the nodes of masterPlaylists6.xml: removed (with the node before them), added, changed (the tag before and after); null: the file was not touched */
   xml: { removed: { id: string; text: string; after: string | null; lib?: string }[]; added: string[]; changed: { id: string; before: string; after: string }[] } | null;
 }
-export interface PlResult { unchanged?: true; skipped?: number; undo?: PlUndo; kind?: string; vars?: { n: number; name: string }; added?: number; target?: string }
+/** what a history line says: how many, the playlist's or folder's name, and the title when it is about one track */
+export interface PlVars { [key: string]: string | number; n: number; name: string }
+export interface PlResult { unchanged?: true; skipped?: number; undo?: PlUndo; kind?: string; vars?: PlVars; added?: number; target?: string }
 
 /** the rows a plan reads (SQL lives in plReader, below) */
-interface PlReader { nodes(): Row[]; songs(pid: string): Row[]; allSongs(pid: string): Row[]; hasContent(cid: string): boolean; freeId(): string }
+interface PlReader { nodes(): Row[]; songs(pid: string): Row[]; allSongs(pid: string): Row[]; hasContent(cid: string): boolean; title(cid: string): string; freeId(): string }
 const parentOf = (r: Row): string => r.ParentID == null || r.ParentID === "" ? "root" : String(r.ParentID);
 const idOf = (r: Row): string => String(r.ID);
 const bySeq = (a: Row, b: Row): number => (Number(a.Seq) || 0) - (Number(b.Seq) || 0) || (idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0);
@@ -2085,6 +2170,7 @@ export function planEdit(e: any, rd: PlReader): PlPlan {
         have.add(cid); fresh.push(cid);
       }
       plan.skipped = skipped; plan.added = fresh.length; plan.vars.n = fresh.length;
+      if (fresh.length === 1) plan.vars.title = rd.title(fresh[0]);
       if (!fresh.length) { plan.xml.stamp = []; return finish(); }
       const at = place(rows, e.at, rows.length);
       const added = fresh.map((cid) => ({ __new: true, vals: { ID: uuid4(), PlaylistID: pid, ContentID: cid, TrackNo: 0, UUID: uuid4() } as Row }));
@@ -2095,6 +2181,7 @@ export function planEdit(e: any, rd: PlReader): PlPlan {
       if (!sids.size) throw plErr("bad_request", "no tracks to remove");
       const gone = rows.filter((r) => sids.has(idOf(r)));
       plan.vars.n = gone.length;
+      if (gone.length === 1) plan.vars.title = rd.title(String(gone[0].ContentID));
       if (!gone.length) { plan.xml.stamp = []; return finish(); }
       for (const r of gone) plan.muts.push({ t: "del", table: "djmdSongPlaylist", id: idOf(r) });
       renumberList(pid, rows.filter((r) => !sids.has(idOf(r))));
@@ -2208,6 +2295,8 @@ function plReader(db: any): PlReader {
       if (!content.has(cid)) content.set(cid, !!db.prepare("SELECT 1 FROM djmdContent WHERE ID = ? AND rb_local_deleted = 0").get(cid));
       return content.get(cid)!;
     },
+    // only for the history line: a library without the column leaves the line with its count
+    title: (cid) => { try { return String((db.prepare("SELECT Title FROM djmdContent WHERE ID = ?").get(cid) as any)?.Title || ""); } catch { return ""; } },
     freeId: () => String(unusedId(db, "ID", "djmdPlaylist")),
   };
 }
@@ -2328,6 +2417,7 @@ function xmlLoad(): string | null {
   return text;
 }
 function xmlSave(text: string): void {
+  mustBeOn();
   const file = plXmlPath(), tmp = file + ".djhq-tmp";
   fs.writeFileSync(tmp, text, "utf8");
   fs.renameSync(tmp, file);
@@ -2431,8 +2521,7 @@ export function editPlaylists(e: any): Promise<PlResult> {
 async function editNow(e: any): Promise<PlResult> {
   const op = String(e?.op || "");
   if (!OPS.includes(op)) throw core.appError("bad_request", "unknown playlist edit");
-  if (!isOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
-  await assertClosed();
+  await assertWritable();
   // from here on nothing is awaited until the write is over: rekordbox can't start in between that matters to a sync step
   const probe = openDb(true);
   let plan: PlPlan;
@@ -2500,8 +2589,7 @@ function plOrphans(db: any, u: PlUndo): boolean {
 
 /** Undo one playlist edit exactly. Refused (undo_pl_changed) when anything it touched was changed in rekordbox since. */
 export async function undoPlaylists(u: PlUndo): Promise<void> {
-  if (!isOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
-  await assertClosed("close rekordbox first, then try again");
+  await assertWritable("close rekordbox first, then try again");
   const changed = () => core.appError("undo_pl_changed", "the playlists were changed in rekordbox since, so they stay");
   if (!u || !Array.isArray(u.inserted) || !Array.isArray(u.deleted) || !Array.isArray(u.changed) || !Array.isArray(u.lists) || !Array.isArray(u.levels)) throw changed();
   const probe = openDb(true);

@@ -13,7 +13,7 @@ import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, co
 import { listEntries, extractEntry, ZipEntry } from "./zip";
 import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { applyTemplate, beatLevels, CueTemplate, DEFAULT_TEMPLATE, nearestBeat, phraseFixes, RuleSuggestion, templateProblem, TEMPLATES_MAX } from "./cuesuggest";
-import { applySetOp, applyTemplateOp, PlanTemplate, remapSets, REMOVALS as SET_REMOVALS, SetRec, trailSlot, upgradePlans } from "./sets";
+import { applySetOp, applyTemplateOp, PlanTemplate, remapSets, SetRec, TRANS_MAX, trailSlot, UNDOABLE, upgradePlans } from "./sets";
 import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import * as notices from "./notices";
@@ -459,6 +459,8 @@ export interface AppState {
                 *  Convert for a player always keeps it): "keep" (the backups; the default), "trash"
                 *  (the system's trash) or "delete" */
                originals?: string;
+               /** `originals` was chosen or checked on this computer (it is never shared or exported) */
+               originals_local?: boolean;
                /** look for missing tracks on Bandcamp in the background; on unless false */
                bandcamp?: boolean;
                /** days until a track not found there is looked up again; 0 = never (default 14) */
@@ -859,6 +861,11 @@ export function typedPath(v: unknown): string {
  *  sc_open?: "discover" | "browser" (where SoundCloud links open; the desktop app defaults to Discover),
  *  aiff_auto?: boolean (WAV files moved into the library become AIFF files)} */
 export async function setSettings(data: any): Promise<any> {
+  saveSettings(data);
+  return buildView();
+}
+/** the saving half of setSettings: checked, changed and saved, with no view built (`later` of POST /api/settings) */
+export function saveSettings(data: any): void {
   const s = STATE.settings || (STATE.settings = {});
   if ("inbox_dir" in data) {
     const d = String(data.inbox_dir || "").trim();
@@ -887,7 +894,7 @@ export async function setSettings(data: any): Promise<any> {
   if (s.convert_rules?.aiff === "wav" && s.aiff_auto) {
     if (data.convert_rules?.aiff === "wav") s.aiff_auto = false; else s.convert_rules.aiff = "keep";
   }
-  if ("originals" in data && ["keep", "trash", "delete"].includes(data.originals)) s.originals = data.originals;
+  if ("originals" in data && ["keep", "trash", "delete"].includes(data.originals)) { s.originals = data.originals; s.originals_local = true; }
   if ("bandcamp_days" in data) {
     const n = Number(data.bandcamp_days);
     if (!BANDCAMP_DAYS.includes(n)) throw appError("bad_request", "the Bandcamp interval must be one of " + BANDCAMP_DAYS.join(", ") + " days");
@@ -960,7 +967,6 @@ export async function setSettings(data: any): Promise<any> {
     s.refresh_min = n;
   }
   saveState();
-  return buildView();
 }
 /** Folders the UI may stream audio from (preview): every collection root and the downloads folder. */
 export function allowedDirs(): string[] {
@@ -2201,6 +2207,8 @@ export async function scLikesCheck(token: string, force = false): Promise<any> {
   return { user: me, fetched_at: likesSnap?.at || Date.now(), total: rows.length,
            have: rows.filter((r) => r.have).length, missing: rows.filter((r) => !r.have).length,
            likes_lib: !!(active && likesUser(active.url)?.toLowerCase() === me.permalink.toLowerCase()),
+           // how many of the newest likes were read, when there are more than the 1000 a list is cut at; else 0
+           capped: likesSnap && !likesSnap.complete && likesSnap.ids.length >= 1000 ? likesSnap.ids.length : 0,
            tracks: rows };
 }
 
@@ -4185,8 +4193,8 @@ export interface ScLook { at: number; q: string; c: Omit<Candidate, "in_playlist
 /** the maps of AppState keyed "x:" + the file's path (moveRecords, remapPaths) */
 const X_KEYED = ["found", "edits", "no_sc", "sc_look"] as const;
 /** the maps keyed by the file's path itself: track analysis (cues, a beat grid set by hand, the phrase start bar
- *  and length) and the Free DL records (dl_origin) */
-const PATH_KEYED = ["cues", "grids", "phrase_bar", "phrase_len", "dl_origin", "file_added"] as const;
+ *  and length, the drafts and what waits for rekordbox), the Free DL records (dl_origin) and when a file arrived */
+const PATH_KEYED = ["cues", "grids", "phrase_bar", "phrase_len", "cue_base", "cue_prev", "phr_draft", "rb_wait", "dl_origin", "file_added"] as const;
 /** Move what DJ HQ remembers about one file to another name: the pins of this library's tracks
  *  (`assigned`, by_hand stays with the track), the found / edits records keyed "x:" + path
  *  (never over a record the new path has already), and the old path's cache entry. Old and new
@@ -5380,6 +5388,7 @@ export async function buildView(libArg?: Library, opts: { plans?: boolean } = {}
              added: t.added || 0, is_new: (t.added || 0) > (lib.seen_mark || 0),
              acquired, is_new_file: acquired > (lib.seen_mark || 0),
              tagged, incompat, key, override: o || null, edited: hand, ...(plan ? { tag_plan: plan } : {}),
+             can_convert: !!mf && !mf.unprobed && !isOnline(mf) && convertWould(mf, dev),
              ...(artWhy ? { art_why: artWhy } : {}),
              // the file is only in the cloud: runs over every file leave it until it is on this computer
              ...(mf && isOnline(mf) ? { cloud_only: true, ...(mf.unprobed ? { unprobed: true } : {}) } : {}) };
@@ -5675,8 +5684,8 @@ function tagTodo(view: any, all = false, loose = false): TagTodo[] {
 /** `run` names the attempt that claimed the run (the page's own id, else one made here) and `started` when;
  *  a refused claim leaves both as they were, so a page that lost its answer tells its own run's report from
  *  an earlier one by `run`, never by `kind` alone. */
-export const TAG_RUN: { running: boolean; kind: "tags" | "art" | "aiff" | "convert"; done: number; total: number; report: any; run: string; started: number } =
-  { running: false, kind: "tags", done: 0, total: 0, report: null, run: "", started: 0 };
+export const TAG_RUN: { running: boolean; kind: "tags" | "art" | "aiff" | "convert"; done: number; total: number; report: any; run: string; started: number; stop: boolean } =
+  { running: false, kind: "tags", done: 0, total: 0, report: null, run: "", started: 0, stop: false };
 let TAG_RUN_SEQ = 0;
 export function tagIdle(): void {
   if (TAG_RUN.running && TAG_RUN.kind === "art") throw appError("art_running", "pictures are being added to the files; wait until that is done");
@@ -5689,8 +5698,15 @@ export function tagIdle(): void {
 export function claimTagRun(kind: "tags" | "art" | "aiff" | "convert" = "tags", run?: unknown): string {
   tagIdle();
   const id = typeof run === "string" && /^[\w.:-]{1,64}$/.test(run) ? run : `run-${Date.now().toString(36)}-${++TAG_RUN_SEQ}`;
-  Object.assign(TAG_RUN, { running: true, kind, done: 0, total: 0, report: null, run: id, started: Date.now() });
+  Object.assign(TAG_RUN, { running: true, kind, done: 0, total: 0, report: null, run: id, started: Date.now(), stop: false });
   return id;
+}
+/** POST /api/tag/stop {run}: a conversion (for the player or by the rules) that goes under that id stops before its
+ *  next file. The file it works on finishes with its checks and its backup. */
+export function stopRun(run: unknown): { stopping: boolean } {
+  const goes = TAG_RUN.running && (TAG_RUN.kind === "convert" || TAG_RUN.kind === "aiff") && TAG_RUN.run === run;
+  if (goes) TAG_RUN.stop = true;
+  return { stopping: goes };
 }
 
 /** A tagged file Write tags in every file leaves alone: DJ HQ doesn't write its tag itself
@@ -5726,9 +5742,10 @@ export async function tagAll(opts: TagOpts = {}): Promise<any> {
     return view;
   } finally { TAG_RUN.running = false; }   // claimed by the route (claimTagRun)
 }
-/** `files`: what a run over the whole collection works on (paths); ignored with a playlist open. `picked`: exactly
- *  those files, in every scope, each as Collection shows it, and each copied first, so the report's Undo takes back
- *  exactly this run. */
+/** `files`: the files a run takes, by key. In the whole collection they are the run; with a playlist open they cut
+ *  its run down to them; without the list the run is the whole open scope. `picked` (with `files`): exactly those,
+ *  in every scope, each as Collection shows it (the row of its own playlist), and each copied first, so the report's
+ *  Undo takes back exactly this run. */
 export interface TagOpts { preview?: boolean; replace?: boolean; keep_file?: boolean; seen?: string[]; all?: boolean; only?: string; loose?: boolean; files?: string[]; picked?: boolean; }
 /** tagAll; `all` also rewrites the files that count as tagged (with the same plans, so a file's
  *  own spelling and a different own name are treated as above): the repair after other apps
@@ -5738,7 +5755,10 @@ export interface TagOpts { preview?: boolean; replace?: boolean; keep_file?: boo
  *  since its plan was made (`changed`: the run takes minutes; another app may rename meanwhile). */
 async function tagRun(opts: TagOpts): Promise<any> {
   const lib = workLib(), picked = !!opts.picked, all = !!opts.all && !picked, vo = { plans: all };
+  // the files named: in the whole collection they are the run, with a playlist open they cut the run down to
+  // them (an empty list is no work); `picked` reads each one from its own playlist instead (pickedRows)
   const named = !picked && isLooseLib(lib) ? new Set((await namedFiles(opts.files, opts.only)).map((f) => f.name)) : null;
+  const cut = !picked && !named && opts.files ? new Set(opts.files) : null;
   let left: string[] = [], cloud = 0;
   const list = async () => {
     if (picked) {
@@ -5752,9 +5772,10 @@ async function tagRun(opts: TagOpts): Promise<any> {
       return { view: null as any, todo, stamps: new Map<string, string>() };
     }
     const view = await buildView(undefined, vo);
-    let todo = tagTodo(view, all, !!named || !!opts.loose || !!opts.only);
+    let todo = tagTodo(view, all, !!named || !!cut || !!opts.loose || !!opts.only);
     if (named) todo = todo.filter((x) => named.has(x.key));
     else if (opts.only) todo = todo.filter((x) => x.key === opts.only);   // one file, from its row
+    if (cut) todo = todo.filter((x) => cut.has(x.key));
     // a file only in the cloud is left until it is on this computer (writing it would download it)
     const remote = new Set([...(view.tracks || []), ...(view.loose || [])].filter((r: any) => r.cloud_only).map((r: any) => r.file));
     cloud = todo.filter((x) => remote.has(x.key)).length;
@@ -6003,7 +6024,8 @@ function plainWav(tmp: string): void {
  *  The untouched original always goes to the backups first, whatever Settings says about originals
  *  (that rules the "always" rules only); Restore originals brings it back. The run is claimed by
  *  the route (claimTagRun("convert")), so GET /api/tag/progress counts its files. */
-export async function convertAll(opts: { only?: string; files?: string[]; picked?: boolean } = {}): Promise<any> {
+export async function convertAll(opts: { only?: string; files?: string[]; picked?: boolean; preview?: boolean } = {}): Promise<any> {
+  if (opts.preview) return convertPreview(opts.only, opts.files, opts.picked);
   try {
     const view = await convertRun(opts.only, opts.files, opts.picked);
     TAG_RUN.report = view.convert_report;
@@ -6020,10 +6042,13 @@ function dirsOfFiles(files: { path: string }[]): Set<string> {
 interface ConvertFile { f: LocalFile; own: Library; loose: boolean; }
 /** The files Convert works on: the open playlist's matched files and the files in no playlist that lie in a folder
  *  of the playlist's files (`near`; `only`: the one
- *  file with that key, which may also be another playlist's, whose originals then go under that playlist). */
+ *  file with that key, which may also be another playlist's, whose originals then go under that playlist).
+ *  With a playlist open, `files` cuts that down to the files named. */
 async function convertFilesOf(lib: Library, only?: string, files?: string[]): Promise<ConvertFile[]> {
   // the whole collection: the files the request names, whatever playlist they are in
   if (isLooseLib(lib)) return (await namedFiles(files, only)).map((f) => ({ f, own: lib, loose: true }));
+  const named = Array.isArray(files) ? new Set(files) : null;
+  const cut = (list: ConvertFile[]) => named ? list.filter((x) => named.has(x.f.name)) : list;
   const view = await buildView();   // the page's own view: the open playlist and the files in no playlist
   const fmap = new Map((await scanCollection()).map((f) => [f.name, f]));
   const seen = new Set<string>(), out: ConvertFile[] = [];
@@ -6032,47 +6057,108 @@ async function convertFilesOf(lib: Library, only?: string, files?: string[]): Pr
     if (f && !seen.has(f.name)) { seen.add(f.name); out.push({ f, own, loose }); }
   };
   for (const r of view.tracks || []) add(r, lib, false);
-  if (only === undefined) { for (const r of view.loose || []) if (r.near) add(r, looseLib(), true); return out; }
+  if (only === undefined) { for (const r of view.loose || []) if (r.near) add(r, looseLib(), true); return cut(out); }
   for (const r of view.loose || []) add(r, looseLib(), true);
   const hit = out.filter((x) => x.f.name === only);
-  if (hit.length) return hit;
+  if (hit.length) return cut(hit);
   for (const l of STATE.libraries) {
     if (l === lib || !l.playlist) continue;
-    if (((await buildView(l)).tracks || []).some((r: any) => r.file === only)) { add({ file: only }, l, false); if (out.length) return out.filter((x) => x.f.name === only); }
+    if (((await buildView(l)).tracks || []).some((r: any) => r.file === only)) { add({ file: only }, l, false); if (out.length) return cut(out.filter((x) => x.f.name === only)); }
   }
   throw appError("convert_file_unknown", "this file is not in the collection any more");
 }
-async function convertRun(only?: string, files?: string[], picked?: boolean): Promise<any> {
+/** What a run for the player takes, and what its preview counts: one selection, so the two never disagree.
+ *  `files` names them (without it: the open scope), `picked` takes each named file from its own playlist.
+ *  `todo`: the files it works on, `own`: whose originals folder each one's goes to, `cloud`: those left because they
+ *  are only in the cloud, `skipped`: those a "leave it alone" rule leaves. */
+async function convertSelection(only?: string, files?: string[], picked?: boolean) {
   const lib = workLib();
   const devKey = DEVICES[STATE.device] ? STATE.device : "xdj-700";
-  const dev = DEVICES[devKey];
-  const bdir = backupDir(lib);
-  let done = 0, aiff = 0, wav = 0;
-  const errors: string[] = [], error_items: ErrorItem[] = [];
-  const fail = (name: string, e: any) => { errors.push(`${name}: ${e.message}`); error_items.push(errItem(name, e)); };
   const matched: ConvertFile[] = picked ? (await pickedRows(files)).map((x) => ({ f: x.f, own: x.lib, loose: x.loose }))
     : await convertFilesOf(lib, only, files);
   const own = new Map(matched.map((x) => [x.f.name, x.own]));
   const cloud = matched.filter(({ f }) => isOnline(f) && !f.unprobed && compatReason(f.fmt, devKey, f.wext)).length;
   const all = matched.map((x) => x.f).filter((f) => !isOnline(f) && compatReason(f.fmt, devKey, f.wext));   // one only in the cloud waits until it is here
   const todo = all.filter((f) => convertWould(f, devKey));
+  return { lib, devKey, dev: DEVICES[devKey], own, cloud, todo, skipped: all.length - todo.length };
+}
+/** how a file is made playable: in place when `pcm` (WAV, AIFF) or `same` (FLAC, ALAC the player reads), else a new
+ *  file of another format next to it */
+function convertWay(f: LocalFile, dev: Device): { ext: string; pcm: boolean; same: boolean } {
+  const [codec] = f.fmt, ext = path.extname(f.name).toLowerCase();
+  const pcm = codec.startsWith("pcm") && [".wav", ".aiff", ".aif"].includes(ext);
+  const same = (codec === "flac" && dev.flac && ext === ".flac") || (codec === "alac" && dev.alac && ext === ".m4a");
+  return { ext, pcm, same };
+}
+/** free space in the data folder, where the originals are kept; null when it can't be read */
+function freeBytes(): number | null {
+  try { fs.mkdirSync(DATA_DIR, { recursive: true }); const st = (fs as any).statfsSync(DATA_DIR); return Number(st.bavail) * Number(st.bsize); } catch { return null; }
+}
+/** how many of these files rekordbox has a row for (src/rekordbox.ts): 0 without a database, null when it can't be read */
+let RB_KNOWN: ((paths: string[]) => number | null) | null = null;
+export function setRbKnown(fn: ((paths: string[]) => number | null) | null): void { RB_KNOWN = fn; }
+const rbLost = (paths: string[]): number | null => paths.length && RB_KNOWN ? RB_KNOWN(paths) : 0;
+
+/** POST /api/convert {preview}: what the run would do, nothing written and no run claimed. `same`: files changed in
+ *  place, `renamed`: new files by format, `blocked`: files the run would refuse (the new name is taken, or the format
+ *  can't be read), `bytes`: the size of the originals that would be added to the backups (`loose_bytes`: of those
+ *  in no playlist), `rb_lost`: of the files that get a new name, how many rekordbox has. */
+async function convertPreview(only?: string, files?: string[], picked?: boolean): Promise<any> {
+  const { lib, dev, own, cloud, todo, skipped } = await convertSelection(only, files, picked);
+  let same = 0, blocked = 0, loose = 0, bytes = 0, looseBytes = 0;
+  const pairs = new Map<string, { from: string; to: string; n: number }>();
+  const taken = new Set<string>(), renamed: string[] = [];
+  for (const f of todo) {
+    const [codec] = f.fmt, way = convertWay(f, dev), at = own.get(f.name)!;
+    if (!codec) { blocked++; continue; }
+    let size = 0;
+    try { size = fs.statSync(f.path).size; } catch { /* gone: the run says so */ }
+    if (way.pcm || way.same) {
+      same++;
+      // a backup that holds these very bytes already is not written again
+      const had = backupThere(at, f.path);
+      try { if (had && sameBytes(had, f.path)) size = 0; } catch { /* unreadable: counted */ }
+    } else {
+      const to = ruleFor(codec) === "wav" ? "WAV" : "AIFF", p = libPath(at, f.name);
+      const dst = p.replace(/\.[^./\\]+$/, to === "WAV" ? ".wav" : ".aif");
+      const there = to === "WAV" ? [".wav", ".WAV"].some((e) => fs.existsSync(p.replace(/\.[^./]+$/, e))) : asAiffThere(p);
+      if (there || taken.has(dst)) { blocked++; continue; }
+      taken.add(dst);
+      const from = codec === "vorbis" ? "OGG" : codec.startsWith("pcm") ? way.ext.slice(1).toUpperCase() : codec.toUpperCase();
+      const pair = pairs.get(from + ">" + to) || { from, to, n: 0 };
+      pair.n++;
+      pairs.set(from + ">" + to, pair);
+      renamed.push(f.path);
+    }
+    bytes += size;
+    if (isLooseLib(at)) { loose++; looseBytes += size; }
+  }
+  return { total: same + renamed.length, same, renamed: [...pairs.values()], blocked, kept_rules: skipped, cloud_only: cloud,
+    loose, bytes, loose_bytes: looseBytes, free_bytes: freeBytes(), backup_dir: backupDir(lib),
+    loose_backup_dir: backupDir(looseLib()), rb_lost: rbLost(renamed) };
+}
+
+async function convertRun(only?: string, files?: string[], picked?: boolean): Promise<any> {
+  const { lib, devKey, dev, own, cloud, todo, skipped } = await convertSelection(only, files, picked);
+  const bdir = backupDir(lib);
+  let done = 0, aiff = 0, wav = 0, notStarted = 0;
+  const errors: string[] = [], error_items: ErrorItem[] = [];
+  const fail = (name: string, e: any) => { errors.push(`${name}: ${e.message}`); error_items.push(errItem(name, e)); };
   let loose = 0;
   const undo: HistRef[] = [];
-  const skipped = all.length - todo.length;   // left alone by a "skip" rule
   TAG_RUN.total = todo.length;
   let stopped: ReturnType<typeof leaseLost> = null;
   const lease = await fileLease(todo.map((f) => f.path), "convert");
   CONV = { run: TAG_RUN.run, kind: "player", device: devKey };
-  try { for (const f of todo) {
+  try { for (const [i, f] of todo.entries()) {
     if ((stopped = leaseLost(lease))) break;
+    if (TAG_RUN.stop) { notStarted = todo.length - i; break; }   // the user's Stop: between files only
     const lib = own.get(f.name)!;   // whose originals this file's go under
     const isLoose = isLooseLib(lib);
     TAG_RUN.done++;   // counted as it starts: the ring shows the file being worked on
     const why = compatReason(f.fmt, devKey, f.wext)!;
     const [codec, sr, bits] = f.fmt;
-    const ext = path.extname(f.name).toLowerCase();
-    const pcm = codec.startsWith("pcm") && [".wav", ".aiff", ".aif"].includes(ext);
-    const same = (codec === "flac" && dev.flac && ext === ".flac") || (codec === "alac" && dev.alac && ext === ".m4a");
+    const { ext, pcm, same } = convertWay(f, dev);
     const newSr = targetRate(sr, dev), newBits = Math.min(bits || 16, dev.wavBits);
     if (!codec) { fail(f.name, appError("convert_manual_unknown", "this format can't be read, so it was left as it is")); continue; }
     if (!pcm && !same) {
@@ -6157,7 +6243,7 @@ async function convertRun(only?: string, files?: string[], picked?: boolean): Pr
   const view = await buildView();
   view.convert_report = { done, aiff, wav, skipped, errors, error_items, backup_dir: bdir, run: TAG_RUN.run,
     ...(loose ? { loose, loose_backup_dir: backupDir(looseLib()) } : {}), ...(only !== undefined || picked ? { undo } : {}),
-    ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}) };
+    ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}), ...(notStarted ? { cancelled: true, left: notStarted } : {}) };
   return view;
 }
 
@@ -6527,6 +6613,7 @@ async function aiffRun(preview: boolean, files?: string[], only?: string): Promi
     const skip = { format: 0, exists: 0 };
     const kept: ErrorItem[] = [];   // which files stay as they are and why (at most 200)
     let convert = 0, bytes = 0;
+    const renamed: string[] = [];   // every converted file gets a new name
     for (const f of wavs) {
       const why = ruleSkip(f);
       if (why) {
@@ -6535,20 +6622,20 @@ async function aiffRun(preview: boolean, files?: string[], only?: string): Promi
         continue;
       }
       convert++;
+      renamed.push(f.path);
       try { bytes += fs.statSync(f.path).size; } catch { /* gone */ }
     }
-    let free: number | null = null;
-    try { fs.mkdirSync(DATA_DIR, { recursive: true }); const st = (fs as any).statfsSync(DATA_DIR); free = Number(st.bavail) * Number(st.bsize); } catch { /* unknown */ }
-    return { wav: wavs.length, convert, skip, kept, bytes, free_bytes: free, backup_dir: bdir, originals: originalsPolicy(), ...(cloud ? { cloud_only: cloud } : {}) };
+    return { wav: wavs.length, convert, skip, kept, bytes, free_bytes: freeBytes(), backup_dir: bdir, originals: originalsPolicy(), rb_lost: rbLost(renamed), ...(cloud ? { cloud_only: cloud } : {}) };
   }
   TAG_RUN.total = wavs.length;
   const stamps = new Map(wavs.map((f) => [f.path, fileStamp(f.path, true)]));
-  let done = 0, stopped: ReturnType<typeof leaseLost> = null;
+  let done = 0, notStarted = 0, stopped: ReturnType<typeof leaseLost> = null;
   const kept: ErrorItem[] = [], errors: string[] = [], error_items: ErrorItem[] = [], changed: string[] = [];
   const lease = await fileLease(wavs.map((f) => f.path), "aiff");
   CONV = { run: TAG_RUN.run, kind: "rules" };
-  try { for (const f of wavs) {
+  try { for (const [i, f] of wavs.entries()) {
     if ((stopped = leaseLost(lease))) break;
+    if (TAG_RUN.stop) { notStarted = wavs.length - i; break; }   // the user's Stop: between files only
     const stamp = stamps.get(f.path);
     if (isWav(f)) try { const t = aiffKey(f.path) + ".tmp.aif"; if (!LIVE_TMP.has(t)) fs.unlinkSync(t); } catch { /* none: a run cut off before leaves one */ }
     const target = alwaysTarget(f.name, f.fmt[0] || "");
@@ -6574,8 +6661,8 @@ async function aiffRun(preview: boolean, files?: string[], only?: string): Promi
     TAG_RUN.done++;
   } } finally { CONV = null; lease.release(); }
   const view = await buildView();
-  view.aiff_report ={ aiff: true, done, total: wavs.length, kept, errors, error_items, changed, backup_dir: bdir,
-    ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}) };
+  view.aiff_report ={ aiff: true, done, total: wavs.length, kept, errors, error_items, changed, backup_dir: bdir, run: TAG_RUN.run,
+    ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}), ...(notStarted ? { cancelled: true, left: notStarted } : {}) };
   return view;
 }
 
@@ -6826,7 +6913,8 @@ const SC_LINK = /^(https?:\/\/)?([a-z0-9-]+\.)?soundcloud\.com\//i;
  *  target; "" or null clears it) · {op: "files_ready", id?}
  *  (the ops act on the active library unless `id` says otherwise). add may bring a first
  *  folder along (the setup page): it becomes a collection root when it isn't one yet.
- *  `drop_failed: true` (the first-run wizard): a new playlist is kept only after a good first read.
+ *  `drop_failed: true` (the first-run wizard and Add a playlist): a new playlist is kept only after a good first read,
+ *  its folder is added only then, and a folder inside a scanned one is no error.
  *  A playlist is in DJ HQ once: add of a link that names one already here opens that library and
  *  answers view.library_known = true (one whose first read failed is read again instead), and
  *  set_url refuses another library's playlist (playlist_known).
@@ -6886,13 +6974,22 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
     // a read in hand (the slow half of a TIDAL one) is checked before the first change: one the source rejects
     // (no track could be read) adds no folder, no library and leaves the active one as it is
     if (other && listed) await readOf(other.source, url, null, listed);
-    if (data.dir) addRoot(userDir(data.dir));   // the setup page brings the first folder along
+    // a folder may come along. With drop_failed it is checked now and added only after a good read, so a failed add
+    // leaves nothing behind; one inside a scanned folder is covered already
+    const dir = data.dir ? userDir(data.dir) : "";
+    const later = data.drop_failed === true;
+    const addFolder = () => {
+      if (!dir) return;
+      try { addRoot(dir); } catch (e: any) { if (!later || e.code !== "folder_inside") throw e; }
+    };
+    if (!later) addFolder();
     const key = other ? other.key : playlistKey(url);
     const source = other ? { source: other.source.id } : {};
     const same = key ? libs.filter((l) => libraryKey(l) === key) : [];
     let lib = same.find((l) => l.playlist) || same[0];
     if (lib && key) reclaimRemoved(STATE, lib, key);
     if (lib?.playlist) {   // here already: opened as it is, nothing read from SoundCloud
+      if (later) addFolder();
       STATE.active = lib.id;
       saveState();
       const view = await buildView();
@@ -6904,6 +7001,7 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
       // (nothing to remove, nothing for sync to publish); the error carries no `library`
       lib = { ...newLibIds(STATE, key), uid: newUid(), dir: "", url, playlist: null, ...source };
       const { unreadable } = await fetchPlaylist(lib, listed);
+      addFolder();
       libs.push(lib);
       STATE.active = lib.id;
       saveState();
@@ -6918,6 +7016,7 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
     STATE.active = lib.id;
     // throws on a bad URL / no internet; the library stays for a retry and the answer names it
     const { unreadable } = await fetchPlaylist(lib, listed).catch((e: any) => { e.body = { ...e.body, library: lib!.id }; throw e; });
+    if (later) { addFolder(); saveState(); }
     const view = await buildView();
     view.fetch_report = { unreadable };
     return view;
@@ -7023,46 +7122,35 @@ function addRoot(d: string, subfolders = true, uid?: unknown): CollectionRoot {
  *  · {op: "subfolders", id, on} · {op: "set_move_target", dir} ("" or null: back to the
  *  first root) · {op: "rescan"}. add_root's `uid`: the identity of a synced root that this
  *  computer gets a folder for (see addRoot). remove_root answers with view.remove_report: the
- *  tracks (of any playlist) whose file was under that root and that have none now. */
+ *  tracks (of any playlist) whose file was under that root and that have none now; subfolders turned
+ *  off the same way with view.subfolders_report. */
 export async function collectionOp(data: any): Promise<any> {
   const op = data.op;
   const coll = collection();
-  if (op === "add_root") {
-    addRoot(userDir(data.dir), data.subfolders !== false, data.uid);
+  if (op === "add_root" || op === "subfolders") {
+    const off = op === "subfolders" && !data.on && coll.roots.find((r) => r.id === data.id && r.subfolders);
+    if (off) {
+      // the records of a track whose file is out of the scan stay: the switch on again brings them back
+      const { view, lost } = await lostUnder(off.path, () => { changeRoots(data); MATCH_CACHE.clear(); });
+      view.subfolders_report = { lost: lost.slice(0, 200), lost_count: lost.length };
+      return view;
+    }
+    changeRoots(data);
   } else if (op === "remove_root") {
     const root = coll.roots.find((r) => r.id === data.id || (data.dir && sameDir(r.path, String(data.dir))));
     if (!root) throw appError("root_not_found", "that folder is not part of the collection");
-    // what every playlist holds under this root right now, for the report
-    const had: { lib: string; id: TrackId; artist: string; title: string; file: string }[] = [];
-    for (const l of STATE.libraries) {
-      if (!l.playlist) continue;
-      for (const r of ((await buildView(l)).tracks || []))
-        if (r.file && (r.file as string).startsWith(root.path + path.sep)) had.push({ lib: l.id, id: r.id, artist: r.artist, title: r.title, file: r.file });
-    }
-    coll.roots = coll.roots.filter((r) => r !== root);
-    if (coll.move_target && insideUnder(coll.move_target)) delete coll.move_target;
-    if (coll.last_target && insideUnder(coll.last_target)) delete coll.last_target;
-    for (const l of STATE.libraries) if (l.target && insideUnder(l.target)) delete l.target;
+    const { view, before, lost } = await lostUnder(root.path, () => {
+      coll.roots = coll.roots.filter((r) => r !== root);
+      if (coll.move_target && insideUnder(coll.move_target)) delete coll.move_target;
+      if (coll.last_target && insideUnder(coll.last_target)) delete coll.last_target;
+      for (const l of STATE.libraries) if (l.target && insideUnder(l.target)) delete l.target;
+      for (const k of Object.keys(STATE.dur_cache)) if (k.startsWith(root.path + path.sep)) delete STATE.dur_cache[k];
+      COLL_DIRTY = true;
+      MATCH_CACHE.clear();
+    });
     function insideUnder(p: string) { return sameDir(p, root!.path) || insideDir(p, root!.path); }
-    for (const k of Object.keys(STATE.dur_cache)) if (k.startsWith(root.path + path.sep)) delete STATE.dur_cache[k];
-    COLL_DIRTY = true;
-    MATCH_CACHE.clear();
-    saveState();
-    const view = await buildView();
-    // rule E may have carried a record to a same-named file elsewhere; report what is left without one
-    const lost: typeof had = [];
-    for (const l of STATE.libraries) {
-      if (!l.playlist) continue;
-      const now = new Set(((l === activeLib() ? view : await buildView(l)).tracks || []).filter((r: any) => r.file).map((r: any) => r.id));
-      for (const h of had) if (h.lib === l.id && !now.has(h.id)) lost.push(h);
-    }
-    view.remove_report = { dir: root.path, before: had.length, lost: lost.slice(0, 200), lost_count: lost.length };
+    view.remove_report = { dir: root.path, before, lost: lost.slice(0, 200), lost_count: lost.length };
     return view;
-  } else if (op === "subfolders") {
-    const root = coll.roots.find((r) => r.id === data.id);
-    if (!root) throw appError("root_not_found", "that folder is not part of the collection");
-    if (data.on) root.subfolders = true; else delete root.subfolders;
-    COLL_DIRTY = true;
   } else if (op === "set_move_target") {
     const d = String(data.dir || "").trim();
     if (!d) delete coll.move_target;
@@ -7079,6 +7167,43 @@ export async function collectionOp(data: any): Promise<any> {
   }
   saveState();
   return buildView();
+}
+/** `change` takes files under `dir` out of the collection: the new view, saved; `before`: the tracks of every playlist
+ *  that had a file there; `lost`: those of them that have no file now (rule E may have carried a record to a same-named
+ *  file elsewhere) */
+async function lostUnder(dir: string, change: () => void) {
+  const had: { lib: string; id: TrackId; artist: string; title: string; file: string }[] = [];
+  for (const l of STATE.libraries) {
+    if (!l.playlist) continue;
+    for (const r of ((await buildView(l)).tracks || []))
+      if (r.file && (r.file as string).startsWith(dir + path.sep)) had.push({ lib: l.id, id: r.id, artist: r.artist, title: r.title, file: r.file });
+  }
+  change();
+  saveState();
+  const view = await buildView();
+  const lost: typeof had = [];
+  for (const l of STATE.libraries) {
+    if (!l.playlist) continue;
+    const now = new Set(((l === activeLib() ? view : await buildView(l)).tracks || []).filter((r: any) => r.file).map((r: any) => r.id));
+    for (const h of had) if (h.lib === l.id && !now.has(h.id)) lost.push(h);
+  }
+  return { view, before: had.length, lost };
+}
+/** add_root or subfolders in the state; the caller saves */
+function changeRoots(data: any): void {
+  if (data.op === "add_root") return void addRoot(userDir(data.dir), data.subfolders !== false, data.uid);
+  const root = collection().roots.find((r) => r.id === data.id);
+  if (!root) throw appError("root_not_found", "that folder is not part of the collection");
+  if (data.on) root.subfolders = true; else delete root.subfolders;
+  COLL_DIRTY = true;
+}
+/** `later` of POST /api/collection (add_root, subfolders): checked, changed and saved at once, with no view and no scan;
+ *  the caller's rescan reads the folders */
+export function saveRoots(data: any): { ok: true; roots: any[] } {
+  if (data.op !== "add_root" && data.op !== "subfolders") throw appError("bad_request", "unknown collection op");
+  changeRoots(data);
+  saveState();
+  return { ok: true, roots: collection().roots.map((r) => ({ id: r.id, uid: r.uid || null, path: r.path, subfolders: !!r.subfolders })) };
 }
 
 /** The folders a move can land in: every root and (one level at a time) the subfolders
@@ -7164,11 +7289,15 @@ export async function goneForget(data: any): Promise<any> {
 }
 
 export async function setDevice(device: string): Promise<any> {
+  saveDevice(device);
+  return buildView();
+}
+/** the player alone, with no view built (`later` of POST /api/device) */
+export function saveDevice(device: string): void {
   if (DEVICES[device]) {
     STATE.device = device;
     saveState();
   }
-  return buildView();
 }
 
 export async function setOverride(data: any): Promise<any> {
@@ -7214,7 +7343,8 @@ function putSnap(s: Snap): void {
 
 /** one action on a track ("t:" + id) or a file ("f:" + key): `kind` and `vars` make its line in
  *  the page's language; `undo` is what Undo does (none: the line is only a record); `undone`: when */
-export interface HistEntry { at: number; kind: string; vars?: Record<string, string | number>; undo?: any; undone?: number; }
+/** `stale`: its Undo was refused because rekordbox changed the same playlists since (the rekordbox page stops offering it) */
+export interface HistEntry { at: number; kind: string; vars?: Record<string, string | number>; undo?: any; undone?: number; stale?: number; }
 export interface HistRef { key: string; at: number; }
 /** lines an item keeps, and items with lines (those of the last run over many files are not counted) */
 const HISTORY = { max: 10, keys: 5000 };
@@ -7395,7 +7525,10 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   else if (u.type === "key") await undoKey(u);
   else if (u.type === "rbcues") await undoRbCues(u);
   else if (u.type === "rbphrases") await undoRbPhrases(u);
-  else if (u.type === "rbpl") await undoRbPl(u);
+  else if (u.type === "rbpl") await undoRbPl(u).catch((err) => {
+    if (err?.code === "undo_pl_changed") { e.stale = Date.now(); saveState(); }
+    throw err;
+  });
   else if (u.type in UNDO_HOOKS) await UNDO_HOOKS[u.type](u);
   else if (u.type === "gone") undoForget(u);
   else if (u.type === "set") undoSet(u);
@@ -7421,7 +7554,8 @@ const planList = (): PlanTemplate[] => STATE.set_plans || [];
 /** POST /api/sets {op, …}: `list` answers the sets, oldest first, and the saved set plans (`templates`);
  *  `tpl_save` and `tpl_delete` change the saved plans (applyTemplateOp), every other op changes one set
  *  (applySetOp in src/sets.ts); each answers both lists. A path to add that is not a file in a
- *  collection folder is left out and counted in `skipped`. A removal is logged with Undo. */
+ *  collection folder is left out and counted in `skipped`. A removal, a placement and a move (UNDOABLE) are logged
+ *  with Undo; of one set only the newest line keeps its snapshot, as the older ones could only be refused. */
 export function setsOp(data: any): any {
   const op = String(data?.op || "");
   // plans stored by an earlier version are brought to the band shape before anything reads them
@@ -7453,25 +7587,39 @@ export function setsOp(data: any): any {
   else if (op === "trans_set") { d.a = there(data.a); d.b = there(data.b); }
   const sets = STATE.sets || (STATE.sets = {});
   const id = String(data?.id || "");
-  const before: SetRec | null = SET_REMOVALS.has(op) && Object.prototype.hasOwnProperty.call(sets, id) ? JSON.parse(JSON.stringify(sets[id])) : null;
+  const before: SetRec | null = UNDOABLE.has(op) && Object.prototype.hasOwnProperty.call(sets, id) ? JSON.parse(JSON.stringify(sets[id])) : null;
   const r = applySetOp(sets, d);
   let ref: HistRef | null = null;
   if (r.changed) {
-    // `rev`: the set's after the removal, null when the set itself went
-    if (before) ref = historyLog("set:" + id, "set_" + op, { name: before.name }, { type: "set", id, before, rev: sets[id]?.rev ?? null });
+    // `rev`: the set's after the change, null when the set itself went; `pair`: the transition a Clear removed
+    if (before) {
+      ref = historyLog("set:" + id, "set_" + op, { name: before.name },
+        { type: "set", op, id, before, rev: sets[id]?.rev ?? null, ...(op === "trans_remove" ? { pair: [data.a, data.b] } : {}) });
+      for (const e of STATE.history!["set:" + id]) if (e.at !== ref.at) delete e.undo;
+    }
     saveState();
   }
   return { sets: setList(), templates: planList(), ...(r.id ? { id: r.id } : {}), ...(skipped ? { skipped } : {}),
            ...(r.changed ? {} : { unchanged: true }), ...(ref ? { undo_ref: ref } : {}) };
 }
-/** Undo of a removal from a set (setsOp): the set as it was before, only while nothing changed it since
- *  (putting a snapshot back would wipe the newer edits) */
+/** Undo of a change of a set (setsOp): the set as it was before, only while nothing changed it since (putting a
+ *  snapshot back would wipe the newer edits). A saved transition raises no `rev`, so for every op but `delete` the
+ *  transitions the set has now stay, and only those of pairs it has none for come back from the snapshot. A record
+ *  without `op` was written by an older version: its snapshot is put back whole */
 function undoSet(u: any): void {
   const sets = STATE.sets || (STATE.sets = {});
   const now = sets[u.id];
-  if (u.rev === null ? !!now : !now || now.rev !== u.rev)
-    throw appError("undo_set_changed", "this set was changed since, so it stays as it is");
-  sets[u.id] = { ...JSON.parse(JSON.stringify(u.before)), rev: Math.max(u.before.rev, u.rev ?? 0) + 1 };
+  const changed = () => appError("undo_set_changed", "this set was changed since, so it stays as it is");
+  if (u.rev === null ? !!now : !now || now.rev !== u.rev) throw changed();
+  const back: SetRec = JSON.parse(JSON.stringify(u.before));
+  if (u.op && u.op !== "delete") {
+    const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
+    const have = new Set(now.trans.map((t) => pair(t.a, t.b)));
+    // a Clear is not undone over a transition the pair got again meanwhile
+    if (u.pair && have.has(pair(u.pair[0], u.pair[1]))) throw changed();
+    back.trans = [...now.trans, ...back.trans.filter((t) => !have.has(pair(t.a, t.b)))].slice(0, TRANS_MAX);
+  }
+  sets[u.id] = { ...back, rev: Math.max(u.before.rev, u.rev ?? 0) + 1 };
 }
 
 /** Undo of a move out of the downloads folder: the file goes back there (a file taken out of a
@@ -8425,10 +8573,16 @@ export const rbPathKey = (p: string) => process.platform === "win32" ? path.norm
 export async function keysList(rb: Map<string, { key: string; bpm: number; cues?: number }> | null, rbError: string | null): Promise<any> {
   const files = await scanCollection();
   const cam = (k: string | null | undefined) => { const x = parseKey(k); return x ? formatKey(x, "camelot") : null; };
+  // where DJ HQ's drafts stand, for the rows that have one: a state, or "wait" (docs/arch/track-analysis.md)
+  const drafts = draftStates(files.map((f) => f.path));
+  if (drafts.changed) saveState();
   return {
-    format: keyFormat(), names: keyNames(),
+    format: keyFormat(), names: keyNames(), palette: RB_PALETTE,
     rb: rb ? { on: true, n: rb.size } : { on: false, error: rbError },
     files: files.map((f) => {
+      const d = drafts.map.get(f.path);
+      const cs = d && (d.wait?.cues ? "wait" : d.cues !== "none" ? d.cues : null);
+      const ps = d && (d.wait?.phr ? "wait" : d.phr !== "none" ? d.phr : null);
       const r = rb?.get(rbPathKey(f.path)) || null;
       const ext = path.extname(f.path).toLowerCase();
       const k = parseKey(f.key), rk = r ? parseKey(r.key) : null;
@@ -8436,7 +8590,7 @@ export async function keysList(rb: Map<string, { key: string; bpm: number; cues?
         artist: (f.tags && f.tags[0]) || "", title: (f.tags && f.tags[1]) || "",
         key: f.key || null, cam: cam(f.key), can_write: ID3_EXT.includes(ext),
         rb: r ? { key: r.key || null, cam: cam(r.key), bpm: r.bpm, cues: r.cues ?? 0 } : null,
-        differ: !!k && !!rk && !sameKey(k, rk), pic: !!f.pic, ...(isOnline(f) ? { cloud_only: true } : {}) };
+        differ: !!k && !!rk && !sameKey(k, rk), pic: !!f.pic, ...(isOnline(f) ? { cloud_only: true } : {}), ...(cs ? { cs } : {}), ...(ps ? { ps } : {}) };
     }),
   };
 }
@@ -8480,8 +8634,11 @@ export interface TrackCue { kind: "hot" | "memory"; slot?: number; ms: number; o
   /** rekordbox's own colour of a cue read from it: [Color, ColorTableIndex], written back as it was */ rb_color?: [number, number] | null;
   /** a memory cue's loop that turns on by itself when the track is loaded (rekordbox's Active Loop; one per track) */ active?: boolean; }
 /** the rekordbox side, wired by rekordbox.init(): read a file's cues and grid, write its cues */
-let RB_TRACK: { info: (p: string, hint?: { artist?: string; title?: string; dur?: number }) => any; write: (p: string, cues: TrackCue[], pads?: string[]) => Promise<{ before: TrackCue[]; backup: string | null; undo: any }>;
+let RB_TRACK: { info: (p: string, hint?: { artist?: string; title?: string; dur?: number }) => any; write: (p: string, cues: TrackCue[], pads?: string[], seen?: TrackCue[]) => Promise<{ before: TrackCue[]; backup: string | null; undo: any }>;
   undo: (p: string, u: any) => Promise<void>;
+  /** whether rekordbox runs (null: it couldn't be checked) */ running?: () => Promise<boolean | null>;
+  /** the copy rekordbox is read from follows rekordbox now */ fresh?: () => void;
+  cuesOf?: (paths: string[], phrasesFor: Set<string>) => { map: Map<string, { cues: TrackCue[]; sha: string | null }> | null; error: string | null };
   phrases?: (p: string, edits: { beat: number; from: number; kind?: number }[], sha: string) => Promise<{ unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string }>;
   phrasesUndo?: (u: any) => Promise<void> } | null = null;
 export function setRbTrack(fn: typeof RB_TRACK): void { RB_TRACK = fn; }
@@ -8531,28 +8688,209 @@ export function cleanCues(list: any): TrackCue[] {
   // one order for the same cues however they came: by time, then memory before hot, then pad
   return out.sort((a, b) => a.ms - b.ms || (a.kind === b.kind ? 0 : a.kind === "memory" ? -1 : 1) || (a.slot ?? -1) - (b.slot ?? -1));
 }
-/** what decides whether two cue lists are the same in rekordbox: kind, pad, position, loop, comment
- *  (DJ HQ's colours don't go into the database; rekordbox's own stay as they are) */
-const cueSig = (l: TrackCue[]) => JSON.stringify(cleanCues(l).map((c) => [c.kind, c.slot ?? -1, c.ms, c.out || 0, c.comment || "",
-  c.color ? rbColorIndex(c.color) : c.rb_color ? c.rb_color[1] : 0, c.active ? 1 : 0]));
-const sameCues = (a: TrackCue[], b: TrackCue[]) => cueSig(a) === cueSig(b);
+/** the place in rekordbox's palette of the colour a cue has there: DJ HQ's colour's nearest, else rekordbox's own, and
+ *  for a hot cue without any its pad's colour */
+const cueColorIdx = (c: TrackCue): number => c.color ? rbColorIndex(c.color) : c.rb_color ? c.rb_color[1]
+  : c.kind === "hot" ? rbColorIndex(cueColors()[c.slot ?? 0]) : 0;
+/** what decides whether two cue lists are the same in rekordbox: kind, pad, position, loop, comment and palette colour */
+const cueKey = (c: TrackCue) => JSON.stringify([c.kind, c.slot ?? -1, c.ms, c.out || 0, c.comment || "", cueColorIdx(c), c.active ? 1 : 0]);
+const cueSig = (l: TrackCue[]) => JSON.stringify(cleanCues(l).map(cueKey));
+export const sameCues = (a: TrackCue[], b: TrackCue[]) => cueSig(a) === cueSig(b);
+/** every cue of `part` is in `all`, unchanged */
+const cuesWithin = (part: TrackCue[], all: TrackCue[]) => {
+  const have = new Set(cleanCues(all).map(cueKey));
+  return cleanCues(part).every((c) => have.has(cueKey(c)));
+};
 
-/** One file for Track analysis: DJ HQ's cues (null = none kept yet), the grid set by hand, and
- *  what rekordbox has (cues, grid, in_rb, error) */
+// ---------------- drafts, the waiting list and conflicts (docs/arch/track-analysis.md) ----------------
+
+/* All by absolute path and of this computer only (never synced or exported; a renamed or converted file keeps them, as it
+ * keeps the phrase start bar): `cue_base` is the cues rekordbox had when the draft was started, `cue_prev` what "Use cues
+ * from rekordbox" replaced, `phr_draft` phrases not saved yet, `rb_wait` what waits for rekordbox to close. */
+interface CuePrev { cues: TrackCue[] | null; base: TrackCue[] | null }
+export interface PhraseDraft { edits: { beat: number; from: number; kind?: number }[]; sha: string }
+/** `seen`: rekordbox's cues as the page showed them at Save; `error`: why the last try failed (that part waits no longer) */
+interface RbWait { at: number; cues?: { seen: TrackCue[] }; phr?: true; error?: string }
+/** a waiting entry as the page gets it */
+interface WaitFlags { cues?: true; phr?: true; error?: string }
+const baseMap = (): Record<string, TrackCue[]> => (STATE as any).cue_base || ((STATE as any).cue_base = {});
+const prevMap = (): Record<string, CuePrev> => (STATE as any).cue_prev || ((STATE as any).cue_prev = {});
+const phraseDraftMap = (): Record<string, PhraseDraft> => (STATE as any).phr_draft || ((STATE as any).phr_draft = {});
+const waitMap = (): Record<string, RbWait> => (STATE as any).rb_wait || ((STATE as any).rb_wait = {});
+const rbSwitchOn = (): boolean => !!(STATE.settings as any)?.rekordbox?.on;
+
+/** where DJ HQ's draft stands against rekordbox: `none` (no draft, or rekordbox doesn't have the file or can't be read),
+ *  `same` (saved), `newer` (not changed in DJ HQ, rekordbox's cues are shown), `unsaved` (saving loses nothing made in
+ *  rekordbox), `ask` (the user decides) */
+export type CueState = "none" | "same" | "newer" | "unsaved" | "ask";
+export type PhraseState = "none" | "unsaved" | "ask";
+export function cueState(draft: TrackCue[] | undefined, base: TrackCue[] | undefined, rb: TrackCue[] | null): CueState {
+  if (!draft || !rb) return "none";
+  if (sameCues(draft, rb)) return "same";
+  if (base && sameCues(draft, base)) return "newer";
+  if (!draft.length && rb.length) return "ask";   // removing every cue is never done unasked
+  return (base ? sameCues(rb, base) : cuesWithin(rb, draft)) ? "unsaved" : "ask";
+}
+/** `sha` of the file's analysis as it is now: null when it has none, undefined when rekordbox doesn't have the file or can't be read */
+const phraseState = (d: PhraseDraft | undefined, sha: string | null | undefined): PhraseState =>
+  !d || sha === undefined ? "none" : d.sha === sha ? "unsaved" : "ask";
+/** rekordbox's cues in an answer of `RB_TRACK.info`, null when it doesn't have the file or can't be read */
+const rbCuesIn = (info: any): TrackCue[] | null => info && !info.error && info.in_rb && Array.isArray(info.cues) ? info.cues : null;
+/** the cues DJ HQ's newest save of this file wrote into rekordbox, not undone since */
+function lastWritten(p: string): TrackCue[] | null {
+  let best: any = null;
+  for (const e of STATE.history?.["f:" + p] || [])
+    if (e.kind === "rb_cues" && !e.undone && e.undo?.type === "rbcues" && Array.isArray(e.undo.after) && (!best || e.at > best.at)) best = e;
+  return best ? best.undo.after : null;
+}
+/** where the file's draft stands against rekordbox's cues now (`rb`). A draft without a base (made before DJ HQ kept
+ *  one) takes one here, and the base follows rekordbox while the draft equals it; `changed`: the caller saves. */
+function lookAt(p: string, rb: TrackCue[] | null): { state: CueState; changed: boolean } {
+  const draft = cueMap()[p];
+  if (!draft || !rb) return { state: "none", changed: false };
+  let base: TrackCue[] | undefined = baseMap()[p], changed = false;
+  if (sameCues(draft, rb)) {
+    if (!base || !sameCues(base, rb)) { baseMap()[p] = cleanCues(rb); changed = true; }
+    return { state: "same", changed };
+  }
+  if (!base) {
+    const after = lastWritten(p);
+    if (after) { base = baseMap()[p] = cleanCues(after); changed = true; }
+  }
+  return { state: cueState(draft, base, rb), changed };
+}
+
+const waitFlags = (p: string): WaitFlags | null => {
+  const w = waitMap()[p];
+  return !w ? null : { ...(w.cues ? { cues: true as const } : {}), ...(w.phr ? { phr: true as const } : {}), ...(w.error ? { error: w.error } : {}) };
+};
+/** takes a part of a file's waiting entry (or all of it) off the list; an entry with nothing left goes */
+function dropWait(p: string, part?: "cues" | "phr"): void {
+  const w = waitMap()[p];
+  if (!w) return;
+  if (part) { delete w[part]; delete w.error; }
+  if (!part || (!w.cues && !w.phr)) delete waitMap()[p];
+}
+function putWait(p: string, part: "cues" | "phr", seen?: TrackCue[]): void {
+  const w = waitMap()[p] || (waitMap()[p] = { at: Date.now() });
+  delete w.error;
+  if (part === "cues") w.cues = { seen: cleanCues(seen) }; else w.phr = true;
+}
+
+/** rekordbox's cues (and, for `phrasesFor`, the phrase analysis) of many files, by path; a file it doesn't have is not there */
+function readMany(paths: string[], phrasesFor: Set<string>): Map<string, { cues: TrackCue[]; sha: string | null }> {
+  if (!RB_TRACK) return new Map();
+  if (RB_TRACK.cuesOf) return RB_TRACK.cuesOf(paths, phrasesFor).map || new Map();
+  const out = new Map<string, { cues: TrackCue[]; sha: string | null }>();
+  for (const p of paths) {
+    const info = RB_TRACK.info(p), cues = rbCuesIn(info);
+    if (cues) out.set(p, { cues, sha: info.phrases?.sha ?? null });
+  }
+  return out;
+}
+interface FileDraft { cues: CueState; phr: PhraseState; wait: WaitFlags | null; rb: TrackCue[] | null }
+/** where the drafts of these files stand, with one read of rekordbox; a file without a draft or a waiting entry is left out */
+function draftStates(paths: string[]): { map: Map<string, FileDraft>; changed: boolean } {
+  const cues = cueMap(), phr = phraseDraftMap(), wait = waitMap();
+  const own = paths.filter((p) => cues[p] || phr[p] || wait[p]);
+  const read = own.length ? readMany(own, new Set(own.filter((p) => phr[p]))) : new Map<string, { cues: TrackCue[]; sha: string | null }>();
+  const map = new Map<string, FileDraft>();
+  let changed = false;
+  for (const p of own) {
+    const r = read.get(p), look = lookAt(p, r ? r.cues : null);
+    changed = changed || look.changed;
+    map.set(p, { cues: look.state, phr: phraseState(phr[p], r ? r.sha : undefined), wait: waitFlags(p), rb: r ? r.cues : null });
+  }
+  return { map, changed };
+}
+/** every file of the collection that has a draft or waits */
+function draftPaths(): string[] {
+  const all = new Set([...Object.keys(cueMap()), ...Object.keys(phraseDraftMap()), ...Object.keys(waitMap())]);
+  return [...all].filter((p) => { try { return !!rootOf(p) && fs.statSync(p).isFile(); } catch { return false; } });
+}
+
+/** One file for Track analysis: DJ HQ's cues (null = none kept yet, or none changed here while rekordbox's did), where they
+ *  and the phrase draft stand against rekordbox, the grid set by hand, and what rekordbox has (cues, grid, in_rb, error) */
 export function trackOf(data: any): any {
   const p = trackFile(data);
   // the file's tags and length, so rekordbox can name the same recording kept under another path
   const ce = STATE.dur_cache[p], tags: any[] = Array.isArray(ce?.[4]) ? ce![4] : [];
   const hint = { artist: String(tags[0] || ""), title: String(tags[1] || ""), dur: Number(ce?.[2]) || 0 };
   const rb = RB_TRACK ? RB_TRACK.info(p, hint) : { in_rb: false, cues: [], grid: null, error: "rb_driver_missing" };
-  return { path: p, cues: cueMap()[p] || null, grid: gridMap()[p] || null, phrase_bar: phraseBarMap()[p] ?? 1, phrase_len: phraseLenMap()[p] ?? null, rb };
+  const look = lookAt(p, rbCuesIn(rb));
+  if (look.changed) saveState();
+  const draft = phraseDraftMap()[p], sha = rb.error || !rb.in_rb ? undefined : rb.phrases?.sha ?? null;
+  return { path: p, cues: look.state === "newer" ? null : cueMap()[p] || null, state: look.state, prev: !!prevMap()[p], wait: waitFlags(p),
+    phr_draft: draft || null, phr_state: phraseState(draft, sha),
+    grid: gridMap()[p] || null, phrase_bar: phraseBarMap()[p] ?? 1, phrase_len: phraseLenMap()[p] ?? null, rb };
 }
-/** keep DJ HQ's cues of a file (no history: a draft until it is saved to rekordbox or exported) */
+/** what "Use cues from rekordbox" replaced comes back */
+function takeBack(p: string): void {
+  const prev = prevMap()[p];
+  if (!prev) return;
+  if (prev.cues) cueMap()[p] = prev.cues; else delete cueMap()[p];
+  if (prev.base) baseMap()[p] = prev.base; else delete baseMap()[p];
+  delete prevMap()[p];
+}
+/** `cues` become the file's draft. A draft with no change of DJ HQ's yet (none, or one equal to its base or to `seen`) is
+ *  new: it takes `seen`, rekordbox's cues as the page had them (null: rekordbox doesn't have the file), as its base. */
+function keepDraft(p: string, cues: TrackCue[], seen: TrackCue[] | null): void {
+  const old = cueMap()[p], base = baseMap()[p];
+  if (!old || (!!base && sameCues(old, base)) || (!!seen && sameCues(old, seen))) {
+    if (seen) baseMap()[p] = seen; else delete baseMap()[p];
+  }
+  cueMap()[p] = cues;
+}
+/** Keep DJ HQ's cues of a file (no history: a draft until it is saved to rekordbox or exported).
+ *  `base`: rekordbox's cues as the page has them, kept when the draft is new (the file then had no change of DJ HQ's).
+ *  `keep_prev`: what was there can be brought back (cues taken from another copy of the file).
+ *  `take`: "rb" sets the draft aside (rekordbox's cues show), "back" brings it back. `cues: null` drops everything. */
 export function setTrackCues(data: any): any {
   const p = trackFile(data);
-  if (data.cues === null) delete cueMap()[p]; else cueMap()[p] = cleanCues(data.cues);
+  if (data.take === "rb") {
+    if (cueMap()[p]) {
+      prevMap()[p] = { cues: cueMap()[p], base: baseMap()[p] || null };
+      delete cueMap()[p]; delete baseMap()[p];
+    }
+    dropWait(p, "cues");
+  } else if (data.take === "back") takeBack(p);
+  else if (data.cues === null) {
+    delete cueMap()[p]; delete baseMap()[p]; delete prevMap()[p];
+    dropWait(p, "cues");
+  } else {
+    const cues = cleanCues(data.cues), seen = data.base == null ? null : cleanCues(data.base);
+    const old = cueMap()[p];
+    if (data.keep_prev === true) prevMap()[p] = { cues: old || null, base: baseMap()[p] || null };
+    // rekordbox's own cues kept as a draft (an XML export) are no edit: what was set aside can still come back
+    else if (old || !seen || !sameCues(cues, seen)) delete prevMap()[p];
+    keepDraft(p, cues, seen);
+    // a waiting track stays on the list with the newer edit; removing every cue is asked first, so it leaves it
+    if (!cues.length || waitMap()[p]?.error) dropWait(p, "cues");
+  }
   saveState();
-  return { cues: cueMap()[p] || null };
+  return { cues: cueMap()[p] || null, prev: !!prevMap()[p], wait: waitFlags(p) };
+}
+/** phrase edits as the page sends them, checked */
+function phraseEdits(list: unknown): PhraseDraft["edits"] {
+  if (!Array.isArray(list) || !list.length || list.length > 500) throw appError("bad_request", "no phrases");
+  return list.map((x: any) => {
+    const beat = Math.round(Number(x?.beat)), from = Math.round(Number(x?.from)), kind = x?.kind == null ? null : Math.round(Number(x.kind));
+    if (!isFinite(beat) || !isFinite(from) || (kind !== null && !isFinite(kind))) throw appError("bad_request", "a phrase needs a beat and its number");
+    return { beat, from, ...(kind !== null ? { kind } : {}) };
+  });
+}
+/** keep the phrases being edited of a file (`edits` null: none); `sha` is rekordbox's analysis as the page read it */
+export function setPhraseDraft(data: any): any {
+  const p = trackFile(data);
+  if (data.edits === null) { delete phraseDraftMap()[p]; dropWait(p, "phr"); }
+  else {
+    const sha = String(data.sha || "");
+    if (!sha) throw appError("bad_request", "phrases need the analysis they were made on");
+    phraseDraftMap()[p] = { edits: phraseEdits(data.edits), sha };
+    if (waitMap()[p]?.error) dropWait(p, "phr");
+  }
+  saveState();
+  return { phr_draft: phraseDraftMap()[p] || null, wait: waitFlags(p) };
 }
 /** the grid of a file set by hand: {bpm, ms}, or reset (null) back to rekordbox's or DJ HQ's guess */
 export function setTrackGrid(data: any): any {
@@ -8676,18 +9014,39 @@ export async function suggestCues(data: any): Promise<{ suggestions: RuleSuggest
            template: { id: template.id, name: template.name, rules: template.rules, lib } };
 }
 /** Write a file's cues into rekordbox's database (rekordbox closed, master.db backed up first);
- *  logged with Undo, which writes the cues rekordbox had back. Nothing to change: no Undo. `draft`: the file's draft
- *  holds changes this write does not send: it becomes `after`, and Undo puts `before` back. */
-export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after: TrackCue[] }): Promise<any> {
+ *  logged with Undo, which writes the cues rekordbox had back. Nothing to change: no Undo. `seen`: rekordbox's cues as
+ *  the page showed them; others there since (and not the ones sent) stay, `rb_cues_changed`. `wait`: while rekordbox is
+ *  open (or that can't be checked) the file goes on the waiting list, `{waiting: true}`. `draft`: the file's draft holds
+ *  changes this write does not send: it becomes `after`, and Undo puts `before` back; `base`: the base the draft keeps,
+ *  else what rekordbox holds after the write. */
+export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after: TrackCue[]; base?: TrackCue[] }): Promise<any> {
   if (!RB_TRACK) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   const p = trackFile(data);
-  const cues = cleanCues(data.cues);
+  const cues = cleanCues(data.cues), seen = data.seen == null ? null : cleanCues(data.seen);
+  RB_TRACK.fresh?.();
   const now = RB_TRACK.info(p);
   if (now.error) throw appError(now.error, "the rekordbox database could not be read");
   if (!now.in_rb) throw appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
-  if (sameCues(now.cues, cues)) return { unchanged: true };
+  if (sameCues(now.cues, cues)) {
+    const d = cueMap()[p];
+    if (d && sameCues(d, now.cues)) { baseMap()[p] = cleanCues(now.cues); delete prevMap()[p]; }
+    dropWait(p, "cues");
+    saveState();
+    return { unchanged: true };
+  }
+  const changed = () => appError("rb_cues_changed", "the cues of {name} changed in rekordbox, so nothing was overwritten", { name: path.basename(p) });
+  if (seen && !sameCues(now.cues, seen)) throw changed();
   // a new hot cue without a colour gets its pad's colour, so rekordbox shows what DJ HQ showed
-  const r = await RB_TRACK.write(p, cues, cueColors());
+  let r: { before: TrackCue[]; backup: string | null; undo: any };
+  try { r = await RB_TRACK.write(p, cues, cueColors(), seen || undefined); }
+  catch (e: any) {
+    if (data.wait !== true || (e?.code !== "rb_running" && e?.code !== "rb_check_failed")) throw e;
+    keepDraft(p, cues, cleanCues(seen || now.cues));
+    delete prevMap()[p];
+    putWait(p, "cues", seen || now.cues);
+    saveState();
+    return { waiting: true };
+  }
   // what rekordbox holds now (with the colours it gave new cues) is what Undo checks against;
   // DJ HQ's own colours stay on the draft
   let read = RB_TRACK.info(p);
@@ -8699,9 +9058,14 @@ export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after
     const mine = cues.find((x) => x.kind === c.kind && (x.slot ?? -1) === (c.slot ?? -1) && x.ms === c.ms);
     return mine && mine.color && rbColorIndex(mine.color) === (c.rb_color ? c.rb_color[1] : -1) ? { ...c, color: mine.color } : c;
   });
+  const oldBase = baseMap()[p] || null;
   cueMap()[p] = draft ? draft.after : after;
+  baseMap()[p] = cleanCues(draft?.base || held);
+  delete prevMap()[p];
+  dropWait(p, "cues");
   if (!r.undo) { saveState(); return { unchanged: true }; }
-  const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) }, { type: "rbcues", file: p, before: r.before, after, rows: r.undo, ...(draft ? { draft: draft.before } : {}) });
+  const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) },
+    { type: "rbcues", file: p, before: r.before, after, rows: r.undo, ...(draft ? { draft: draft.before, ...(oldBase ? { draft_base: oldBase } : {}) } : {}) });
   saveState();
   return { written: cues.length, backup: r.backup ? path.basename(r.backup) : null, undo: [ref] };
 }
@@ -8715,8 +9079,8 @@ const NO_RB = new Set(["rb_driver_missing", "rb_db_missing", "rb_off"]);
  *  closed, backed up, one Undo per file), so nothing made in rekordbox since goes; a draft of DJ HQ that differs gets
  *  them too and stays a draft. A file not in rekordbox's collection, with the
  *  connection off or with no rekordbox here, keeps them as DJ HQ's
- *  draft (Track analysis sends it later). A database that can't be read right now changes nothing: a draft of these
- *  cues alone would later stand for all the cues of the file. */
+ *  draft (Track analysis sends it later); with the connection off the answer says `off`. A database that can't be read
+ *  right now changes nothing: a draft of these cues alone would later stand for all the cues of the file. */
 export async function setMemoryCues(data: any): Promise<any> {
   const time = (v: any) => Math.round(Number(v));
   const loopEnd = (v: any, ms: number): number | null => {
@@ -8730,7 +9094,7 @@ export async function setMemoryCues(data: any): Promise<any> {
   if ([outMs, inMs, ...(enterMs == null ? [] : [enterMs])].some((ms) => !isFinite(ms) || ms < 0)) throw appError("bad_request", "a memory cue needs a time");
   const sides = [{ p: trackFile({ path: data?.a }), want: [...(enterMs == null ? [] : [cue(enterMs, data?.enter_comment, null)]), cue(outMs, data?.out_comment, data?.out_loop_ms)] },
     { p: trackFile({ path: data?.b }), want: [cue(inMs, data?.in_comment, data?.in_loop_ms)] }];
-  const out = { written: 0, drafts: 0, had: 0, undo: [] as string[] };
+  const out: { written: number; drafts: number; had: number; undo: string[]; off?: true } = { written: 0, drafts: 0, had: 0, undo: [] };
   const rbOn = !!(STATE.settings as any)?.rekordbox?.on;   // off: nothing is written there
   for (const s of sides) {
     const info = RB_TRACK ? RB_TRACK.info(s.p) : { error: "rb_driver_missing" };
@@ -8738,7 +9102,10 @@ export async function setMemoryCues(data: any): Promise<any> {
       if (!out.undo.length) throw appError(info.error, "the rekordbox database could not be read");
       return { ...out, failed: info.error };
     }
-    const own: TrackCue[] | undefined = cueMap()[s.p], read: TrackCue[] | null = !info.error && info.in_rb && Array.isArray(info.cues) ? info.cues : null;
+    const read = rbCuesIn(info), look = lookAt(s.p, read);
+    if (look.changed) saveState();
+    // a draft nobody changed while rekordbox's cues did is no draft of DJ HQ's
+    const own: TrackCue[] | undefined = look.state === "newer" ? undefined : cueMap()[s.p];
     const held = rbOn ? read : null, base = held || own || read || [];
     const missing = (list: TrackCue[]) => s.want.filter((w) => !list.some((c) => c.kind === "memory" && Math.abs(c.ms - w.ms) <= 50));
     const plus = (list: TrackCue[]) => cleanCues([...list, ...missing(list).map((w) => ({ kind: "memory", ms: w.ms, comment: w.comment, out: w.out }))]);
@@ -8747,14 +9114,19 @@ export async function setMemoryCues(data: any): Promise<any> {
     const cues = plus(base);
     if (held) {
       let r: any;
-      try { r = await rbWriteCues({ path: s.p, cues }, own && !sameCues(own, held) ? { before: own, after: plus(own) } : undefined); }
+      // a draft in conflict stays in conflict: it keeps the base it had, else the cues it was compared with
+      const kept = look.state === "ask" ? { base: baseMap()[s.p] || held } : {};
+      try { r = await rbWriteCues({ path: s.p, cues, seen: held }, own && !sameCues(own, held) ? { before: own, after: plus(own), ...kept } : undefined); }
       catch (e) { if (!out.undo.length) throw e; return { ...out, failed: (e as any)?.code || String((e as any)?.message || e) }; }   // the first one written keeps its Undo
       out.written += add.length;   // the cues written, as the toast counts them
       if (r.undo) out.undo.push(...r.undo);
     } else {
       cueMap()[s.p] = cues;
+      if (!own) { if (read) baseMap()[s.p] = cleanCues(read); else delete baseMap()[s.p]; }   // a new draft starts from rekordbox's cues
+      delete prevMap()[s.p];
       saveState();
       out.drafts++;
+      if (!rbOn) out.off = true;
     }
   }
   return out;
@@ -8762,16 +9134,31 @@ export async function setMemoryCues(data: any): Promise<any> {
 /** Change a file's phrases in rekordbox's analysis (rekordbox closed, the old file backed up):
  *  `phrases` = [{beat, from}] where each phrase starts and which of rekordbox's it continues (the
  *  ones left out are merged into the one before); `sha` = the analysis file as the page read it.
- *  Logged with Undo (the backed-up file comes back). Nothing to change: no Undo. */
+ *  Logged with Undo (the backed-up file comes back). Nothing to change: no Undo. `wait`: while rekordbox is open (or
+ *  that can't be checked) they are kept and go on the waiting list, `{waiting: true}`. */
 export async function rbWritePhrases(data: any): Promise<any> {
   if (!RB_TRACK || !RB_TRACK.phrases) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   const p = trackFile(data);
   const list = Array.isArray(data.phrases) ? data.phrases : null;
   if (!list || !list.length) throw appError("bad_request", "no phrases");
   const edits = list.map((x: any) => ({ beat: Math.round(Number(x?.beat)), from: Math.round(Number(x?.from)), ...(x?.kind != null ? { kind: Math.round(Number(x.kind)) } : {}) }));
-  const r = await RB_TRACK.phrases(p, edits, String(data.sha || ""));
+  const sha = String(data.sha || "");
+  let r: { unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string };
+  try { r = await RB_TRACK.phrases(p, edits, sha); }
+  catch (e: any) {
+    if (data.wait !== true || (e?.code !== "rb_running" && e?.code !== "rb_check_failed")) throw e;
+    const read = RB_TRACK.info(p);
+    if (!read.error && read.in_rb && read.phrases && read.phrases.sha !== sha)
+      throw appError("rb_phrases_changed", "rekordbox changed the phrases of {name} since they were read; open the file again", { name: path.basename(p) });
+    phraseDraftMap()[p] = { edits, sha };
+    putWait(p, "phr");
+    saveState();
+    return { waiting: true };
+  }
+  delete phraseDraftMap()[p];
+  dropWait(p, "phr");
   const now = RB_TRACK.info(p);
-  if (r.unchanged) return { unchanged: true, phrases: now.phrases || null };
+  if (r.unchanged) { saveState(); return { unchanged: true, phrases: now.phrases || null }; }
   const ref = logAction("f:" + p, "rb_phrases", { n: edits.length, file: collDisplay(p) },
     { type: "rbphrases", file: p, ext: r.ext, backup: r.backup, sha_before: r.sha_before, sha_after: r.sha_after });
   saveState();
@@ -8796,7 +9183,127 @@ async function undoRbCues(u: any): Promise<void> {
   // the row-level record brings back exactly what was there; an older record writes the cues back
   if (u.rows) await RB_TRACK.undo(String(u.file), u.rows);
   else await RB_TRACK.write(String(u.file), u.before || []);
-  cueMap()[String(u.file)] = cleanCues(u.draft || u.before || []);
+  const file = String(u.file), read = rbCuesIn(RB_TRACK.info(file));
+  cueMap()[file] = cleanCues(u.draft || u.before || []);
+  // what rekordbox holds now is the base; a draft brought back gets the one it had
+  if (!u.draft) baseMap()[file] = cleanCues(read || u.before || []);
+  else if (u.draft_base) baseMap()[file] = cleanCues(u.draft_base);
+  else delete baseMap()[file];
+  delete prevMap()[file];
+  dropWait(file, "cues");
+}
+
+// ---------------- the waiting list: saved after rekordbox closes, or all at once ----------------
+
+/** something waits and may be written (the switch is on) */
+export const rbWaiting = (): boolean => rbSwitchOn() && Object.values(waitMap()).some((w) => w.cues || w.phr);
+/** the switch went off: nothing waits any more; the drafts stay and show as not saved */
+export function rbWaitClear(): void {
+  if (!Object.keys(waitMap()).length) return;
+  (STATE as any).rb_wait = {};
+  saveState();
+}
+/** POST /api/track/pending {op: "cancel", path?, part?: "cues" | "phr"}: one file (or one part of it), or all, off the waiting list */
+export function rbCancelWait(data: any): any {
+  if (data?.path) dropWait(path.resolve(String(data.path)), data.part === "cues" || data.part === "phr" ? data.part : undefined);
+  else (STATE as any).rb_wait = {};
+  saveState();
+  return { ok: true };
+}
+interface Saved { undo: string[]; done: { cues?: true; phr?: true }; asks?: true; stop?: true; error?: { code: string; message: string } }
+/** write what of one file is asked for, with what rekordbox showed as the check. `stop`: rekordbox is open or the switch
+ *  is off, so the rest has to wait too. A change in rekordbox takes the part off the list (the file then asks); any
+ *  other error stays on the entry, which waits no longer. */
+async function saveDraft(p: string, seen: TrackCue[] | null, phr: boolean): Promise<Saved> {
+  const out: Saved = { undo: [], done: {} };
+  const one = async (part: "cues" | "phr", run: () => Promise<any>): Promise<void> => {
+    try {
+      const r = await run();
+      if (r.undo) out.undo.push(...r.undo);
+      out.done[part] = true;
+    } catch (e: any) {
+      const code = String(e?.code || "");
+      if (code === "rb_running" || code === "rb_check_failed" || code === "rb_off") { out.stop = true; return; }
+      const w = waitMap()[p];
+      dropWait(p, part);
+      if (code === "rb_cues_changed" || code === "rb_phrases_changed") out.asks = true;
+      else {
+        out.error = { code: code || "rb_save_failed", message: String(e?.message || e) };
+        if (w) { const left = waitMap()[p] || (waitMap()[p] = { at: w.at }); left.error = out.error.code; }
+      }
+      saveState();
+    }
+  };
+  if (seen) {
+    const draft = cueMap()[p];
+    if (!draft) dropWait(p, "cues");
+    else await one("cues", () => rbWriteCues({ path: p, cues: draft, seen }));
+  }
+  if (phr && !out.stop) {
+    const draft = phraseDraftMap()[p];
+    if (!draft) dropWait(p, "phr");
+    else await one("phr", () => rbWritePhrases({ path: p, phrases: draft.edits, sha: draft.sha }));
+  }
+  return out;
+}
+/** what waits goes into rekordbox once it is closed; run by the server's timer, through its write queue */
+export async function rbWaitRun(): Promise<void> {
+  if (!rbWaiting() || !RB_TRACK?.running || (await RB_TRACK.running()) !== false) return;
+  RB_TRACK.fresh?.();
+  for (const [p, w] of Object.entries(waitMap())) {
+    if (!rbSwitchOn()) return;
+    if (!w.cues && !w.phr) continue;
+    if ((await saveDraft(p, w.cues ? w.cues.seen : null, !!w.phr)).stop) return;
+  }
+}
+/** POST /api/track/pending {op: "state"}: every file that is not saved, asks or waits, and how many of each */
+export async function rbPending(): Promise<any> {
+  const { map, changed } = draftStates(draftPaths());
+  if (changed) saveState();
+  const files: Record<string, { cues: CueState; phr: PhraseState; wait: WaitFlags | null }> = {};
+  let unsaved = 0, ask = 0, wait = 0;
+  for (const [p, f] of map) {
+    const w = f.wait;
+    const toSave = (f.cues === "unsaved" && !w?.cues) || (f.phr === "unsaved" && !w?.phr);
+    const decide = (f.cues === "ask" && !w?.cues) || (f.phr === "ask" && !w?.phr);
+    if (!toSave && !decide && !w) continue;
+    files[p] = { cues: f.cues, phr: f.phr, wait: w };
+    if (toSave) unsaved++;
+    if (decide) ask++;
+    if (w?.cues || w?.phr) wait++;
+  }
+  return { files, unsaved, ask, wait, running: RB_TRACK?.running ? await RB_TRACK.running() : null };
+}
+/** POST /api/track/pending {op: "save"} (Save all): every file that can be saved without losing anything goes into
+ *  rekordbox now, or onto the waiting list while it is open. A file in conflict is left to the user. */
+export async function rbSaveAll(): Promise<any> {
+  if (!rbSwitchOn()) throw appError("rb_off", "the rekordbox connection is off in Settings");
+  RB_TRACK?.fresh?.();
+  const { map, changed } = draftStates(draftPaths());
+  if (changed) saveState();
+  const running = RB_TRACK?.running ? await RB_TRACK.running() : null;
+  const out = { saved: 0, waiting: 0, ask: 0, failed: [] as { name: string; code: string; message: string }[], undo: [] as string[] };
+  for (const [p, f] of map) {
+    const w = waitMap()[p], doCues = f.cues === "unsaved" || !!w?.cues, doPhr = f.phr === "unsaved" || !!w?.phr;
+    let asks = (f.cues === "ask" && !w?.cues) || (f.phr === "ask" && !w?.phr);
+    if (doCues || doPhr) {
+      const seen = doCues ? w?.cues?.seen || f.rb : null;
+      let r: Saved = { undo: [], done: {}, stop: true };
+      if (running === false) r = await saveDraft(p, seen, doPhr);
+      out.undo.push(...r.undo);
+      if (r.error) out.failed.push({ name: path.basename(p), ...r.error });
+      if (r.asks) asks = true;
+      if (r.stop) {
+        // rekordbox is open: what was not written waits for it to close
+        if (seen && cueMap()[p] && !r.done.cues) putWait(p, "cues", seen);
+        if (doPhr && phraseDraftMap()[p] && !r.done.phr) putWait(p, "phr");
+        out.waiting++;
+        saveState();
+      } else if (r.done.cues || r.done.phr) out.saved++;
+    }
+    if (asks) out.ask++;
+  }
+  return out;
 }
 
 /** rekordbox's cue colour palette: djmdCue.ColorTableIndex 1–62 → RGB (0 = no colour). From the public
@@ -8844,10 +9351,11 @@ export async function exportCuesXml(data: any): Promise<any> {
   for (const p of want) {
     const f = files.get(p);
     if (!f) continue;
-    const cues = cueMap()[p] || [];
     const sent = data.grids && data.grids[p], sentOk = sent && Number(sent.bpm) >= 40 && Number(sent.bpm) <= 300 && isFinite(Number(sent.ms));
     const hand = gridMap()[p] || null, g = hand || (sentOk ? { bpm: Number(sent.bpm), ms: Number(sent.ms) } : null);
     const rb = RB_TRACK ? RB_TRACK.info(p) : null;
+    // a draft nobody changed here while rekordbox's cues did would put the old ones back: export rekordbox's
+    const held = rbCuesIn(rb), cues = held && cueState(cueMap()[p], baseMap()[p], held) === "newer" ? held : cueMap()[p] || [];
     const [artist, title] = f.tags || ["", ""];
     const lines = [`    <TRACK TrackID="${++id}" Name="${xmlAttr(title || path.parse(f.base).name)}" Artist="${xmlAttr(artist || "")}" TotalTime="${Math.round(f.dur || 0)}"`
       + (g ? ` AverageBpm="${g.bpm.toFixed(2)}"` : "") + ` Location="${xmlAttr(rbLocation(p))}">`];
@@ -9118,7 +9626,6 @@ export const rekordboxXmlPath = () => path.join(DATA_DIR, "rekordbox.xml");
 /** Write every library's matched files as a rekordbox playlist, in playlist
  *  order, to one fixed file (point rekordbox at it once; re-export any time). */
 export async function exportRekordboxXml(): Promise<any> {
-  requireLib();
   let id = 0;
   const coll: string[] = [], lists: string[] = [];
   const playlists: { playlist: string; tracks: number }[] = [];
@@ -9968,10 +10475,27 @@ export function inboxMoveMany(data: any, run = newRun("move")): Promise<any> {
 /** "<file>: <message>", unless the message names the file already */
 const withName = (name: string, msg: string) => String(msg).startsWith(name + ":") ? String(msg) : `${name}: ${msg}`;
 
-export async function markSeen(): Promise<any> {
-  requireLib().seen_mark = Date.now();
+/** "Mark all as seen": the open playlist's New list starts from now. The answer says what the mark was before
+ *  (`seen_was`), and `{ undo: seen_was }` puts it back while nothing has marked the list since; otherwise the view
+ *  answers `unchanged`. No history line: this is a mark, not a change of a track */
+export async function markSeen(data?: any): Promise<any> {
+  const undo = data?.undo;
+  if (undo) {
+    const { was, mark } = undo;
+    if (!Number.isFinite(was) || was < 0 || !(was < mark)) throw appError("bad_request", "the mark to go back to must be a time before the one set");
+    const lib = STATE.libraries.find((l) => l.id === undo.lib);
+    const same = !lib || lib.seen_mark !== mark;
+    if (!same) { lib!.seen_mark = was; saveState(); }
+    const view = await buildView();
+    if (same) view.unchanged = true;
+    return view;
+  }
+  const lib = requireLib(), was = lib.seen_mark || 0;
+  lib.seen_mark = Date.now();
   saveState();
-  return buildView();
+  const view = await buildView();
+  view.seen_was = { lib: lib.id, was, mark: lib.seen_mark };
+  return view;
 }
 
 /** Set artist / title by hand (empty both = back to the derived ones). With `confirm`,

@@ -79,11 +79,11 @@ function startTour({ intro = false } = {}) {
 /* Swap in the sample data (first real step) and put the real data back (end). */
 function tourEnterDemo() {
   const t = TOUR; if (!t || t.demo) return;
-  t.snap = { DATA, INBOX, COLL: typeof COLL !== 'undefined' ? COLL : null, PAGE, Q, MFILTER, HFILTER };
+  t.snap = { DATA, INBOX, COLL: typeof COLL !== 'undefined' ? COLL : null, PAGE, Q };
   t.demo = true;
   DATA = demoView(); INBOX = demoInbox();
   if (typeof demoCollection === 'function') COLL = demoCollection();
-  Q = ''; MFILTER = 'all'; HFILTER = 'all';
+  Q = '';
   const q = document.querySelector('#q'); if (q) q.value = '';
   PAGE = 'missing';
   render();
@@ -91,7 +91,7 @@ function tourEnterDemo() {
 function tourLeaveDemo(t) {
   if (!t || !t.demo) return;
   const s = t.snap; t.demo = false; t.snap = null;
-  DATA = s.DATA; INBOX = s.INBOX; PAGE = s.PAGE; Q = s.Q; MFILTER = s.MFILTER; HFILTER = s.HFILTER;
+  DATA = s.DATA; INBOX = s.INBOX; PAGE = s.PAGE; Q = s.Q;
   if (typeof COLL !== 'undefined') COLL = s.COLL;
   const q = document.querySelector('#q'); if (q) q.value = Q;
   if (DATA) render();   // with no library the welcome screen comes back by itself

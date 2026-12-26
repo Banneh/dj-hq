@@ -31,9 +31,9 @@ I18N.add('en', 'welcome', {
     found: 'DJ HQ found your rekordbox library: {path}',
     moved: 'Your rekordbox library is on another drive: {path}. DJ HQ will use it there.',
     read: 'DJ HQ reads keys, BPM, cues and playlists from rekordbox. Reading never changes your library.',
-    write: 'Let DJ HQ write to the rekordbox database',
-    writeHint: 'Files you move into your collection are added to rekordbox. DJ HQ backs up the database first and writes only while rekordbox is closed. You can change this later in Settings.',
-    writeWarn: 'Writing changes your rekordbox library. Turn it on only if you want DJ HQ to do that.',
+    write: 'Update rekordbox together with my files',
+    writeHint: 'DJ HQ will add new files, change file paths after renaming and conversion, and let you edit playlists. It backs up the database first and writes only while rekordbox is closed. You can change this later in Settings.',
+    writeWarn: 'When the switch is off, DJ HQ writes nothing to rekordbox, including cues, phrases and playlists.',
     rb5: 'DJ HQ found rekordbox 5. It works with rekordbox 6 and 7, so it will not read this library.',
     none: 'DJ HQ did not find rekordbox on this computer. You can use DJ HQ without it and connect it later in Settings.',
     noDriver: 'This version of DJ HQ cannot open the rekordbox database on this computer.',
@@ -55,6 +55,7 @@ I18N.add('en', 'welcome', {
 
   // the wizard's streaming step
   sc: {
+    other: 'You can add playlists from YouTube, TIDAL and Apple Music later with Add a playlist.',
     title: 'Streaming services',
     text: 'Do you use SoundCloud? DJ HQ can compare your SoundCloud playlists and likes with your collection and show where to get what is missing.',
     yes: 'Yes, use SoundCloud',
@@ -70,7 +71,8 @@ I18N.add('en', 'welcome', {
   // the folder + link fields (the Add a library dialog; the link also in the wizard)
   field: {
     dir: 'Music folder',
-    dirHint: 'The folder your tracks live in.',
+    dirOpt: 'Music folder (optional)',
+    dirHint: 'Only when the playlist’s files are in a folder that isn’t in the collection yet.',
     dirExample: '/Users/you/Music/Trance',
     urlExample: 'https://soundcloud.com/you/sets/your-playlist',
     url: 'Playlist link',
@@ -78,7 +80,6 @@ I18N.add('en', 'welcome', {
     urlHintAll: 'A SoundCloud playlist or Likes page, a public YouTube or Apple Music playlist, or a TIDAL playlist. A private SoundCloud playlist works with the link from Share.',
     urlHintNoSc: 'A public YouTube or Apple Music playlist, or a TIDAL playlist',
     urlHint: 'A public playlist, a private one’s link from Share on SoundCloud, or your Likes page: https://soundcloud.com/you/likes',
-    errDir: 'Choose or type the folder that holds your music.',
     errUrl: 'Paste the link to your SoundCloud playlist.',
     errUrlAny: 'Paste the link to your playlist.',
     errNotLink: 'That doesn’t look like a playlist link. It should start with https://soundcloud.com/, https://www.youtube.com/, https://tidal.com/ or https://music.apple.com/',
@@ -91,6 +92,7 @@ I18N.add('en', 'welcome', {
 
   // the Add a library dialog
   add: {
+    checking: 'Checking the link…',
     title: 'Add a playlist',
     sub: 'Link another SoundCloud, YouTube, TIDAL or Apple Music playlist to the collection. If the folder you pick isn’t in the collection yet, it is added. Switch between playlists from the sidebar.',
   },
@@ -136,5 +138,7 @@ I18N.add('en', 'welcome', {
   loadError: {
     title: 'Couldn’t load the library.',
     perm: '<b>macOS is blocking access to your music folder.</b> Open System Settings > Privacy & Security > Files and Folders, allow DJ HQ, then try again.',
+    permWin: '<b>Windows is blocking access to your music folder.</b> Check that your account can open the folder. If Controlled folder access is on in Windows Security, allow DJ HQ there, then try again.',
+    permOther: '<b>The system is blocking access to your music folder.</b> Check the folder’s permissions, then try again.',
   },
 });

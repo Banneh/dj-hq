@@ -91,6 +91,8 @@ const syncErrBody = (e: any) => {
 
 /** `files` of a run's request (the whole collection's: what it works on) as strings */
 const fileList = (data: any): string[] => Array.isArray(data?.files) ? data.files.map(String) : [];
+/** the files a run is cut down to: none when the request names no list (with a playlist open an empty list is no work) */
+const namedList = (data: any): string[] | undefined => Array.isArray(data?.files) ? fileList(data) : undefined;
 
 /** where the app's own update is: checking, none (up to date), downloading (percent), ready
  *  (downloaded: installs on restart or quit), error (the page falls back to the release link) */
@@ -172,6 +174,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
   const readPrefs = (): Record<string, unknown> => core.getPrefs();
   // the configuration file saved last (Show in folder may reveal it, nothing else the request names)
   let savedConfig = "";
+  // and the copies of the data that the last import saved
+  let importBackups: string[] = [];
   // the export can carry a private playlist link: only this computer's own pages may download it
   // this server's own address, with its port (opts.port may be 0: the port is known once it listens)
   let ownPort = 0;
@@ -391,7 +395,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       // music folders in a cloud drive (syncmusic.ts): files only in the cloud, conflict copies
       if (req.url === "/api/collection/availability") return json(syncmusic.availability());
       if (req.url === "/api/sync/audio-conflicts") return void syncmusic.audioConflicts().then(json, (e) => json(errBody(e), errStatus(e)));
-      if (req.url === "/api/tag/progress") return json(core.TAG_RUN);   // not queued: polled while the run holds the queue
+      // not queued: polled while the run holds the queue; `stopping`: a Stop waits for the current file
+      if (req.url === "/api/tag/progress") return json({ ...core.TAG_RUN, stopping: core.TAG_RUN.running && core.TAG_RUN.stop });
       if (req.url === "/api/bandcamp/progress") return json(linksearch.RUN);
       if (req.url === "/api/beatport/progress") return json(beatport.RUN);
       // a delete, a bulk move and Find all: not queued, polled while they run
@@ -559,8 +564,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
               core.tagIdle();
               if (data.all && !data.preview && !data.picked) core.claimTagRun();
             } catch (e) { return json(errBody(e), 500); }
-            return route(() => core.tagAll({ preview: !!data.preview, replace: !!data.replace, keep_file: !!data.keep_file, all: !!data.all && !data.picked, picked: !!data.picked,
-                                             seen: Array.isArray(data.seen) ? data.seen.map(String) : [], only: data.only ? String(data.only) : undefined, loose: !!data.loose, files: fileList(data) }));
+            return route(() => core.tagAll({ preview: !!data.preview, replace: !!data.replace, keep_file: !!data.keep_file, all: !!data.all, picked: !!data.picked,
+                                             seen: Array.isArray(data.seen) ? data.seen.map(String) : [], only: data.only ? String(data.only) : undefined, loose: !!data.loose, files: namedList(data) }));
           }
           case "/api/art": {   // Add cover art: the other every-file run (same progress, same refusals)
             try {
@@ -570,11 +575,13 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             return route(() => core.addArt({ preview: !!data.preview }));
           }
           // the file actions are refused while Write tags in every file runs, not queued for minutes
-          case "/api/convert": {   // an every-file run: its progress is GET /api/tag/progress
-            try { core.tagIdle(); core.claimTagRun("convert", data && data.run); }
+          case "/api/convert": {   // {preview} or the run (an every-file run: GET /api/tag/progress)
+            try { core.tagIdle(); if (!data.preview) core.claimTagRun("convert", data && data.run); }
             catch (e) { return json(errBody(e), 500); }
-            return route(() => core.convertAll({ ...(data && data.only ? { only: String(data.only) } : {}), files: fileList(data), picked: !!(data && data.picked) }));
+            return route(() => core.convertAll({ preview: !!data.preview, picked: !!(data && data.picked), ...(data && data.only ? { only: String(data.only) } : {}), files: namedList(data) }));
           }
+          // Stop for a conversion that goes: not queued (the run holds the queue)
+          case "/api/tag/stop": return direct(async () => core.stopRun(data && data.run));
           case "/api/backups":  return route(() => core.backupsView());
           case "/api/restore":  return idle(() => core.restoreAll(data.ids));
           case "/api/clean-backups": return idle(() => core.cleanBackups({ loose: !!(data && data.loose) }));
@@ -610,14 +617,22 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             if (!p) return json(errBody(core.appError("rb_xml_not_found", "no file given")), 500);
             return go(p);
           }
-          case "/api/device":   return route(() => core.setDevice(data.device));
-          case "/api/settings": return route(async () => core.setSettings(data));
+          // `later` on the next two and on /api/collection (the first-run wizard, while its folders are read): saved at
+          // once, outside the queue, and answered without a view
+          case "/api/device":
+            if (data.later === true) return direct(async () => { core.saveDevice(data.device); return { ok: true }; });
+            return route(() => core.setDevice(data.device));
+          case "/api/settings":
+            if (data.later === true) return direct(async () => { core.saveSettings(data); return { ok: true }; });
+            return route(async () => core.setSettings(data));
           case "/api/update/check": {
             const up = opts.updater;
             return up ? direct(() => up.check()) : json({ supported: false, state: "idle" });
           }
           case "/api/update/install": return json({ ok: !!opts.updater?.install() });
-          case "/api/collection":      return route(async () => { const v = await core.collectionOp(data); watch.sync(); return v; });
+          case "/api/collection":
+            if (data.later === true) return direct(async () => { const r = core.saveRoots(data); watch.sync(); return r; });
+            return route(async () => { const v = await core.collectionOp(data); watch.sync(); return v; });
           case "/api/collection/view": return route(() => core.collectionView());
           // the notification list (notices.ts): not queued, it never waits behind a run over the files
           case "/api/notices":         return direct(async () => notices.op(data));
@@ -632,7 +647,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // the rekordbox page: the library as rekordbox keeps it, read only (works while rekordbox runs)
           case "/api/rblib":    return direct(() => rblibrary.op(data));
           // the same page's edits of the playlists: one action, one write, one Undo (closed rekordbox only; not a view)
-          case "/api/rblib/edit": return idle(() => rblibrary.edit(data));
+          case "/api/rblib/edit": return idle(() => rblibrary.edit(data, { page: true }));
           case "/api/keys":     return direct(async () => { const a = rekordbox.analysis(); return core.keysList(a.map, a.error); });
           case "/api/keys/set": return idle(() => core.setFileKey(data));
           // Set builder: the sets (each edit is one synchronous change in memory, so it never waits behind a tag run)
@@ -660,6 +675,10 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // write the cues into rekordbox's database (closed rekordbox, backup first), export xml
           case "/api/track": return direct(async () => core.trackOf(data));
           case "/api/track/cues": return route(async () => core.setTrackCues(data));
+          case "/api/track/phrase-draft": return route(async () => core.setPhraseDraft(data));
+          case "/api/track/pending":   // {op: "state" | "save" | "cancel"}; the state is not queued: the page asks it while other work runs
+            return data.op === "save" ? idle(() => core.rbSaveAll())
+              : data.op === "cancel" ? route(async () => core.rbCancelWait(data)) : direct(() => core.rbPending());
           case "/api/track/grid": return route(async () => core.setTrackGrid(data));
           case "/api/track/phrase-bar": return route(async () => core.setTrackPhraseBar(data));
           case "/api/track/suggest": return direct(async () => core.suggestCues(data));
@@ -691,7 +710,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             if (data.dead !== false) void linksearch.start().catch(() => { /* the search has its own errors */ });
             return v;
           });
-          case "/api/seen":     return route(() => core.markSeen());
+          case "/api/seen":     return route(() => core.markSeen(data));
           // "Forget this track" on a row of a track that vanished from SoundCloud: {id, lib?}
           case "/api/gone/forget": return route(() => core.goneForget(data));
           case "/api/find":     return route(() => core.findTrack(data));
@@ -781,13 +800,15 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/config/import/probe": return direct(async () => config.probe(data));
           case "/api/config/import/apply": return route(async () => {
             const v = await config.apply(data);
+            importBackups = (v.import_report?.backups || []).map((p: string) => path.resolve(p));
             watch.sync();
             return v;
           });
           case "/api/reveal": {
             if (!opts.reveal) return json({ unsupported: true });
             const p = path.resolve(String(data.path || ""));
-            const exported = p === core.rekordboxXmlPath() || p === core.cuesXmlPath() || !!(savedConfig && p === savedConfig);
+            const exported = p === core.rekordboxXmlPath() || p === core.cuesXmlPath() || !!(savedConfig && p === savedConfig)
+              || (importBackups.includes(p) && fs.existsSync(p));
             // Show in folder on a row: a file that is there, inside one of the collection's folders; nothing else
             let inCollection = false;
             try { inCollection = !!core.rootOf(p) && fs.statSync(p).isFile(); } catch { /* gone: refused below */ }
@@ -807,6 +828,19 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
     }
     send(405, "text/plain", "method not allowed");
   });
+
+  // what waits for rekordbox to close is written once it has: looked at soon after the start, then every 15 s while
+  // something waits and the switch is on; queued like any write, and left for the next time during a long run
+  let saving = false;
+  const saveWaiting = () => {
+    if (saving || !core.rbWaiting()) return;
+    try { core.tagIdle(); } catch { return; }
+    saving = true;
+    void enqueue(() => core.rbWaitRun()).catch((e) => console.error("[rekordbox waiting]", e)).finally(() => { saving = false; });
+  };
+  const first = setTimeout(saveWaiting, 2000), every = setInterval(saveWaiting, 15000);
+  first.unref(); every.unref();
+  server.on("close", () => { clearTimeout(first); clearInterval(every); });
 
   return new Promise((resolve, reject) => {
     server.on("error", reject);

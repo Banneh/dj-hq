@@ -6,6 +6,7 @@ I18N.add('en', 'rblib', {
   sub: {
     live: 'Read from rekordbox just now',
     copy: 'Read from DJ HQ’s copy of {when}',
+    live2: 'changes are saved in rekordbox right away',
     playlists: { one: '<b>{n}</b> playlist', other: '<b>{n}</b> playlists' },
   },
   state: {
@@ -56,7 +57,6 @@ I18N.add('en', 'rblib', {
     allCued: 'Every track here has cues.',
     reading: 'Reading the playlist…',
     empty: 'This playlist has no tracks',
-    more: 'Showing the first {n} tracks',
     tracks: { one: '{n} track', other: '{n} tracks' },
   },
   col: { no: '#', title: 'Title', artist: 'Artist', bpm: 'BPM', key: 'Key', file: 'DJ HQ file' },
@@ -74,12 +74,17 @@ I18N.add('en', 'rblib', {
   },
   tgt: { pick: 'Choose a playlist in the tree to put tracks in.', title: 'Playlist to change' },
   split: { on: 'Side by side', off: 'One list', label: 'Layout' },
-  search: 'Search this list',
+  search2: 'Title, artist, BPM or key',
+  sort: { base: 'Playlist order', noMove: 'The list is sorted. Click # to go back to the playlist order and move tracks.' },
   already: 'Already in {name}',
   new: { playlist: 'New playlist', folder: 'New folder' },
   act: {
     add: 'Add to {name}', remove: 'Remove from playlist', removeKeys: 'also Delete or Backspace on a row of the playlist', up: 'Move up', down: 'Move down',
     newPl: 'New playlist', newFolder: 'New folder', rename: 'Rename', moveTo: 'Move to', top: 'Top level', delete: 'Delete', more: 'More',
+  },
+  undo: {
+    add1: 'Undo: added “{title}”', add: 'Undo: added to {name}: {n}', remove1: 'Undo: removed “{title}”', remove: 'Undo: removed from {name}: {n}',
+    reorder: 'Undo: new order in {name}', create: 'Undo: created {name}', rename: 'Undo: renamed to {name}', move: 'Undo: moved {name}', delete: 'Undo: deleted {name}',
   },
   done: {
     add: 'Added to {name}: {n}', skipped: 'Left out, already there: {n}', remove: 'Removed from {name}: {n}', reorder: 'Order of {name} saved',
@@ -92,8 +97,7 @@ I18N.add('en', 'rblib', {
     text: 'The tracks stay in rekordbox’s collection. You can undo this.',
   },
   edit: {
-    settings: 'Open Settings',
-    off: 'Changing playlists is off. Switch on the rekordbox connection in Settings to change them here.',
+    off: 'You can look at everything here, but changing playlists is off, because the rekordbox connection is off.',
     running: 'rekordbox is open. Close it to change playlists here. DJ HQ checks again by itself.',
     smart: 'Intelligent playlists can’t be changed here yet.',
     special: 'rekordbox keeps this list itself, so DJ HQ leaves it alone.',

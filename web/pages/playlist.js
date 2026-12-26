@@ -2,7 +2,7 @@
    Also owns the track row (used by the New page), the status menu, the row menu,
    inline title editing, the file-match dialog and "copy links". */
 
-let MFILTER = 'all', HFILTER = 'all', LAST_ROWS = [];   // sub-filters of Missing / Have
+let LAST_ROWS = [];   // the rows on screen, in their order: Copy links and Work through go by it
 
 const hasLink = (r, kind) => (r.links || []).some(l => l.kind === kind);
 const matchesQ = (r, q) => !q || (r.artist + ' ' + r.title + ' ' + (r.user || '') + ' ' + (r.file || '')).toLowerCase().includes(q);
@@ -34,7 +34,9 @@ function linkBtn(r, kind, opts = {}) {
   // soundcloud's own download button and the format word 'lossless' come from the server in english
   const title = l.sc_dl ? t('tags.link.scDownload') : l.title;
   const fmt = l.fmt === 'lossless' ? t('tags.link.fmtLossless') : l.fmt;
-  const tip = `${title ? title + ' · ' : ''}${l.host}${fmt ? ' · ' + fmt : ''}${isDirect(l) ? ' · ' + t('tags.link.direct') : ''}${l.found ? ' · ' + t('tags.link.found') : ''}`;
+  // a Free DL is either downloaded right here or opens a web page: the icon and the tooltip say which
+  const page = kind === 'free' && !ownFetch(l);
+  const tip = `${title ? title + ' · ' : ''}${l.host}${fmt ? ' · ' + fmt : ''}${isDirect(l) ? ' · ' + t('tags.link.direct') : ''}${l.found ? ' · ' + t('tags.link.found') : ''}${page ? ' · ' + t('tags.link.browser') : ''}`;
   // a direct file or a link an addon claims is fetched in the background (see freeDownload in app.js); the href stays
   // so a middle click or a right click → "open in browser" still works
   const own = kind === 'free' && ownFetch(l);
@@ -43,7 +45,7 @@ function linkBtn(r, kind, opts = {}) {
   // "get it" pad; Buy is a neutral button with the bag
   const cls = kind === 'free' ? (own ? 'btn-green btn-own' : 'btn-green btn-get') : '';
   return `<a class="btn btn-sm ${cls}${kind === 'free' && !hasLink(r, 'buy') ? '' : ' first'}" href="${esc(l.url)}" target="_blank" rel="noopener"${dl} title="${esc(tip)}">${
-    icon(kind === 'free' ? 'download' : 'bag')}${esc(t(kind === 'free' ? 'tags.link.free' : 'tags.link.buy'))}</a>${   // the server's label is english
+    icon(kind === 'buy' ? 'bag' : page ? 'external' : 'download')}${esc(t(kind === 'free' ? 'tags.link.free' : 'tags.link.buy'))}</a>${   // the server's label is english
     kind === 'free' ? linkBadge(l) : ''}`;
 }
 /** a track you have as an MP3 whose shop sells it lossless (r.upgrade): one Upgrade button that opens
@@ -59,7 +61,8 @@ function upgradeBtn(r) {
 function freeDlItem(r) {
   const l = (r.links || []).find(x => x.kind === 'free');
   if (!l) return null;
-  return { label: t('tags.menu.freeDl', { host: l.host }), icon: 'download', hint: t('tags.menu.freeDlHint'), onclick: async () => {
+  const page = !ownFetch(l);
+  return { label: t('tags.menu.freeDl', { host: l.host }), icon: page ? 'external' : 'download', hint: t('tags.menu.freeDlHint') + (page ? ' · ' + t('tags.link.browser') : ''), onclick: async () => {
     const own = ownFetch(l) && await freeDownload(l.url, null, { id: isDirect(l) ? r.id : '', track: r.id, name: [r.artist, r.title].filter(Boolean).join(' - ') });
     if (!own) window.open(l.url, '_blank', 'noopener');
   } };
@@ -75,11 +78,6 @@ function linkBadge(l) {
 }
 
 
-/** a row whose Free DL was marked as not working: said so, a click takes the mark off */
-function deadNote(r) {
-  const d = (r.dead_links || [])[0];
-  return d ? `<span class="nolink link" data-dead="${esc(d.url)}" onclick="markDlDead(${idArg(r.id)}, this.dataset.dead, false)" title="${esc(t('common.dlDead.noteTip', { host: d.host }))}">${icon('xCircle')}${esc(t('common.dlDead.note'))}</span>` : '';
-}
 /** where a missing track without a link stands: 'queued' | 'notFound' | 'dead' | 'none'; null when it is
  *  not one: you have it, it is not available, its file waits in Downloads or has just been downloaded,
  *  or it has a link. The No link chip, the line above its list and the row's mark all go by this */
@@ -89,17 +87,22 @@ function noLinkState(r) {
   if (r.bc_at || r.sc_at) return 'notFound';
   return (r.dead_links || []).length ? 'dead' : 'none';
 }
-/** the mark of such a row, in place of the link buttons */
+/** the tracks whose link search, asked for by hand, is running (their rows say so) */
+const FINDING = new Set();
+/** what such a row offers in place of the link buttons: what is being done, else a button that helps:
+ *  the suggestions to look at, or a search. The tooltip says why there is no link */
 function noLinkNote(r) {
+  const searching = `<span class="bc-row"><span class="spin"></span>${esc(t('tags.link.searching'))}</span>`;
+  if (FINDING.has(String(r.id))) return searching;
   const state = noLinkState(r);
-  if (state === 'queued') return BC.now_id === r.id ? `<span class="bc-row"><span class="spin"></span>${esc(t('tags.link.searching'))}</span>`
-    : `<span class="bc-row" title="${esc(t('tags.link.queuedTip'))}">${esc(t('tags.link.queued'))}</span>`;
-  if (state === 'notFound') {
-    const where = I18N.list([['SoundCloud', r.sc_at], ['Bandcamp', r.bc_at]].filter(x => x[1]).map(x => `${x[0]} (${I18N.date(x[1])})`));
-    return `<span class="bc-row" title="${esc(t('tags.link.notFoundTip', { where }))}">${esc(t('tags.link.notFound'))}</span>`;
-  }
-  if (state === 'dead') return deadNote(r);
-  return state ? `<span class="nolink">${esc(t('tags.link.none'))}</span>` : '';
+  if (!state) return '';
+  if (state === 'queued') return BC.now_id === r.id ? searching : `<span class="bc-row" title="${esc(t('tags.link.queuedTip'))}">${esc(t('tags.link.queued'))}</span>`;
+  const where = () => I18N.list([['SoundCloud', r.sc_at], ['Bandcamp', r.bc_at]].filter(x => x[1]).map(x => `${x[0]} (${I18N.date(x[1])})`));
+  const tip = state === 'notFound' ? t('tags.link.notFoundTip', { where: where() })
+    : state === 'dead' ? t('tags.link.findDeadTip', { host: r.dead_links[0].host }) : t('playlist.menu.bandcampHint');
+  const n = (r.proposals || []).length;
+  return `<button class="btn btn-sm first" onclick="${n ? 'prpShow' : 'bandcampFind'}(${idArg(r.id)})" title="${esc(tip)}">${icon('search')}${
+    esc(n ? t('tags.link.suggestions', { n: I18N.num(n) }) : t('tags.link.find'))}</button>`;
 }
 /** the line above the No link list: its rows by where they stand (the parts add up to the chip's number) */
 function noLinkLine(rows) {
@@ -154,14 +157,14 @@ function issueTag({ kind, label, fact = '', tip = '', size = 'full', click = '',
 function fileIssues(r, opts = {}) {
   const out = [];
   // an uncertain auto-match first: everything else on the line is about a file that may be the wrong one
-  if (r.check_match && r.id != null) out.push({ kind: 'match', label: t('tags.issue.match'), tip: cfWhy(r) ? t('tags.checkMatchWhyTip', { why: cfWhy(r) }) : t('tags.checkMatchTip'), click: `openCheckMatch(${idArg(r.id)})` });
+  if (r.check_match && r.id != null) out.push({ kind: 'match', label: t('tags.issue.match'), tip: cfWhy(r) ? t('tags.checkMatchWhyTip', { why: cfWhy(r) }) : t('tags.checkMatchTip'), click: `openCheckMatch(${idJs(r.id)})` });
   // a file its cloud drive keeps only online: not read (unprobed: its tags and format unknown), left out of every run
   if (r.cloud_only) out.push({ kind: 'cloud', label: t('common.cloud.label'), tip: t(r.unprobed ? 'common.cloud.tipUnread' : 'common.cloud.tip') });
   if (opts.convert && r.incompat) out.push({ kind: 'convert', label: t('tags.issue.convert'), fact: incompatFact(r.incompat),
     tip: r.incompat === 'WAV header' ? t('tags.wavHeaderTip') : `${opts.convertTip || t('tags.convertTip')} (${incompatText(r.incompat)})` });
   // "Needs tags" opens its menu (write them now, or Prepare) where the row knows its file
   if (r.tagged === false) out.push({ kind: 'tags', label: t('tags.issue.tags'), tip: t('tags.needsTagsTip'),
-    click: opts.tagClick || (r.id != null && r.file ? `tagMenuRow(this, ${idArg(r.id)})` : '') });
+    click: opts.tagClick || (r.id != null && r.file ? `tagMenuRow(this, ${idJs(r.id)})` : '') });
   if (opts.name && r.check_name) out.push({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), click: opts.name });
   if (r.upgrade) out.push({ kind: 'lossless', label: t('tags.issue.lossless'), tip: t('tags.losslessTip') });
   if (r.key) out.push({ html: keyTag(r), tip: t('tags.keyTip'), label: r.key });
@@ -202,7 +205,7 @@ function fileIssueTags(r, convertTip) {
   const items = fileIssues({ incompat: r.incompat, tagged: r.tagged, lossy: r.lossy, upgrade: r.upgrade, cloud_only: r.cloud_only, unprobed: r.unprobed }, { convert: true, convertTip });
   const steps = [];
   if (r.check_name) steps.push({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), aria: `${t('tags.issue.name')}: ${r.disp || r.name}`,
-    click: `openCheckNames('check', ${esc(JSON.stringify(r.id != null ? { id: r.id } : { name: r.name }))}, { files: true })` });
+    click: `openCheckNames('check', ${JSON.stringify(r.id != null ? { id: r.id } : { name: r.name })}, { files: true })` });
   steps.push(...items.filter(it => it.kind === 'tags'));
   if (r.rename) steps.push({ kind: 'file', label: t('tags.issue.file'), tip: t('tags.issueFileTip') });
   steps.push(...items.filter(it => it.kind === 'convert'));
@@ -217,14 +220,17 @@ function fileLine(r) {
   if (!r.file) {
     if (r.manual_match) return `<span class="t-file link" onclick="openAssign(${idArg(r.id)})" title="${esc(t('tags.noFileByHandTip'))}">${icon('pin')}<span class="fn">${esc(t('tags.noFileByHand'))}</span></span>`;
     // a fresh download waiting in the inbox already matches this track: its name, the sentence in the tooltip
-    if (r.in_inbox) return `<span class="t-file ib-pending link" onclick="go('inbox')" title="${esc(t('tags.inInbox', { name: r.in_inbox.name }) + ' · ' + t('tags.inInboxTip'))}">${icon('inbox')}${fileNameHtml(r.in_inbox.name)}</span>`;
+    if (r.in_inbox) {
+      const it = waitingFile(r), fit = it && !ibExact(it) ? `<span class="tags">${ibMatchTag(it)}</span>` : '';   // the label Downloads gives it
+      return `<span class="t-file ib-pending link" onclick="go('inbox')" title="${esc(t('tags.inInbox', { name: r.in_inbox.name }) + ' · ' + t('tags.inInboxTip'))}">${icon('inbox')}${fileNameHtml(r.in_inbox.name, { tail: fit })}</span>`;
+    }
     return '';
   }
   const items = fileIssues(r);
   const full = issueLine(items, 'full'), compact = issueLine(items, 'compact');
   // the name in parts (fileNameHtml in app.js), the labels right behind it
   return `<span class="t-file">${playBtn(filePath(r, r.file), r.title, r.artist) || `<span class="ic">${icon('music')}</span>`}${
-    fileNameHtml(r.file_disp || r.file, { click: `openAssign(${idArg(r.id)})`, title: t('tags.fileTip', { file: r.file }),
+    fileNameHtml(r.file_disp || r.file, { click: `openAssign(${idJs(r.id)})`, title: t('tags.fileTip', { file: r.file }),
       tail: full ? `<span class="tags tags-full">${full}</span><span class="tags tags-compact">${compact}</span>` : '' })}</span>`;
 }
 /** line 2 of a row: the artist (whole, up to half the line), then the file, which gives way */
@@ -258,33 +264,36 @@ const viaHtml = r => r.user && r.user !== r.artist ? ` <span class="via">${esc(t
 
 /** opts.status: the Status column (New, All tracks); without it a status set by hand (or N/A)
  *  shows as a pill in the title line and the ⋯ menu changes it (Missing, Have).
- *  opts.get === false: no Get it cell (trackTable decides) */
+ *  opts.get === false: no Get it cell (trackTable decides); opts.nav: the arrow keys of its list */
 function trackRow(r, opts = {}) {
   const status = opts.status !== false;
+  const num = opts.num ? `<span class="num" role="cell">${r.n}</span>` : '';
+  const cell = html => `<div class="cell" role="cell">${html}</div>`;
+  const nav = opts.nav ? ' ' + opts.nav.attrs(r.id) : '';
   if (r.id === EDIT_ID) return `
-    <div class="tr tr-edit" style="grid-template-columns:${opts.num ? '30px ' : ''}40px minmax(0,1fr)">
-      ${opts.num ? `<span class="num">${r.n}</span>` : ''}
-      ${artHtml(r)}
-      ${editFormHtml(r, `saveEdit(${idArg(r.id)})`, `resetEdit(${idArg(r.id)})`, t('playlist.resetTip'))}
+    <div class="tr tr-edit" role="row"${nav} style="grid-template-columns:${opts.num ? '30px ' : ''}40px minmax(0,1fr)">
+      ${num}
+      ${cell(artHtml(r))}
+      <div role="cell">${editFormHtml(r, `saveEdit(${idArg(r.id)})`, `resetEdit(${idArg(r.id)})`, t('playlist.resetTip'))}</div>
     </div>`;
   return `
-    <div class="tr${r.na ? ' dim' : ''}">
-      ${opts.num ? `<span class="num">${r.n}</span>` : ''}
-      ${artHtml(r)}
-      <div class="t-meta">
+    <div class="tr${r.na ? ' dim' : ''}" role="row"${nav}>
+      ${num}
+      ${cell(artHtml(r))}
+      <div class="t-meta" role="cell">
         <div class="t-title"><span title="${esc(r.title)}">${esc(r.title)}</span>${r.gone ? tag(t('tags.gone'), 'warn', 'cloudOff', t('tags.goneTip', { date: fmtDate(r.gone) }))
           : typeof titleLink === 'function' && !extSource(r) ? titleLink(r.url) : ''}${
           r.is_new ? tag(t('tags.isNew'), 'new', '', t('tags.isNewTip', { date: fmtDate(r.added) })) : ''}${
           r.is_new_file ? tag(t('tags.newFile'), 'newfile', '', t('tags.newFileTip', { date: fmtDate(r.acquired) })) : ''}${
           r.edited ? tag(t('tags.edited'), 'outline', 'pencil', t('tags.editedTip')) : ''}${
-          r.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), click: `openCheckNames('check', { id: ${idArg(r.id)} })` }) : ''}${
+          r.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(r), click: `openCheckNames('check', { id: ${idJs(r.id)} })` }) : ''}${
           !status && (r.override || r.na) ? statusPill(r) : ''}${undoChip(r.last_undo)}</div>
         ${subLine(r)}
       </div>
-      <span class="dur">${esc(r.dur)}</span>
-      ${status ? `<div class="cell">${statusPill(r)}</div>` : ''}
-      ${opts.get === false ? '' : `<div class="get">${r.have && r.upgrade ? waitingBtn(r) || upgradeBtn(r) : !r.have ? waitingBtn(r) || gotBtn(r) || (linkBtn(r, 'buy') + linkBtn(r, 'free')) || noLinkNote(r) : ''}</div>`}
-      <button class="btn btn-ghost btn-sm btn-icon more" onclick="rowMenu(this, ${idArg(r.id)}${status ? '' : ', true'})" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button>
+      <span class="dur" role="cell">${esc(r.dur)}</span>
+      ${status ? cell(statusPill(r)) : ''}
+      ${opts.get === false ? '' : `<div class="get" role="cell">${r.have && r.upgrade ? waitingBtn(r) || upgradeBtn(r) : !r.have ? waitingBtn(r) || gotBtn(r) || (linkBtn(r, 'buy') + linkBtn(r, 'free')) || noLinkNote(r) : ''}</div>`}
+      ${cell(`<button class="btn btn-ghost btn-sm btn-icon more" onclick="rowMenu(this, ${idArg(r.id)}${status ? '' : ', true'})" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('common.more'))}" title="${esc(t('common.more'))}">${icon('more')}</button>`)}
     </div>`;
 }
 function artHtml(r) {
@@ -326,6 +335,11 @@ function statusMenu(anchor, id) {
   const r = DATA.tracks.find(x => x.id === id); if (!r) return;
   showMenu(anchor, statusItems(r));
 }
+/** an Undo button for a toast whose click also runs `after` once the change is taken back; null without refs */
+function undoThen(refs, after) {
+  const a = undoAction(refs);
+  return a && { ...a, onclick: async () => { await a.onclick(); after(); } };
+}
 async function applyStatus(id, status) {
   try {
     const v = await api('/api/override', { id, status });
@@ -347,7 +361,15 @@ function rowMenu(anchor, id, withStatus) {
   const r = DATA.tracks.find(x => x.id === id); if (!r) return;
   // an Upgrade row shows only the shop: its Free DL is here
   const free = r.have && r.upgrade ? freeDlItem(r) : null;
+  const searches = [
+    { label: t('playlist.menu.bandcamp'), icon: 'search', hint: t('playlist.menu.bandcampHint'), onclick: () => bandcampFind(id) },
+    { label: t('beatport.menu'), icon: 'search', hint: t('beatport.menuHint'),
+      onclick: () => window.open('https://www.beatport.com/search?q=' + encodeURIComponent([r.artist, r.title].filter(Boolean).join(' ')), '_blank', 'noopener') },
+  ];
+  const links = r.links || [];
   const items = [
+    // a track without a file is here to be found: the searches come first
+    ...(r.file ? [] : [...searches, '-']),
     ...(withStatus ? [...statusItems(r), '-'] : []),
     ...(free ? [free, '-'] : []),
     { label: t('playlist.menu.match'), icon: 'link', onclick: () => openAssign(id) },
@@ -364,20 +386,18 @@ function rowMenu(anchor, id, withStatus) {
       : extSource(r) ? [{ label: t(extSource(r).open), icon: 'external', onclick: () => window.open(r.url, '_blank', 'noopener') },
                         { label: t(extSource(r).copy), icon: 'copy', onclick: () => copyText(r.url, t('common.linkCopied')) }]
       : scMenuItems(r.url, { title: r.title, artist: r.artist, art: r.art }, true)),
+    ...(links.length ? [copyLinksItem(links)] : []),
+    ...(r.file ? searches : []),
   ];
-  for (const l of r.links || []) items.push({ label: t(l.kind === 'free' ? 'tags.menu.copyFree' : 'tags.menu.copyBuy', { host: l.host }), icon: 'copy', onclick: () => copyText(l.url, t('common.linkCopied')) });
   // a link the search or you added (l.pick) is not marked as not working: "Wrong link" takes it away
-  for (const l of (r.links || []).filter(x => x.kind === 'free' && !x.pick))
+  for (const l of links.filter(x => x.kind === 'free' && !x.pick))
     items.push({ label: t('common.dlDead.menu', { host: l.host }), icon: 'xCircle', hint: t('common.dlDead.menuHint'), onclick: () => markDlDead(id, l.url) });
   for (const l of r.dead_links || [])
     items.push({ label: t('common.dlDead.menuAlive', { host: l.host }), icon: 'download', onclick: () => markDlDead(id, l.url, false) });
-  items.push('-', { label: t('playlist.menu.bandcamp'), icon: 'search', hint: t('playlist.menu.bandcampHint'), onclick: () => bandcampFind(id) });
-  items.push({ label: t('beatport.menu'), icon: 'search', hint: t('beatport.menuHint'),
-    onclick: () => window.open('https://www.beatport.com/search?q=' + encodeURIComponent([r.artist, r.title].filter(Boolean).join(' ')), '_blank', 'noopener') });
-  if ((r.links || []).some(l => l.found && !l.src)) items.push({ label: t('playlist.menu.bandcampNo'), icon: 'x', hint: t('playlist.menu.bandcampNoHint'), onclick: () => bandcampReject(id) });
-  for (const l of (r.links || []).filter(x => x.pick))
+  if (links.some(l => l.found && !l.src)) items.push({ label: t('playlist.menu.bandcampNo'), icon: 'x', hint: t('playlist.menu.bandcampNoHint'), onclick: () => bandcampReject(id) });
+  for (const l of links.filter(x => x.pick))
     items.push({ label: t('playlist.menu.linkNo'), icon: 'x', hint: t('playlist.menu.linkNoHint'), onclick: () => prpSay(id, l.pick, 'no') });
-  if ((r.links || []).some(l => l.src === 'beatport')) items.push({ label: t('beatport.menuNo'), icon: 'x', hint: t('beatport.menuNoHint'), onclick: () => beatportReject(id) });
+  if (links.some(l => l.src === 'beatport')) items.push({ label: t('beatport.menuNo'), icon: 'x', hint: t('beatport.menuNoHint'), onclick: () => beatportReject(id) });
   const rv = r.file && revealItem(r.path);
   if (rv) items.push('-', rv);
   items.push('-', { label: t('common.history.menu'), icon: 'history', onclick: () => openHistory(id, r.file, [r.artist, r.title].filter(Boolean).join(' - ')) });
@@ -387,9 +407,14 @@ function rowMenu(anchor, id, withStatus) {
   }
   showMenu(anchor, items, { align: 'right' });
 }
+/** every link of a track, one address a line (the row menu, and the ⋯ menu of Your Likes) */
+function copyLinksItem(links) {
+  return { label: tn('playlist.missing.copy', links.length), icon: 'copy', onclick: () => copyText(links.map(l => l.url).join('\n'), tn('playlist.copiedLinks', links.length)) };
+}
 
 async function bandcampFind(id) {
-  const r = DATA.tracks.find(x => x.id === id); if (!r) return;
+  const r = DATA.tracks.find(x => x.id === id), key = String(id); if (!r || FINDING.has(key)) return;
+  FINDING.add(key); render();
   toast(t('playlist.bandcamp.looking'));
   try {
     const f = await qTask(t('playlist.bandcamp.task', { name: [r.artist, r.title].filter(Boolean).join(' - ') }), async (task) => {
@@ -397,9 +422,10 @@ async function bandcampFind(id) {
       task.msg = f.found ? f.title : t(f.proposals ? 'playlist.bandcamp.maybe' : 'playlist.bandcamp.none');
       return f;
     }, { quiet: true });
-    DATA = await api('/api/rescan', {}); render();   // the link, the suggestions or the date of the miss
+    DATA = await api('/api/rescan', {});   // the link, the suggestions or the date of the miss
     toast(f.found ? t('playlist.bandcamp.found', { title: f.title }) : t(f.proposals ? 'playlist.bandcamp.maybe' : 'playlist.bandcamp.none'));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+  finally { FINDING.delete(key); render(); }
 }
 async function bandcampReject(id) {
   try { DATA = await api('/api/bandcamp/reject', { id }); render(); toast(t('playlist.bandcamp.rejected')); }
@@ -436,7 +462,8 @@ async function applyAssign(id, body, msg) {
     const v = await api('/api/assign', { id, ...body });
     const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
     DATA = v; render(); inboxChanged();
-    if (!same) toast(msg, false, 0, undoAction(ref));   // changed nothing: no toast, no Undo
+    // changed nothing: no toast, no Undo. An open Check file shows what Undo brought back
+    if (!same) toast(msg, false, 0, undoThen(ref, () => { if (typeof CF !== 'undefined' && CF) cfRender(); }));
   } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
 }
 const rejectFile = (id, file) => applyAssign(id, { reject: file }, t('playlist.assign.rejectDone'));
@@ -510,7 +537,7 @@ function tagNote() {
   if (!n) return '';
   return noteHtml(tnh('playlist.tagNote', n),
     `<button class="btn btn-sm" onclick="tagFromList(this)" title="${esc(t('playlist.tagNoteTip'))}">${icon('tag')}${esc(t('tags.writeTags'))} ${badge(n)}</button>
-     <button class="btn btn-sm btn-ghost" onclick="HFILTER='tags';go('have')" title="${esc(t('playlist.showThemTip'))}">${esc(t('playlist.showThem'))}</button>`,
+     <button class="btn btn-sm btn-ghost" onclick="haveShow(['tags'])" title="${esc(t('playlist.showThemTip'))}">${esc(t('playlist.showThem'))}</button>`,
     'amber', 'tag');
 }
 /** a per-file report ({done, errors, error_items}) as [toast text, isError]: failed / done keys of one area */
@@ -695,22 +722,28 @@ function tagReplaceAsk(list) {
 }
 
 /* ---------- list helpers ---------- */
-/** opts.upgrade: a page of tracks you have (Have), where the column only ever offers the better version */
-const theadHtml = (opts = {}) => `<div class="thead">${opts.num ? '<span class="num">#</span>' : ''}<span></span><span>${esc(t('tags.head.track'))}</span><span class="r">${esc(t('common.length'))}</span>${
-  opts.status !== false ? `<span>${esc(t('common.status'))}</span>` : ''}${opts.get === false ? '' : `<span>${esc(t(opts.upgrade ? 'tags.head.upgrade' : 'tags.head.getIt'))}</span>`}<span></span></div>`;
+/** opts.sort: the list's listSort (Track, Length and Status are its buttons); opts.upgrade: a page of tracks you
+ *  have (Have), where the column only ever offers the better version */
+const theadHtml = (opts) => {
+  const col = (text, attrs = '') => `<span role="columnheader"${attrs}>${esc(text)}</span>`;
+  const unnamed = key => col('', ` aria-label="${esc(t(key))}"`);
+  return `<div class="thead" role="row">${opts.num ? col('#', ' class="num"') : ''}${unnamed('tags.head.art')}${opts.sort.head('title')}${opts.sort.head('dur')}${
+    opts.status !== false ? opts.sort.head('status') : ''}${opts.get === false ? '' : col(t(opts.upgrade ? 'tags.head.upgrade' : 'tags.head.getIt'))}${unnamed('common.more')}</div>`;
+};
 /** the class of a track table: no-num (positions only on All tracks), no-status (Missing, Have), and what
  *  Get it holds: get-1 (one button), get-2 (Buy next to Free DL) or no-get (the column is not drawn) */
 const tableCls = (opts = {}) => `table${opts.num ? '' : ' no-num'}${opts.status === false ? ' no-status' : ''}${opts.get === false ? ' no-get' : opts.pair ? ' get-2' : ' get-1'}`;
 /** a row whose Get it cell holds Buy next to Free DL: the widest the cell gets */
 const getsPair = r => !r.have && !waitingFile(r) && hasLink(r, 'buy') && hasLink(r, 'free');
-/** opts: {num, status} (see trackRow), {upgrade} (see theadHtml) and {page}: every row of the page, before
- *  the search and the chips. Get it follows those rows, not the ones shown: its width (and, on Have, whether
- *  it is there at all) stays put while a search or a chip narrows the list.
+/** opts: {num, status, nav} (see trackRow), {sort, upgrade} (see theadHtml), {label}: the table's name, and
+ *  {page}: every row of the page, before the search and the filters. Get it follows those rows, not the ones
+ *  shown: its width (and, on Have, whether it is there at all) stays put while a search or a filter narrows the list.
  *  head: false for a table under a section heading */
-function trackTable(rows, emptyOpts, opts = {}, head = true) {
+function trackTable(rows, emptyOpts, opts, head = true) {
   const page = opts.page || rows;
   const o = { ...opts, pair: page.some(getsPair), get: !opts.upgrade || page.some(r => r.upgrade) };
-  return `<div class="${tableCls(o)}">${head ? theadHtml(o) : ''}${rows.length ? rows.map(r => trackRow(r, o)).join('') : emptyHtml(emptyOpts)}</div>`;
+  const body = rows.length ? rows.map(r => trackRow(r, o)).join('') : `<div role="row"><div role="cell">${emptyHtml(emptyOpts)}</div></div>`;
+  return `<div class="${tableCls(o)}" role="table" aria-label="${esc(o.label)}">${head ? theadHtml(o) : ''}${body}</div>`;
 }
 /** the filter rail: single-select chips drawn as one segmented control; items are [value, label key, count, icon] */
 function chipsHtml(varName, cur, items) {
@@ -720,11 +753,73 @@ function chipsHtml(varName, cur, items) {
 /** empty-state options; title and text are keys */
 const emptyOf = (ico, title, text, kind) => ({ ico, kind: kind || '', title: th(title), text: th(text) });
 
-/* ---------- pages ---------- */
-/** the Missing chips: all · free download · buy · no link · check name */
-const missingFilter = r => MFILTER === 'all' ? true : MFILTER === 'free' ? hasLink(r, 'free') : MFILTER === 'buy' ? hasLink(r, 'buy')
-  : MFILTER === 'names' ? !!r.check_name : noLinkState(r) !== null;
+/* ---------- the lists: what to show, their order, the arrow keys ---------- */
+/** each page's rows before the search and the filters */
+const mvRows = () => DATA.tracks.filter(r => !r.have && !r.na);
+const hvRows = () => DATA.tracks.filter(r => r.have);
+const nwRows = () => DATA.tracks.filter(r => r.is_new || r.is_new_file);
+/** exactly this one filter is on: it keeps its own line and empty text */
+const showOnly = (show, id) => show.ids().join() === id;
 
+const MV_SHOW = showFilter({
+  id: 'missing',
+  groups: [
+    { id: 'link', options: [
+      { id: 'free', label: 'playlist.missing.chip.free', test: r => hasLink(r, 'free') },
+      { id: 'buy', label: 'playlist.missing.chip.buy', test: r => hasLink(r, 'buy') },
+      { id: 'none', label: 'playlist.missing.chip.none', test: r => noLinkState(r) !== null },
+    ] },
+    { id: 'check', options: [{ id: 'names', label: 'playlist.missing.chip.names', test: r => !!r.check_name }] },
+  ],
+  rows: mvRows,
+  changed: () => renderTop(),
+});
+const HV_SHOW = showFilter({
+  id: 'have',
+  groups: [{ id: 'work', options: [
+    { id: 'upgrade', label: 'tags.lossless', test: r => !!r.upgrade },
+    { id: 'tags', label: 'tags.needsTags', test: r => r.tagged === false },
+    { id: 'convert', label: 'playlist.have.chip.convert', test: r => !!r.incompat },
+    { id: 'names', label: 'playlist.missing.chip.names', test: r => !!r.check_name },
+    { id: 'match', label: 'playlist.have.chip.match', test: r => !!r.check_match },
+  ] }],
+  rows: hvRows,
+  changed: () => renderTop(),
+});
+/** Have, narrowed to these filters (a link from elsewhere) */
+function haveShow(ids) { HV_SHOW.set(ids); go('have'); }
+
+/** one list's order. `added`: the date its "Date added" goes by */
+function trackSort(id, added, more) {
+  return listSort({
+    id,
+    cols: {
+      title: { label: 'tags.head.track', get: r => r.title },
+      artist: { label: 'common.artist', get: r => r.artist },
+      dur: { label: 'common.length', get: r => r.dur ? prpSecs(r.dur) : null, type: 'num', cls: 'r' },
+      added: { label: 'tags.sort.added', get: r => added(r) || null, type: 'num', first: 'desc' },
+      ...more,
+    },
+    base: { label: 'common.sort.playlist' },
+    changed: () => renderTop(),
+  });
+}
+const STATUS_COL = { status: { label: 'common.status', get: r => r.na ? 2 : r.have ? 1 : 0, type: 'num' } };
+const MV_SORT = trackSort('missing', r => r.added);
+const HV_SORT = trackSort('have', r => r.acquired);
+const AL_SORT = trackSort('all', r => r.added, STATUS_COL);
+const NW_SORT = trackSort('new', r => Math.max(r.added || 0, r.acquired || 0), STATUS_COL);
+
+/** the arrow keys of one list; `keys`: its rows' ids in the order they are drawn (set by the page's body) */
+function trackList(id) {
+  const list = { keys: [] };
+  list.nav = listNav({ id, root: '#page-body', keys: () => list.keys });
+  list.drawn = rows => { list.keys = rows.map(r => String(r.id)); };
+  return list;
+}
+const MV_LIST = trackList('missing'), HV_LIST = trackList('have'), AL_LIST = trackList('all'), NW_LIST = trackList('new');
+
+/* ---------- pages ---------- */
 PAGES.missing = {
   title: () => t('app.nav.missing'),
   actions: () => DATA.missing ? `<button class="btn btn-primary" onclick="openWorkThrough()" title="${esc(t('playlist.missing.workThroughTip'))}">${icon('play')}${esc(t('playlist.missing.workThrough'))}</button>` : '',
@@ -737,67 +832,59 @@ PAGES.missing = {
       : th('playlist.missing.allHere');
   },
   tools: () => {
-    const rows = DATA.tracks.filter(r => !r.have && !r.na && matchesQ(r, Q.trim().toLowerCase()));
-    const n = { all: rows.length, free: rows.filter(r => hasLink(r, 'free')).length, buy: rows.filter(r => hasLink(r, 'buy')).length, none: rows.filter(r => noLinkState(r) !== null).length,
-                names: rows.filter(r => r.check_name).length };
-    const shown = rows.filter(missingFilter);
-    const withLink = shown.filter(r => r.links.length).length;
-    return chipsHtml('MFILTER', MFILTER, [['all', 'tags.chip.all', n.all], ['free', 'playlist.missing.chip.free', n.free, 'download'], ['buy', 'playlist.missing.chip.buy', n.buy, 'bag'],
-      ['none', 'playlist.missing.chip.none', n.none], ['names', 'playlist.missing.chip.names', n.names, 'alert']])
-      + `<span class="spacer"></span><button class="btn btn-ghost btn-sm" onclick="copyLinks()" ${withLink ? '' : 'disabled'} title="${esc(t('playlist.missing.copyTip'))}">${icon('copy')}${esc(tn('playlist.missing.copy', withLink))}</button>`;
+    const q = Q.trim().toLowerCase();
+    const withLink = MV_SHOW.apply(mvRows()).filter(r => matchesQ(r, q) && r.links.length).length;
+    return (DATA.tracks.length ? MV_SHOW.button() + MV_SORT.select() : '')
+      + `<button class="btn btn-ghost btn-sm" onclick="copyLinks()" ${withLink ? '' : 'disabled'} title="${esc(t('playlist.missing.copyTip'))}">${icon('copy')}${esc(tn('playlist.missing.copy', withLink))}</button>`;
   },
   body: q => {
-    let rows = DATA.tracks.filter(r => !r.have && !r.na && matchesQ(r, q));
-    rows = rows.filter(missingFilter);
+    const all = mvRows();
+    const rows = MV_SORT.apply(MV_SHOW.apply(all).filter(r => matchesQ(r, q)));
+    const na = MV_SORT.apply(DATA.tracks.filter(r => r.na && matchesQ(r, q)));
     LAST_ROWS = rows;
-    const na = DATA.tracks.filter(r => r.na && matchesQ(r, q));
-    const empty = q || MFILTER !== 'all'
-      ? emptyOf('search', 'tags.empty.noTracks', q ? 'common.tryOtherSearch' : MFILTER === 'names' ? 'playlist.missing.noNamesLeft' : 'tags.empty.filter')
+    MV_LIST.drawn(rows.concat(na));
+    const empty = q || MV_SHOW.on()
+      ? emptyOf('search', 'tags.empty.noTracks', q ? 'common.tryOtherSearch' : showOnly(MV_SHOW, 'names') ? 'playlist.missing.noNamesLeft' : 'tags.empty.filter')
       : emptyOf('checkCircle', 'playlist.missing.nothingTitle', 'playlist.missing.nothingText', 'green');
-    const opts = { status: false, page: DATA.tracks.filter(r => !r.have || r.na) };   // the list and the section under it: the same columns
-    return (MFILTER === 'none' ? noLinkLine(rows) : '') + trackTable(rows, empty, opts) + (na.length ? `
+    const opts = { status: false, sort: MV_SORT, nav: MV_LIST.nav, page: DATA.tracks.filter(r => !r.have || r.na) };   // the list and the section under it: the same columns
+    return (showOnly(MV_SHOW, 'none') ? noLinkLine(rows) : '') + listCount({ shown: rows.length, total: all.length, filter: MV_SHOW })
+      + trackTable(rows, empty, { ...opts, label: t('app.nav.missing') }) + (na.length ? `
       <div class="section">${esc(t('playlist.missing.naSection'))} ${badge(na.length)}<span class="hint">${esc(t('playlist.missing.naHint'))}</span></div>
-      ${trackTable(na, null, opts, false)}` : '');
+      ${trackTable(na, null, { ...opts, label: t('playlist.missing.naSection') }, false)}` : '');
   },
+  after: () => MV_LIST.nav.sync(),
 };
-
-/** the Have chips: all · lossless available · needs tags · needs convert · check name ("attention" from older links = tags or convert) */
-const haveFilter = r => HFILTER === 'all' ? true : HFILTER === 'upgrade' ? !!r.upgrade : HFILTER === 'tags' ? r.tagged === false
-  : HFILTER === 'convert' ? !!r.incompat : HFILTER === 'names' ? !!r.check_name : HFILTER === 'match' ? !!r.check_match : (r.tagged === false || !!r.incompat);
 
 PAGES.have = {
   title: () => t('app.nav.have'),
   sub: () => {
     return factsHtml([tnh('playlist.have.matched', DATA.have), DATA.upgrades ? th('playlist.have.upgrades', { n: I18N.num(DATA.upgrades) }) : '']);
   },
-  tools: () => {
-    const rows = DATA.tracks.filter(r => r.have && matchesQ(r, Q.trim().toLowerCase()));
-    return chipsHtml('HFILTER', HFILTER, [['all', 'tags.chip.all', rows.length], ['upgrade', 'tags.lossless', rows.filter(r => r.upgrade).length, 'arrowUp'],
-      ['tags', 'tags.needsTags', rows.filter(r => r.tagged === false).length, 'tag'],
-      ['convert', 'playlist.have.chip.convert', rows.filter(r => !!r.incompat).length, 'sliders'],
-      ['names', 'playlist.missing.chip.names', rows.filter(r => r.check_name).length, 'alert'],
-      ...(rows.some(r => r.check_match) || HFILTER === 'match' ? [['match', 'playlist.have.chip.match', rows.filter(r => r.check_match).length, 'link']] : [])]);
-  },
+  tools: () => DATA.tracks.length ? HV_SHOW.button() + HV_SORT.select() : '',
   body: q => {
-    let rows = DATA.tracks.filter(r => r.have && matchesQ(r, q));
-    rows = rows.filter(r => haveFilter(r));
+    const all = hvRows();
+    const rows = HV_SORT.apply(HV_SHOW.apply(all).filter(r => matchesQ(r, q)));
     LAST_ROWS = rows;
+    HV_LIST.drawn(rows);
     const strayLine = '';   // files outside the playlist live in the collection browser now
     // tracks without a file have names to check too: the review covers them all
-    const nameLine = HFILTER === 'names' && DATA.name_checks ? `<div class="note-line"><span>${
+    const nameLine = HV_SHOW.has('names') && DATA.name_checks ? `<div class="note-line"><span>${
       tnh('playlist.have.names', DATA.name_checks)}</span><button class="btn btn-sm btn-ghost" onclick="openCheckNames('check')">${icon('alert')}${esc(t('names.title'))}</button></div>` : '';
     const nMatch = DATA.tracks.filter(r => r.check_match).length;
-    const matchLine = HFILTER === 'match' && nMatch ? `<div class="note-line"><span>${
+    const matchLine = HV_SHOW.has('match') && nMatch ? `<div class="note-line"><span>${
       tnh('playlist.have.matches', nMatch)}</span><button class="btn btn-sm btn-ghost" onclick="openCheckMatch()">${icon('link')}${esc(t('playlist.check.oneByOne'))}</button></div>` : '';
     const empty = q ? emptyOf('search', 'tags.empty.noTracks', 'common.tryOtherSearch')
-      : HFILTER === 'match' ? emptyOf('checkCircle', 'playlist.check.noneLeft', 'playlist.check.noneText', 'green')
-      : HFILTER === 'tags' ? emptyOf('checkCircle', 'playlist.have.taggedTitle', 'playlist.have.taggedText', 'green')
-      : HFILTER === 'convert' ? emptyOf('checkCircle', 'playlist.have.playsTitle', 'playlist.have.playsText', 'green')
-      : HFILTER === 'upgrade' ? emptyOf('checkCircle', 'playlist.have.noUpgradesTitle', 'playlist.have.noUpgradesText', 'green')
-      : HFILTER === 'names' ? emptyOf('checkCircle', 'names.none', 'playlist.have.noNamesText', 'green')
+      : showOnly(HV_SHOW, 'match') ? emptyOf('checkCircle', 'playlist.check.noneLeft', 'playlist.check.noneText', 'green')
+      : showOnly(HV_SHOW, 'tags') ? emptyOf('checkCircle', 'playlist.have.taggedTitle', 'playlist.have.taggedText', 'green')
+      : showOnly(HV_SHOW, 'convert') ? emptyOf('checkCircle', 'playlist.have.playsTitle', 'playlist.have.playsText', 'green')
+      : showOnly(HV_SHOW, 'upgrade') ? emptyOf('checkCircle', 'playlist.have.noUpgradesTitle', 'playlist.have.noUpgradesText', 'green')
+      : showOnly(HV_SHOW, 'names') ? emptyOf('checkCircle', 'names.none', 'playlist.have.noNamesText', 'green')
+      : HV_SHOW.on() ? emptyOf('search', 'tags.empty.noTracks', 'tags.empty.filter')
       : emptyOf('folder', 'playlist.have.noneTitle', 'playlist.have.noneText');
-    return tagNote() + matchLine + trackTable(rows, empty, { status: false, upgrade: true, page: DATA.tracks.filter(r => r.have) }) + strayLine + nameLine;
+    return tagNote() + matchLine + listCount({ shown: rows.length, total: all.length, filter: HV_SHOW })
+      + trackTable(rows, empty, { status: false, upgrade: true, sort: HV_SORT, nav: HV_LIST.nav, label: t('app.nav.have'), page: all }) + strayLine + nameLine;
   },
+  after: () => HV_LIST.nav.sync(),
 };
 
 PAGES.all = {
@@ -805,11 +892,15 @@ PAGES.all = {
   sub: () => factsHtml([DATA.playlist ? tnh('playlist.all.sub', DATA.tracks.length, { playlist: DATA.playlist }) : tnh('playlist.all.subNoName', DATA.tracks.length),
     th('playlist.all.have', { n: I18N.num(DATA.have) }), th('playlist.all.missing', { n: I18N.num(DATA.missing) }),
     DATA.na_count ? th('playlist.all.na', { n: I18N.num(DATA.na_count) }) : '']),
+  actions: () => DATA.tracks.length ? AL_SORT.select() : '',   // no Show menu: Sort stands in the head, not on a row of its own
   body: q => {
-    const rows = DATA.tracks.filter(r => matchesQ(r, q));
+    const rows = AL_SORT.apply(DATA.tracks.filter(r => matchesQ(r, q)));
     LAST_ROWS = rows;
-    return trackTable(rows, emptyOf('search', 'tags.empty.noTracks', 'common.tryOtherSearch'), { num: true, page: DATA.tracks });
+    AL_LIST.drawn(rows);
+    return listCount({ shown: rows.length, total: DATA.tracks.length })
+      + trackTable(rows, emptyOf('search', 'tags.empty.noTracks', 'common.tryOtherSearch'), { num: true, sort: AL_SORT, nav: AL_LIST.nav, label: t('app.nav.all'), page: DATA.tracks });
   },
+  after: () => AL_LIST.nav.sync(),
 };
 
 PAGES.new = {
@@ -821,15 +912,33 @@ PAGES.new = {
     return DATA.seen_mark ? th('playlist.new.since', { what, date: fmtDate(DATA.seen_mark) }) : th('playlist.new.sinceStart', { what });
   },
   actions: () => DATA.new_count ? `<button class="btn" onclick="markSeen()" title="${esc(t('playlist.new.markSeenTip'))}">${icon('eye')}${esc(t('playlist.new.markSeen'))}</button>` : '',
+  tools: () => nwRows().length ? NW_SORT.select() : '',
   body: q => {
-    const rows = DATA.tracks.filter(r => (r.is_new || r.is_new_file) && matchesQ(r, q));
+    const all = nwRows();
+    const rows = NW_SORT.apply(all.filter(r => matchesQ(r, q)));
     LAST_ROWS = rows;
-    return trackTable(rows, q
+    NW_LIST.drawn(rows);
+    return listCount({ shown: rows.length, total: all.length }) + trackTable(rows, q
       ? emptyOf('search', 'tags.empty.noTracks', 'common.tryOtherSearch')
-      : emptyOf('listMusic', 'playlist.new.upToDate', 'playlist.new.upToDateText'), { page: DATA.tracks.filter(r => r.is_new || r.is_new_file) });
+      : emptyOf('listMusic', 'playlist.new.upToDate', 'playlist.new.upToDateText'), { sort: NW_SORT, nav: NW_LIST.nav, label: t('app.nav.new'), page: all });
   },
+  after: () => NW_LIST.nav.sync(),
 };
 async function markSeen() {
-  try { DATA = await api('/api/seen', {}); render(); toast(t('playlist.new.markedSeen')); }
-  catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+  const n = nwRows().length;
+  try {
+    const v = await api('/api/seen', {});
+    const was = v.seen_was; delete v.seen_was;
+    DATA = v; render();
+    toast(tn('playlist.new.markedSeen', n), false, 0, was && { label: t('common.undo'), onclick: () => undoSeen(was) });
+  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+}
+/** the mark back to where it was; `unchanged`: the list was marked again meanwhile, or its playlist is gone */
+async function undoSeen(was) {
+  try {
+    const v = await api('/api/seen', { undo: was });
+    const same = v.unchanged; delete v.unchanged;
+    DATA = v; render();
+    if (!same) toast(t('common.undone'));
+  } catch (e) { toast(t('common.undoFailed', { msg: errText(e) }), true); }
 }

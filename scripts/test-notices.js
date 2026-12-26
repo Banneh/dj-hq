@@ -832,7 +832,7 @@ function noticesPage(extra = []) {
   vm.createContext(ctx);
   const index = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
   const langs = [...index.matchAll(/<script src="(lang\/[^"]+)"><\/script>/g)].map((m) => m[1]);
-  for (const f of ["i18n.js", ...langs, "app.js", "notices.js", ...extra]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
+  for (const f of ["i18n.js", ...langs, "app.js", "notices.js", "listkit.js", ...extra]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
   vm.runInContext("I18N.init('en')", ctx);
   return (code) => vm.runInContext(code, ctx);
 }

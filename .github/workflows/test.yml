@@ -89,6 +89,15 @@ jobs:
       # Kept originals, undoing a conversion, and what gets written into a made-up rekordbox database
       - run: npm run test:rekordbox
 
+      # with the rekordbox connection off nothing changes a byte of a made-up rekordbox, whichever way in
+      - run: npm run test:rb-off
+
+      # Track analysis drafts: unsaved, waiting for rekordbox and conflicts, on a made-up database (offline)
+      - run: npm run test:cue-drafts
+
+      # Track analysis' list on a large library: only the rows in view are drawn, Next after a filter drops a track
+      - run: npm run test:keys-list
+
       # the notification list, and tracks that vanished from SoundCloud (stand-in fetch, offline)
       - run: npm run test:notices
 

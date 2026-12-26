@@ -142,6 +142,7 @@ b, strong { font-weight: 600; }
 .faint { color: var(--text-3); }
 .nowrap { white-space: nowrap; }
 .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.btn .trunc { line-height: var(--lh-control); }   /* a button's line-height 1 would cut the descenders */
 .spacer { flex: 1; }
 [hidden] { display: none !important; }
 
@@ -237,7 +238,8 @@ b, strong { font-weight: 600; }
 }
 .tag .ic { width: 11px; height: 11px; }
 .tag { max-width: 100%; }
-.tag .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* a clipped label needs its own line box: at the tag's line-height 1 the descenders are cut */
+.tag .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; line-height: var(--lh-control); }
 .tag-mono { font-family: var(--mono); font-size: var(--fs-meta); }
 .tag-outline { font-size: var(--fs-meta); }
 .tag-ok { background: var(--green-soft); color: var(--green); }

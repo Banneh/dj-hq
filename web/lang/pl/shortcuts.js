@@ -14,6 +14,16 @@ I18N.add('pl', 'shortcuts', {
   resetAll: 'Przywróć wszystkie domyślne',
   ask: { title: 'Zastąpić ten klawisz?', now: '{key} ma teraz akcja „{b}”.', then: '„{a}” dostanie {key}, a „{b}” w zamian {old}.', swap: 'Zamień' },
   swapped: 'Ten klawisz miała akcja „{b}”, więc dostała poprzedni: {key}.',
+  reset: {
+    title: 'Przywrócić domyślne skróty?',
+    text: {
+      one: 'Zmieni to {n} skrót ustawiony przez ciebie.',
+      few: 'Zmieni to {n} skróty ustawione przez ciebie.',
+      many: 'Zmieni to {n} skrótów ustawionych przez ciebie.',
+      other: 'Zmieni to {n} skrótu ustawionego przez ciebie.',
+    },
+    ok: 'Przywróć domyślne',
+  },
   note: 'Nuta {note}',
   noteHint: 'Litery, którymi grasz na pianinie w Analizie utworu. Kliknij klawisz pianina, a potem naciśnij jego nową literę.',
   why: {
@@ -67,7 +77,7 @@ I18N.add('pl', 'shortcuts', {
       rootLast: 'Ostatnio zagrana nuta staje się „domową”', mark: 'Oznacz ostatnio zagraną nutę', dur: 'Posłuchaj: wesoło (dur)', moll: 'Posłuchaj: smutno (moll)' },
     hot: 'Hot cue {l}', hotDel: 'Usuń hot cue {l}', memDel: 'Usuń memory cue', memCall: 'Przywołaj memory cue {n}',
     cue: { jumpBack: 'Beat jump wstecz', jumpFwd: 'Beat jump naprzód', jumpMore: 'Dłuższy skok', jumpLess: 'Krótszy skok', reloop: 'Reloop / wyjście z pętli', cuePoint: 'Cue (punkt cue)', callPrev: 'Poprzedni memory cue (call)', callNext: 'Następny memory cue (call)', memory: 'Memory cue', loop: 'Pętla',
-      loop4: 'Pętla na 4 beaty (jeszcze raz: wyjście)', loop8: 'Pętla na 8 beatów (jeszcze raz: wyjście)', loop16: 'Pętla na 16 beatów (jeszcze raz: wyjście)', loop32: 'Pętla na 32 beaty (jeszcze raz: wyjście)', loopLess: 'Krótsza pętla', loopMore: 'Dłuższa pętla', quant: 'Kwantyzacja wł. / wył.', tap: 'Tap tempo', metro: 'Metronom', suggest: 'Proponuj cue', zoomOut: 'Oddal', zoomIn: 'Przybliż' },
+      loop4: 'Pętla na 4 beaty (jeszcze raz: wyjście)', loop8: 'Pętla na 8 beatów (jeszcze raz: wyjście)', loop16: 'Pętla na 16 beatów (jeszcze raz: wyjście)', loop32: 'Pętla na 32 beaty (jeszcze raz: wyjście)', loopLess: 'Krótsza pętla', loopMore: 'Dłuższa pętla', quant: 'Kwantyzacja wł. / wył.', tap: 'Tap tempo', metro: 'Metronom', suggest: 'Proponuj cue', save: 'Zapisz cue, frazy albo klucz', addAll: 'Dodaj wszystkie proponowane cue', zoomOut: 'Oddal', zoomIn: 'Przybliż' },
     rbl: { add: 'Dodaj zaznaczone do playlisty', remove: 'Usuń zaznaczone z playlisty', up: 'Przesuń zaznaczone w górę', down: 'Przesuń zaznaczone w dół' },
     sb: { slotPrev: 'Poprzedni slot', slotNext: 'Następny slot', hintPrev: 'Posłuchaj poprzedniej podpowiedzi', hintNext: 'Posłuchaj następnej podpowiedzi', hintMain: 'Słuchana podpowiedź staje się utworem slotu', hintAlt: 'Słuchana podpowiedź staje się alternatywą', listen: 'Posłuchaj razem / pauza', preview: 'Posłuchaj przejścia', slotUp: 'Przesuń slot w górę', slotDown: 'Przesuń slot w dół', slotRemove: 'Usuń slot' },
   },

@@ -51,3 +51,10 @@ I18N.add('en', 'rb', {
     rb_plan_changed: 'the list changed meanwhile, check it again',
   },
 });
+I18N.add('en', 'rekordbox', {
+  off: {
+    turnOn: 'Turn on',
+    title: 'Turn on the rekordbox connection?',
+    body: 'DJ HQ will be able to change rekordbox’s database: the cues, phrases, playlists and comments you save, and the files you add, rename or convert. It does this only while rekordbox is closed and makes a copy of the database first. You can turn it off in Settings.',
+  },
+});
