@@ -393,6 +393,18 @@ test("Undo does all or nothing: another file at the old place, emptied backups, 
   assert.deepStrictEqual(t.world(), t.before);
 });
 
+test("converting one file with the whole collection open offers its Undo", async () => {
+  const w = await fresh();
+  const a = audio(path.join(w.music, "Velour Static - Flac.flac")), was = sha(a);
+  await rows();
+  // what the row's Convert sends then: the file by its path (web/app.js oneFile)
+  const v = await post("/api/convert", { files: [a] });
+  assert.strictEqual(v.convert_report.done, 1, JSON.stringify(v.convert_report));
+  assert.strictEqual((v.convert_report.undo || []).length, 1, JSON.stringify(v.convert_report));
+  assert.strictEqual((await post("/api/undo", { refs: v.convert_report.undo })).undo_report.done, 1);
+  assert.deepStrictEqual(shas(w.music), { "Velour Static - Flac.flac": was });
+});
+
 test("Undo of a delete leaves no record behind, and emptying the backups drops them", async () => {
   const w = await fresh();
   const a = audio(path.join(w.music, "Velour Static - One.wav")), b = audio(path.join(w.music, "Velour Static - Two.wav"));

@@ -6446,7 +6446,8 @@ async function convertRun(only?: string, files?: string[], picked?: boolean): Pr
   saveState();
   const view = await buildView();
   view.convert_report = { done, aiff, wav, skipped, errors, error_items, backup_dir: bdir, run: TAG_RUN.run,
-    ...(loose ? { loose, loose_backup_dir: backupDir(looseLib()) } : {}), ...(only !== undefined || picked ? { undo } : {}),
+    ...(loose ? { loose, loose_backup_dir: backupDir(looseLib()) } : {}), ...(only !== undefined || picked || files?.length === 1 ? { undo } : {}),   // one row's file: with every
+    // playlist open the page names it by its path
     ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}), ...(notStarted ? { cancelled: true, left: notStarted } : {}) };
   return view;
 }
