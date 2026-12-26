@@ -4160,7 +4160,7 @@ interface BackupItem { id: string; src: string; key: string | null; dst: string 
  *  subfolder is made again; a missing music folder is not */
 function putItem(src: string, put: PutAway): BackupItem {
   const root = rootOf(put.from);
-  const state: BackupState = !root || !fs.existsSync(root.path) ? "folder" : fs.existsSync(put.from) ? "taken" : "can";
+  const state: BackupState = !root || !fs.existsSync(root.path) || !reallyInCollection(path.dirname(put.from)) ? "folder" : fs.existsSync(put.from) ? "taken" : "can";
   return { id: backupId(src), src, key: null, dst: put.from, aiff: null, rec: null, put, state };
 }
 
@@ -4168,7 +4168,7 @@ function putItem(src: string, put: PutAway): BackupItem {
  *  whose place only its record names. No place (backupPlace), or a folder that is not there: "folder" */
 function backupItem(lib: Library, src: string, key: string | null, rec: Conversion | null): BackupItem {
   const id = backupId(src), dst = backupPlace(src, key, rec);
-  if (!dst || !fs.existsSync(path.dirname(dst))) return { id, src, key, dst, aiff: null, rec, state: "folder" };
+  if (!dst || !fs.existsSync(path.dirname(dst)) || (rootOf(dst) && !reallyInCollection(path.dirname(dst)))) return { id, src, key, dst, aiff: null, rec, state: "folder" };
   const aiff: [string, string] | null = rec && rec.to !== rec.from && rootOf(rec.to) && fs.existsSync(rec.to) ? [rec.to, rec.to] : aiffOfBackup(lib, dst);
   const state: BackupState = aiff ? "can" : !fs.existsSync(dst) && otherExt(dst).length ? "twin" : sameStamp(src, dst) ? "back" : "can";
   return { id, src, key, dst, aiff, rec, state };
@@ -6734,6 +6734,7 @@ interface Restored { was: string; set: string; made: boolean; }
  *  original's size and time is left as it is; any other file in its place is copied to replaced/
  *  first, and that copy goes again when restoring fails */
 function restoreEntry(lib: Library, [, src, dst, aiff]: [string, string, string, [string, string] | null]): Restored {
+  checkWritable(dst, rootOf(dst) ? [] : legacyDirs(lib));
   const had = fs.existsSync(dst), same = had && sameStamp(src, dst);
   let copy = "", set = "", wrote = false;
   try {
@@ -6774,6 +6775,7 @@ function undoRestore(u: any): void {
   if (!fs.existsSync(dst)) throw appError("undo_file_gone", `${name}: no longer in the collection`, { name });
   if ([u.was, u.set].some((p) => p && !fs.existsSync(p))) throw appError("undo_no_backup", `${name}: there is no backup of it`, { name });
   if (aiff && fs.existsSync(aiff)) throw appError("name_taken", `${path.basename(aiff)}: a file with this name is already in the collection`, { name: path.basename(aiff) });
+  for (const p of [dst, aiff]) if (p) checkWritable(p, rootOf(p) ? [] : legacyDirs(lib));
   if (aiff) copyNew(u.set, aiff);
   let aside = "";   // what was at `dst`, moved to replaced/
   try {
@@ -6862,8 +6864,7 @@ function putBack(it: BackupItem): boolean {
   const now = putItem(it.src, it.put!);
   if (now.state !== "can" || !fs.existsSync(it.src)) return false;
   const to = now.dst!;
-  fs.mkdirSync(path.dirname(to), { recursive: true });
-  backupMove(it.src, to);
+  backInPlace(it.src, to);
   delete STATE.dur_cache[to];
   if (it.put!.kind === "deleted" && it.put!.snap) putSnap(it.put!.snap);
   dropPutAway((id) => id === it.id);
@@ -6957,6 +6958,33 @@ const insideDir = (inner: string, outer: string) => {
   const rel = path.relative(path.resolve(outer), path.resolve(inner));
   return !!rel && rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);   // (a name may start with "..")
 };
+/** where a path leads: the links and junctions of the part of it that is there, resolved */
+function realLocation(p: string): string {
+  let cur = path.resolve(p);
+  const rest: string[] = [];
+  for (;;) {
+    try { return path.join(fs.realpathSync.native(cur), ...rest); }
+    catch {
+      const up = path.dirname(cur);
+      if (up === cur) return path.resolve(p);
+      rest.unshift(path.basename(cur));
+      cur = up;
+    }
+  }
+}
+/** does the folder `dir` really lie in the collection (or in one of `also`)? A folder of the collection may be
+ *  reached through a link, so both sides are compared where they lead; a link inside it may lead anywhere */
+function reallyInCollection(dir: string, also: string[] = []): boolean {
+  const real = realLocation(dir);
+  return [...collRoots().map((r) => r.path), ...also].some((r) => { const root = realLocation(r); return real === root || insideDir(real, root); });
+}
+/** asked right before a file is written at `file`: in the collection, or in one of `also` (the folders a
+ *  playlist's old backups came from) */
+function checkWritable(file: string, also: string[] = []): void {
+  if (reallyInCollection(path.dirname(file), also)) return;
+  const name = path.basename(file);
+  throw appError("outside_collection", `${name}: its folder is a link that leads outside the collection, so nothing was written`, { name });
+}
 /** A folder given by the user (typed or picked): "~" expanded, must exist. */
 function userDir(raw: any): string {
   const d = String(raw || "").trim().replace(/^~(?=$|\/)/, os.homedir());
@@ -8520,13 +8548,25 @@ async function deleteRun(data: any, run: string): Promise<any> {
   view.delete_report = { done, undo, errors, error_items, run };
   return view;
 }
+/** may a file that was put away go back to `to`? Its music folder is there, and `to` really lies in the collection */
+function checkGoesBack(to: string): void {
+  const root = rootOf(to), name = path.basename(to);
+  if (!root || !fs.existsSync(root.path)) throw appError("undo_no_folder", `${name}: its music folder is not there, so nothing was moved`, { name });
+  checkWritable(to);
+}
+/** ... and the move back, a missing subfolder made again */
+function backInPlace(from: string, to: string): void {
+  checkGoesBack(to);
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  checkWritable(to);
+  backupMove(from, to);
+}
 /** Undo of a delete: the file back where it was, and what DJ HQ remembered of it */
 function undoDelete(u: any): void {
   const from = String(u.from), at = String(u.at);
   if (!fs.existsSync(at)) throw appError("undo_file_gone", `${path.basename(at)}: no longer in the backups`, { name: path.basename(at) });
   if (fs.existsSync(from)) throw appError("undo_taken", `${path.basename(from)}: a file of that name is there again`, { name: path.basename(from) });
-  fs.mkdirSync(path.dirname(from), { recursive: true });
-  backupMove(at, from);
+  backInPlace(at, from);
   putSnap(u.snap as Snap);
   dropPutAway((id) => id === backupId(at));
 }
@@ -10197,7 +10237,7 @@ function resolveMoveDest(lib: Library | null, dest: unknown): { dir: string; cho
     if (!d) return null;
     if (!rootOf(d) && !coll.roots.some((r) => sameDir(r.path, d))) return null;
     try { if (!fs.statSync(d).isDirectory()) return null; } catch { return null; }
-    return path.resolve(d);
+    return reallyInCollection(d) ? path.resolve(d) : null;
   };
   if (dest) {
     const d = ok(typedPath(dest));
@@ -10357,6 +10397,9 @@ async function inboxMoveIn(data: any, leases: FileLease[], run: string): Promise
   // as the download first (the other computers would get the download, then the converted file)
   let key = dst, at = dst, aiff: { ok: boolean; item?: ErrorItem } | undefined, landed = false;
   const first = !!SYNC.finishFirst?.(dest.dir);
+  // asked again after the waits above: the folder may be another one by now
+  const stillInside = () => checkWritable(dst);
+  if (first) try { stillInside(); } catch (e) { if (staged) doneTmp(staged); throw e; }
   if (first) {
     const from = staged || src;
     try {
@@ -10379,6 +10422,7 @@ async function inboxMoveIn(data: any, leases: FileLease[], run: string): Promise
     } finally { if (landed && staged) LIVE_TMP.delete(staged); }
   }
   if (!landed) try {
+    stillInside();
     // (a file that came there while this one waited is never written over)
     if (staged) moveFile(staged, dst);
     else { moveFile(src, dst); delete STATE.dur_cache[src]; if (STATE.dl_origin) delete STATE.dl_origin[originKey ?? src]; }

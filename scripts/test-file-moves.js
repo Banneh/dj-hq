@@ -602,6 +602,57 @@ test("Undo, Restore originals and a rename never write over a file that appears 
   assert.deepStrictEqual([read(to), sha(a)], ["intruder", was]);
 });
 
+// ---------------- nothing is written outside the collection ----------------
+
+const linkDir = (to, at) => fs.symlinkSync(to, at, "junction");   // (a junction needs no privilege on Windows)
+
+test("a folder of the collection that is a link leading outside takes no file", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const away = fs.mkdtempSync(path.join(tmp, "away-"));
+  linkDir(away, path.join(w.music, "elsewhere"));
+  const dl = audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  await refused("/api/inbox-move", { file: "Velour Static - Tide.wav", id: 1, dest: path.join(w.music, "elsewhere") }, "target_outside_collection");
+  assert.deepStrictEqual([fs.readdirSync(away), fs.existsSync(dl)], [[], true]);
+});
+
+test("Undo and Restore originals don't follow a folder that became a link leading outside", async () => {
+  const w = await fresh();
+  const a = audio(path.join(w.music, "sets", "Velour Static - Ember.wav"));
+  const d = await post("/api/collection/delete", { files: [a] });
+  const away = fs.mkdtempSync(path.join(tmp, "away-"));
+  fs.rmSync(path.join(w.music, "sets"), { recursive: true });
+  linkDir(away, path.join(w.music, "sets"));
+  const u = await post("/api/undo", { refs: d.delete_report.undo });
+  assert.deepStrictEqual(fs.readdirSync(away), [], JSON.stringify(u).slice(0, 300));
+  const [k] = await kept("deleted");
+  assert.strictEqual(k.state, "folder", JSON.stringify(k));
+  await post("/api/restore", { ids: [k.id] });
+  assert.deepStrictEqual(fs.readdirSync(away), []);
+  assert.strictEqual((await kept("deleted")).length, 1);
+});
+
+test("a collection folder that is itself reached through a link works", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const real = fs.mkdtempSync(path.join(tmp, "real-"));
+  fs.rmdirSync(w.music);
+  linkDir(real, w.music);
+  core.collDirty();
+  const old = audio(path.join(w.music, "Velour Static - Tide.mp3"));
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"));
+  const [it] = (await post("/api/inbox")).items;
+  const m = await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file, replace_stamp: it.cur_stamp });
+  assert.ok(m.move_report, JSON.stringify(m).slice(0, 300));
+  assert.ok(fs.existsSync(path.join(real, "Velour Static - Tide.wav")) && !fs.existsSync(old));
+  await post("/api/undo", { refs: m.move_report.undo });
+  assert.ok(fs.existsSync(old) && !fs.existsSync(path.join(real, "Velour Static - Tide.wav")));
+  const lone = audio(path.join(w.music, "sets", "Velour Static - Lone.wav"), 41);
+  core.collDirty();
+  const del = await post("/api/collection/delete", { files: [lone] });
+  assert.strictEqual(del.delete_report.done, 1, JSON.stringify(del.delete_report));
+  await post("/api/undo", { refs: del.delete_report.undo });
+  assert.ok(fs.existsSync(lone));
+});
+
 // ---------------- run ----------------
 
 (async () => {

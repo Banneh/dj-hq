@@ -511,6 +511,11 @@ when it says it must). Across volumes and where the volume has no hard links the
 holds the same bytes and the source is unchanged (`move_changed`). `restoreEntry` and `undoRestore` move what is at
 the place to `replaced/` first and then claim the free name.
 
+Before a file is written into a folder, where that folder leads is compared with where the collection folders
+lead (`reallyInCollection`, `checkWritable`): a link or junction inside the collection that leads outside takes
+nothing (`outside_collection`, or `target_outside_collection` as a move target), also on Undo and Restore
+originals, and a collection folder reached through a link works as any other.
+
 **rekordbox xml** — `exportRekordboxXml` → `<DATA_DIR>/rekordbox.xml` (`rekordboxXmlPath`), `rbLocation`.
 
 **downloads inbox** — `scanInbox`, `scanInboxZips`, `inboxMatcher`, `inboxView`, `inboxMove`,

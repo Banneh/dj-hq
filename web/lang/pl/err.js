@@ -103,6 +103,8 @@ I18N.add('pl', 'err', {
   name_taken: '{name}: plik o tej nazwie już jest w kolekcji',
   would_replace: '{name} zastąpiłby plik {cur}, więc niczego nie przeniesiono',
   move_changed: '{name} zmienił się w trakcie przenoszenia, więc został tam, gdzie był',
+  outside_collection: '{name}: folder to dowiązanie prowadzące poza kolekcję, więc nic nie zapisano',
+  undo_no_folder: '{name}: nie ma jego folderu z muzyką, więc niczego nie przeniesiono',
   move_denied: 'DJ HQ nie może zapisywać w folderze {dir}. Sprawdź uprawnienia folderu w systemie albo wybierz inny folder.',
   move_denied_src: 'DJ HQ nie może zabrać pliku z folderu {dir}. Sprawdź uprawnienia folderu w systemie.',
   track_not_in_playlist: 'tego utworu nie ma na playliście',
