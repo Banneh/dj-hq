@@ -8450,8 +8450,8 @@ const NO_RB = new Set(["rb_driver_missing", "rb_db_missing", "rb_off"]);
  *  closed, backed up, one Undo per file), so nothing made in rekordbox since goes; a draft of DJ HQ that differs gets
  *  them too and stays a draft. A file not in rekordbox's collection, with the
  *  connection off or with no rekordbox here, keeps them as DJ HQ's
- *  draft (Track analysis sends it later). A database that can't be read right now changes nothing: a draft of these
- *  cues alone would later stand for all the cues of the file. */
+ *  draft (Track analysis sends it later); with the connection off the answer says `off`. A database that can't be read
+ *  right now changes nothing: a draft of these cues alone would later stand for all the cues of the file. */
 export async function setMemoryCues(data: any): Promise<any> {
   const time = (v: any) => Math.round(Number(v));
   const loopEnd = (v: any, ms: number): number | null => {
@@ -8465,7 +8465,7 @@ export async function setMemoryCues(data: any): Promise<any> {
   if ([outMs, inMs, ...(enterMs == null ? [] : [enterMs])].some((ms) => !isFinite(ms) || ms < 0)) throw appError("bad_request", "a memory cue needs a time");
   const sides = [{ p: trackFile({ path: data?.a }), want: [...(enterMs == null ? [] : [cue(enterMs, data?.enter_comment, null)]), cue(outMs, data?.out_comment, data?.out_loop_ms)] },
     { p: trackFile({ path: data?.b }), want: [cue(inMs, data?.in_comment, data?.in_loop_ms)] }];
-  const out = { written: 0, drafts: 0, had: 0, undo: [] as string[] };
+  const out: { written: number; drafts: number; had: number; undo: string[]; off?: true } = { written: 0, drafts: 0, had: 0, undo: [] };
   const rbOn = !!(STATE.settings as any)?.rekordbox?.on;   // off: nothing is written there
   for (const s of sides) {
     const info = RB_TRACK ? RB_TRACK.info(s.p) : { error: "rb_driver_missing" };
@@ -8490,6 +8490,7 @@ export async function setMemoryCues(data: any): Promise<any> {
       cueMap()[s.p] = cues;
       saveState();
       out.drafts++;
+      if (!rbOn) out.off = true;
     }
   }
   return out;

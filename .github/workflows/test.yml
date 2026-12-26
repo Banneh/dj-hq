@@ -89,6 +89,9 @@ jobs:
       # Kept originals, undoing a conversion, and what gets written into a made-up rekordbox database
       - run: npm run test:rekordbox
 
+      # with the rekordbox connection off nothing changes a byte of a made-up rekordbox, whichever way in
+      - run: npm run test:rb-off
+
       # the notification list, and tracks that vanished from SoundCloud (stand-in fetch, offline)
       - run: npm run test:notices
 

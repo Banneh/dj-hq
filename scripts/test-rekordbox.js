@@ -2072,6 +2072,7 @@ rbTest("beatLoopSize: rekordbox's own number for a loop of 8, 16, 32 or 64 beats
 
 rbTest("writeCues: a loop is written as whole ms, frames of 1/150 s as rekordbox floors them, no microseconds, and BeatLoopSize for a beat loop; read back it is the same", async () => {
   const w = await world("rb-loop");
+  await rb.op({ op: "set", on: true });
   const file = w.file("loop.wav");
   tone(file);
   masterDb([file]);
@@ -3255,6 +3256,7 @@ const restoreShown = async (s) => { closed(); try { return await rb.op({ op: "re
 
 test("U55: a deleted master.db on a moved drive comes back from its backup into that folder", async () => {
   const w = await world("u55-drive");
+  await rb.op({ op: "set", on: true });
   await inFakeHome("u55-drive", async (h) => {
     const E = tmpDir("u55-e");
     const moved = path.join(E, "master.db");
@@ -3289,6 +3291,7 @@ function twoPlaces(w, h) {
 
 test("U42: Restore writes nothing when the moved database's drive goes before the confirmation", async () => {
   const w = await world("u42-before");
+  await rb.op({ op: "set", on: true });
   await inFakeHome("u42-before", async (h) => {
     const p = twoPlaces(w, h);
     const dflt0 = p.dflt0();
@@ -3304,6 +3307,7 @@ test("U42: Restore writes nothing when the moved database's drive goes before th
 
 test("U42: Restore writes nothing at the default place when the drive goes after the main copy", async () => {
   const w = await world("u42-after");
+  await rb.op({ op: "set", on: true });
   await inFakeHome("u42-after", async (h) => {
     const p = twoPlaces(w, h);
     const dflt0 = p.dflt0();
@@ -3321,6 +3325,7 @@ test("U42: Restore writes nothing at the default place when the drive goes after
 
 test("U68: a full drive during Restore replaces nothing and leaves no temp files", async () => {
   const w = await world("u68-full");
+  await rb.op({ op: "set", on: true });
   await inFakeHome("u68-full", async (h) => {
     const p = twoPlaces(w, h);
     fs.writeFileSync(path.join(p.E, "master.db-wal"), "E-wal-now");
@@ -3342,6 +3347,7 @@ test("U68: a full drive during Restore replaces nothing and leaves no temp files
 
 test("U69: Restore reports the drive gone when it goes right after the files are put in place", async () => {
   const w = await world("u69-gone");
+  await rb.op({ op: "set", on: true });
   await inFakeHome("u69-gone", async (h) => {
     const p = twoPlaces(w, h);
     const dflt0 = p.dflt0();

@@ -4,8 +4,8 @@ Verified at 2b572b2, 2026-12-06.
 
 master.db is SQLCipher-encrypted; driver `better-sqlite3-multiple-ciphers` loaded lazily (`loadDriver`,
 null if missing), key de-obfuscated by `dbKey()`. `masterDbPath()` (the default place, or the moved database
-below; `DJHQ_RB_DB` override when unpackaged), `openDb(readonly)` (callers currently open read-write), `checkSchema` (djmdContent columns). Writes only while rekordbox isn't
-running (`isRunning`), after `backupMaster()` once per session and per database path (`<data>/rekordbox-backups/`, keep 5; a sweep
+below; `DJHQ_RB_DB` override when unpackaged), `openDb(readonly)` (readers open read-only), `checkSchema` (djmdContent columns). Writes only with the connection switch on (below) and while rekordbox isn't
+running (`runningState`), after `backupMaster()` once per session and per database path (`<data>/rekordbox-backups/`, keep 5; a sweep
 takes it only when `mightWrite`; `BACKED_UP_SESSION` / `BACKED_UP_PL` hold the path they backed up, so a moved
 database takes a new backup before its first write). Each backup has a sidecar `<stamp>-master.db.src` with the
 path of the database it was copied from (UTF-8, no newline), written BEFORE the copy is published (`-wal` / `-shm` /
@@ -17,7 +17,7 @@ the status's `backup` (what shows Restore) never offer another database's backup
 and `db_path` (its `db_path`), and `stRbxRestore` reads both before the confirmation. No other form exists. A `db_path` that is not a non-empty
 absolute string is `bad_request`; a `backup` that is not a plain `*-master.db` name of a file in `<data>/rekordbox-backups` is `rb_no_backup`; a folder of `db_path`
 that is gone is `rb_db_away` (connect the drive; nothing is written); `masterDbPath()` or the backup's recorded source (`sourceOf`, else the default place) that is not that `db_path` is
-`rb_restore_changed` (nothing written). The same check runs again after the close check (`assertClosed`), and from then on nothing is
+`rb_restore_changed` (nothing written). The same check runs again after the close check (`assertWritable`), and from then on nothing is
 looked up again: `master.db`, its `-wal` / `-shm` and `masterPlaylists6.xml` are all written to the folder of that one `db_path`, so a drive that goes
 meanwhile never sends a write to the default place (when the folder is gone during the writes the answer is `rb_db_away`). The named backup is
 restored even if a newer one appeared meanwhile. It writes only a file named
@@ -27,8 +27,8 @@ backup's `-wal` / `-shm` when it has them, then `masterPlaylists6.xml`) is first
 folder, so a full drive (`ENOSPC`, answer `rb_restore_no_space`) or a drive that goes meanwhile (`rb_db_away`) replaces nothing and every temp
 file is removed. Only then each is renamed into place (master.db first; a `-wal` / `-shm` the backup lacks is deleted from the folder; the
 playlist file last). The answer is `{ restored }` only when the folder is still there and `master.db` is a file after the renames: the final check
-is `rb_db_away` when the folder is gone, else `rb_db_missing`. After a refusal the card loads its status again. `backupMaster` takes the playlist file from the folder of the database it copies. `runningState()` → true/false/null (check failed); `assertClosed()` guards every write
-(codes `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent` (pyrekordbox add_content
+is `rb_db_away` when the folder is gone, else `rb_db_missing`. After a refusal the card loads its status again. `backupMaster` takes the playlist file from the folder of the database it copies. `runningState()` → true/false/null (check failed); `assertWritable()` guards every write
+(codes `rb_off`, `rb_running`, `rb_check_failed`). `addPaths` = INSERT into `djmdContent` (pyrekordbox add_content
 fields, `djmdDevice`, `djmdMenuItems` usn); `renamePaths` = UPDATE FolderPath, FileNameL; `refreshRows` =
 UPDATE FileType, FileSize, SampleRate, BitDepth (the last two from `dur_cache`, where the columns exist; a
 row that says it already is left). All three find a row through `rowPath` (`pathForms`: as is, NFC, NFD,
@@ -68,6 +68,18 @@ level; on macOS `/Volumes/<name>` plus one level; on Windows the drive plus one 
 a group is offered as the deepest folder holding all its folders (`files` = its tracks), gone folders
 (`env.exists`) are dropped, biggest first then by path, five at most. Windows paths are compared without regard
 to letter case and the casing of the group's first track is shown.
+
+**The switch off: nothing is written.** `mustBeOn()` (synchronous, throws `rb_off`) sits at the lowest common
+points, so a writer added later is covered too: `openDb` for a writable open of the database in use (DJ HQ's sync
+copy is another file and stays writable), `replaceFile` (the .EXT analysis files), `xmlSave`
+(masterPlaylists6.xml), and `assertWritable`, which every writer passes before a backup or a file copy and which
+asks again after the process list, since the switch can change meanwhile (`sweepNow` asks `isOn` again the same
+way). The ways in, all of them: the waiting files (op `flush`, the background `sweep`, what op `set` on and op
+`analysis` schedule), op `add`, op `restore`, /api/track/rb-write and /api/sets/cues (`writeCues`; `setMemoryCues`
+keeps a draft instead and answers `off: true`), /api/track/phrases (`writePhrases`), /api/rblib/edit and
+/api/sets/export (`editPlaylists`, `markComments`) and /api/undo of `rbcues`, `rbphrases`, `rbcomment` and `rbpl`
+(a refused line stays, to be undone once the switch is on). Reading is never refused. The XML files DJ HQ exports
+or rewrites are not the database and don't ask. Tested by `npm run test:rb-off`.
 
 Queue, wired in `init()`: `queueAdd(p, from, replaced)` (`core.setRbHook`: a file moved in; `from` = where it was in
 Downloads, queued as a rename too; `replaced` = the move took another file away from `p`), `queueRename` (`setRbRenameHook`; also conversions and their undo via
@@ -141,7 +153,7 @@ reloads on a new `sync.n`.
 /api/rblib) read djmdPlaylist, djmdSongPlaylist, djmdMyTag, djmdSongMyTag, djmdColor and, for a playlist's
 tracks, djmdContent with djmdArtist and djmdKey. Read only, through `openDb(true, readPath())` (`readCollection`'s
 `file` names another database, see the Set builder's export below): never
-`assertClosed`, never `backupMaster`, so it works while rekordbox runs. Each table's columns are checked with
+`assertWritable`, never `backupMaster`, so it works while rekordbox runs. Each table's columns are checked with
 `PRAGMA table_info`; a table or column this rekordbox lacks goes into `missing` and its part is empty. The cache
 (`LIB`) is named by the read file's size+mtime and, when master.db itself is read, its `-wal` size+mtime too
 (unlike `analysis()`, which would miss a change that is only in the WAL). `cloud` is true when any of the five
@@ -170,7 +182,7 @@ Ops: `add {id, content_ids, at, ver}`, `remove {id, sids, ver}`, `reorder {id, o
 `create {parent, name, folder, at?, ver}`, `rename {id, name, ver}`, `move {id, parent, at, ver}` (`at` = the place in the new
 level without the moved node), `delete {id, ver}` (a folder takes its whole subtree and their song rows); `ver` is the
 tree's or the list's `ver` the page drew (a mismatch refreshes the sync copy and answers `rb_pl_changed`).
-- **Guards**, in this order, before anything is written: `rb_off` (the connection switch), `assertClosed` (`rb_running`,
+- **Guards**, in this order, before anything is written: `assertWritable` (`rb_off`, the connection switch; `rb_running`,
   `rb_check_failed`: refused, never queued, as cue writes are), `rb_schema_changed` (`PL_NEEDED`, `SONGPL_NEEDED`, the update
   counter row), `rb_cloud_sync` (`cloudTraces`), the view's `ver`, then the plan's own: `rb_pl_gone`, `rb_pl_special` (`100000`,
   `200000`, or a folder holding one or a node of another kind), `rb_pl_smart` (intelligent or unknown `Attribute`),

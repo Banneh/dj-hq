@@ -277,7 +277,7 @@ The app can load one signed extension module; the app's side names nothing about
 | Tasks panel | `web/app.js` `qTask`, `qRender`, `qPaint`, `qPanelHtml`, `qRetry`, `qRetryAll` |
 | Tags written wrong | `src/core.ts` `writeTags`, `mergedTag`; `src/id3.ts` |
 | Convert / AIFF | `src/core.ts` `convertAll`, `wavToAiff`, `aiffAll`; `src/aiff.ts` (export remap) |
-| rekordbox database | `src/rekordbox.ts` `addPaths`, `renamePaths`, `refreshRows`, `writeCues`, `writePhrases`, `assertClosed`, `backupMaster` |
+| rekordbox database | `src/rekordbox.ts` `addPaths`, `renamePaths`, `refreshRows`, `writeCues`, `writePhrases`, `assertWritable`, `backupMaster` |
 | rekordbox XML | `core.exportRekordboxXml`, `src/rbxml.ts`, `src/cuefix.ts` |
 | rekordbox playlists, My Tag (read) | `src/rekordbox.ts` `readLibrary`, `readPlaylist`, `readCollection`; `src/rblibrary.ts` `op`, `decodeSmart`; `web/pages/rblib.js` |
 | rekordbox playlists (edit, Undo) | `src/rekordbox.ts` `editPlaylists`, `planEdit`, `undoPlaylists`; `src/rblibrary.ts` `edit`; `web/pages/rblib.js` (`rblEdit`), `web/pages/rbldrag.js`; [arch/rekordbox.md](arch/rekordbox.md) (Playlist edits), [arch/web.md](arch/web.md) |
