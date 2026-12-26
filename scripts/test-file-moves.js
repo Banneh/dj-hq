@@ -879,6 +879,22 @@ test("Undo of a move out of a zip that is gone puts the file into Downloads, nev
   }
 });
 
+test("Undo of a 4.1.0 move out of a zip that was converted on the way in brings the WAV out of the backups", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings: { aiff_auto: true } });
+  const { zip, sha: { One: was } } = album(w, [["One", 30]]);
+  const [it] = (await post("/api/inbox")).items;
+  const m = await post("/api/inbox-move", { file: it.name, zip: it.zip, entry: it.entry, zip_stamp: it.zip_stamp, id: it.id });
+  const [ref] = m.move_report.undo;
+  // the line as 4.1.0 wrote it
+  const u = core.STATE.history[ref.key].find((e) => e.at === ref.at).undo;
+  delete u.wav; delete u.entry; delete u.kf;
+  fs.rmSync(zip);
+  const r = (await post("/api/undo", { refs: [ref] })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items], [1, []]);
+  assert.strictEqual(shas(w.inbox)["Velour Static - Tide.wav"], was, JSON.stringify([shas(w.inbox), shas(w.music)]));
+  assert.deepStrictEqual(shas(w.music), {});
+});
+
 test("Undo of a move out of a zip that still has the file keeps it in the backups", async () => {
   const w = await fresh([[1, "Velour Static", "Tide", 30]]);
   album(w, [["One", 30]]);

@@ -7965,9 +7965,9 @@ function undoMove(u: any): void {
   }
   const src = String(u.src);
   // what came, when the move converted it: by the line, for one from before that was written down by the record
-  // of the conversion that made this file out of a download of another type
+  // of the conversion that made this file out of a download of another type (a zip's line says no type)
   const input = typeof u.wav === "string" ? u.wav
-    : u.wav === undefined && !u.zip && path.extname(src).toLowerCase() !== path.extname(at).toLowerCase()
+    : u.wav === undefined && (u.zip || path.extname(src).toLowerCase() !== path.extname(at).toLowerCase())
       ? Object.entries(STATE.conversions || {}).filter(([, c]) => c.to === at && c.from !== c.to).sort((a, b) => b[1].at - a[1].at)[0]?.[0] : undefined;
   if (input && !fs.existsSync(backupPath(input))) throw appError("undo_no_backup", `${path.basename(src)}: there is no backup of it`, { name: path.basename(u.zip ? at : src) });
   // out of a zip that still holds it: nothing to put into the downloads folder
