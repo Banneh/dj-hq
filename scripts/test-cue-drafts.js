@@ -758,6 +758,61 @@ test("the list: 3 edited tracks are counted and shown by the filter, Save all cl
   assert.strictEqual(page.strip(), "Unsaved cues: 1 track Turn on");
 });
 
+/** an element a page hooks its pointer handlers on: `fire` calls them as the browser would */
+function pointerEl(id) {
+  const on = {};
+  return {
+    id, style: {},
+    addEventListener(name, fn) { (on[name] ||= new Set()).add(fn); },
+    removeEventListener(name, fn) { on[name]?.delete(fn); },
+    setPointerCapture() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1200, height: 100 }),
+    fire(name, x = 0) {
+      for (const fn of [...(on[name] || [])]) fn({ button: 0, pointerId: 1, clientX: x, clientY: 50, preventDefault() {}, stopImmediatePropagation() {} });
+    },
+  };
+}
+
+test("a drag of a phrase's start or of the grid ends when the track is left, and changes nothing in the next one", async () => {
+  const a = track(true, true), b = track(true, true), page = await cuePage();
+  page.run("kpTabNow = () => 'cue'; kcPart = () => 'phr'; kpAudio = () => ({ duration: 100 }); kpAt = () => 16");
+  const wave = pointerEl("kp-detail");
+  page.run("kphHook")(wave);
+  await page.open(a);
+  wave.fire("pointerdown", 600);   // the second phrase starts under the play head, in the middle
+  await page.open(b);
+  wave.fire("pointermove", 900);
+  wave.fire("pointerup", 900);
+  await sleep(600);
+  assert.deepStrictEqual([page.run("KPH.edit"), (await view(a)).phr_draft, (await view(b)).phr_draft], [null, null, null]);
+  const grid = pointerEl("kp-detail");
+  page.run("kcGridDrag")(grid);
+  await page.open(a);
+  page.run("KC.drag = true");
+  grid.fire("pointerdown", 600);
+  await page.open(b);
+  grid.fire("pointermove", 900);
+  grid.fire("pointerup", 900);
+  await sleep(200);
+  assert.deepStrictEqual([(await view(a)).grid, (await view(b)).grid], [null, null]);
+});
+
+test("a drag on a waveform does not move the play head of the track opened meanwhile", async () => {
+  const page = await listPage();
+  page.run("var PLAYER = { audio: { duration: 100, currentTime: 10 }, get path() { return KSEL; } }; var sought = []; kpSeek = (s) => sought.push(s)");
+  const over = pointerEl("kp-over"), detail = pointerEl("kp-detail");
+  page.run("kpWaveEvents")(over, detail);
+  for (const wave of [over, detail]) {
+    page.run("KSEL = 'first'");
+    wave.fire("pointerdown", 600);
+    page.run("KSEL = 'second'");
+    wave.fire("pointermove", 900);
+    wave.fire("pointerup", 900);
+    assert.strictEqual(page.run("KP.scrub"), null);
+  }
+  assert.strictEqual(page.run("sought.length"), 0);
+});
+
 // ---------------- phrases ----------------
 
 test("a phrase draft survives a restart, waits for rekordbox, and asks when rekordbox changed the analysis", async () => {
@@ -880,7 +935,9 @@ test("2000 drafts in a library of 20,000: /api/keys takes under 1 s longer", asy
     const ins = db.prepare(`INSERT INTO djmdCue (ID, ContentID, InMsec, OutMsec, Kind, Color, ColorTableIndex, ActiveLoop, Comment, rb_local_deleted) VALUES (?, ?, ?, -1, 0, -1, 0, 0, '', 0)`);
     for (const { ID } of ids) for (let k = 0; k < 5; k++) ins.run(ID + "-" + k, ID, 1000 * k);
   })());
-  await sleep(200);   // the files were written without a break: the connections the server timed out meanwhile close first
+  // the files were written without a break, longer than the server keeps an idle connection: it closes them now, and a
+  // fetch before this process has read that would reuse one (ECONNRESET)
+  await sleep(200);
   core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
   const timed = async () => { await ok("/api/keys"); const at = Date.now(); const v = await ok("/api/keys"); return [Date.now() - at, v]; };
   const [without] = await timed();

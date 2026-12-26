@@ -371,7 +371,11 @@ function kphHook(c) {
     e.preventDefault(); e.stopImmediatePropagation();
     try { c.setPointerCapture(e.pointerId); } catch {}
     KPH.sel = i; KPH.drag = true;
+    // the drag belongs to the track and list it started on: another track (or another list) ends it
+    const p = KC.path, sha = kphInfo().sha, count = kphList().length;
+    const held = () => KSEL === p && KC.path === p && kphOn() && !kphSaving() && kphInfo().sha === sha && kphList().length === count;
     const move = ev => {
+      if (!held()) return up();
       const L = kphList(), [lo, hi] = kphRoom(L, i);
       const b = Math.max(lo, Math.min(hi, kphSnap(kphGeo(c).ms(ev.clientX), ev.shiftKey)));
       if (b !== L[i].beat) { L[i].beat = b; kphSet(kphEdits(L)); kpDraw(); }

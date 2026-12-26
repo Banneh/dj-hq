@@ -903,8 +903,10 @@ function kcGridDrag(det) {
     e.stopImmediatePropagation(); e.preventDefault();
     try { det.setPointerCapture(e.pointerId); } catch {}
     const x0 = e.clientX, wpx = det.getBoundingClientRect().width, span = (KP.zoom || 12) * 1000;
-    const move = ev => { KC.hand = { bpm: base.bpm, ms: Math.round(base.ms + (ev.clientX - x0) / wpx * span) }; kpDraw(); };
-    const up = () => { det.removeEventListener('pointermove', move); det.removeEventListener('pointerup', up); if (KC.hand) kcSetGrid(KC.hand); };
+    // the drag belongs to the track it started on: another one opened ends it, and no grid is kept
+    const p = KC.path, held = () => KSEL === p && KC.path === p;
+    const move = ev => { if (!held()) return up(); KC.hand = { bpm: base.bpm, ms: Math.round(base.ms + (ev.clientX - x0) / wpx * span) }; kpDraw(); };
+    const up = () => { det.removeEventListener('pointermove', move); det.removeEventListener('pointerup', up); if (held() && KC.hand) kcSetGrid(KC.hand); };
     det.addEventListener('pointermove', move); det.addEventListener('pointerup', up);
   }, true);
 }

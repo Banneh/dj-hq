@@ -1113,18 +1113,19 @@ function kpWaveEvents(over, det) {
     if (e.button !== 0 || !dur()) return;
     try { over.setPointerCapture(e.pointerId); } catch {}
     KP.scrub = frac(e, over) * dur(); kpDraw();
-    const move = ev => { KP.scrub = frac(ev, over) * dur(); kpDraw(); };
-    const up = ev => { over.removeEventListener('pointermove', move); over.removeEventListener('pointerup', up); const s = frac(ev, over) * dur(); KP.scrub = null; kpSeek(s); kpDraw(); };
+    const file = KSEL;   // another track opened ends the drag: its play head stays
+    const move = ev => { if (KSEL !== file) return up(ev); KP.scrub = frac(ev, over) * dur(); kpDraw(); };
+    const up = ev => { over.removeEventListener('pointermove', move); over.removeEventListener('pointerup', up); const s = frac(ev, over) * dur(); KP.scrub = null; if (KSEL === file) kpSeek(s); kpDraw(); };
     over.addEventListener('pointermove', move); over.addEventListener('pointerup', up);
   });
   // the close-up drags like a record: to the left goes forward
   det.addEventListener('pointerdown', e => {
     const a = kpAudio(); if (e.button !== 0 || !a || !dur()) return;
     try { det.setPointerCapture(e.pointerId); } catch {}
-    const x0 = e.clientX, t0 = kpAt(), wpx = det.getBoundingClientRect().width;
+    const x0 = e.clientX, t0 = kpAt(), wpx = det.getBoundingClientRect().width, file = KSEL;
     KP.scrub = t0;
-    const move = ev => { KP.scrub = Math.max(0, Math.min(dur(), t0 - (ev.clientX - x0) / wpx * (KP.zoom || 12))); kpDraw(); };
-    const up = () => { det.removeEventListener('pointermove', move); det.removeEventListener('pointerup', up); const s = KP.scrub; KP.scrub = null; if (s != null) kpSeek(s); };
+    const move = ev => { if (KSEL !== file) return up(); KP.scrub = Math.max(0, Math.min(dur(), t0 - (ev.clientX - x0) / wpx * (KP.zoom || 12))); kpDraw(); };
+    const up = () => { det.removeEventListener('pointermove', move); det.removeEventListener('pointerup', up); const s = KP.scrub; KP.scrub = null; if (s != null && KSEL === file) kpSeek(s); };
     det.addEventListener('pointermove', move); det.addEventListener('pointerup', up);
   });
 }
