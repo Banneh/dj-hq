@@ -10,12 +10,17 @@ I18N.add('en', 'likes', {
   add: 'Add',
   addTip: 'Add to the playlist on SoundCloud',
   head: 'Liked track',
+  sort: 'Newest liked first',
+  waiting: 'Waiting',
+  added: 'Added “{title}” to {playlist}',
+  addedTrack: 'Added the track to {playlist}',
   sub: {
     web: 'Which of the tracks you liked on SoundCloud are already in your collection.',
     signedOut: 'Sign in on the Discover page to check your Likes against your collection.',
     reading: 'Loading likes…',
     idle: 'Which of the tracks you liked are already in your collection.',
     failed: 'Couldn’t load your SoundCloud likes.',
+    capped: 'Checked the {n} newest likes',
     total: {
       one: '{n} liked track',
       other: '{n} liked tracks',

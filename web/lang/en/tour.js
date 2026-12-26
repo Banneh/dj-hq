@@ -17,7 +17,7 @@ I18N.add('en', 'tour', {
     },
     status: {
       title: 'The status is your call',
-      text: 'Click a status pill to mark a track as Have or Missing by hand, or park it as “not available on SoundCloud now”. It comes back on its own when a link appears.',
+      text: 'Click a status pill to mark a track as Have or Missing by hand, or park it as “not available now”. It comes back on its own when a link appears.',
     },
     have: {
       title: 'Have: the tracks you already have',
@@ -57,7 +57,7 @@ I18N.add('en', 'tour', {
     },
     guide: {
       title: 'The Guide',
-      text: 'The ? button explains the page you are on in detail: every tag, button and chip, and what to do with it. Press ? on the keyboard for the same thing.',
+      text: 'The ? button explains the page you are on in detail: every tag, button and filter, and what to do with it. Press ? on the keyboard for the same thing.',
     },
     end: {
       title: 'That’s the tour',

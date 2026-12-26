@@ -31,11 +31,19 @@ const hasKey = (sel, key, { html = false, vars = {} } = {}) => async (win) => {
 /** assert: a value of the page's state */
 const pageIs = (expr, why) => async (win) => (await win.js(`return !!(${expr})`)) || why;
 
+/** where the frame under the native view stands, kept before a message and compared after it: the SoundCloud
+ *  page must neither move nor change size while a message comes and goes */
+const FRAMES = new WeakMap();
+const frameBox = (win) => win.js(`const r = document.getElementById('dc-frame').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)].join(' x ');`);
+const keepFrame = async (win) => { FRAMES.set(win, await frameBox(win)); };
+const sameFrame = async (win) => { const was = FRAMES.get(win), is = await frameBox(win); return was === is || `the frame moved or changed size (top x height ${was}, then ${is})`; };
+const BUY_LINK = { kind: "buy", url: "https://rook-finch.bandcamp.com/track/velvet-hours", host: "rook-finch.bandcamp.com", title: "Buy" };
+
 /** back to a quiet page and a clock past every toast (2.6 s, 5 s for an error, 7 s with an action) */
 async function leave(win) {
   await closeAll(win);
   await win.tick(8000);
-  await win.js(`go('missing'); LIKES = null; LK_BUSY = false; LKFILTER = 'missing'; SC_OUT = null; return true;`);
+  await win.js(`go('missing'); LIKES = null; LK_BUSY = false; LK_SHOW.set(null); SC_OUT = null; return true;`);
   await win.idle();
 }
 
@@ -77,14 +85,17 @@ async function openLikes(win, { st = D.status(), answer, handler, hold = false }
   const res = typeof answer === "function" ? await answer(win) : answer;
   if (hold) HOLDS.set(win, win.hold("POST /api/sc/likes"));
   else win.route("POST /api/sc/likes", handler || (() => ({ json: res })));
-  await win.js(`await dcPoll(); LIKES = null; LK_BUSY = false; LKFILTER = 'missing'; go('likes'); return true;`);
+  await win.js(`await dcPoll(); LIKES = null; LK_BUSY = false; LK_SHOW.set(null); go('likes'); return true;`);
   if (hold) await HOLDS.get(win).waitFor(1);
 }
 const likesList = (extra = {}) => async (win) => {
   await openLikes(win, { answer: likesOf(extra.mode || "mixed") });
   await win.idle();
-  if (extra.chip) { await win.js(clickJs(`.chips .chip:nth-child(${extra.chip})`) + " return true;"); await win.idle(); }
+  // what the Show menu has checked ([]: everything)
+  if (extra.show) { await win.js(`LK_SHOW.set(${JSON.stringify(extra.show)}); renderTop(); return true;`); await win.idle(); }
 };
+/** the Show button says what is checked */
+const showSays = (ids) => pageIs(`PAGE === 'likes' && LK_SHOW.ids().join() === '${ids.join()}' && !!document.querySelector('.show-tx')`, `the Show menu does not have ${ids.join() || 'all'}`);
 const rowsShown = (n) => pageIs(`PAGE === 'likes' && document.querySelectorAll('#page-body .lk-tr:not(.thead)').length ${n}`, "the Likes list has no rows");
 /** the account changes in the SoundCloud view: the next status names `me` (the page's poll takes it) */
 async function switchAccount(win, me = D.OTHER) {
@@ -119,15 +130,22 @@ const wholeLikes = async (win) => {
   await openLikes(win, { answer: async (w) => {
     const a = await likesOf("mixed")(w);
     for (const x of a.tracks) Object.assign(x, { in_playlist: [], in_active: false });   // no playlist has any of them
-    row = a.tracks.find((x) => !x.have);
+    // a row with a waiting file offers Move in, not its links
+    const waiting = await w.js(`return ((INBOX && INBOX.items) || []).map((i) => String(i.id))`);
+    row = a.tracks.find((x) => !x.have && !waiting.includes(String(x.id)));
     row.links = [{ ...FREE_LINK, url: "https://drive.google.com/uc?id=liked" }];
     return a;
   } });
   await win.idle();
-  await win.js(`${WHOLE_COLLECTION} DATA.libraries = []; render(); return true;`);
+  // with no playlist the app would show its first-run wizard: this computer has been through it
+  await win.js(`${WHOLE_COLLECTION} DATA.libraries = []; window.__setupDone = { was: PREFS.setupDone }; PREFS.setupDone = true; render(); return true;`);
   return row;
 };
-async function leaveWhole(win) { await win.js(OWN_VIEW); await leave(win); }
+async function leaveWhole(win) {
+  await win.js(`if (window.__setupDone) PREFS.setupDone = window.__setupDone.was; delete window.__setupDone; return true;`);
+  await win.js(OWN_VIEW);
+  await leave(win);
+}
 /** press the first Free DL the app fetches itself in `sel` and keep what it asks the server for */
 const FETCHED = new WeakMap();
 async function pressFreeDl(win, sel, said = "#toast.show") {
@@ -207,6 +225,18 @@ module.exports = {
       },
       assert: both(pageIs(`PAGE === 'missing'`, "not on a playlist page"), hasKey("#sc-captcha", "discover.captcha.note", { html: true })), leave },
 
+    // on the playlist and in the collection: the bar says both
+    { id: "DSC-06d", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      enter: discover(D.status({ now: D.now(D.OWN, true, { have: { file: "Velour Static - Sirens Over Lisbon.aiff", path: "/music/Velour Static - Sirens Over Lisbon.aiff", lossy: false } }) })),
+      assert: both(hasKey("#dc-bar .dc-sub .tag", "discover.bar.have"), hasKey("#dc-bar .dc-in .tag", "discover.bar.inPlaylist"),
+        pageIs(`!document.querySelector('#dc-bar a[data-freedl]') && !document.querySelector('#dc-bar .dc-row.dc-loose')`, "the bar offers where to get a track that is owned")), leave },
+    // on the playlist and not owned: Free DL and Buy stand before the state
+    { id: "DSC-06e", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
+      enter: discover(D.status({ now: D.now(D.OUTSIDE, true, { id: OUTSIDE_ID, have: null, links: [FREE_LINK, BUY_LINK] }) })),
+      assert: both(hasKey("#dc-bar .dc-in .tag", "discover.bar.inPlaylist"),
+        pageIs(`(() => { const free = document.querySelector('#dc-bar .dc-acts a[data-freedl]'), state = document.querySelector('#dc-bar .dc-acts .dc-in');
+          return !!free && !!state && document.querySelectorAll('#dc-bar .dc-acts a').length === 2 && !!(free.compareDocumentPosition(state) & Node.DOCUMENT_POSITION_FOLLOWING); })()`, "Free DL and Buy are not before the state")), leave },
+
     // ---- a track row's ⋯ menu, signed in: Remove from the playlist is its last item (the menu scrolled to it)
     { id: "DSC-20a", kind: "menu", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
       async enter(win) {
@@ -228,20 +258,34 @@ module.exports = {
         await discover(playing(D.OUTSIDE, false))(win);
         const view = await win.js(`return DATA`);
         win.route("POST /api/sc/add", () => ({ json: { ...view, sc_result: { title: "Velvet Hours" } } }));
+        await keepFrame(win);
         await win.js(clickJs("#dc-bar .btn-primary") + "; return true;");
         await win.idle();
         await win.js(STAND_IN);
       },
-      assert: hasKey("#dc-bar .dc-msgline", "discover.toast.added", { vars: { title: "Velvet Hours" } }), leave },
+      assert: both(hasKey("#dc-bar .dc-msgline", "discover.toast.added", { vars: { title: "Velvet Hours" } }), sameFrame), leave },
     { id: "DSC-08b", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
       async enter(win) {
         await discover(playing(D.OUTSIDE, false))(win);
         win.route("POST /api/sc/add", () => ({ status: 400, json: { error: "sc_partial_playlist", code: "sc_partial_playlist", vars: { n: 40, seen: 12 } } }));
+        await keepFrame(win);
         await win.js(clickJs("#dc-bar .btn-primary") + "; return true;");
         await win.idle();
         await win.js(STAND_IN);
       },
-      assert: both(pageIs(`document.querySelector('#dc-bar .dc-msgline.err')`, "no error line in the bar"), shows("#dc-bar .dc-msgline")), leave },
+      assert: both(pageIs(`document.querySelector('#dc-bar .dc-msgline.err')`, "no error line in the bar"), shows("#dc-bar .dc-msgline"), sameFrame), leave },
+    // an Add that fails on another page is said as a toast (the bottom bar's Add)
+    { id: "DSC-08c", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        win.route("POST /api/sc/status", () => ({ json: playing(D.OUTSIDE, false) }));
+        win.route("POST /api/sc/add", () => ({ status: 400, json: { error: "sc_partial_playlist", code: "sc_partial_playlist", vars: { n: 40, seen: 12 } } }));
+        await win.js(`go('missing'); await dcPoll(); render(); return true;`);
+        await win.idle();
+        await win.js(clickJs('#player button[onclick*="dcSet("]') + "; return true;");
+        await win.idle();
+        await win.waitFor("#toast.show");
+      },
+      assert: both(pageIs(`PAGE === 'missing' && document.querySelector('#toast.show.err')`, "no error toast"), shows("#toast.show")), leave },
 
     // ---- signing out (Settings, the account card)
     { id: "DSC-07a", kind: "dialog", profile: "typical", layers: ["core", "min", "focus"], boot: "sc", covers: ["scSignOut"],
@@ -424,33 +468,72 @@ module.exports = {
       assert: both(pageIs(`PAGE === 'likes' && LIKES && LIKES.tracks && !LIKES.tracks.length`, "the account has likes"), hasKey("#page-body", "likes.empty.noneTitle", { html: true })), leave },
     { id: "LIK-01f", kind: "page", profile: "typical", layers: [...TRACKS, "palettes", "plain-titlebar"], boot: "sc", covers: [],
       enter: likesList(),
-      assert: both(rowsShown("> 3"), pageIs(`LKFILTER === 'missing' && document.querySelector('#page-body .lk-miss')`, "the missing filter shows no missing track")), leave },
+      assert: both(rowsShown("> 3"), showSays(['missing']), pageIs(`document.querySelector('#page-body .lk-miss')`, "the missing filter shows no missing track")), leave },
     { id: "LIK-01g", kind: "page", profile: "typical", layers: TRACKS, boot: "sc", covers: [],
-      enter: likesList({ chip: 4 }),
-      assert: both(rowsShown("> 6"), pageIs(`LKFILTER === 'all' && document.querySelector('#page-body .pill-have')`, "no row that is in a library")), leave },
+      enter: likesList({ show: [] }),
+      assert: both(rowsShown("> 6"), showSays([]), pageIs(`document.querySelector('#page-body .pill-have')`, "no row that is in a library")), leave },
     { id: "LIK-01h", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
-      enter: likesList({ mode: "noneHave", chip: 2 }),
-      assert: both(pageIs(`PAGE === 'likes' && LKFILTER === 'have' && LIKES.tracks.length`, "the filter is not Have"), rowsShown("=== 0"), hasKey("#page-body", "tags.empty.noTracks", { html: true })), leave },
+      enter: likesList({ mode: "noneHave", show: ["have"] }),
+      assert: both(showSays(["have"]), rowsShown("=== 0"), hasKey("#page-body", "tags.empty.noTracks", { html: true })), leave },
     { id: "LIK-01i", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
       enter: likesList({ mode: "allHave" }),
-      assert: both(pageIs(`PAGE === 'likes' && LKFILTER === 'missing' && LIKES.tracks.length && !LIKES.missing`, "a like is missing"), rowsShown("=== 0"), hasKey("#page-body", "likes.empty.allTitle", { html: true })), leave },
-    // every like: Remove on the tracks of the open playlist, Add on the others
+      assert: both(showSays(['missing']), pageIs(`LIKES.tracks.length && !LIKES.missing`, "a like is missing"), rowsShown("=== 0"), hasKey("#page-body", "likes.empty.allTitle", { html: true })), leave },
+    // every like: Add on the tracks the playlist lacks, ⋯ on every row
     { id: "LIK-01n", kind: "page", profile: "typical", layers: ["core", "min", "stress", "stress-min"], boot: "sc", covers: [],
-      enter: likesList({ chip: 4 }),
-      assert: both(rowsShown("> 6"), hasKey('#page-body .lk-add button[onclick^="lkRemove"]', "common.remove"),
-        hasKey('#page-body .lk-add button[onclick^="lkAdd"]', "likes.add")), leave },
+      enter: likesList({ show: [] }),
+      assert: both(rowsShown("> 6"), hasKey('#page-body .lk-add button[onclick^="lkAdd"]', "likes.add"),
+        pageIs(`document.querySelectorAll('#page-body .lk-tr:not(.thead) .more').length === document.querySelectorAll('#page-body .lk-tr:not(.thead)').length`, "a row has no ⋯")), leave },
+    // a row's ⋯ menu: the track on SoundCloud, its links, Remove
+    { id: "LIK-03a", kind: "menu", profile: "typical", layers: ["core", "min", "stress", "stress-min"], boot: "sc", covers: ["lkMenu"],
+      async enter(win) {
+        await likesList()(win);
+        await win.js(clickJs("#page-body .lk-tr:not(.thead) .more") + "; return true;");
+        await win.idle();
+      },
+      assert: both(hasKey(".menu", "discover.bar.removeHintPlaylist"), hasKey(".menu", "common.copyScLink")), leave },
+    // a file that waits in the downloads folder, a missing track with no link, one to add
+    { id: "LIK-03b", kind: "page", profile: "typical", layers: ["core", "min", "stress", "stress-min"], boot: "sc", covers: [],
+      async enter(win) {
+        await likesList()(win);
+        await win.js(`const rows = LIKES.tracks.filter(r => !r.have);
+          INBOX = { ...INBOX, items: [{ id: rows[0].id, name: rows[0].artist + ' - ' + rows[0].title + '.aiff', action: 'move', score: 1, dur_diff: 0 }] };
+          rows[1].links = []; render(); return true;`);
+        await win.idle();
+      },
+      assert: both(hasKey("#page-body .pill-wait", "likes.waiting"), hasKey("#page-body .get .nolink", "tags.link.none"),
+        pageIs(`document.querySelector('#page-body .get button.wait') && document.querySelector('#page-body .lk-add button')`, "no Move in or no Add")), leave },
+    // Add from a row: the list stays, the toast names the playlist and has Undo
+    { id: "LIK-03c", kind: "toast", profile: "typical", layers: ["core", "min", "stress"], boot: "sc", covers: [],
+      async enter(win) {
+        await likesList()(win);
+        const view = await win.js(`return DATA`);
+        win.route("POST /api/sc/add", () => ({ json: { ...view, sc_result: { title: "Low Tide Signal" } } }));
+        await win.js(`window.__rows = document.querySelectorAll('#page-body .lk-tr:not(.thead)').length; return true;`);
+        await win.js(`const b = [...document.querySelectorAll('#page-body .lk-add button')].pop(); b.click(); return true;`);
+        await win.idle();
+        await win.waitFor("#toast.show .toast-act");
+      },
+      assert: both(pageIs(`PAGE === 'likes' && document.querySelectorAll('#page-body .lk-tr:not(.thead)').length === window.__rows`, "the list lost rows"),
+        hasKey("#toast.show .toast-act", "common.undo"), shows("#toast.show", "Low Tide Signal")), leave },
+    // more likes than are read: the subtitle says how many were checked
+    { id: "LIK-03d", kind: "page", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
+      async enter(win) {
+        await openLikes(win, { answer: async (w) => ({ ...await likesOf("mixed")(w), capped: 1000 }) });
+        await win.idle();
+      },
+      assert: pageIs(`[...document.querySelectorAll('.sub')].some(e => e.textContent.includes(t('likes.sub.capped', { n: I18N.num(1000) })))`, "the subtitle does not say how many likes were checked"), leave },
     // ---- without a playlist: no Add; Free DL, Buy and "In your collection" for the playing track
     { id: "DSC-09a", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [], enter: wholeDiscover,
       assert: both(pageIs(`PAGE === 'discover' && !document.querySelector('#dc-bar [onclick*="dcSet("]') && !document.querySelector('#dc-bar [onclick*="\\'playlist\\'"]') && !!document.querySelector('#dc-bar .dc-heart') && !!document.querySelector('#dc-bar a[data-freedl][data-id="424242"]')`,
-        "the bar is not the one without a playlist"), hasKey("#dc-bar .tag", "discover.bar.have")), leave: leaveWhole },
+        "the bar is not the one without a playlist"), hasKey("#dc-bar .dc-sub .tag", "discover.bar.have")), leave: leaveWhole },
     { id: "DSC-09b", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
       async enter(win) { await wholeDiscover(win); await pressFreeDl(win, "#dc-bar", "#dc-bar .dc-msgline"); },
       assert: async (win) => { const s = FETCHED.get(win); return (s.length === 1 && s[0].id === String(OUTSIDE_ID)) || `Free DL sent ${JSON.stringify(s)}`; },
       leave: leaveWhole },
     { id: "LIK-02a", kind: "page", profile: "typical", layers: SC_ON, boot: "sc", covers: [],
       async enter(win) { await wholeLikes(win); },
-      assert: both(rowsShown("> 0"), pageIs(`!document.querySelector('.lk-add button') && document.querySelectorAll('.chips .chip').length === 3 && !!document.querySelector('.lk-tr a[data-freedl][data-id]')`,
-        "a row offers Add or Remove, a chip speaks of a playlist, or its Free DL names no track")), leave: leaveWhole },
+      assert: both(rowsShown("> 0"), pageIs(`!document.querySelector('.lk-add button') && !LK_SHOW.items().includes('data-show="notin"') && !!document.querySelector('.lk-tr a[data-freedl][data-id]')`,
+        "a row offers Add, the Show menu speaks of a playlist, or its Free DL names no track")), leave: leaveWhole },
     { id: "LIK-02b", kind: "toast", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
       async enter(win) { const row = await wholeLikes(win); await pressFreeDl(win, ".lk-tr"); FETCHED.get(win).want = String(row.id); },
       assert: async (win) => { const s = FETCHED.get(win); return (s.length === 1 && s[0].id === s.want) || `Free DL sent ${JSON.stringify(s)}, want the track ${s.want}`; },

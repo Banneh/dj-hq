@@ -206,7 +206,7 @@ module.exports = {
     state("SYN-cloud-have", "page", { stress: true, large: true, covers: ["page:have"],
       async enter(win) {
         await fixture(win, "synced", "have");
-        await win.js(`HFILTER = 'all'; ` + CLOUD_ROWS + ` go('have'); render(); return true;`);
+        await win.js(`HV_SHOW.set([]); ` + CLOUD_ROWS + ` go('have'); render(); return true;`);
       },
       assert: both(onPage("have"), has("#page-body .tr", "common.cloud.label")) }),
     state("SYN-cloud-collection", "page", { stress: true, large: true, covers: ["page:collection"],

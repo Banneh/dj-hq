@@ -64,6 +64,8 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 /** a track id as an argument of an inline handler: its text, quoted (ids are text: "12345", "youtube:<id>", "tidal:<id>" or "apple:<id>") */
 const idArg = id => esc(JSON.stringify(String(id)));
+/** the same for a `click` that the receiving builder (issueTag, fileNameHtml) escapes itself */
+const idJs = id => JSON.stringify(String(id));
 /** the playlist sources outside SoundCloud (src/sources/): their playlists open on the service in the browser, never
  *  in the SoundCloud player. `sfx` ends the text keys that differ per service (settings.link.titleYt, welcome.noData.textTd) */
 const EXT_SOURCES = {
@@ -923,9 +925,9 @@ async function bcFollow(task) {
 let BC_DIRTY = false;
 function bcRows(was) {
   if (!DATA || !DATA.tracks || !BC) return;
-  const rows = new Map(DATA.tracks.map(r => [r.id, r]));
+  const rows = new Map(DATA.tracks.map(r => [String(r.id), r]));
   const put = (id, key, value) => {
-    const r = rows.get(+id);
+    const r = rows.get(String(id));
     if (r && JSON.stringify(r[key]) !== JSON.stringify(value)) { r[key] = value; BC_DIRTY = true; }
   };
   for (const [id, links] of Object.entries(BC.links || {})) put(id, 'links', links);

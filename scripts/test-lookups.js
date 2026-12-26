@@ -675,12 +675,12 @@ function playlistPage(scripts = ["pages/playlist.js"], lang = "en") {
   vm.createContext(ctx);
   const index = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
   const langs = [...index.matchAll(/<script src="(lang\/[^"]+)"><\/script>/g)].map((m) => m[1]);
-  for (const f of ["i18n.js", ...langs, "app.js", ...scripts]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
+  for (const f of ["i18n.js", ...langs, "app.js", "listkit.js", ...scripts]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), ctx, { filename: "web/" + f });
   vm.runInContext(`I18N.init('${lang}')`, ctx);
   return (code) => vm.runInContext(code, ctx);
 }
 
-test("the page: the No link chip, its list and the line above it count the same tracks", () => {
+test("the page: the No link filter, its list and the line above it count the same tracks", () => {
   const web = playlistPage();
   const r = (id, extra = {}) => ({ id, n: id, title: "T" + id, artist: "A", user: "A", dur: "5:00", url: "https://soundcloud.com/a/t" + id,
     art: "", have: false, na: false, links: [], dead_links: [], bc_at: 0, sc_at: 0, ...extra });
@@ -698,23 +698,141 @@ test("the page: the No link chip, its list and the line above it count the same 
   assert.deepStrictEqual(JSON.parse(web("JSON.stringify(DATA.tracks.map(noLinkState))")),
     [null, null, null, null, null, "queued", "queued", "notFound", "notFound", "dead", "none", null]);
 
-  web("MFILTER = 'none'");
-  const chip = Number(/MFILTER='none';renderTop\(\)">.*?<span class="n">(\d+)</.exec(web("PAGES.missing.tools()"))[1]);
+  web("MV_SHOW.set(['none'])");
+  const count = web("MV_SHOW.counts().none");
   const body = web("PAGES.missing.body('')");
-  assert.strictEqual(web("LAST_ROWS.length"), chip);
-  assert.strictEqual(chip, 6);
+  assert.strictEqual(web("LAST_ROWS.length"), count);
+  assert.strictEqual(count, 6);
   const line = /<div class="note-line nolink-line">(.*?)<\/div>/.exec(body)[1].replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ");
   assert.strictEqual(line, "2 not found \u00b7 2 in the queue \u00b7 1 with a link that stopped working \u00b7 1 not looked up yet");
-  assert.strictEqual(line.match(/\d+/g).reduce((a, n) => a + Number(n), 0), chip);
+  assert.strictEqual(line.match(/\d+/g).reduce((a, n) => a + Number(n), 0), count);
 
   // a row says the same on every list; a track not available says nothing
   const mark = (id) => web(`noLinkNote(DATA.tracks.find((x) => x.id === ${id}))`);
   assert.strictEqual(mark(2), "");
   assert.strictEqual(mark(12), "");
-  assert.match(mark(8), /title="Looked up on SoundCloud \([^)]+\)\. Settings &gt; Finding links[^"]*">Not found</);
+  assert.match(mark(8), /onclick="bandcampFind[^>]*title="Looked up on SoundCloud \([^)]+\)\. Settings &gt; Finding links[^"]*">.*Find link</);
   assert.match(mark(9), /SoundCloud \([^)]+\) and Bandcamp \([^)]+\)/);
-  web("MFILTER = 'all'");
+  web("MV_SHOW.set([])");
   assert.ok(!web("PAGES.missing.body('')").includes("nolink-line"));
+});
+
+const trackRows = () => [
+  { id: "1", title: "Delta", artist: "A", dur: "4:00", added: 3, bc_at: 1e12 },
+  { id: "2", title: "alpha 10", artist: "B", dur: "9:00", added: 0 },
+  { id: "3", title: "Alpha 2", artist: "C", dur: "5:00", added: 1, links: [{ kind: "buy", url: "https://a.bandcamp.com/x", host: "a.bandcamp.com", title: "" }] },
+  { id: "4", title: "Charlie", artist: "D", dur: "6:00", added: 2, check_name: true },
+  { id: "5", title: "Bravo", artist: "E", dur: "3:00", added: 4, na: true },
+].map((r, i) => ({ n: i + 1, user: r.artist, url: "https://soundcloud.com/a/t" + r.id, art: "", have: false, na: false, links: [], dead_links: [], bc_at: 0, sc_at: 0, ...r }));
+/** the ids of the track rows in the drawn html, top to bottom */
+const drawnIds = (html) => [...html.matchAll(/<div class="tr[^"]*" role="row" data-key="([^"]*)"/g)].map((m) => m[1]);
+
+test("the page: the list is filtered, then searched, then sorted, and Copy links follows it", () => {
+  const web = playlistPage(["pages/playlist.js", "pages/proposals.js"]);
+  web(`ncTip = () => ''; setPref = (k, v) => { PREFS[k] = v; }; renderTop = () => {};
+    DATA = { tracks: ${JSON.stringify(trackRows())}, missing: 4, settings: {} };`);
+  const body = () => drawnIds(web("PAGES.missing.body('')"));
+  assert.deepStrictEqual(body(), ["1", "2", "3", "4", "5"], "playlist order, the not available section last");
+  web("MV_SORT.click('title')");
+  assert.deepStrictEqual(body(), ["3", "2", "4", "1", "5"]);
+  web("MV_SHOW.set(['none', 'names'])");   // two groups: both must hold
+  assert.deepStrictEqual(body(), ["4", "5"]);
+  web("MV_SHOW.set(['none'])");
+  assert.deepStrictEqual(body(), ["2", "4", "1", "5"]);
+  assert.deepStrictEqual(drawnIds(web("PAGES.missing.body('alpha')")), ["2"], "the search narrows the filtered rows");
+  body();
+  assert.deepStrictEqual(JSON.parse(web("JSON.stringify(LAST_ROWS.map((r) => r.id))")), ["2", "4", "1"]);
+  assert.deepStrictEqual(JSON.parse(web("JSON.stringify(MV_LIST.keys)")), ["2", "4", "1", "5"], "the arrow keys walk what is drawn");
+  web("MV_SHOW.set([]); MV_SORT.set('added')");
+  assert.deepStrictEqual(body(), ["1", "4", "3", "2", "5"], "newest first, a track without a date last");
+});
+
+test("the page: Copy links follows the order on screen", () => {
+  const web = playlistPage(["pages/playlist.js", "pages/proposals.js"]);
+  const link = (id) => ({ links: [{ kind: "free", url: "https://hypeddit.com/" + id, host: "hypeddit.com", title: "" }] });
+  web(`ncTip = () => ''; setPref = (k, v) => { PREFS[k] = v; }; renderTop = () => {}; var COPIED = ''; copyText = (text) => { COPIED = text; };
+    DATA = { tracks: ${JSON.stringify(trackRows().map((r) => ({ ...r, ...link(r.id) })))}, settings: {} };
+    AL_SORT.set('dur', 'desc'); PAGES.all.body(''); copyLinks();`);
+  assert.deepStrictEqual(web("COPIED").split("\n").map((l) => l.split("\t")[1].split("/").pop()), ["2", "4", "3", "1", "5"]);
+});
+
+const rowOf = (extra) => ({ id: "7", n: 1, title: "Tidewater", artist: "Velour", user: "Velour", dur: "5:00", url: "https://soundcloud.com/a/t7",
+  art: "", have: false, na: false, links: [], dead_links: [], proposals: [], bc_at: 0, sc_at: 0, ...extra });
+const DEAD = [{ url: "https://hypeddit.com/x", host: "hypeddit.com" }];
+
+test("the page: a row without a link offers Find link or its suggestions, and says when it is searching", async () => {
+  const web = playlistPage(["pages/playlist.js", "pages/proposals.js"]);
+  const note = (extra) => web(`noLinkNote(${JSON.stringify(rowOf(extra))})`);
+  for (const extra of [{}, { bc_at: 1e12, sc_at: 1e12 }, { dead_links: DEAD, bc_at: 1e12 }])
+    assert.match(note(extra), /^<button class="btn btn-sm first" onclick="bandcampFind\(&quot;7&quot;\)".*>Find link<\/button>$/);
+  assert.match(note({ dead_links: DEAD }), /title="The free download on hypeddit\.com doesn’t work\. Look for another link\."/);
+  assert.match(note({ bc_at: 1e12, proposals: [{ url: "https://a" }, { url: "https://b" }] }), /onclick="prpShow\(&quot;7&quot;\)".*>Suggestions \(2\)<\/button>$/);
+  // asked by hand: the row says it is searching until the answer is in, then offers again
+  web(`DATA = { tracks: [${JSON.stringify(rowOf({ id: 7 }))}], settings: {} };
+    var DREW = [], FAIL;
+    render = () => { DREW.push(noLinkNote(DATA.tracks[0])); }; toast = () => {};
+    api = () => new Promise((ok, no) => { FAIL = no; });`);
+  const done = web("bandcampFind(7)");
+  web("bandcampFind(7)");   // a second press while it runs does nothing
+  assert.match(web("DREW.join('|')"), /^<span class="bc-row"><span class="spin"><\/span>[^<]+<\/span>$/);
+  web("FAIL(new Error('x'))");
+  await done;
+  assert.match(web("DREW[DREW.length - 1]"), />Find link</);
+});
+
+test("the page: a file waiting in Downloads carries the fit Downloads gives it, unless it is exact", () => {
+  const web = playlistPage(["pages/inbox.js", "pages/playlist.js"]);
+  const line = (item) => web(`INBOX = { items: [${JSON.stringify({ id: "7", name: "other name.wav", score: 1, dur_diff: 0, ...item })}] };
+    fileLine(${JSON.stringify(rowOf({ in_inbox: { name: "other name.wav" } }))})`);
+  assert.ok(!line({}).includes("class=\"tag"));
+  assert.match(line({ score: 0.7 }), /class="tags"><span class="tag"[^>]*><span class="tx">Close match · name differs</);
+  assert.match(line({ dur_diff: 30 }), /class="tag tag-warn"[^>]*><span class="tx">Close match · \+30 s</);
+});
+
+test("the page: a Free DL says whether DJ HQ downloads it or a web page opens", () => {
+  const web = playlistPage(["pages/playlist.js"]);
+  const btn = (l) => web(`linkBtn(${JSON.stringify(rowOf({ links: [{ kind: "free", host: "h.com", title: "", ...l }] }))}, 'free')`);
+  const has = (html, name) => html.includes(web(`icon('${name}')`));
+  const page = btn({ url: "https://h.com/a" }), own = btn({ url: "https://h.com/b", via: "addon" });
+  assert.match(page, /title="h\.com · opens in the browser"/);
+  assert.ok(has(page, "external") && !has(page, "download"));
+  assert.match(own, /title="h\.com"/);
+  assert.ok(has(own, "download") && !has(own, "external"));
+  const item = (l) => JSON.parse(web(`JSON.stringify(freeDlItem(${JSON.stringify(rowOf({ links: [{ kind: "free", url: "https://h.com/a", host: "h.com", ...l }] }))}))`));
+  assert.strictEqual(item({}).icon, "external");
+  assert.ok(item({}).hint.endsWith(" · opens in the browser"));
+  assert.strictEqual(item({ via: "addon" }).icon, "download");
+});
+
+test("the page: a track without a file has the searches first and one item for all its links", () => {
+  const web = playlistPage(["pages/playlist.js", "pages/proposals.js"]);
+  web(`var ITEMS, COPIED; showMenu = (a, items) => { ITEMS = items; }; scMenuItems = () => [{ label: 'PAGE' }]; scCan = () => false;
+    revealItem = () => null; copyText = (text, said) => { COPIED = [text, said]; };`);
+  const open = (extra) => {
+    web(`DATA = { tracks: [${JSON.stringify(rowOf(extra))}], settings: {} }; rowMenu(null, '7')`);
+    return JSON.parse(web("JSON.stringify(ITEMS.map((i) => typeof i === 'string' ? i : i.label))"));
+  };
+  const links = [{ kind: "free", url: "https://h.com/a", host: "h.com" }, { kind: "buy", url: "https://shop.com/b", host: "shop.com" }];
+  const items = open({ links });
+  assert.deepStrictEqual(items.slice(0, 3), [web("t('playlist.menu.bandcamp')"), web("t('beatport.menu')"), "-"]);
+  assert.ok(items.indexOf("PAGE") < items.indexOf("Copy 2 links") && items.indexOf("Copy 2 links") < items.indexOf("Free DL doesn’t work (h.com)"), items.join(", "));
+  assert.ok(!items.some((x) => /Copy (Free DL|Buy) link/.test(x)));
+  web("ITEMS.find((i) => i.label === 'Copy 2 links').onclick()");
+  assert.deepStrictEqual(JSON.parse(web("JSON.stringify(COPIED)")), ["https://h.com/a\nhttps://shop.com/b", "Copied 2 links"]);
+  // a row with a file keeps the searches below its own items
+  const have = open({ have: true, file: "a.wav", path: "/m/a.wav" });
+  assert.strictEqual(have[0], web("t('playlist.menu.match')"));
+  assert.ok(have.indexOf(web("t('playlist.menu.bandcamp')")) > have.indexOf("PAGE"));
+});
+
+test("the page: a playlist's texts name no one service", () => {
+  for (const [lang, want] of [["en", "Not available now"], ["pl", "Teraz niedostępny"]]) {
+    const web = playlistPage(["pages/playlist.js"], lang);
+    for (const key of ["playlist.status.na", "tags.status.tipNa", "playlist.assign.sub", "playlist.check.why.longer", "playlist.check.why.shorter",
+      "playlist.resetTip", "playlist.resetDone", "common.history.kind.name_reset"])
+      assert.ok(!web(`t('${key}', { name: 'x', dur: '1:00', secs: 3 })`).includes("SoundCloud"), `${lang} ${key}`);
+    assert.strictEqual(web("t('playlist.status.na')"), want);
+  }
 });
 
 test("the page: a found link that brought no file offers Wrong link, and says the link went", async () => {
@@ -758,6 +876,51 @@ test("the page: SoundCloud playing takes Bandcamp's card away, not while it is s
   assert.strictEqual(web("t('app.queue.bandcampStopped', { name: I18N.list(['SoundCloud', 'Bandcamp']) })"),
     "SoundCloud i Bandcamp: przerwa w szukaniu. DJ HQ dokończy później.");
   assert.strictEqual(web("t('proposals.linkRemoved')"), "Usunięto link");
+});
+
+test("the page: a running search puts what it found into rows whose ids are text", () => {
+  const web = playlistPage();
+  web(`var RENDERS = 0; render = () => { RENDERS++; };
+    DATA = { tracks: [{ id: '101', links: [] }, { id: 'youtube:abc', links: [] }], settings: {} };
+    BC = { running: true, pending: [], now_id: null, links: {}, checked: {}, proposals: {} };
+    for (const id of ['101', 'youtube:abc']) {
+      BC.links[id] = [{ kind: 'free', url: 'https://hypeddit.com/' + id, host: 'hypeddit.com' }];
+      BC.checked[id] = { sc_at: 7, bc_at: 8 };
+      BC.proposals[id] = [{ url: 'https://soundcloud.com/a/' + id }];
+    }
+    bcRows(null);`);
+  const rows = JSON.parse(web("JSON.stringify(DATA.tracks)"));
+  for (const r of rows) {
+    assert.deepStrictEqual(r.links.map((l) => l.url), ["https://hypeddit.com/" + r.id], r.id);
+    assert.deepStrictEqual([r.sc_at, r.bc_at], [7, 8], r.id);
+    assert.deepStrictEqual(r.proposals.map((x) => x.url), ["https://soundcloud.com/a/" + r.id], r.id);
+  }
+  assert.strictEqual(web("RENDERS"), 1);
+});
+
+test("the page: every label of a row with a text id has a handler that runs", () => {
+  const web = playlistPage(["player.js", "pages/playlist.js"]);
+  web(`var CALLS = [];
+    for (const f of ['tagMenuRow', 'openCheckMatch', 'openCheckNames', 'openAssign']) globalThis[f] = (...a) => { CALLS.push([f, a]); };
+    cfWhy = () => ''; ncTip = () => 'tip';
+    DATA = { tracks: [], settings: {} };`);
+  const r = { id: "youtube:abc", n: 1, title: "Glass Lanterns", artist: "Velour", user: "Velour", dur: "5:00", url: "https://youtube.com/watch?v=abc",
+    art: "", have: true, na: false, links: [], file: "Velour - Glass Lanterns.wav", tagged: false, check_match: true, check_name: true };
+  const html = web(`trackRow(${JSON.stringify(r)}, { status: false })`) + web(`fileIssueTags(${JSON.stringify(r)}).join('')`);
+  const handlers = [...html.matchAll(/ onclick="([^"]*)"/g)].map((m) => m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+  for (const code of handlers) assert.doesNotThrow(() => new Function("event", code), code);
+  const stop = "({ stopPropagation() {} })";
+  for (const code of handlers.filter((c) => /tagMenuRow|openCheckMatch|openCheckNames|openAssign/.test(c)))
+    web(`(function (event) { ${code} }).call({}, ${stop})`);
+  const calls = JSON.parse(web("JSON.stringify(CALLS)"));
+  const got = (name) => calls.filter((c) => c[0] === name).map((c) => c[1]);
+  // the file line draws its labels twice (full and compact), so a handler may run more than once
+  const ids = (name, arg) => [...new Set(got(name).map(arg))];
+  assert.deepStrictEqual(ids("tagMenuRow", (a) => a[1]), ["youtube:abc"]);
+  assert.deepStrictEqual(ids("openCheckMatch", (a) => a[0]), ["youtube:abc"]);
+  assert.deepStrictEqual(ids("openAssign", (a) => a[0]), ["youtube:abc"]);
+  assert.deepStrictEqual(ids("openCheckNames", (a) => a[1].id), ["youtube:abc"]);
+  assert.strictEqual(got("openCheckNames").length, 2, "the row's label and Prepare's button");
 });
 
 test("the app's window hands only web addresses to the system", () => {

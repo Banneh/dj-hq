@@ -25,7 +25,7 @@ function prpItem(r, p) {
   const bc = p.src === 'bandcamp';
   const diff = p.dur > 0 ? durDiff(p.dur - prpSecs(r.dur)) : '';
   const len = p.dur > 0 ? `${fmtSecs(p.dur)} (${diff})` : '';
-  const by = p.by || '';   // the provider is a tag of its own: a long uploader name cuts, the provider stays
+  const by = p.by || '';   // the provider is a tag of its own, on the line below: a long uploader name cuts, the provider stays
   const openLabel = t(bc ? 'proposals.openBc' : 'common.openOnSoundCloud');
   const plays = bc ? prpEmbed(p) : typeof scInApp === 'function' && scInApp();
   const playLabel = esc(plays ? t('common.play') : openLabel);
@@ -33,10 +33,9 @@ function prpItem(r, p) {
   const no = esc(t('proposals.no'));
   return `<div class="prp-item">
     <button class="btn btn-sm btn-icon prp-play"${url} onclick="prpPlay(this, ${idArg(r.id)})" title="${playLabel}" aria-label="${playLabel}">${icon(plays ? 'play' : 'external')}</button>
-    <div class="prp-meta"><div class="prp-title" title="${esc(p.title)}">${esc(p.title)}</div><div class="prp-sub" title="${esc(by)}">${esc(by)}</div></div>
-    ${len ? `<span class="prp-len tnum" title="${esc(len)}">${esc(len)}</span>` : ''}
-    ${tag(bc ? 'Bandcamp' : 'SoundCloud', 'outline')}
-    ${PRP_WHY.includes(p.why) ? tag(t('proposals.why.' + p.why), 'outline') : ''}
+    <div class="prp-meta"><div class="prp-title" title="${esc(p.title)}">${esc(p.title)}</div><div class="prp-sub" title="${esc(by)}">${esc(by)}</div>
+      <div class="prp-facts">${len ? `<span class="prp-len tnum">${esc(len)}</span>` : ''}${tag(bc ? 'Bandcamp' : 'SoundCloud', 'outline')}${
+        PRP_WHY.includes(p.why) ? tag(t('proposals.why.' + p.why), 'outline') : ''}</div></div>
     <div class="prp-acts">
       ${p.link ? `<button class="btn btn-sm"${url} onclick="prpSay(${idArg(r.id)}, this.dataset.url, 'yes')" title="${esc(t('proposals.useTip'))}">${icon('check')}${esc(t('proposals.use'))}</button>` : ''}
       <span class="prp-full">
@@ -51,7 +50,7 @@ function prpTrack(r) {
   const key = String(r.id), folded = prpFolded().has(key);
   const all = prpSorted(r), open = PRP_ALL.has(key), shown = open ? all : all.slice(0, PRP_SHOW), rest = all.length - PRP_SHOW;
   const label = esc(t(folded ? 'proposals.unfold' : 'proposals.fold'));
-  return `<div class="prp-track${folded ? ' folded' : ''}">
+  return `<div class="prp-track${folded ? ' folded' : ''}" data-track="${esc(key)}">
   <div class="prp-head">${artHtml(r)}<button class="prp-fold" onclick="prpFold(${idArg(r.id)})" aria-expanded="${!folded}" title="${label}" aria-label="${esc(r.title)}. ${label}">
     <span class="t-meta"><span class="t-title"><span>${esc(r.title)}</span></span><span class="t-sub">${esc(r.artist)}</span></span>
     ${folded ? `<span class="prp-count tnum">${esc(tn('proposals.count', all.length))}</span>` : ''}<span class="dur">${esc(r.dur)}</span>${icon(folded ? 'chevronRight' : 'chevronDown')}</button></div>
@@ -66,6 +65,17 @@ function prpFold(id) {
   if (!set.delete(key)) set.add(key);
   setPref('prpFolded', [...set]);
   render();
+}
+/** from a Missing row: Suggestions with this track's group unfolded, in view, the focus on its header */
+function prpShow(id) {
+  const key = String(id), set = prpFolded();
+  if (set.delete(key)) setPref('prpFolded', [...set]);
+  Q = ''; const q = $('#q'); if (q) q.value = '';   // the search must not hide the group
+  go('proposals');
+  const group = [...document.querySelectorAll('.prp-track')].find(el => el.dataset.track === key);
+  if (!group) return;
+  group.scrollIntoView({ block: 'start' });
+  group.querySelector('.prp-fold').focus({ preventScroll: true });
 }
 /** show the rest of a track's suggestions, or fold them back to three */
 function prpRest(id) {

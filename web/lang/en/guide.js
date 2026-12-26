@@ -36,13 +36,13 @@ I18N.add('en', 'guide', {
       h: 'Getting a track',
       i1: { name: 'Free DL', text: 'A free download: a Hypeddit-style gate, a Drive or Dropbox share, or SoundCloud’s own download button. Often an MP3. A blue button downloads right here, without the browser: Drive and Dropbox files, and SoundCloud’s button when you are signed in on Discover.' },
       i2: { name: 'Buy', text: 'A shop: Bandcamp, Beatport, Juno, Traxsource and friends. Listed first when a track has both, because shops sell lossless files. When the uploader gave no link, DJ HQ looks on SoundCloud and Bandcamp by itself. If it found the wrong track, remove the link in the ⋯ menu. Hover a button to see where it goes.' },
-      i3: { name: 'Work through', text: 'One track at a time: artwork, the links, and a watch on your Downloads folder. Open the link, grab the file, and when it lands DJ HQ offers <b>Move into collection</b> and steps on. Enter opens the link, the arrow keys step, N parks the track as not available, Esc closes.' },
+      i3: { name: 'Work through', text: 'One track at a time: artwork, the links, and a watch on your Downloads folder. Open the link, grab the file, and when it lands DJ HQ offers <b>Move into collection</b> and steps on. A new file with another name is offered too: take it with <b>Use this file</b>. Enter opens the link, the arrow keys step, N parks the track as not available, Esc closes.' },
       i4: { name: 'Copy links', text: 'Puts every track on screen on your clipboard, one per line: artist and title, a tab, then the link. Handy for a shopping session in the browser.' },
     },
     s2: {
       h: 'Sorting the list',
-      i1: { name: 'The chips', text: '<b>Free download</b>, <b>Buy</b> and <b>No link</b> narrow the list. No link are the tracks you’ll have to find elsewhere. <b>Check name</b> shows the tracks whose artist and title may be the wrong way round.' },
-      i2: { name: 'Not available right now', text: 'In the status pill, <b>Not available on SoundCloud now</b> parks a track in the quiet section at the bottom. It comes back on its own as soon as a link appears for it.' },
+      i1: { name: 'The Show menu', text: '<b>Free download</b>, <b>Shop link</b> and <b>No link</b> narrow the list. No link are the tracks you’ll have to find elsewhere. <b>Check name</b> shows the tracks whose artist and title may be the wrong way round.' },
+      i2: { name: 'Not available now', text: 'In the status pill, <b>Not available now</b> parks a track in the quiet section at the bottom. It comes back on its own as soon as a link appears for it.' },
       i3: { name: 'Status by hand', text: '<b>Have</b> or <b>Missing</b> set from the pill overrides what the file match says; <b>Back to automatic</b> undoes it. Useful when you have a track under a different name, or want to ignore one.' },
     },
     s3: {
@@ -70,8 +70,8 @@ I18N.add('en', 'guide', {
       i2: { name: 'Preview', text: 'The play button in front of a file plays it in the app, both in the list and in the match dialog, so a shaky match can be checked by ear.' },
     },
     s3: {
-      h: 'The chips',
-      t1: '<b>Lossless available</b>, <b>Needs tags</b> and <b>Needs convert</b> show only those tracks. The counts on the Prepare for player cards open the same chips.',
+      h: 'The Show menu',
+      t1: '<b>Lossless available</b>, <b>Needs tags</b> and <b>Needs convert</b> show only those tracks. You can choose several at once.',
       t2: '<b>Check name</b> shows the tracks whose artist and title may be the wrong way round. Fix them before <b>Write tags</b>, so the right names go into the files.',
       t3: 'A file that needs the same work but isn’t in the playlist shows on the Collection page, whose <b>Tags</b> chip lists every file that needs tags.',
     },

@@ -21,7 +21,11 @@ const key = (sel, k, vars) => async (win) => {
   const txt = await win.js(`const d = document.createElement('div'); d.innerHTML = th(${JSON.stringify(k)}, ${JSON.stringify(vars || {})}); return d.textContent`);
   return shows(sel, txt)(win);
 };
-const chip = (k) => key(".chips .chip.on", k);
+/** the Show button names these filters (their label keys), as the filter itself words them */
+const showing = (...keys) => async (win) => {
+  const txt = await win.js(`return t('common.show.btn', { names: ${JSON.stringify(keys)}.map((k) => kitLower(t(k))).join(', ') })`);
+  return shows(".show-tx", txt)(win);
+};
 const toastShows = (k) => async (win) =>
   (await win.js(`const e = document.getElementById('toast'); return e.classList.contains('show') && e.textContent.includes(t(${JSON.stringify(k)}))`)) || `the toast does not say ${k}`;
 
@@ -79,24 +83,24 @@ const plm = (id, layers, opts, assert) => ({ id, kind: "page", profile: "typical
   enter: (win) => plmEnter(win, opts), assert, leave: plmLeave });
 
 // ---- Missing and Have: filters ----
-const MFILTER_ENTER = {
-  free: `go('missing'); MFILTER = 'free'; renderTop(); return true;`,
-  buy: `go('missing'); MFILTER = 'buy'; renderTop(); return true;`,
-  none: `go('missing'); MFILTER = 'none'; renderTop(); return true;`,
-  names: `go('missing'); __pls.put(__pls.names(DATA.tracks, (r) => !r.have && !r.na, 3)); MFILTER = 'names'; renderTop(); return true;`,
+const MV_SHOW_ENTER = {
+  free: `go('missing'); MV_SHOW.set(['free']); renderTop(); return true;`,
+  buy: `go('missing'); MV_SHOW.set(['buy']); renderTop(); return true;`,
+  none: `go('missing'); MV_SHOW.set(['none']); renderTop(); return true;`,
+  names: `go('missing'); __pls.put(__pls.names(DATA.tracks, (r) => !r.have && !r.na, 3)); MV_SHOW.set(['names']); renderTop(); return true;`,
 };
-const HFILTER_ENTER = {
-  upgrade: `go('have'); HFILTER = 'upgrade'; renderTop(); return true;`,
-  tags: `go('have'); HFILTER = 'tags'; renderTop(); return true;`,
-  convert: `go('have'); HFILTER = 'convert'; renderTop(); return true;`,
-  names: `go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 3)); HFILTER = 'names'; renderTop(); return true;`,
-  match: `go('have'); __pls.put(__pls.matches(DATA.tracks, (r) => r.have && r.file, 3)); HFILTER = 'match'; renderTop(); return true;`,
+const HV_SHOW_ENTER = {
+  upgrade: `go('have'); HV_SHOW.set(['upgrade']); renderTop(); return true;`,
+  tags: `go('have'); HV_SHOW.set(['tags']); renderTop(); return true;`,
+  convert: `go('have'); HV_SHOW.set(['convert']); renderTop(); return true;`,
+  names: `go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 3)); HV_SHOW.set(['names']); renderTop(); return true;`,
+  match: `go('have'); __pls.put(__pls.matches(DATA.tracks, (r) => r.have && r.file, 3)); HV_SHOW.set(['match']); renderTop(); return true;`,
 };
 /** Have with a filter that has no rows: the tracks without what the filter looks for */
 const haveEmpty = (f) => `go('have');
   __pls.put(${f === "all" ? `DATA.tracks.map((r) => ({ ...r, have: false, file: null, upgrade: false, incompat: null, tagged: null, check_match: false }))`
     : `DATA.tracks.map((r) => ({ ...r, upgrade: false, incompat: null, check_name: false, check_match: false, tagged: r.file ? true : r.tagged }))`});
-  HFILTER = ${JSON.stringify(f)}; renderTop(); return true;`;
+  HV_SHOW.set(${JSON.stringify(f === "all" ? [] : [f])}); renderTop(); return true;`;
 
 // ---- Missing: download buttons ----
 const LINK = `const L = (kind, host, o) => ({ kind, url: 'https://' + host + '/sample/' + kind, host, title: kind === 'free' ? 'FREE DOWNLOAD' : 'Buy the WAV', ...o });
@@ -122,6 +126,21 @@ const BUTTONS_B = `go('missing'); ${LINK}
   __pls.bc = BC;
   BC = { running: true, pending: [rows[0].id, rows[1].id], now_id: rows[0].id };
   __pls.put(rows); return true;`;
+
+/** one row for each thing the Get column and the file line offer */
+const BUTTONS_C = `go('missing'); ${LINK}
+  const prp = (i) => ({ url: 'https://soundcloud.com/sample-user/near-' + i, src: 'soundcloud', by: 'Sample Uploader', title: 'Near miss ' + i, why: 'version', score: 0.6, link: null, dur: 300 });
+  Object.assign(plain, { in_inbox: null, proposals: [], is_new: false, is_new_file: false });
+  const rows = [
+    { ...pool[0], ...plain, links: [] },
+    { ...pool[1], ...plain, links: [], proposals: [prp(1), prp(2)] },
+    { ...pool[2], ...plain, links: [], in_inbox: { name: 'another name.wav' } },
+    { ...pool[3], ...plain, links: [L('free', 'dropbox.com', { direct: 'dropbox' })] },
+    { ...pool[4], ...plain, links: [L('free', 'hypeddit.com')] }];
+  __pls.inbox = INBOX;
+  INBOX = { ...(INBOX || {}), items: [{ id: rows[2].id, name: 'another name.wav', zip: null, dur: rows[2].dur, dur_diff: 0, lossy: false, score: 0.8, action: 'move', title: '', artist: '' }] };
+  __pls.put(rows); return true;`;
+const GET = "#page-body .tr .get";
 
 /** the row with the longest ⋯ menu: a Buy link found on Bandcamp, a Free DL and one marked as not working */
 const longestMenu = (five) => `go('missing');
@@ -150,6 +169,11 @@ const SUGGESTIONS = `go('proposals');
   return true;`;
 
 /** three missing tracks, the first with six near misses (three are shown, the rest folded), the second with two, the third with one */
+const SUGGESTIONS_LONG = `go('proposals');
+  const title = 'Northern Lights Over The Old Harbour (Sunrise Session Rework) [Unreleased Dubplate Version] featuring Ida Lennox and The Orbit Choir (Extended Mix)';
+  const P = (i, o) => ({ src: 'soundcloud', why: 'version', score: 1 - i / 10, url: 'https://soundcloud.com/sample-artist/long-' + i, dur: 402, by: 'A Sample Uploader With A Very Long Display Name That Has To Be Cut', title, ...o });
+  __pls.put(__pls.flag(DATA.tracks, (r) => !r.have && !r.na && !r.file, 1, () => ({ links: [], dead_links: [],
+    proposals: [P(1, { link: { kind: 'buy', url: 'https://label.bandcamp.com/track/long', title: 'Buy the WAV' } }), P(2, { link: null, why: 'length' })] })));`;
 const SUGGESTIONS_MANY = `go('proposals');
   const P = (i, o) => ({ src: i % 2 ? 'soundcloud' : 'bandcamp', why: ['version', 'uploader', 'length', 'name'][i % 4], score: 1 - i / 10,
     url: 'https://' + (i % 2 ? 'soundcloud.com/sample-artist/near-' : 'label.bandcamp.com/track/near-') + i, title: 'Near miss ' + i, by: 'Sample Uploader ' + i, dur: 300 + i * 7,
@@ -194,6 +218,17 @@ async function openWorkThrough(win, found) {
   await win.js(`openWorkThrough(); return true;`);
   await win.idle();
   return s;
+}
+/** Work through with nothing matched: after the first look a new file is there, \`off\` seconds away in length */
+async function openWorkThroughNew(win, name, off) {
+  const s = await openWorkThrough(win, false);
+  win.route("POST /api/inbox", { transform(_req, res) {
+    if (!s.live || !res.json) return res;
+    const [m, sec] = String(s.track.dur).split(":").map(Number), len = m * 60 + sec + off;
+    return { ...res, json: { ...res.json, moved: [], items: [], unmatched: [{ name, zip: null, dur: `${Math.floor(len / 60)}:${String(len % 60).padStart(2, "0")}`, lossy: false, artist: "", title: "", n: 1, dl_track: null }] } };
+  } });
+  await win.js(`wtPoll(); return true;`);
+  await win.waitFor('.dialog #wt-use');
 }
 async function leaveWorkThrough(win) {
   const s = WT.get(win);
@@ -293,15 +328,29 @@ module.exports = {
     st("NEW-01c", "page", LIST_EMPTY, ["page:new"], `go('new'); __pls.search('zzzqx'); return true;`,
       both(onPage("new"), key("#page-body .empty h4", "tags.empty.noTracks"))),
 
+    // Mark all as seen says how many and offers Undo
+    { id: "NEW-02a", kind: "toast", profile: "typical", layers: DLG_EMPTY, covers: ["markSeen"],
+      async enter(win) {
+        await win.js(`go('new'); __pls.saved = DATA; return true;`);
+        const view = await win.js(`return __pls.view(DATA.tracks.map((r) => ({ ...r, is_new: false, is_new_file: false })))`);
+        win.route("POST /api/seen", () => ({ json: { ...view, seen_was: { lib: "sample", was: 0, mark: 1 } } }));
+        await win.js(`markSeen(); return true;`);
+        await win.waitFor('.toast .toast-act');
+      },
+      assert: both(shows(".toast .toast-act"), async (win) => (await win.js(`return document.querySelector('.toast span').textContent === tn('playlist.new.markedSeen', __pls.saved.tracks.filter((r) => r.is_new || r.is_new_file).length)`)) || "the toast does not say how many were marked"),
+      leave: reset },
+
     // ---- Missing ----
     page("MIS-01a", "missing", { layers: [...LIST, "palettes", "focus", "plain-titlebar"], leave: reset }),
-    ...Object.entries(MFILTER_ENTER).map(([f, code], i) => st("MIS-01" + "bcde"[i], "page", LIST, ["page:missing"], code,
-      both(onPage("missing"), chip({ free: "playlist.missing.chip.free", buy: "playlist.missing.chip.buy", none: "playlist.missing.chip.none", names: "playlist.missing.chip.names" }[f])))),
+    st("MIS-10a", "page", LIST, ["page:missing"], `go('missing'); MV_SHOW.set(['free', 'buy']); MV_SORT.set('title'); return true;`,
+      both(onPage("missing"), showing("playlist.missing.chip.free", "playlist.missing.chip.buy"), shows(".list-n b"), shows(".thead .sorted #sort-missing-title"))),
+    ...Object.entries(MV_SHOW_ENTER).map(([f, code], i) => st("MIS-01" + "bcde"[i], "page", LIST, ["page:missing"], code,
+      both(onPage("missing"), showing({ free: "playlist.missing.chip.free", buy: "playlist.missing.chip.buy", none: "playlist.missing.chip.none", names: "playlist.missing.chip.names" }[f])))),
     st("MIS-02a", "page", LIST_EMPTY, ["page:missing"],
       `go('missing'); __pls.put(DATA.tracks.map((r) => ({ ...r, have: true, na: false }))); return true;`,
       both(onPage("missing"), key("#page-body .empty h4", "playlist.missing.nothingTitle"))),
     st("MIS-02b", "page", LIST_EMPTY, ["page:missing"],
-      `go('missing'); __pls.put(DATA.tracks.map((r) => ({ ...r, check_name: false }))); MFILTER = 'names'; renderTop(); return true;`,
+      `go('missing'); __pls.put(DATA.tracks.map((r) => ({ ...r, check_name: false }))); MV_SHOW.set(['names']); renderTop(); return true;`,
       both(onPage("missing"), key("#page-body .empty p", "playlist.missing.noNamesLeft"))),
     st("MIS-02c", "page", LIST_EMPTY, ["page:missing"], `go('missing'); __pls.search('zzzqx'); return true;`,
       both(onPage("missing"), key("#page-body .empty p", "common.tryOtherSearch"))),
@@ -342,7 +391,8 @@ module.exports = {
         await win.press("ArrowUp");
         await step("↑ did not open the menu on its last command", `MENU && document.activeElement === ${ITEMS}.pop()`);
         await win.press("Tab");
-        await step("Tab did not close the menu and go on to the control after its button", `!MENU && window.__next && document.activeElement === window.__next`);
+        // the list is one Tab stop plus the current row's own controls, so ⋯ can be the page's last stop: Tab then stays on it
+        await step("Tab did not close the menu and go on to the control after its button", `!MENU && document.activeElement === (window.__next || [...document.querySelectorAll('[onclick]')].find((x) => x.getAttribute('onclick') === window.__mb))`);
         await win.js(`const b = [...document.querySelectorAll('[onclick]')].find((x) => x.getAttribute('onclick') === window.__mb); b.focus(); return true;`);
         await win.press("ArrowDown");
         await win.js(`render(); return true;`);   // the list drawn again under the open menu: its button is a new element
@@ -372,7 +422,10 @@ module.exports = {
           return h.includes(t('common.openOnYouTube')) && !h.includes('scOpen(') && !h.includes(t('common.openPlaylistSc'))`)) || "the playlist card offers SoundCloud for a YouTube playlist",
         async (win) => (await win.js(`libraryMenu(document.getElementById('btn-addlib') || document.body);
           const items = [...document.querySelectorAll('.menu [role=menuitem], .menu button')].map((e) => e.textContent);
-          closeMenu && closeMenu(); return items.some((x) => x.includes(t('common.openOnYouTube'))) && !items.some((x) => x.includes(t('common.openPlaylistSc')))`)) || "the library menu offers SoundCloud for a YouTube playlist"),
+          closeMenu && closeMenu(); return items.some((x) => x.includes(t('common.openOnYouTube'))) && !items.some((x) => x.includes(t('common.openPlaylistSc')))`)) || "the library menu offers SoundCloud for a YouTube playlist",
+        async (win) => (await win.js(`document.querySelector('#page-body .tr .pill').click();
+          const items = [...document.querySelectorAll('.menu [role=menuitem], .menu [role=menuitemradio], .menu button')].map((e) => e.textContent);
+          closeMenu && closeMenu(); return items.some((x) => x.includes(t('playlist.status.na'))) && !items.some((x) => x.includes('SoundCloud'))`)) || "the status menu names SoundCloud for a YouTube playlist"),
       { async leave(win) { await win.js(`DATA.libraries = window.__ytlibs; return true;`); await reset(win); } }),
     // a TIDAL playlist's page asserts as a YouTube one does, with TIDAL's words
     st("MIS-09b", "page", LIST_EMPTY, ["page:missing"], TIDAL_LIST,
@@ -404,9 +457,20 @@ module.exports = {
           closeMenu && closeMenu(); return items.some((x) => x.includes(t('common.openOnTidal'))) && items.some((x) => x.includes(t('common.copyTidalLink'))) && !items.some((x) => x.includes(t('common.openOnSoundCloud')) || x.includes(t('common.copyScLink')))`)) || "the row menu is not TIDAL's"),
       { async leave(win) { await win.js(`DATA.libraries = window.__ytlibs; return true;`); await reset(win); } }),
     st("MIS-08a", "page", LIST, ["page:missing"], BUTTONS_A,
-      both(onPage("missing"), shows("#page-body .tr .btn-get.wait"), shows("#page-body .nolink"))),
+      both(onPage("missing"), shows("#page-body .tr .btn-get.wait"), shows(`${GET} button[onclick^="bandcampFind"]`))),
     st("MIS-08b", "page", LIST, ["page:missing"], BUTTONS_B,
-      both(onPage("missing"), shows("#page-body .bc-row .spin"), shows("#page-body .nolink"))),
+      both(onPage("missing"), shows("#page-body .bc-row .spin"), shows(`${GET} button[onclick^="bandcampFind"]`))),
+    st("MIS-08c", "page", LIST, ["page:missing"], BUTTONS_C,
+      both(onPage("missing"), shows(`${GET} button[onclick^="bandcampFind"]`), shows(`${GET} button[onclick^="prpShow"]`),
+        shows("#page-body .ib-pending .tags .tag"), shows(`${GET} .btn-own`), shows(`${GET} .btn-get`))),
+
+    // Suggestions (2) on a row: that track's group unfolded, the focus on its header
+    st("MIS-08d", "page", DLG_EMPTY, ["page:proposals"], BUTTONS_C,
+      async (win) => (await win.js(`const id = DATA.tracks.find((r) => (r.proposals || []).length).id;
+        PREFS.prpFolded = [String(id)];
+        document.querySelector('#page-body .get button[onclick^="prpShow"]').click();
+        const g = document.querySelector('.prp-track[data-track="' + id + '"]');
+        return PAGE === 'proposals' && !!g && !g.classList.contains('folded') && document.activeElement === g.querySelector('.prp-fold');`)) || "Suggestions did not open the track's group"),
 
     // ---- Have ----
     page("PRP-01a", "proposals", { layers: ["core", "min", "stress"], async enter(win) { await win.js(SUGGESTIONS); },
@@ -418,6 +482,13 @@ module.exports = {
       assert: both(onPage("proposals"), async (win) => (await win.js(`const g = document.querySelector('#page-body .prp-track'); return !!g && g.querySelectorAll('.prp-item').length === 6`)) || "the unfolded track does not show all 6 suggestions"), leave: resetFold }),
     page("PRP-01e", "proposals", { layers: DLG_EMPTY, async enter(win) { await win.js(SUGGESTIONS_MANY + ` PREFS.prpFolded = [String(DATA.tracks[0].id)]; render(); return true;`); },
       assert: both(onPage("proposals"), async (win) => (await win.js(`const g = document.querySelector('#page-body .prp-track'); return !!g && g.classList.contains('folded') && g.querySelectorAll('.prp-item').length === 0 && !!g.querySelector('.prp-count')`)) || "the folded group shows suggestions or no count"), leave: resetFold }),
+    // a title of two lines; one suggestion with all three buttons, one without "Use this link"
+    page("PRP-01g", "proposals", { layers: ["core", "min", "stress"], async enter(win) { await win.js(SUGGESTIONS_LONG + ` return true;`); },
+      assert: both(onPage("proposals"), async (win) => (await win.js(`const rows = [...document.querySelectorAll('#page-body .prp-item')].slice(0, 2), title = rows[0].querySelector('.prp-title');
+        const shown = rows.map((row) => [...row.querySelectorAll('.prp-acts .btn')].filter((x) => x.offsetParent));
+        return Math.round(title.getBoundingClientRect().height / parseFloat(getComputedStyle(title).lineHeight)) === 2 && shown[0].length === 3 && shown[1].length === 2
+          && shown.every((b) => new Set(b.map((x) => Math.round(x.getBoundingClientRect().top))).size === 1)`))
+        || "the title is not on two lines, or the buttons are not on one line"), leave: reset }),
     // a narrow window (below the window's minimum): Open on … and Not this track are in the row's ⋯ menu
     { id: "PRP-01f", kind: "menu", profile: "typical", layers: ["zoom"], covers: ["prpMenu"],
       async enter(win) { await win.js(SUGGESTIONS.replace(/return true;$/, "") + clickJs("#page-body .prp-compact") + " return true;"); },
@@ -427,8 +498,8 @@ module.exports = {
       key("#page-body .empty h4 span", "proposals.emptyTitle")),
 
     page("HAV-01a", "have", { layers: [...LIST, "palettes", "plain-titlebar"], leave: reset }),
-    ...Object.entries(HFILTER_ENTER).map(([f, code], i) => st("HAV-01" + "bcdef"[i], "page", LIST, ["page:have"], code,
-      both(onPage("have"), chip({ upgrade: "tags.lossless", tags: "tags.needsTags", convert: "playlist.have.chip.convert", names: "playlist.missing.chip.names", match: "playlist.have.chip.match" }[f])))),
+    ...Object.entries(HV_SHOW_ENTER).map(([f, code], i) => st("HAV-01" + "bcdef"[i], "page", LIST, ["page:have"], code,
+      both(onPage("have"), showing({ upgrade: "tags.lossless", tags: "tags.needsTags", convert: "playlist.have.chip.convert", names: "playlist.missing.chip.names", match: "playlist.have.chip.match" }[f])))),
     ...[["all", "playlist.have.noneTitle"], ["upgrade", "playlist.have.noUpgradesTitle"], ["tags", "playlist.have.taggedTitle"],
         ["convert", "playlist.have.playsTitle"], ["names", "names.none"], ["match", "playlist.check.noneLeft"]]
       .map(([f, k], i) => st("HAV-02" + "abcdef"[i], "page", LIST_EMPTY, ["page:have"], haveEmpty(f),
@@ -436,11 +507,29 @@ module.exports = {
     st("HAV-03a", "page", LIST, ["page:have"],
       `go('have'); let T = __pls.matches(DATA.tracks, (r) => r.have && r.file, 3);
         T = __pls.flag(T, (r) => r.have && r.file && r.tagged !== false, 2, () => ({ tagged: false }));
-        __pls.put(T); HFILTER = 'match'; renderTop(); return true;`,
+        __pls.put(T); HV_SHOW.set(['match']); renderTop(); return true;`,
       both(onPage("have"), shows("#page-body .note.note-amber"), shows("#page-body .note-line"))),
 
     // ---- All ----
     page("ALL-01a", "all", { layers: [...LIST, "plain-titlebar"], leave: reset }),
+    // the arrow keys walk the sorted list: one row is in the Tab order, with its own controls
+    { id: "ALL-02b", kind: "page", profile: "typical", layers: LIST, covers: ["page:all"],
+      async enter(win) {
+        await win.js(`go('all'); AL_SORT.set('title'); document.querySelector('#page-body .tr[data-key]').focus(); return true;`);
+        const at = async (key, index) => {
+          await win.press(key);
+          const got = await win.js(`return { key: document.activeElement.getAttribute('data-key'), want: AL_LIST.keys[${index} < 0 ? AL_LIST.keys.length + ${index} : ${index}] }`);
+          if (got.key !== got.want) throw new Error(`${key} went to ${got.key}, not to ${got.want}`);
+        };
+        await at("ArrowDown", 1); await at("End", -1); await at("ArrowUp", -2); await at("Home", 0);
+        await at("PageDown", await win.js(`return Math.min(kitScreenful(document.activeElement), AL_LIST.keys.length - 1)`));
+        await at("PageUp", 0); await at("ArrowDown", 1);
+      },
+      assert: holds(`[...document.querySelectorAll('#page-body .tr[data-key]')].filter((r) => r.tabIndex === 0).length === 1
+        && [...document.querySelectorAll('#page-body .tr[data-key]:not([tabindex="0"]) button')].every((b) => b.tabIndex === -1)`, "more than one row is in the Tab order"),
+      leave: reset },
+    st("ALL-02a", "page", LIST, ["page:all"], `go('all'); AL_SORT.set('added'); return true;`,
+      both(onPage("all"), holds(`document.getElementById('sort-all').value === 'added:desc'`, "the list is not sorted by the date added"))),
     st("ALL-01b", "page", LIST_EMPTY, ["page:all"], `go('all'); __pls.search('zzzqx'); return true;`,
       both(onPage("all"), key("#page-body .empty h4", "tags.empty.noTracks"))),
     st("ALL-01c", "page", LIST, ["page:all"], `${goneRows("all", 2)} return true;`, both(onPage("all"), goneRow)),
@@ -475,6 +564,32 @@ module.exports = {
       both(shows(".dialog"), key(".dialog .empty h4", "tags.endOfList")), DLG_EMPTY),
     wtDialog("DLG-02e", ["openWorkThrough"], (win) => openWorkThrough(win, false),
       both(shows(".dialog .wt-card"), shows(".dialog .wt-watch"))),
+    // a new file under another name: offered with "Use this file", nothing lit, Enter left alone
+    wtDialog("DLG-02f", ["openWorkThrough"], (win) => openWorkThroughNew(win, "release_master_final.wav", 0),
+      both(shows(".dialog .wt-found #wt-use"), shows(".dialog #wt-move:disabled"),
+        async (win) => (await win.js(`return !document.querySelector('.dialog .dlg-foot .btn-primary:not(:disabled)')`)) || "a footer button is lit")),
+    wtDialog("DLG-02g", ["openWorkThrough"], (win) => openWorkThroughNew(win, "Various Artists - Summer Compilation Vol. 3 - 07 - unreleased_master_v2_final_FINAL.wav", 95),
+      both(shows(".dialog .wt-found #wt-use"), shows(".dialog #wt-move:disabled"))),
+    // Not available, then its Undo: the track comes back to its place
+    wtDialog("DLG-02h", ["openWorkThrough"],
+      async (win) => {
+        const s = await openWorkThrough(win, false);
+        await win.js(`__pls.saved = DATA; return true;`);
+        const view = await win.js(`return __pls.view(DATA.tracks.map((r) => (r.id === ${JSON.stringify(s.track.id)} ? { ...r, na: true } : r)))`);
+        const back = await win.js(`return DATA`);
+        win.route("POST /api/override", () => ({ json: { ...view, undo_ref: { key: "sample", at: 1 } } }));
+        win.route("POST /api/undo", () => ({ json: { ...back, undo_report: { done: 1 } } }));
+        await win.js(`wtNotAvailable(); return true;`);
+        await win.waitFor(`document.querySelector('.toast .toast-act') && !WT.ids.includes(${JSON.stringify(s.track.id)})`);
+      },
+      both(shows(".toast .toast-act"), async (win) => {
+        const id = JSON.stringify(WT.get(win).track.id);
+        await win.js(`document.querySelector('.toast .toast-act').click(); return true;`);
+        await win.waitFor(`WT.ids[WT.i] === ${id} && document.querySelector('.dialog .wt-title').textContent === wtTrack(${id}).title`);
+        // the toast as it stood, for the frame
+        await win.js(`toast(t('workthrough.parked', { title: wtTrack(${id}).title }), false, 0, { label: t('common.undo'), onclick: () => {} }); return true;`);
+        return true;
+      })),
 
     // ---- Check names ----
     { id: "DLG-03a", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckNames"],
@@ -594,6 +709,32 @@ module.exports = {
     { id: "DLG-04c", kind: "toast", profile: "typical", layers: DLG_EMPTY, covers: ["openCheckMatch#noneLeft"],
       async enter(win) { await win.js(`go('have'); __pls.put(DATA.tracks.map((r) => ({ ...r, check_match: false }))); openCheckMatch(); return true;`); },
       assert: toastShows("playlist.check.noneLeft"), leave: resetToast },
+
+    // a long file name in a folder two levels deep: whole, the folder under it
+    { id: "DLG-04d", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckMatch#modal"],
+      async enter(win) { await win.js(`go('have'); __pls.put(__pls.matches(DATA.tracks, (r) => r.have && r.file, 1).map((r) => r.check_match
+        ? { ...r, file_disp: 'Bought tracks/Summer compilations 2026/Various Artists - Northern Lights Over The Old Harbour (Sunrise Session Rework) [Unreleased Dubplate Version] (Extended Mix).wav' } : r));
+        openCheckMatch(); return true;`); },
+      assert: both(shows(".dialog .cf-dir"), async (win) => (await win.js(`return [...document.querySelectorAll('.dialog .cf-val, .dialog .cf-name, .dialog .cf-dir')].every((e) => e.scrollWidth <= e.clientWidth + 1)`)) || "a name or a folder is cut"), leave: reset },
+    // Not this file, then its Undo: the queue goes back to that track
+    { id: "DLG-04e", kind: "dialog", profile: "typical", layers: DLG, covers: ["openCheckMatch#modal"],
+      async enter(win) {
+        await win.js(`go('have'); __pls.put(__pls.matches(DATA.tracks, (r) => r.have && r.file, 3)); return true;`);
+        const back = await win.js(`return DATA`);
+        const first = back.tracks.find((r) => r.check_match);
+        const view = await win.js(`return __pls.view(DATA.tracks.map((r) => (r.id === ${JSON.stringify(first.id)} ? { ...r, have: false, file: null, check_match: false } : r)))`);
+        win.route("POST /api/assign", () => ({ json: { ...view, undo_ref: { key: "sample", at: 1 } } }));
+        win.route("POST /api/undo", () => ({ json: { ...back, undo_report: { done: 1 } } }));
+        await win.js(`openCheckMatch(); cfNo(); return true;`);
+        await win.waitFor(`document.querySelector('.toast .toast-act') && CF.i === 1`);
+      },
+      assert: both(shows(".toast .toast-act"), async (win) => {
+        await win.js(`window.__said = document.querySelector('.toast span').textContent; document.querySelector('.toast .toast-act').click(); return true;`);
+        await win.waitFor(`CF.i === 0 && !!cfRow(CF.ids[0]).check_match`);
+        // the toast as it stood, for the frame
+        await win.js(`toast(window.__said, false, 0, { label: t('common.undo'), onclick: () => {} }); return true;`);
+        return true;
+      }), leave: reset },
 
     // ---- Questions before a write ----
     { id: "DLG-05a", kind: "dialog", profile: "typical", layers: DLG_EMPTY, covers: ["tagAllAsk"],

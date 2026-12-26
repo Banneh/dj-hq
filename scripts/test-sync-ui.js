@@ -631,7 +631,7 @@ test('a cover tile asks for a picture only of a file that has one', () => {
 
 /** a page with the page scripts the cloud-only labels and reports live in */
 function withPages(P) {
-  for (const f of ['pages/playlist.js', 'pages/extras.js', 'pages/prepare.js', 'pages/keys.js', 'pages/settings.js']) P.run(read(f));
+  for (const f of ['listkit.js', 'pages/playlist.js', 'pages/extras.js', 'pages/prepare.js', 'pages/keys.js', 'pages/settings.js']) P.run(read(f));
   return P;
 }
 

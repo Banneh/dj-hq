@@ -15,11 +15,14 @@ body.has-player .page-body.dc-host { padding-bottom: 92px; }
 .dc-nav { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; padding-right: 10px; border-right: 1px solid var(--line); }
 .dc-now { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); }
 .dc-art { width: 38px; height: 38px; border-radius: var(--r-sm); object-fit: cover; background: var(--surface-3); flex-shrink: 0; }
-.dc-text { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+/* the negative margin takes back what the taller second line adds, so the bar keeps its height */
+.dc-text { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); margin-block: -1px; }
 .dc-title { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-control); font-weight: 600; min-width: 0; }
 .dc-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.dc-sub { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dc-sub .tag { margin-left: 2px; }
+/* the line under the title is as high as a tag, so a tag or a message in it moves nothing */
+.dc-sub { display: flex; align-items: center; gap: var(--sp-1); height: 20px; font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc-sub .tag { margin-left: 2px; flex-shrink: 0; }
+.dc-artist { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: var(--lh-control); }
 .dc-keys kbd { font: 600 var(--fs-meta)/1 var(--mono); padding: 2px 5px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2); margin: 0 1px; }
 .dc-acts { display: flex; align-items: center; gap: var(--sp-2); flex-shrink: 0; }
 /* a track that is in: its state stands where Add stood, in a place as wide as Add was (an unseen copy of the
@@ -54,14 +57,17 @@ body.has-player .page-body.dc-host { padding-bottom: 92px; }
 .dc-eq i:nth-child(3) { animation-delay: .5s; }
 @keyframes dc-eq { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
 
-/* a reason the add button is missing, and feedback (toasts can't show over the view) */
-.dc-note, .dc-msgline { display: flex; align-items: center; gap: var(--sp-2); margin-top: 8px; padding: 7px 10px; border-radius: var(--r-sm); font-size: var(--fs-control); }
-.dc-note { background: var(--amber-soft); color: var(--amber); }
-.dc-note .ic, .dc-msgline .ic { flex-shrink: 0; }
-.dc-msgline { background: var(--green-soft); color: var(--green); }
-.dc-msgline.err { background: var(--red-soft); color: var(--red); }
-.dc-msgline > span { min-width: 0; overflow-wrap: anywhere; }
-.dc-msgline .dc-msg-act { margin-left: auto; flex-shrink: 0; color: inherit; }
+/* a reason the add button is missing */
+.dc-note { display: flex; align-items: center; gap: var(--sp-2); margin-top: 8px; padding: 7px 10px; border-radius: var(--r-sm); font-size: var(--fs-control); background: var(--amber-soft); color: var(--amber); }
+.dc-note .ic { flex-shrink: 0; }
+/* feedback (toasts can't show over the view): in place of the line under the title */
+.dc-msgline { color: var(--green); }
+.dc-msgline.err { color: var(--red); }
+.dc-msgline .ic { flex-shrink: 0; width: 13px; height: 13px; }
+.dc-msg-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: var(--lh-control); }
+.dc-msg-act { display: inline-flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; height: 20px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: 600 var(--fs-meta)/1 var(--font); cursor: pointer; }
+.dc-msg-act:hover { background: var(--surface-2); }
+.dc-msg-act:focus-visible { outline-offset: -2px; }
 
 /* placeholder under the native view (visible for a moment before it attaches) */
 .dc-frame { flex: 1; min-height: 200px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface); display: grid; place-items: center; color: var(--text-3); }
@@ -76,8 +82,8 @@ body.has-player .page-body.dc-host { padding-bottom: 92px; }
   .dc-bar:has(#dc-keys) .dc-nav { padding-right: 6px; }
   .dc-bar:has(#dc-keys) .dc-acts { gap: var(--sp-2); }
   .dc-bar:has(#dc-keys) .dc-acts .btn:not(.btn-icon) { padding: 0 8px; }
-  /* without a playlist the bar also holds Free DL, Buy and the have tag: Related tracks is its icon, so the
-     title stays readable */
+  /* when the bar also holds Free DL and Buy (no playlist, or a track on the list you lack), Related tracks is
+     its icon, so the title stays readable */
   .dc-loose .dc-related span { display: none; }
 }
 
