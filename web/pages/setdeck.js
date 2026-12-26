@@ -1349,7 +1349,7 @@ function sbDeckNote(value) {
 }
 const sbDeckReady = d => !!d && !!d.b && !!d.a.mix && !!d.b.mix && !d.a.error && !d.b.error && d.out != null && d.inn != null;
 /** what the bar says of saving, and which of its buttons can be pressed */
-function sbDeckSaveState(d) {
+function sbTransState(d) {
   const key = sbDraftKey(d), x = SB.drafts.get(key), err = x && x.err;
   return { failed: !!err, tip: err || t('setbuilder.mix.stAutoTip'), html: `${icon(err ? 'alert' : 'check')}<span>${esc(t(err ? 'setbuilder.mix.stFailed' : 'setbuilder.mix.stAuto'))}</span>`,
     undo: !!x || !!(SB.steps.get(key) || []).length, clear: !!sbSavedPair(d.set, d.a.path, d.b.path) };
@@ -1358,7 +1358,7 @@ function sbDeckSaveState(d) {
 function sbDeckPaintState() {
   const d = SB.deck, el = d && d.b && document.getElementById('sbl-dk-state');
   if (!el) return;
-  const s = sbDeckSaveState(d), retry = document.getElementById('sbl-dk-retry'), undo = document.getElementById('sbl-dk-undo'), clear = document.getElementById('sbl-dk-clear');
+  const s = sbTransState(d), retry = document.getElementById('sbl-dk-retry'), undo = document.getElementById('sbl-dk-undo'), clear = document.getElementById('sbl-dk-clear');
   el.classList.toggle('bad', s.failed);
   el.setAttribute('title', s.tip);
   if (el.getAttribute('data-failed') !== String(s.failed)) { el.innerHTML = s.html; el.setAttribute('data-failed', s.failed); }   // told once, not at every change
@@ -1710,8 +1710,8 @@ function sbDeckTransHtml(d) {
   </div></div>`;
 }
 /** the note of the transition, that it saves itself, Undo change and Clear, and apart from them the memory cues */
-function sbDeckSaveHtml(d) {
-  const s = sbDeckSaveState(d);
+function sbTransRowHtml(d) {
+  const s = sbTransState(d);
   return `<div class="sbl-save">
       <label for="sbl-note">${esc(t('setbuilder.mix.note'))}</label>
       <input class="input" id="sbl-note" data-sbk="note" type="text" maxlength="500" value="${esc(d.note)}" placeholder="${esc(t('setbuilder.mix.notePh'))}" autocomplete="off" oninput="sbDeckNote(this.value)">
@@ -1743,7 +1743,7 @@ function sbDeckInner() {
     ${sbDeckWavesHtml(d)}
     ${trans ? sbDeckMarksRowsHtml(d) : ''}
     <div class="sbl-dkrow">${sbDeckLineHtml(d, 'a')}${sbDeckMixerHtml(d)}${sbDeckLineHtml(d, 'b')}<div class="sbl-jogs">${sbDeckJogHtml(d, 'a')}${sbDeckJogHtml(d, 'b')}</div></div>
-    ${trans ? sbDeckSaveHtml(d) : ''}`;
+    ${trans ? sbTransRowHtml(d) : ''}`;
 }
 /** the class of the panel drawn as the mini bar */
 const sbDeckMinClass = () => sbDecksMin() && !!sbMains(sbSet());
