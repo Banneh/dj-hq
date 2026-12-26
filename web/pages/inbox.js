@@ -50,8 +50,12 @@ const ibUnmatched = () => (INBOX && INBOX.unmatched) || [];
 const ibSpares = () => (INBOX && INBOX.spares) || [];
 /** the rows of `INBOX.<kind>` by their place, for a row's buttons */
 const ibList = kind => (INBOX && INBOX[kind]) || [];
-/** a download by itself: its name, and the zip it sits in */
-const ibKey = it => (it.zip || '') + '//' + it.name;
+/** a download by itself: its name, or the zip it sits in and its place there */
+const ibKey = it => (it.zip || '') + '//' + (it.entry || it.name);
+/** what a request names a download by: the file, and for one inside a zip the entry and the archive as it was read */
+const ibRef = it => ({ file: it.name, ...(it.zip ? { zip: it.zip, ...(it.entry ? { entry: it.entry, zip_stamp: it.zip_stamp } : {}) } : {}) });
+/** the name a row shows: with its folder in the zip when the zip holds that name twice */
+const ibShownName = it => it.dup ? it.entry : it.name;
 /** the moves that failed and why, by ibKey: the line in the row, gone after a move that worked */
 const IB_FAIL = new Map();
 /** the keys of the two lists in the order on screen (the matched and spare rows, then Not in the playlist) */
@@ -100,7 +104,7 @@ const ibMeta = (it, title, tags, more = '') => `
       <div class="t-meta" role="gridcell">
         <div class="t-title"><span title="${esc(title)}">${esc(title)}</span></div>
         <div class="t-sub">${esc([it.artist, whenText(it.added)].filter(Boolean).join(' · '))}</div>
-        ${ibFileLine(it.name, ibPlay(it, title), tags ? `<span class="tags">${tags}</span>` : '')}${more}
+        ${ibFileLine(ibShownName(it), ibPlay(it, title), tags ? `<span class="tags">${tags}</span>` : '')}${more}
       </div>`;
 /** why the last move of this file failed: the answer to a move made here, else what the scan remembers */
 const ibFailOf = it => IB_FAIL.get(ibKey(it)) || it.move_error || null;
@@ -159,7 +163,7 @@ function ibSpareMenu(i, anchor) {
 /** "Not this track" (on) and "Match with {name} again" (off): the app keeps the pair and reads the list again */
 async function ibNot(it, id, on) {
   try {
-    const v = await api('/api/inbox/not', { file: it.name, ...(it.zip ? { zip: it.zip } : {}), id, on });
+    const v = await api('/api/inbox/not', { ...ibRef(it), id, on });
     const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
     DATA = v;
     if (on && !same) toast(t('inbox.notDone', { name: it.name }), false, 0, undoAction(ref));
@@ -169,7 +173,7 @@ async function ibNot(it, id, on) {
 }
 /** Don't show of a matched download: hidden with the track it was for, so Show again brings both back */
 async function ibHideMatched(it) {
-  const body = { file: it.name, ...(it.zip ? { zip: it.zip } : {}), id: it.id };
+  const body = { ...ibRef(it), id: it.id };
   const set = async hidden => {
     try { await api('/api/inbox/hide', { ...body, hidden }); }
     catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
@@ -372,7 +376,7 @@ function ibHiddenRow(it) {
       <div class="t-meta">
         <div class="t-title"><span title="${esc(it.title || it.name)}">${esc(it.title || it.name)}</span></div>
         <div class="t-sub">${esc([it.artist, whenText(it.added)].filter(Boolean).join(' · '))}</div>
-        ${ibFileLine(it.name, ibPlay(it, it.title || it.name), tags ? `<span class="tags">${tags}</span>` : '')}
+        ${ibFileLine(ibShownName(it), ibPlay(it, it.title || it.name), tags ? `<span class="tags">${tags}</span>` : '')}
       </div>
       <span class="dur">${esc(it.dur)}</span>
       <div class="cell r ib-acts">
@@ -388,7 +392,7 @@ async function ibSetHidden(it, hidden, btn) {
   // one hidden with its track comes back to the matched rows: that only a new read can place
   const k = it.id ? -1 : (from || []).findIndex(x => ibKey(x) === ibKey(it));
   if (k >= 0) { to.push(from.splice(k, 1)[0]); INBOX.others = INBOX.unmatched.length; render(); }
-  try { await api('/api/inbox/hide', { file: it.name, zip: it.zip || undefined, ...(it.id ? { id: it.id } : {}), hidden }); }
+  try { await api('/api/inbox/hide', { ...ibRef(it), ...(it.id ? { id: it.id } : {}), hidden }); }
   catch (e) { toast(t('common.error', { msg: errText(e) }), true); await loadInbox({ quiet: true }); return; }
   if (k < 0) { await loadInbox({ quiet: true }); render(); }   // the list was read again meanwhile
   if (hidden) toast(t('inbox.hiddenDone', { name: it.name }), false, 0, { label: t('common.undo'), onclick: () => ibSetHidden(it, false) });
@@ -430,7 +434,7 @@ function ibFind(i) {
         go.disabled = true;
         list.innerHTML = `<div class="empty ex-wait">${spin(t('common.searching'))}</div>`;
         try {
-          const r = await api('/api/inbox-find', { file: it.name, zip: it.zip || undefined, q: qin.value });
+          const r = await api('/api/inbox-find', { ...ibRef(it), q: qin.value });
           list.innerHTML = r.candidates.length ? r.candidates.map(exCandidate).join('') : emptyHtml(emptyOf('search', 'common.noResults', 'tags.find.shorter'));
           list.querySelectorAll('.opt').forEach(b => b.onclick = () => {
             const add = dlg.querySelector('#ib-add');
@@ -486,7 +490,7 @@ function ibAskReplace(name, cur) {
  *  `replace` naming it is asked about and sent again. Answers 'moved', 'kept' (the user said no) or 'failed'
  *  (the row says why) */
 async function ibSend(it, body) {
-  const send = more => api('/api/inbox-move', { file: it.name, ...(it.zip ? { zip: it.zip } : {}), ...body, ...more });
+  const send = more => api('/api/inbox-move', { ...ibRef(it), ...body, ...more });
   try {
     try { DATA = await send(); }
     catch (e) {
@@ -549,8 +553,8 @@ async function ibRunMany(items, dest) {
   if (failed) IB_REP.show({ text: t('common.error', { msg: errText(failed) }), tone: 'red' });
   else {
     const errs = rep.error_items || [], n = rep.done || 0;
-    for (const x of items) IB_FAIL.delete(ibKey({ name: x.file, zip: x.zip }));
-    for (const e of errs) IB_FAIL.set(ibKey({ name: e.file, zip: e.zip }), e);
+    for (const x of items) IB_FAIL.delete(ibKey({ name: x.file, zip: x.zip, entry: x.entry }));
+    for (const e of errs) IB_FAIL.set(ibKey({ name: e.file, zip: e.zip, entry: e.entry }), e);
     const aiff = ibAiffKept(rep.aiff_kept).replace(/^ · /, '');
     IB_REP.show({ text: [t('inbox.moveAll.rep', { n: I18N.num(n) }), rep.replaced ? t('inbox.moveAll.repReplaced', { n: I18N.num(rep.replaced) }) : '',
       errs.length ? t('inbox.moveAll.repFailed', { n: I18N.num(errs.length) }) : '', aiff ? aiff + '.' : ''],
@@ -562,7 +566,7 @@ async function ibRunMany(items, dest) {
 /** the picked rows of Not in the playlist */
 const ibPicked = () => IB_PICK.list().map(k => ibUnmatched().find(x => ibKey(x) === k)).filter(Boolean);
 async function ibMovePicked(dest) {
-  const items = ibPicked().map(it => ({ file: it.name, ...(it.zip ? { zip: it.zip } : {}) }));
+  const items = ibPicked().map(ibRef);
   IB_PICK.clear();
   await ibRunMany(items, dest);
 }
@@ -604,7 +608,7 @@ async function inboxMoveAll() {
     },
   });
   if (!choice) return;
-  await ibRunMany((choice === 'exact' ? exact : rows).map(it => ({ file: it.name, ...(it.zip ? { zip: it.zip } : {}), id: it.id,
+  await ibRunMany((choice === 'exact' ? exact : rows).map(it => ({ ...ibRef(it), id: it.id,
     ...(it.action === 'upgrade' ? { replace: it.cur_file } : {}) })));
 }
 

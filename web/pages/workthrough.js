@@ -139,7 +139,7 @@ async function wtPoll() {
   WT.found = hit; WT.pick = pick;
   if (changed) wtStatus();
 }
-const wtKey = it => (it.zip || '') + '/' + it.name;
+const wtKey = it => (it.zip || '') + '/' + (it.entry || it.name);
 /** a file that came while the dialog was open and may be this track under another name: the closest
  *  in length (2 s at most), else the last one that came while this track was shown */
 function wtPick(tr, unmatched) {

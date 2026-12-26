@@ -544,6 +544,10 @@ Auto-move and `inboxMoveAll` take `exact && best` with `action === "move"` only.
 files listed for it (`LAST_INBOX`) are marked `spare` and answered in `spares` while the track has a file.
 `STATE.inbox_marks` (`InboxMark`: `spare`, and `not`, the tracks `setInboxNot` said the file is not) is local, pruned
 like `inbox_hidden`, part of `SNAP_MAPS`. `setInboxHidden` with an `id` keeps a matched file in `hidden`.
+**Zip entries** — a download inside a zip is named by the archive and the entry's whole path (`entry`), with the
+archive's size and time as read (`zip_stamp`): `inboxMoveIn` takes that very entry and only from that very archive
+(`zip_changed`), and refuses a bare file name the zip holds twice (`zip_entry_ambiguous`). Marks are kept under
+"<zip>|<file name>", under the entry's path where the name is there twice (`inboxKey`).
 **Replacing** — `replacedBy` names the track's file a move would put into `originals/<lib>/replaced/`;
 `inboxMoveIn` throws `would_replace` before touching anything unless the request's `replace` is that file's key, lands
 a file only where none is (`name_taken`, the old file goes back) and records the replaced one (`notePutAway`). The

@@ -25,6 +25,7 @@ globalThis.fetch = async (input, init) => {
 
 const core = require("../dist/core");
 const { startServer } = require("../dist/server");
+const { writeZip } = require("./screens/zip");
 const FFMPEG = require("ffmpeg-static");
 
 let failed = 0, passed = 0;
@@ -493,6 +494,55 @@ test("a match hidden with its id stays hidden and is never moved by itself", asy
   assert.deepStrictEqual([v.items.length, v.hidden.length, v.moved.length], [0, 1, 0], JSON.stringify(v));
   assert.strictEqual((await post("/api/inbox-move-all")).inbox_report.done, 0);
   assert.strictEqual(Object.keys(shas(w.music)).length, 0);
+});
+
+// ---------------- Downloads: inside a zip ----------------
+
+/** Album.zip in the downloads folder with one file per folder, [folder, seconds]; their SHA-1s by folder */
+function album(w, parts) {
+  const made = parts.map(([folder, secs]) => [folder, audio(path.join(path.dirname(w.inbox), "src-" + folder, "Velour Static - Tide.wav"), secs)]);
+  const zip = path.join(w.inbox, "Album.zip");
+  writeZip(zip, made.map(([folder, file]) => ({ file, name: folder + "/Velour Static - Tide.wav" })), Date.now());
+  return { zip, sha: Object.fromEntries(made.map(([folder, file]) => [folder, sha(file)])) };
+}
+
+test("of two entries of one name in a zip, the one asked for is moved", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings: { auto_move: true } });
+  const a = album(w, [["CD1", 45], ["CD2", 30]]);
+  const v = await post("/api/inbox");
+  assert.deepStrictEqual([v.moved.length, v.move_errors], [1, []], JSON.stringify(v).slice(0, 600));
+  assert.deepStrictEqual(shas(w.music), { "Velour Static - Tide.wav": a.sha.CD2 }, "the exact one, not the first");
+
+  const w2 = await fresh([[1, "Velour Static", "Tide", 30]]);
+  const b = album(w2, [["CD1", 45], ["CD2", 30]]);
+  const items = (await post("/api/inbox")).items;
+  assert.deepStrictEqual(items.map((x) => x.entry).sort(), ["CD1/Velour Static - Tide.wav", "CD2/Velour Static - Tide.wav"], JSON.stringify(items));
+  await refused("/api/inbox-move", { file: "Velour Static - Tide.wav", zip: "Album.zip", id: 1 }, "zip_entry_ambiguous");
+  const long = items.find((x) => x.entry.startsWith("CD1/"));
+  await post("/api/inbox-move", { file: long.name, zip: long.zip, entry: long.entry, zip_stamp: long.zip_stamp, id: 1 });
+  assert.deepStrictEqual(shas(w2.music), { "Velour Static - Tide.wav": b.sha.CD1 });
+});
+
+test("`Not this track` on one of two entries of one name leaves the other", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  album(w, [["CD1", 45], ["CD2", 30]]);
+  const one = (await post("/api/inbox")).items.find((x) => x.entry.startsWith("CD1/"));
+  await post("/api/inbox/not", { file: one.name, zip: one.zip, entry: one.entry, id: 1, on: true });
+  const v = await post("/api/inbox");
+  assert.deepStrictEqual([v.items.map((x) => x.entry), v.unmatched.map((x) => x.entry)],
+    [["CD2/Velour Static - Tide.wav"], ["CD1/Velour Static - Tide.wav"]], JSON.stringify(v).slice(0, 600));
+});
+
+test("a zip that changed since it was read gives nothing", async () => {
+  for (const sends of [true, false]) {
+    const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+    const a = album(w, [["CD1", 30]]);
+    const [it] = (await post("/api/inbox")).items;
+    await sleep(20);
+    album(w, [["CD1", 33]]);
+    await refused("/api/inbox-move", { file: it.name, zip: it.zip, id: 1, ...(sends ? { entry: it.entry, zip_stamp: it.zip_stamp } : {}) }, "zip_changed");
+    assert.deepStrictEqual([shas(w.music), fs.existsSync(a.zip)], [{}, true]);
+  }
 });
 
 // ---------------- Collection: picked files ----------------

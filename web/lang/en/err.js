@@ -111,6 +111,8 @@ I18N.add('en', 'err', {
   track_not_in_playlist: 'the track is not in the playlist',
   download_gone: '{name}: no longer in the downloads folder',
   zip_entry_missing: '{name}: not found inside {zip}',
+  zip_entry_ambiguous: '{zip} holds more than one {name}, so nothing was moved. Press Rescan and choose the file in the list',
+  zip_changed: '{zip} changed since the list was read, so nothing was moved. Press Rescan and try again',
   tag_running: 'tags are being written in every file; wait until that is done',
   tag_other_run: 'another run is working on the files; wait until it is done',
   art_running: 'pictures are being added to the files; wait until that is done',

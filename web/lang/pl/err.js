@@ -110,6 +110,8 @@ I18N.add('pl', 'err', {
   track_not_in_playlist: 'tego utworu nie ma na playliście',
   download_gone: '{name}: tego pliku nie ma już w folderze Pobrane',
   zip_entry_missing: '{name}: nie ma go w archiwum {zip}',
+  zip_entry_ambiguous: 'W {zip} jest więcej niż jeden plik {name}, więc niczego nie przeniesiono. Kliknij „Skanuj” i wybierz plik z listy',
+  zip_changed: '{zip} zmienił się od odczytania listy, więc niczego nie przeniesiono. Kliknij „Skanuj” i spróbuj ponownie',
   tag_running: 'trwa zapisywanie tagów we wszystkich plikach; poczekaj, aż się skończy',
   tag_other_run: 'inny przebieg pracuje na plikach; poczekaj, aż się skończy',
   art_running: 'trwa dodawanie okładek do plików; poczekaj, aż się skończy',
