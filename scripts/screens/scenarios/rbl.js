@@ -32,9 +32,9 @@ const oneStop = holds("['rbl-b-src', 'rbl-b-tgt'].every(id => document.querySele
 async function leave(win) {
   await closeAll(win);
   await win.js(`if (RBL_DRAG) rblDragEnd(); clearTimeout(RBL_TIMER);
-    RBL = null; RBL_ERR = null; RBL_BUSY = false; RBL_SEL = ''; RBL_LIST = null; RBL_SHUT.clear(); RBL_SPLIT = true; RBL_SRC = '*all'; RBL_SLIST = null; RBL_ORPH = false;
+    RBL = null; RBL_ERR = null; RBL_BUSY = false; RBL_SEL = ''; RBL_LIST = null; RBL_SHUT.clear(); RBL_SPLIT = true; RBL_SRC = '*all'; RBL_SLIST = null;
     RBL_RUN = false; RBL_EDIT = false; RBL_REN = null; RBL_Q.src = RBL_Q.tgt = ''; RBL_PICK.src.clear(); RBL_PICK.tgt.clear(); RBL_ANCHOR.src = RBL_ANCHOR.tgt = null; RBL_CUR.src = RBL_CUR.tgt = null; RBL_ACT = 'src';
-    RBL_HAVE = true; localStorage.removeItem('djhq.rblib.have'); RBL_CUE = false; localStorage.removeItem('djhq.rblib.nocue'); return true;`);
+    RBL_SHOW.set([]); return true;`);
 }
 /** open the page in the One list layout, wait for the tree (or the failure), then `pick` a node and wait for its tracks */
 const opens = (pick, code) => async (win) => {
@@ -130,7 +130,8 @@ module.exports = {
         // each list scrolls inside its pane: with room for the side by side layout, the panes end inside the window, the page itself does not scroll, and the last row can be reached
         holds(`innerWidth <= 900 || (() => { const b = document.getElementById('rbl-b-src'), pb = document.getElementById('page-body'), r = b.getBoundingClientRect();
           return r.bottom <= innerHeight && b.scrollHeight > b.clientHeight && pb.scrollHeight <= pb.clientHeight + 1 && b.clientHeight > 300; })()`, "the source list does not scroll inside a pane that fits the window"),
-        holds("!!document.getElementById('rbl-have') && document.getElementById('rbl-have').getAttribute('aria-pressed') === 'true'", "Show tracks already in the playlist is not on")) }),
+        holds("!!document.getElementById('show-rblib') && !document.getElementById('show-rblib').classList.contains('on')", "the source has no Show button, or something is chosen in it"),
+        holds("document.querySelector('#rbl-c-src .list-n b').textContent === '40' && !document.getElementById('show-rblib-clear')", "the source does not say 40 of 40")) }),
     // the keys of the rows: a click, then the arrows move the selection (and the pane scrolls, never the page), End and Home go to the ends, Shift extends
     state("RBL-03l", CORE, { routes: R3(), enter: async (win) => {
         await split("p-warm")(win);
@@ -150,19 +151,23 @@ module.exports = {
           await win.press("End");
           return (r.sel === "1001,1002" && r.top <= 2 && r.page === 0) || "Home, Down, Shift+Down: " + JSON.stringify(r);
         }) }),
-    // Show tracks already in the playlist off: the 12 tracks of Warm up leave the collection, the count follows, the chip is off
-    state("RBL-03m", CORE, { routes: R3(), enter: split("p-warm", `rblSetHave(false);`, "!RBL_HAVE"),
+    // Show: not in this playlist. The 12 tracks of Warm up leave the collection, the count says 28 of 40, the button says what is chosen
+    state("RBL-03m", CORE, { routes: R3(), enter: split("p-warm", `RBL_SHOW.toggle('notin');`, "RBL_SHOW.has('notin')"),
       assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 28 && document.querySelectorAll('#rbl-b-src .rbl-have-ic').length === 0", "the source does not hold the 28 tracks that are not in the playlist"),
-        holds("document.getElementById('rbl-have').getAttribute('aria-pressed') === 'false' && !document.getElementById('rbl-have').classList.contains('on') && localStorage.getItem('djhq.rblib.have') === '0'", "the chip is not off, or not kept"),
-        holds("document.getElementById('rbl-c-src').textContent.startsWith(tn('rblib.list.tracks', 28))", "the count does not follow"),
-        says("#rbl-have", "rblib.src.have")) }),
-    // the chip Without cues next to Show tracks already in the playlist: only the tracks with no hot cue and no memory cue stay in the source, the count follows, the chip is on and kept
-    state("RBL-03n", CORE, { routes: R3(), enter: split("p-warm", `rblSetCue(true);`, "RBL_CUE"),
-      assert: both(onPage("rblib"), holds("(() => { const n = RBL_SLIST.rows.filter(r => !(r.cues > 0)).length; return n > 0 && n < 40 && document.querySelectorAll('#rbl-b-src tbody tr').length === n; })()", "the source does not hold only the tracks without cues"),
-        holds("document.getElementById('rbl-cue').getAttribute('aria-pressed') === 'true' && document.getElementById('rbl-cue').classList.contains('on') && localStorage.getItem('djhq.rblib.nocue') === '1'", "the chip is not on, or not kept"),
-        holds("document.getElementById('rbl-have').getAttribute('aria-pressed') === 'true' && document.querySelectorAll('#rbl-b-tgt tbody tr').length === 12", "the other chip or the playlist changed"),
-        holds("document.getElementById('rbl-c-src').textContent.startsWith(tn('rblib.list.tracks', RBL_SLIST.rows.filter(r => !(r.cues > 0)).length))", "the count does not follow"),
-        says("#rbl-cue", "rblib.src.cues")) }),
+        holds("document.querySelector('#rbl-c-src .list-n b').textContent === '28' && !!document.getElementById('show-rblib-clear')", "the count does not follow, or has no Clear"),
+        holds("document.getElementById('show-rblib').classList.contains('on') && (PREFS['show.rblib'] || []).join() === 'notin'", "the button is not marked, or the choice is not kept")) }),
+    // Show: without cues. Only the tracks with no hot cue and no memory cue stay in the source, the count follows, the choice is kept
+    state("RBL-03n", CORE, { routes: R3(), enter: split("p-warm", `RBL_SHOW.toggle('nocue');`, "RBL_SHOW.has('nocue')"),
+      assert: both(onPage("rblib"), holds("(() => { const n = RBL_SLIST.rows.filter(r => !(r.cues > 0)).length; return n > 0 && n < 40 && document.querySelectorAll('#rbl-b-src tbody tr').length === n && document.querySelector('#rbl-c-src .list-n b').textContent === String(n); })()", "the source does not hold only the tracks without cues, or the count does not follow"),
+        holds("(PREFS['show.rblib'] || []).join() === 'nocue' && document.querySelectorAll('#rbl-b-tgt tbody tr').length === 12", "the choice is not kept, or the playlist changed")) }),
+    // the Show menu with two filters on: the second was chosen in the open menu, which stays
+    state("RBL-03o", CORE, { kind: "menu", covers: ["kitShowOpen"], routes: R3(), async enter(win) {
+        await split("p-warm", `RBL_SHOW.set(['notin']); render(); document.getElementById('show-rblib').click();`, "!!MENU")(win);
+        await win.click('.show-pop [data-show="orphans"]');
+      },
+      assert: both(onPage("rblib"), holds("!!document.querySelector('.menu.show-pop[role=\"menu\"]') && document.querySelectorAll('.show-pop .show-it').length === 3 && document.querySelectorAll('.show-pop .show-it.checked').length === 2", "the menu does not hold three filters with two on"),
+        holds("(() => { const has = new Set(RBL_LIST.rows.map(r => r.content_id)), n = RBL_SLIST.rows.filter(r => r.in_pl === 0 && !has.has(r.content_id)).length; return n > 0 && document.querySelectorAll('#rbl-b-src tbody tr').length === n; })()", "the source does not hold the tracks that pass both filters"),
+        holds("document.getElementById('show-rblib').getAttribute('aria-expanded') === 'true'", "the button does not say its menu is open")) }),
     // a drag from the collection in progress: its row carried, the insertion line between two rows of the playlist
     state("RBL-03b", CORE, { routes: R3(), enter: split("p-warm", `rblPaint(); const row = document.querySelector('#rbl-b-src tr[data-key="1020"]');
         const ev = (el, y) => ({ currentTarget: el, clientY: y, preventDefault() {}, relatedTarget: null, dataTransfer: { setData() {}, setDragImage() {}, effectAllowed: '', dropEffect: '' } });
@@ -172,10 +177,10 @@ module.exports = {
       async leave(win) { await win.js(`if (RBL_DRAG) rblDragEnd(); return true;`); await leave(win); },
       assert: both(onPage("rblib"), holds("!!RBL_DRAG && RBL_DRAG.over && RBL_DRAG.over.index === 3", "the drag is not over the fourth gap"), holds("document.querySelectorAll('.rbl-ins-before').length === 1", "no insertion line"),
         holds("document.querySelectorAll('.rbl-dragging').length === 1", "the carried row is not marked")) }),
-    // the collection narrowed to the tracks in no playlist: the chip is on and says how many
-    state("RBL-03c", CORE, { routes: R3(), enter: split("p-warm", `rblSetOrph(true);`, "RBL_ORPH && RBL_SLIST && !RBL_SLIST.busy"),
-      assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 6", "the source does not hold the 6 tracks in no playlist"), holds("!!document.querySelector('.chip.on')", "the chip is not on"),
-        says(".chip", "rblib.src.orphans")) }),
+    // the collection narrowed to the tracks in no playlist
+    state("RBL-03c", CORE, { routes: R3(), enter: split("p-warm", `RBL_SHOW.toggle('orphans');`, "RBL_SHOW.has('orphans')"),
+      assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 6", "the source does not hold the 6 tracks in no playlist"),
+        holds("document.getElementById('show-rblib').classList.contains('on') && document.querySelector('#rbl-c-src .list-n b').textContent === '6'", "the button is not marked, or the count does not follow")) }),
     // the connection switch is off: nothing can be dragged, the buttons are off, one line says why
     state("RBL-03d", CORE, { routes: R3({ edit: { on: false, cloud: false, schema: true } }), enter: split("p-warm"),
       assert: both(onPage("rblib"), says(".note", "rblib.edit.off"), says(".note .btn", "rblib.edit.settings"), holds("document.querySelectorAll('[draggable=\"true\"]').length === 0", "something can be dragged"),
@@ -200,11 +205,9 @@ module.exports = {
     // 400 tracks on each side, long names, three levels of folders
     state("RBL-03i", ["stress", "stress-min"], { routes: R3({ nodes: D.deepNodes() }, {}, { big: D.rows(400, { long: true }), "*all": D.rows(400, { long: true }) }), enter: split("big", `RBL_PICK.src.add('1002'); RBL_PICK.src.add('1003'); rblPaint();`),
       assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 400 && document.querySelectorAll('#rbl-b-tgt tbody tr').length === 400", "the panes do not hold 400 rows each"), listsSeen, oneStop) }),
-    // One list, the collection chosen: the same chip, all tracks of rekordbox
+    // One list, the collection chosen: the Show button in its head, all tracks of rekordbox
     state("RBL-03j", CORE, { routes: R3(), enter: opens(null, `rblPickAll();`),
-      assert: both(onPage("rblib"), tableOf(40), holds("!!document.querySelector('.rbl-head .chip') && !!document.querySelector('.rbl-all .rbl-node[aria-current=\"true\"]')", "the chip or the collection entry is not there")) }),
+      assert: both(onPage("rblib"), tableOf(40), holds("!!document.querySelector('.rbl-head #show-rblib') && !!document.querySelector('.rbl-all .rbl-node[aria-current=\"true\"]')", "the Show button or the collection entry is not there")) }),
   ],
-  missing: [
-    { id: "RBL-03o", what: "the Show menu (listkit.js)", reason: "no page has a filter yet", covers: ["kitShowOpen"] },
-  ],
+  missing: [],
 };

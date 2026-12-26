@@ -83,6 +83,10 @@
 .rbl-pq { display: flex; align-items: center; gap: var(--sp-2); }
 .rbl-pq .input { flex: 1 1 auto; min-width: 0; }
 .rbl-pc { flex: none; font-size: var(--fs-meta); }
+/* the source's Show button shares the search's line; its count has a line of its own */
+.rbl-pq .show-btn { flex: 0 0 auto; max-width: 65%; }
+.rbl-pq .show-btn + .input { flex: 1 1 110px; width: 110px; }
+.rbl-pn .list-n, .rbl-head .list-n { margin: 0; }
 .rbl-tools { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .rbl-tools .btn { max-width: 100%; min-width: 0; }
 .rbl-bt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -136,7 +140,7 @@ body.pg-rblib .page-body > .note { flex: none; }
   .rbl-pane > .rbl-tbl th { position: sticky; top: 0; z-index: 1; }
   .rbl-panes { grid-template-rows: minmax(0, 1fr); align-items: stretch; min-height: 0; }
   .rbl-p { min-height: 0; }
-  .rbl-ph, .rbl-pq, .rbl-tools { flex: none; }
+  .rbl-ph, .rbl-pq, .rbl-pn, .rbl-tools { flex: none; }
   .rbl-rows { flex: 1 1 auto; max-height: none; }
 }
 

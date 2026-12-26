@@ -3,7 +3,8 @@
    the fixed entry "rekordbox collection", and under it My Tag with its categories, values and counts. Right: what was
    chosen. A playlist: its tracks in rekordbox's order, each with the DJ HQ collection file it is. An intelligent
    playlist: its rules as sentences (rekordbox works out which tracks match, DJ HQ only shows the rules). A folder: what
-   is inside it. The collection: every track rekordbox has, with the chip "In no playlist".
+   is inside it. The collection: every track rekordbox has. The source (or the collection, in One list) is narrowed with
+   the Show menu (RBL_SHOW, listkit.js).
    SIDE BY SIDE (the default, kept in localStorage `djhq.rblib.split`): two panes right of the tree, the source (the
    collection or any playlist, picked in the pane) and the target (the playlist chosen in the tree). Tracks are added,
    removed and reordered by drag and drop (pages/rbldrag.js), or with the buttons and keys (rbl.add, rbl.remove, rbl.up, rbl.down; Delete or Backspace on a row of the target does Remove)
@@ -32,16 +33,9 @@ const RBL_ALL = '*all';  // the id of the collection (as the server names it)
 const RBL_SPLIT_LS = 'djhq.rblib.split';
 const rblSplitGet = () => { try { return localStorage.getItem(RBL_SPLIT_LS) !== '0'; } catch { return true; } };
 let RBL_SPLIT = rblSplitGet();   // side by side (the default) or one list
-const RBL_HAVE_LS = 'djhq.rblib.have';
-const rblHaveGet = () => { try { return localStorage.getItem(RBL_HAVE_LS) !== '0'; } catch { return true; } };
-let RBL_HAVE = rblHaveGet();     // the source shows the tracks that are already in the playlist (the default); off hides them
-const RBL_CUE_LS = 'djhq.rblib.nocue';
-const rblCueGet = () => { try { return localStorage.getItem(RBL_CUE_LS) === '1'; } catch { return false; } };
-let RBL_CUE = rblCueGet();       // the chip "Without cues": the source shows only tracks with no hot cue and no memory cue (any source, kept)
 let RBL_SRC = RBL_ALL;   // side by side: what the source pane shows (the collection, or a playlist's id)
 let RBL_SLIST = null;    // the source pane's tracks, like RBL_LIST
 let RBL_SSEQ = 0;        // the newest source read
-let RBL_ORPH = false;    // the chip "In no playlist" on the collection (both layouts)
 const RBL_Q = { src: '', tgt: '' };                     // each pane's search, lower case
 const RBL_PICK = { src: new Set(), tgt: new Set() };    // each pane's selection (content ids in the source, song row ids in the target)
 const RBL_ANCHOR = { src: null, tgt: null };            // where Shift+click's range starts
@@ -51,6 +45,31 @@ let RBL_AUD = 0;         // the timer of an audition while an arrow key repeats
 let RBL_RUN = false;     // rekordbox is open: editing waits (read on show, then every 10 s while it runs)
 let RBL_TIMER = 0;
 let RBL_EDIT = false;    // an edit is on its way: the target pane waits for the answer
+
+/** the two switches the page kept before the Show menu, read once: what they hid is what the menu shows now */
+function rblShowFrom() {
+  const ids = [];
+  try {
+    if (localStorage.getItem('djhq.rblib.have') === '0') ids.push('notin');
+    if (localStorage.getItem('djhq.rblib.nocue') === '1') ids.push('nocue');
+    localStorage.removeItem('djhq.rblib.have'); localStorage.removeItem('djhq.rblib.nocue');
+  } catch { /* nothing to read */ }
+  return ids.length ? ids : null;
+}
+/** what the Show menu narrows: the source pane's list, or the collection in One list (else nothing) */
+const rblShowList = () => RBL_SPLIT ? rblListOf('src') : RBL_SEL === RBL_ALL ? rblListOf('tgt') : null;
+/** the Show menu of the source: not in the playlist being changed, in no playlist (the collection only), without cues */
+const RBL_SHOW = showFilter({ id: 'rblib', keep: true, from: rblShowFrom,
+  groups: [
+    { id: 'notin', options: [{ id: 'notin', label: 'rblib.src.notin', tip: () => t('rblib.src.notinTip', { name: rblTargetNode().name }),
+      when: () => RBL_SPLIT && !!rblTargetNode(), test: (r, ctx) => !ctx.have.has(r.content_id) }] },
+    { id: 'orphans', options: [{ id: 'orphans', label: 'rblib.src.orphans', tip: 'rblib.src.orphansTip',
+      when: () => (RBL_SPLIT ? RBL_SRC : RBL_SEL) === RBL_ALL && !!RBL && !!RBL.collection && RBL.collection.orphans != null, test: r => r.in_pl === 0 }] },
+    { id: 'cue', options: [{ id: 'nocue', label: 'rblib.src.cues', tip: 'rblib.src.cuesTip', test: r => !(r.cues > 0) }] },
+  ],
+  ctx: () => { const L = rblListOf('tgt'); return { have: new Set(L ? L.rows.map(r => r.content_id) : []) }; },
+  rows: () => { const L = rblShowList(); return L ? L.rows : []; },
+  changed: () => { rblPrune('src'); rblDraw(true); } });
 
 const rblNode = id => RBL && RBL.nodes.find(n => n.id === id) || null;
 /** the node ids as an onclick argument: any text is safe in it */
@@ -131,8 +150,8 @@ function rblReadAll() {
   if (RBL_SPLIT) rblReadSrc(true);
 }
 const rblHasList = n => !!n && (n.kind === 'playlist' || n.kind === 'other');
-/** what to ask the server for a list: the collection (with the chip) or a playlist */
-const rblAsk = id => id === RBL_ALL ? (RBL_ORPH ? { op: 'collection', only: 'orphans' } : { op: 'collection' }) : { op: 'list', id };
+/** what to ask the server for a list: the collection or a playlist */
+const rblAsk = id => id === RBL_ALL ? { op: 'collection' } : { op: 'list', id };
 const rblSeen = got => got.error ? { id: got.id, error: got.error } : { id: got.id, ver: got.ver || '', rows: got.rows };
 async function rblReadList(id, quiet) {
   const seq = ++RBL_LSEQ;
@@ -205,14 +224,6 @@ function rblSetSrc(id) {
   RBL_SLIST = { id: RBL_SRC, busy: true }; RBL_SSEQ++; render();
   rblReadSrc(true);
 }
-/** the chip "In no playlist" on the collection */
-function rblSetOrph(on) {
-  RBL_ORPH = !!on;
-  RBL_PICK.src.clear(); RBL_ANCHOR.src = null;
-  render();
-  if (RBL_SPLIT && RBL_SRC === RBL_ALL) rblReadSrc(); else if (RBL_SEL === RBL_ALL) rblReadList(RBL_ALL);
-}
-
 /* ---------- editing state ---------- */
 /** whether rekordbox is open (it is read on show, then every 10 s while it is open or an edit was turned down for it) */
 async function rblStatus() {
@@ -339,12 +350,14 @@ function rblTracks(n) {
   const L = RBL_LIST && RBL_LIST.id === n.id ? RBL_LIST : null;
   if (!L || L.busy) return `<div class="empty" role="status"><span class="spin"></span><p>${esc(t('rblib.list.reading'))}</p></div>`;
   if (L.error) return emptyHtml({ ico: 'alert', title: esc(rblTitle(errText(L.error))), acts: `<button class="btn btn-sm" onclick="rblPick(${rblArg(n.id)})">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` });
-  if (!L.rows.length) return emptyHtml({ title: esc(t(n.id === RBL_ALL && RBL_ORPH ? 'krb.emptyNone' : 'rblib.list.empty')) });
+  if (!L.rows.length) return emptyHtml({ title: esc(t('rblib.list.empty')) });
+  const all = n.id === RBL_ALL ? RBL_SHOW.apply(L.rows) : L.rows;
+  if (!all.length) return emptyHtml({ title: esc(rblNoneLeft('')) });
   const cols = ['no', 'art', 'title', 'artist', 'bpm', 'key', 'file'];
-  const more = L.rows.length > RBL_CAP ? `<p class="faint rbl-foot">${esc(t('rblib.list.more', { n: I18N.num(RBL_CAP) }))}</p>` : '';
+  const more = all.length > RBL_CAP ? `<p class="faint rbl-foot">${esc(t('rblib.list.more', { n: I18N.num(RBL_CAP) }))}</p>` : '';
   return `<div class="rbl-tbl"><table><colgroup><col class="c-no"><col class="c-art"><col class="c-title"><col class="c-artist"><col class="c-bpm"><col class="c-key"><col></colgroup>
     <thead><tr>${cols.map(c => c === 'art' ? '<th scope="col" class="rbl-art"></th>' : `<th scope="col"${c === 'bpm' ? ' class="rbl-num"' : ''}>${esc(t('rblib.col.' + c))}</th>`).join('')}</tr></thead>
-    <tbody>${L.rows.slice(0, RBL_CAP).map(rblRow).join('')}</tbody></table></div>${more}`;
+    <tbody>${all.slice(0, RBL_CAP).map(rblRow).join('')}</tbody></table></div>${more}`;
 }
 function rblFolder(n) {
   const list = RBL.nodes.filter(x => x.parent === n.id).sort((a, b) => a.seq - b.seq);
@@ -353,18 +366,21 @@ function rblFolder(n) {
     : x.n == null ? '' : tn('rblib.list.tracks', x.n);
   return `<p class="rbl-lead">${esc(t('rblib.folder.inside'))}</p><ul class="rbl-kids">${list.map(x => `<li><button class="rbl-node" title="${esc(t('rblib.folder.open', { name: x.name }))}" onclick="rblPick(${rblArg(x.id)})">${icon(rblIcon(x))}<span class="rbl-nm">${esc(x.name)}</span><span class="rbl-n">${esc(inner(x))}</span></button></li>`).join('')}</ul>`;
 }
-/** the chip "In no playlist" (with the collection's count of them); '' where the library has no playlist tables to tell by */
-function rblChip() {
-  const o = RBL && RBL.collection ? RBL.collection.orphans : null;
-  if (o == null) return '';
-  return `<button class="chip${RBL_ORPH ? ' on' : ''}" type="button" aria-pressed="${RBL_ORPH}" title="${esc(t('rblib.src.orphansTip'))}" onclick="rblSetOrph(${!RBL_ORPH})">${esc(t('rblib.src.orphans'))}<span class="n">${esc(I18N.num(o))}</span></button>`;
+/** why the Show menu or the search left no track: with one filter on, its own sentence */
+function rblNoneLeft(q) {
+  const ids = q ? [] : RBL_SHOW.ids();
+  if (ids.length !== 1) return t('rblib.list.noMatch');
+  if (ids[0] === 'notin') return t('rblib.list.allIn', { name: rblTargetNode().name });
+  return t(ids[0] === 'nocue' ? 'rblib.list.allCued' : 'krb.emptyNone');
 }
 function rblDetail() {
   const all = RBL_SEL === RBL_ALL;
   const n = all ? { id: RBL_ALL, kind: 'collection', name: t('rblib.src.collection'), n: RBL.collection ? RBL.collection.n : null } : rblNode(RBL_SEL);
   if (!n) return `<div class="rbl-pane"><p class="faint">${esc(t('rblib.pick'))}</p></div>`;
-  const marks = (n.kind === 'smart' ? tag(t('rblib.tree.smart'), 'outline') : '') + (n.special ? tag(t('rblib.tree.special'), 'outline') : '') + (all && rblChip() ? `<div class="chips">${rblChip()}</div>` : '');
-  const count = all ? (RBL_LIST && RBL_LIST.rows ? `<span class="faint">${esc(tn('rblib.list.tracks', RBL_LIST.rows.length))}</span>` : '')
+  const marks = (n.kind === 'smart' ? tag(t('rblib.tree.smart'), 'outline') : '') + (n.special ? tag(t('rblib.tree.special'), 'outline') : '') + (all ? RBL_SHOW.button() : '');
+  const rows = all && RBL_LIST && RBL_LIST.rows;
+  const count = all ? (!rows ? '' : RBL_SHOW.on() ? listCount({ shown: RBL_SHOW.apply(rows).length, total: rows.length, filter: RBL_SHOW })
+      : `<span class="faint">${esc(tn('rblib.list.tracks', rows.length))}</span>`)
     : n.kind === 'playlist' || n.kind === 'other' ? (n.n == null ? '' : `<span class="faint">${esc(tn('rblib.list.tracks', n.n))}</span>`) : '';
   const body = n.kind === 'folder' ? rblFolder(n) : n.kind === 'smart' ? rblSmart(n) : rblTracks(n);
   return `<div class="rbl-pane"><div class="rbl-head"><h3 title="${esc(n.name)}">${esc(n.name)}</h3>${marks}${count}</div>${body}</div>`;
@@ -379,12 +395,8 @@ function rblListOf(pane) {
   return L && L.rows && L.id === (pane === 'src' ? RBL_SRC : RBL_SEL) ? L : null;
 }
 const rblMatch = (r, q) => [r.title, r.artist, r.file ? r.file.disp : String(r.path || '').split(/[\\/]/).pop()].some(x => String(x || '').toLowerCase().includes(q));
-/** a pane's rows before the search: the source leaves out the tracks already in the playlist (while "Show tracks already in the playlist" is off)
- *  and the ones with cues (while "Without cues" is on); the target has them all */
-function rblBase(pane, L) {
-  const hide = pane === 'src' ? rblHideSet() : null, bare = pane === 'src' && RBL_CUE;
-  return hide || bare ? L.rows.filter(r => !(hide && hide.has(r.content_id)) && !(bare && r.cues > 0)) : L.rows;
-}
+/** a pane's rows before the search: the source as the Show menu narrows it; the target has them all */
+const rblBase = (pane, L) => pane === 'src' ? RBL_SHOW.apply(L.rows) : L.rows;
 /** the rows of a pane the search keeps (all) and the ones drawn of them (rows, RBL_CAP of them) */
 function rblShown(pane) {
   const L = rblListOf(pane);
@@ -392,34 +404,6 @@ function rblShown(pane) {
   const base = rblBase(pane, L);
   const q = RBL_Q[pane], all = q ? base.filter(r => rblMatch(r, q)) : base;
   return { all, rows: all.length > RBL_CAP ? all.slice(0, RBL_CAP) : all };
-}
-/** the content ids of the playlist's tracks while the source hides them ("Show tracks already in the playlist" off, side by side, a playlist to change), else null */
-function rblHideSet() {
-  if (RBL_HAVE || !RBL_SPLIT || !rblTargetNode()) return null;
-  const L = rblListOf('tgt');
-  return L ? new Set(L.rows.map(r => r.content_id)) : null;
-}
-function rblSetHave(on) {
-  RBL_HAVE = !!on;
-  try { localStorage.setItem(RBL_HAVE_LS, on ? '1' : '0'); } catch { /* not kept */ }
-  rblPrune('src');
-  render();
-}
-/** the switch beside the source's filters: only where there is a playlist to compare with */
-function rblHaveChip() {
-  const tg = rblTargetNode();
-  if (!tg) return '';
-  return `<button class="chip${RBL_HAVE ? ' on' : ''}" type="button" id="rbl-have" aria-pressed="${RBL_HAVE}" title="${esc(t('rblib.src.haveTip', { name: tg.name }))}" onclick="rblSetHave(${!RBL_HAVE})">${esc(t('rblib.src.have'))}</button>`;
-}
-function rblSetCue(on) {
-  RBL_CUE = !!on;
-  try { if (on) localStorage.setItem(RBL_CUE_LS, '1'); else localStorage.removeItem(RBL_CUE_LS); } catch { /* not kept */ }
-  rblPrune('src');
-  render();
-}
-/** the chip "Without cues" beside the source's other filters: the tracks rekordbox has no hot cue and no memory cue for */
-function rblCueChip() {
-  return `<button class="chip${RBL_CUE ? ' on' : ''}" type="button" id="rbl-cue" aria-pressed="${RBL_CUE}" title="${esc(t('rblib.src.cuesTip'))}" onclick="rblSetCue(${!RBL_CUE})">${esc(t('rblib.src.cues'))}</button>`;
 }
 /** the place among the target's whole list of a gap among the rows drawn (a search or the cap hides some) */
 function rblRealIndex(at) {
@@ -500,9 +484,9 @@ function rblPaneBody(pane) {
   const raw = tgt ? RBL_LIST : RBL_SLIST, want = tgt ? RBL_SEL : RBL_SRC;
   if (!raw || raw.id !== want || raw.busy) return `<div class="empty" role="status"><span class="spin"></span><p>${esc(t('rblib.list.reading'))}</p></div>`;
   if (raw.error) return emptyHtml({ ico: 'alert', title: esc(rblTitle(errText(raw.error))), acts: `<button class="btn btn-sm" onclick="${tgt ? `rblReadList(${rblArg(want)})` : 'rblReadSrc()'}">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` });
-  if (!raw.rows.length) return emptyHtml({ title: esc(t(!tgt && want === RBL_ALL && RBL_ORPH ? 'krb.emptyNone' : 'rblib.list.empty')) });
+  if (!raw.rows.length) return emptyHtml({ title: esc(t('rblib.list.empty')) });
   const { all, rows } = rblShown(pane);
-  if (!all.length) return emptyHtml({ title: esc(!tgt && !RBL_Q.src && RBL_CUE ? t('rblib.list.allCued') : !tgt && !RBL_Q.src && rblHideSet() ? t('rblib.list.allIn', { name: rblTargetNode().name }) : t('rblib.list.noMatch')) });
+  if (!all.length) return emptyHtml({ title: esc(tgt ? t('rblib.list.noMatch') : rblNoneLeft(RBL_Q.src)) });
   const L = rblListOf('tgt'), have = !tgt && L ? new Set(L.rows.map(r => r.content_id)) : null;
   const more = all.length > RBL_CAP ? `<p class="faint rbl-foot rbl-padd">${esc(t('rblib.list.more', { n: I18N.num(RBL_CAP) }))}</p>` : '';
   const cols = tgt ? ['no', 'art', 'title', 'artist', 'bpm', 'key'] : ['no', 'have', 'art', 'title', 'artist', 'bpm', 'key'];
@@ -511,11 +495,12 @@ function rblPaneBody(pane) {
     <thead><tr>${cols.map(c => c === 'have' ? `<th scope="col" class="rbl-have" aria-label="${esc(t('rblib.already', { name: rblTargetNode() ? rblTargetNode().name : '' }))}"></th>` : c === 'art' ? '<th scope="col" class="rbl-art"></th>' : `<th scope="col"${c === 'bpm' ? ' class="rbl-num"' : ''}>${esc(t('rblib.col.' + c))}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(r => rblPRow(pane, r, have, stop)).join('')}</tbody></table></div>${more}`;
 }
-/** the count line of a pane: its tracks (after the search) and how many are selected */
+/** the count of a pane: its tracks (after the search) and how many are selected; the source says of how many, with Clear while the Show menu narrows it */
 function rblPaneCount(pane) {
   const L = rblListOf(pane);
   if (!L) return '';
   const n = RBL_PICK[pane].size, k = rblShown(pane).all.length;
+  if (pane === 'src') return listCount({ shown: k, total: L.rows.length, filter: RBL_SHOW, pick: { size: n }, always: true });
   return esc(tn('rblib.list.tracks', k)) + (n ? ` · ${esc(t('rblib.sel.n', { n: I18N.num(n) }))}` : '');
 }
 /** the buttons of the target pane; none until a playlist is there for them to act on */
@@ -544,10 +529,12 @@ function rblPaneHtml(pane) {
   } else {
     const opts = [`<option value="${RBL_ALL}"${RBL_SRC === RBL_ALL ? ' selected' : ''}>${esc(t('rblib.src.collection'))}</option>`]
       .concat(rblFlat('root').map(x => `<option value="${esc(x.id)}"${x.id === RBL_SRC ? ' selected' : ''}>${esc(rblPath(x))}</option>`));
-    head = `<div class="rbl-ph"><label class="rbl-lab" for="rbl-src">${esc(t('rblib.src.from'))}</label><div class="select-wrap rbl-sel-w"><select id="rbl-src" onchange="rblSetSrc(this.value)">${opts.join('')}</select></div><div class="chips">${RBL_SRC === RBL_ALL ? rblChip() : ''}${rblHaveChip()}${rblCueChip()}</div></div>`;
+    head = `<div class="rbl-ph"><label class="rbl-lab" for="rbl-src">${esc(t('rblib.src.from'))}</label><div class="select-wrap rbl-sel-w"><select id="rbl-src" onchange="rblSetSrc(this.value)">${opts.join('')}</select></div></div>`;
   }
   const searchable = !tgt || (n && (n.kind === 'playlist' || n.kind === 'other'));
-  const q = searchable ? `<div class="rbl-pq"><input class="input" type="text" id="rbl-q-${pane}" value="${esc(RBL_Q[pane])}" placeholder="${esc(t('rblib.search'))}" aria-label="${esc(t('rblib.search'))}" oninput="rblSearch('${pane}', this.value)"><span class="faint rbl-pc" id="rbl-c-${pane}">${rblPaneCount(pane)}</span></div>` : '';
+  const find = `<input class="input" type="text" id="rbl-q-${pane}" value="${esc(RBL_Q[pane])}" placeholder="${esc(t('rblib.search'))}" aria-label="${esc(t('rblib.search'))}" oninput="rblSearch('${pane}', this.value)">`;
+  const q = !searchable ? '' : tgt ? `<div class="rbl-pq">${find}<span class="faint rbl-pc" id="rbl-c-tgt">${rblPaneCount(pane)}</span></div>`
+    : `<div class="rbl-pq">${RBL_SHOW.button()}${find}</div><div class="rbl-pn" id="rbl-c-src">${rblPaneCount(pane)}</div>`;
   const drop = tgt ? ' ondragenter="rblDragOver(event)" ondragover="rblDragOver(event)" ondrop="rblDragDrop(event)" ondragleave="rblDragLeave(event)"' : '';
   const wait = tgt && RBL_EDIT ? ' rbl-wait' : '';
   return `<section class="rbl-p rbl-p-${pane}" aria-label="${esc(t(tgt ? 'rblib.tgt.title' : 'rblib.src.from'))}" data-rbl-pane="${pane}" onpointerdown="RBL_ACT = '${pane}'" onfocusin="RBL_ACT = '${pane}'">${head}${q}
@@ -722,6 +709,7 @@ async function rblEdit(body, ctx = {}) {
   RBL_EDIT = true; rblDraw(true);
   const before = RBL ? RBL.nodes.map(n => n.id) : [];
   const had = new Set(RBL_LIST && RBL_LIST.rows ? RBL_LIST.rows.map(r => r.sid) : []);   // the playlist's rows before an add
+  const orphans = () => RBL && RBL.collection ? RBL.collection.orphans : null, orphansWere = orphans();
   let ok = false;
   try {
     const r = await api('/api/rblib/edit', body);
@@ -744,7 +732,10 @@ async function rblEdit(body, ctx = {}) {
       toast(words.join(' '), false, 0, !unchanged && refs.length ? { label: t('common.undo'), onclick: async () => { await undoRefs(refs); rblRead(); } } : null);
     }
     if (body.op === 'create') { const fresh = RBL.nodes.find(n => !before.includes(n.id)); if (fresh) { RBL_REN = fresh.id; RBL_SHUT.delete(fresh.parent); } }
-    if (RBL_SPLIT && RBL_SRC === RBL_ALL && RBL_ORPH && (body.op === 'add' || body.op === 'remove')) rblReadSrc(true);
+    // the rows' `in_pl` (how many playlists a track is in) ages with an edit of a playlist: the collection is read again
+    if (orphans() !== orphansWere || (RBL_SHOW.has('orphans') && /^(add|remove|delete)$/.test(body.op))) {
+      if (RBL_SPLIT && RBL_SRC === RBL_ALL) rblReadSrc(true); else if (!RBL_SPLIT && RBL_SEL === RBL_ALL) rblReadList(RBL_ALL, true);
+    }
   } catch (e) {
     if (e && e.code === 'rb_pl_changed') { RBL_EDIT = false; rblRead(); }
     if (e && e.code === 'rb_running') { RBL_RUN = true; rblStatus(); }

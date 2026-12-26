@@ -403,7 +403,7 @@ function kitScreenful(row) {
 const KIT_MOVES = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
 /** the one key handler of every listNav. ← → stay the player's, Space too (and a button's own) */
 function kitNavKey(e) {
-  if (!KIT_MOVES.includes(e.key) && e.key !== 'Enter') return;
+  if (!KIT_NAVS.size || (!KIT_MOVES.includes(e.key) && e.key !== 'Enter')) return;
   if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
   if (topOverlay() || MENU || (typeof TOUR !== 'undefined' && TOUR) || (typeof GUIDE !== 'undefined' && GUIDE)) return;
   const el = e.target, tag = el && el.tagName;
