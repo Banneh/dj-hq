@@ -85,10 +85,10 @@ function rblScrollPut(saved) {
 function rblDraw(whole) {
   if (!rblPaged() || typeof render !== 'function') return;
   if (!whole && RBL_SPLIT && typeof document === 'object' && document && document.getElementById('rbl-b-tgt')) return rblPaint();
-  const was = rblPaneFocus(), sc = rblScrollGet();
+  const was = rblPaneFocus(), row = rblRowFocus(), sc = rblScrollGet();
   render();
   rblScrollPut(sc);   // the whole page is drawn again: the lists and the tree stay where they were scrolled to, not at the top
-  if (was) rblRefocus(was);   // the redraw took the focus from a row or a button of a pane: it goes back, so the keys of the rows go on
+  if (was) rblRefocus(was, row);   // the redraw took the focus from a row or a button of a pane: it goes back, so the keys of the rows go on
 }
 
 /* ---------- may it be changed here ---------- */
@@ -161,8 +161,7 @@ async function rblReadList(id, quiet) {
   let got;
   try { got = await api('/api/rblib', rblAsk(id)); got.id = id; } catch (e) { got = { id, error: e }; }
   if (seq !== RBL_LSEQ) return;   // another list was chosen meanwhile: only the newest answer is drawn
-  RBL_LIST = rblSeen(got);
-  rblPrune('tgt'); rblPrune('src');
+  rblHold(() => { RBL_LIST = rblSeen(got); rblPrune('tgt'); rblPrune('src'); });
   rblDraw();
 }
 /** the source pane's tracks (side by side) */
@@ -172,8 +171,7 @@ async function rblReadSrc(quiet) {
   let got;
   try { got = await api('/api/rblib', rblAsk(id)); got.id = id; } catch (e) { got = { id, error: e }; }
   if (seq !== RBL_SSEQ) return;
-  RBL_SLIST = rblSeen(got);
-  rblPrune('src');
+  rblHold(() => { RBL_SLIST = rblSeen(got); rblPrune('src'); });
   rblDraw();
 }
 /** the selection keeps only rows that are still there */
@@ -186,11 +184,11 @@ function rblPrune(pane) {
 }
 function rblPick(id) {
   RBL_SEL = id;
-  RBL_PICK.tgt.clear(); RBL_ANCHOR.tgt = null;
+  RBL_PICK.tgt.clear(); RBL_ANCHOR.tgt = null; RBL_Q.tgt = '';
   if (id !== RBL_ALL && !rblHasList(rblNode(id))) { RBL_LSEQ++; RBL_LIST = null; render(); return; }
   RBL_LIST = { id, busy: true }; RBL_LSEQ++; render();
   rblListView(id);
-  rblReadList(id, true).then(() => rblListView(id));   // again: the list has grown with its rows
+  return rblReadList(id, true).then(() => rblListView(id));   // again: the list has grown with its rows
 }
 /** stacked (a narrow window) the lists are under the tree: they are brought into view (side by side both panes, which may
  *  differ in height above their lists) */
@@ -222,7 +220,7 @@ function rblSetSplit(on) {
 }
 function rblSetSrc(id) {
   RBL_SRC = id || RBL_ALL;
-  RBL_PICK.src.clear(); RBL_ANCHOR.src = null;
+  RBL_PICK.src.clear(); RBL_ANCHOR.src = null; RBL_Q.src = '';
   RBL_SLIST = { id: RBL_SRC, busy: true }; RBL_SSEQ++; render();
   rblReadSrc(true);
 }
@@ -416,17 +414,18 @@ function rblRealIndex(at) {
   if (at >= rows.length) return L.rows.indexOf(rows[rows.length - 1]) + 1;
   return L.rows.indexOf(rows[Math.max(0, at)]);
 }
-/** the keys a drag or a button means: the selection when `key` is in it (or there is no key), in the list's order; else just `key` */
+const rblShownKeys = pane => rblShown(pane).rows.map(r => rblKey(pane, r));
+/** the keys a drag or a button means: the selection when `key` is in it (or there is no key), else just `key`. Only rows on
+ *  screen, in their order there: a picked row the search hides stays picked and waits */
 function rblPicked(pane, key) {
-  const S = RBL_PICK[pane], L = rblListOf(pane);
-  if (key && !S.has(key)) return L && L.rows.some(r => rblKey(pane, r) === key) ? [key] : [];
-  return L ? L.rows.map(r => rblKey(pane, r)).filter(k => S.has(k)) : [];
+  const S = RBL_PICK[pane], keys = rblShownKeys(pane);
+  if (key && !S.has(key)) return keys.includes(key) ? [key] : [];
+  return keys.filter(k => S.has(k));
 }
-/** the content ids of the rows with these keys of a pane, in the list's order, each once */
+/** the content ids of the rows with these keys of a pane, in the order of the keys, each once */
 function rblContentIds(pane, keys) {
-  const L = rblListOf(pane), K = new Set(keys), seen = new Set(), out = [];
-  if (L) for (const r of L.rows) if (K.has(rblKey(pane, r)) && !seen.has(r.content_id)) { seen.add(r.content_id); out.push(r.content_id); }
-  return out;
+  const L = rblListOf(pane), by = new Map(L ? L.rows.map(r => [rblKey(pane, r), r.content_id]) : []);
+  return [...new Set(keys.map(k => by.get(k)).filter(id => id !== undefined))];
 }
 const rblMod = e => kbPrim() === 'Meta' ? !!e.metaKey : !!e.ctrlKey;
 function rblRowClick(e, pane) {
@@ -442,7 +441,7 @@ function rblRowClick(e, pane) {
 /** Enter on a focused row picks only it (with Mod: toggles it, like Mod+click); Space plays it (rblNavKey) */
 function rblRowKey(e, pane) {
   // Delete / Backspace on a row of the playlist (a fixed key, not in the table): the selection leaves it, as with the button
-  if ((e.key === 'Delete' || e.key === 'Backspace') && pane === 'tgt') { if (RBL_PICK.tgt.size && rblCan()) { e.preventDefault(); rblRemoveSel(); } return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && pane === 'tgt') { if (rblPicked('tgt').length && rblCan()) { e.preventDefault(); rblRemoveSel(); } return; }
   if (e.key !== 'Enter') return;
   e.preventDefault();
   const key = e.currentTarget.dataset.key, S = RBL_PICK[pane];
@@ -501,7 +500,7 @@ function rblPaneBody(pane) {
 function rblPaneCount(pane) {
   const L = rblListOf(pane);
   if (!L) return '';
-  const n = RBL_PICK[pane].size, k = rblShown(pane).all.length;
+  const n = rblPicked(pane).length, k = rblShown(pane).all.length;
   if (pane === 'src') return listCount({ shown: k, total: L.rows.length, filter: RBL_SHOW, pick: { size: n }, always: true });
   return esc(tn('rblib.list.tracks', k)) + (n ? ` · ${esc(t('rblib.sel.n', { n: I18N.num(n) }))}` : '');
 }
@@ -510,11 +509,12 @@ function rblTools() {
   const tg = rblTargetNode(), ok = !!rblTargetId(), off = !ok;
   if (!tg) return '';
   const tip = id => kbText(id) ? ' (' + kbText(id) + ')' : '';
+  const src = rblPicked('src').length, own = rblPicked('tgt').length;   // the visible selection of each pane
   const btn = (cls, fn, ico, label, dis, key, extra) => `<button class="btn btn-sm${cls}" type="button" onclick="${fn}"${dis ? ' disabled' : ''} title="${esc(label + tip(key) + (extra ? '; ' + extra : ''))}">${icon(ico)}<span class="rbl-bt">${esc(label)}</span></button>`;
-  return btn('', 'rblAddSel()', 'plus', t('rblib.act.add', { name: tg.name }), off || !RBL_PICK.src.size, 'rbl.add')
-    + btn(' btn-ghost', 'rblRemoveSel()', 'x', t('rblib.act.remove'), off || !RBL_PICK.tgt.size, 'rbl.remove', t('rblib.act.removeKeys'))
-    + btn(' btn-ghost', 'rblNudgeSel(-1)', 'arrowUp', t('rblib.act.up'), off || !RBL_PICK.tgt.size, 'rbl.up')
-    + btn(' btn-ghost', 'rblNudgeSel(1)', 'arrowDown', t('rblib.act.down'), off || !RBL_PICK.tgt.size, 'rbl.down');
+  return btn('', 'rblAddSel()', 'plus', t('rblib.act.add', { name: tg.name }), off || !src, 'rbl.add')
+    + btn(' btn-ghost', 'rblRemoveSel()', 'x', t('rblib.act.remove'), off || !own, 'rbl.remove', t('rblib.act.removeKeys'))
+    + btn(' btn-ghost', 'rblNudgeSel(-1)', 'arrowUp', t('rblib.act.up'), off || !own, 'rbl.up')
+    + btn(' btn-ghost', 'rblNudgeSel(1)', 'arrowDown', t('rblib.act.down'), off || !own, 'rbl.down');
 }
 /** every flat playlist of the tree in the tree's order, for the source's picker */
 function rblFlat(parent, out = []) {
@@ -546,8 +546,8 @@ function rblPaneHtml(pane) {
 /** the panes drawn again where they are (the search boxes stay as they are, with their focus; the rows keep their scroll) */
 function rblPaint() {
   if (typeof document !== 'object' || !document || RBL_DRAG) return;
-  // a row that had the focus has it again (the keys of the rows go on)
-  const ae = document.activeElement, fk = ae && ae.matches && ae.matches('.rbl-rows tr[data-key]') ? { pane: ae.dataset.pane, key: ae.dataset.key } : null;
+  // the focus stays in its pane (the keys of the rows go on): on its row, or with the row gone on the cursor's
+  const was = rblPaneFocus(), row = rblRowFocus();
   for (const pane of ['src', 'tgt']) {
     const b = document.getElementById('rbl-b-' + pane);
     if (!b) continue;
@@ -558,7 +558,7 @@ function rblPaint() {
     const c = document.getElementById('rbl-c-' + pane); if (c) c.innerHTML = rblPaneCount(pane);
   }
   const tb = document.getElementById('rbl-t-tgt'); if (tb) tb.innerHTML = rblTools();
-  if (fk) { const d = document.querySelector(`#rbl-b-${fk.pane} tr[data-key="${CSS.escape(fk.key)}"]`); if (d) d.focus({ preventScroll: true }); }
+  if (was) rblRefocus(was, row);
 }
 /** the selection drawn again on the rows that are there, and the counts and buttons (a key moved it: no row is redrawn, so the focus and the scroll stay) */
 function rblSelPaint() {
@@ -660,13 +660,32 @@ function rblPaneFocus() {
   const ae = document.activeElement, s = ae && ae.closest ? ae.closest('[data-rbl-pane]') : null;
   return s ? s.dataset.rblPane : '';
 }
-/** focus back in a pane when it is nowhere (a redraw or an edit took it from the row or the button that had it): the cursor's row, else the rows' box, which has the keys too */
-function rblRefocus(pane) {
+/** the key of the row that has the focus, else null */
+function rblRowFocus() {
+  const ae = typeof document === 'object' && document ? document.activeElement : null;
+  return ae && ae.tagName === 'TR' && ae.dataset && ae.dataset.key != null ? ae.dataset.key : null;
+}
+/** focus back in a pane after a redraw. `row`: the key of the row that had it; it goes back to that row, or with the row gone to the
+ *  cursor's (a redraw may have put it on the first row, which has the same handler). Without `row` only when the focus is nowhere (a
+ *  redraw or an edit took it from the button that had it): the cursor's row, else the rows' box, which has the keys too */
+function rblRefocus(pane, row = null) {
   if (typeof document !== 'object' || !document || !RBL_SPLIT || !rblPaged()) return;
   const ae = document.activeElement;
-  if (ae && ae !== document.body && ae !== document.documentElement && ae.isConnected !== false) return;
-  const c = rblCursor(pane), row = c && document.querySelector(`#rbl-b-${pane} tr[data-key="${CSS.escape(c.key)}"]`), el = row || document.getElementById('rbl-b-' + pane);
+  if (row === null && ae && ae !== document.body && ae !== document.documentElement && ae.isConnected !== false) return;
+  const at = key => key == null ? null : document.querySelector(`#rbl-b-${pane} tr[data-key="${CSS.escape(key)}"]`);
+  const c = rblCursor(pane), el = at(row) || at(c && c.key) || document.getElementById('rbl-b-' + pane);
   if (el) el.focus({ preventScroll: true });
+}
+/** `change` brings new lists (an edit's answer, a read). Each pane's cursor stays on its row; its row gone (removed, hidden by a
+ *  filter, undone), it goes to the first row after that place which is still there, else to the last one. Nothing gets picked by this */
+function rblHold(change) {
+  const was = ['src', 'tgt'].map(pane => ({ pane, keys: rblShownKeys(pane), cur: rblCursor(pane) }));
+  change();
+  for (const { pane, keys, cur } of was) {
+    if (!cur || !rblListOf(pane)) continue;
+    const now = rblShownKeys(pane), there = new Set(now);
+    RBL_CUR[pane] = there.has(cur.key) ? cur.key : keys.slice(keys.indexOf(cur.key) + 1).find(k => there.has(k)) ?? now[now.length - 1] ?? null;
+  }
 }
 /** a dialog, a menu or the tour is over the page */
 const rblCovered = () => (typeof TOUR !== 'undefined' && !!TOUR) || (typeof document === 'object' && !!document && !!document.querySelector('.overlay, .menu'));
@@ -730,6 +749,7 @@ async function rblUndo() {
   rblStatus();
   RBL_EDIT = false;
   rblDraw(true);
+  rblRefocus(RBL_ACT);   // the button is gone: the keyboard goes back to the list last used
 }
 
 /** one edit to the server: its answer replaces the tree and the lists, a toast says what was done (the header offers the Undo); a refusal says why */
@@ -739,15 +759,17 @@ async function rblEdit(body, ctx = {}) {
   const before = RBL ? RBL.nodes.map(n => n.id) : [];
   const had = new Set(RBL_LIST && RBL_LIST.rows ? RBL_LIST.rows.map(r => r.sid) : []);   // the playlist's rows before an add
   const orphans = () => RBL && RBL.collection ? RBL.collection.orphans : null, orphansWere = orphans();
-  let ok = false;
+  let ok = false, made = null;
   try {
     const r = await api('/api/rblib/edit', body);
     const { list, added, skipped, undo, unchanged, ...tree } = r;   // `undo` (the line's ref) is not used here: the tree has `last_undo`
-    RBL = tree; RBL_ERR = null;
-    if (list) { const L = rblSeen(list); if (RBL_LIST && RBL_LIST.id === L.id) RBL_LIST = L; if (RBL_SLIST && RBL_SLIST.id === L.id) RBL_SLIST = L; }
-    if (RBL_SEL !== RBL_ALL && !rblNode(RBL_SEL)) { RBL_SEL = ''; RBL_LIST = null; }
-    if (RBL_SRC !== RBL_ALL && !rblNode(RBL_SRC)) RBL_SRC = RBL_ALL;
-    rblPrune('tgt'); rblPrune('src');
+    rblHold(() => {
+      RBL = tree; RBL_ERR = null;
+      if (list) { const L = rblSeen(list); if (RBL_LIST && RBL_LIST.id === L.id) RBL_LIST = L; if (RBL_SLIST && RBL_SLIST.id === L.id) RBL_SLIST = L; }
+      if (RBL_SEL !== RBL_ALL && !rblNode(RBL_SEL)) { RBL_SEL = ''; RBL_LIST = null; }
+      if (RBL_SRC !== RBL_ALL && !rblNode(RBL_SRC)) RBL_SRC = RBL_ALL;
+      rblPrune('tgt'); rblPrune('src');
+    });
     ok = true;
     const name = ctx.name != null ? ctx.name : body.name != null ? body.name : '';
     const words = [];
@@ -757,7 +779,7 @@ async function rblEdit(body, ctx = {}) {
     }
     if (skipped) words.push(t('rblib.done.skipped', { n: I18N.num(skipped) }));
     if (words.length) toast(words.join(' '));
-    if (body.op === 'create') { const fresh = RBL.nodes.find(n => !before.includes(n.id)); if (fresh) { RBL_REN = fresh.id; RBL_SHUT.delete(fresh.parent); } }
+    if (body.op === 'create') { made = RBL.nodes.find(n => !before.includes(n.id)); if (made) RBL_SHUT.delete(made.parent); }
     // the rows' `in_pl` (how many playlists a track is in) ages with an edit of a playlist: the collection is read again
     if (orphans() !== orphansWere || (RBL_SHOW.has('orphans') && /^(add|remove|delete)$/.test(body.op))) {
       if (RBL_SPLIT && RBL_SRC === RBL_ALL) rblReadSrc(true); else if (!RBL_SPLIT && RBL_SEL === RBL_ALL) rblReadList(RBL_ALL, true);
@@ -769,17 +791,28 @@ async function rblEdit(body, ctx = {}) {
   }
   RBL_EDIT = false;
   rblDraw(true);
-  if (RBL_REN && ok) rblRenFocus(); else rblRefocus(RBL_ACT);
+  if (made) {
+    // a new playlist is the one being changed from here on; then its name (and a new folder's) is open for editing. Its tracks
+    // are read first: in One list that draws the whole page, which would end the editing
+    const sc = rblScrollGet();
+    if (!body.folder) await rblPick(made.id);
+    RBL_REN = made.id; render(); rblScrollPut(sc); rblRenFocus();
+  } else rblRefocus(RBL_ACT);
   if (ok && body.op === 'add') rblShowNew(body.id, had);
+  if (ok && ctx.view) rblShowRow('tgt', ctx.view);
   return ok;
+}
+/** a row of a pane scrolled the least that shows it */
+function rblShowRow(pane, key) {
+  if (typeof document !== 'object' || !document) return;
+  const d = document.querySelector(`#rbl-b-${pane} tr[data-key="${CSS.escape(key)}"]`);
+  if (d && d.scrollIntoView) d.scrollIntoView({ block: 'nearest' });
 }
 /** after an add the playlist shows the rows that came in: scrolled the least that brings the last of them into view (not at all when it is), never to the top */
 function rblShowNew(id, had) {
   if (typeof document !== 'object' || !document || !RBL_LIST || RBL_LIST.id !== id || !RBL_LIST.rows) return;
   const fresh = RBL_LIST.rows.filter(r => !had.has(r.sid));
-  if (!fresh.length) return;
-  const d = document.querySelector(`#rbl-b-tgt tr[data-key="${CSS.escape(rblKey('tgt', fresh[fresh.length - 1]))}"]`);
-  if (d && d.scrollIntoView) d.scrollIntoView({ block: 'nearest' });
+  if (fresh.length) rblShowRow('tgt', rblKey('tgt', fresh[fresh.length - 1]));
 }
 function rblRenFocus() {
   const el = typeof document === 'object' && document && document.getElementById('rbl-ren');
@@ -833,7 +866,6 @@ function rblAddKey() {
 function rblRemoveSel() {
   const tid = rblTargetId(), L = rblListOf('tgt'), keys = rblPicked('tgt');
   if (!tid || !L || !keys.length) return;
-  RBL_PICK.tgt.clear(); RBL_ANCHOR.tgt = null;
   return rblEdit({ op: 'remove', id: tid, ver: L.ver, sids: keys }, { name: rblTargetNode().name, n: keys.length });
 }
 function rblNudgeSel(dir) {
@@ -841,10 +873,10 @@ function rblNudgeSel(dir) {
   if (!tid || !L || !keys.length) return;
   const order = L.rows.map(r => r.sid), next = rblNudge(order, keys, dir);
   if (next.join('\n') === order.join('\n')) return;
-  return rblEdit({ op: 'reorder', id: tid, ver: L.ver, order: next }, { name: rblTargetNode().name });
+  return rblEdit({ op: 'reorder', id: tid, ver: L.ver, order: next }, { name: rblTargetNode().name, view: keys[dir < 0 ? 0 : keys.length - 1] });
 }
 /** Remove from the keyboard: what the button does, and only when it could (rekordbox closed, writes on) */
-function rblRemoveKey() { if (rblCan() && RBL_PICK.tgt.size) return rblRemoveSel(); }
+function rblRemoveKey() { if (rblCan()) return rblRemoveSel(); }
 /** the keys of the page (rbl.add, rbl.remove, rbl.up, rbl.down, the system's undo key): not while a field has the keyboard */
 function rblKeydown(e) {
   if (!rblPaged() || e.defaultPrevented) return;

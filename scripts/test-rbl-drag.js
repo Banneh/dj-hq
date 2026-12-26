@@ -481,6 +481,7 @@ test("Remove has a key (rbl.remove) and Delete / Backspace on a row of the playl
   await settle();
   assert.strictEqual(w.edits().length, 2);
   assert.strictEqual(w.edits()[1].op, "remove");
+  w.run("RBL_PICK.tgt.clear()");   // as after an answer without the removed rows (this stub answers the whole list)
   assert.strictEqual(row("Backspace", "tgt").prevented, false, "nothing selected");
   w.run("RBL_PICK.tgt.add('x1'); RBL.edit.on = false");
   key("rbl.remove"); row("Delete", "tgt");
@@ -1258,6 +1259,167 @@ test("real path: after an add (button, key, drop) and a remove the lists and the
     if (how === "remove") assert.deepStrictEqual(scrolled, [], "a remove scrolls nothing");
     else assert.deepStrictEqual(scrolled, [{ key: "x4", block: "nearest" }], how + ": the new row, the least that shows it");
   }
+});
+
+/* ---------- where the keyboard is after an edit ---------- */
+/** a world with a document that keeps the focus: the rows of both panes can take it, a repainted pane or a redrawn page drops it.
+ *  `list` is the playlist as rekordbox holds it: a remove and an add change it, and the answer carries it */
+function focusWorld(n = 12) {
+  const scrolled = [], doc = { body: { tagName: "BODY", closest: () => null }, documentElement: {} };
+  doc.activeElement = doc.body;
+  let w = null;
+  const shown = (pane) => w.run(`rblShownKeys('${pane}')`);
+  const rowEl = (pane, key) => ({ tagName: "TR", dataset: { pane, key }, isConnected: true, getAttribute: () => null,
+    focus() { doc.activeElement = this; }, scrollIntoView() { scrolled.push(key); },
+    closest: (sel) => sel === "[data-rbl-pane]" ? { dataset: { rblPane: pane } } : sel === "tr[data-key]" ? { dataset: { pane, key } } : sel === ".rbl-rows" ? { dataset: { pane }, querySelectorAll: () => [] } : null });
+  const drop = (pane) => { const a = doc.activeElement; if (a.dataset && (!pane || a.dataset.pane === pane)) doc.activeElement = doc.body; };
+  const boxes = {};
+  const box = (id) => {
+    const pane = id.slice(-3), rows = /^rbl-b-/.test(id);
+    return boxes[id] || (boxes[id] = { scrollTop: 0, classList: { toggle() {} }, querySelectorAll: () => [], focus() {}, set innerHTML(v) { if (rows) drop(pane); }, get innerHTML() { return ""; } });
+  };
+  doc.querySelector = (sel) => { const m = /^#rbl-b-(src|tgt) tr\[data-key="(.*)"\]$/.exec(sel); return m && shown(m[1]).includes(m[2]) ? rowEl(m[1], m[2]) : null; };
+  doc.getElementById = (id) => /^rbl-[bct]-(src|tgt)$/.test(id) ? box(id) : null;
+  w = world({ document: doc, CSS: { escape: (x) => x }, render: () => { doc.activeElement = doc.body; }, $: () => null });
+  const ids = Array.from({ length: n }, (_, i) => i + 1);
+  const tgt = { id: "p1", ver: "lv1", rows: ids.map((i) => track(i, "c" + i, "x" + i)) };
+  const src = { id: "*all", ver: "", rows: ids.concat([n + 1, n + 2, n + 3]).map((i) => track(i, "c" + i)) };
+  w.set({ tgt, src });
+  let list = clone(tgt.rows);
+  w.state.answer = (body) => {
+    if (body.op === "remove") list = list.filter((r) => !body.sids.includes(r.sid));
+    if (body.op === "add") list = list.concat(body.content_ids.map((c) => track(0, c, "y" + c)));
+    return { nodes: clone(NODES), ver: "tv2", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, undo: ["u1"], list: { id: "p1", ver: "lv2", rows: list }, added: (body.content_ids || []).length };
+  };
+  w.doc = doc; w.scrolled = scrolled;
+  w.on = () => doc.activeElement.dataset ? doc.activeElement.dataset.pane + ":" + doc.activeElement.dataset.key : "";
+  w.go = (pane, key) => { clickRow(w, pane, key); doc.querySelector(`#rbl-b-${pane} tr[data-key="${key}"]`).focus(); };
+  /** a key pressed where the focus is, as the page's listeners and the row's own get it */
+  w.key = (name) => {
+    const at = doc.activeElement;
+    const e = { key: name, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, repeat: false, isComposing: false, target: at, currentTarget: at, defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+    if (name === "Delete") { if (at.dataset) w.run("rblRowKey")(e, at.dataset.pane); } else w.run("rblNavKey")(e);
+  };
+  return w;
+}
+
+test("after Delete the keyboard is on the row now at that place, unselected: a second Delete does nothing, ↓ then Delete takes the row it stands on", async () => {
+  const w = focusWorld();
+  w.go("tgt", "x5");
+  w.key("Delete"); await settle();
+  assert.deepStrictEqual(w.edits().map((e) => e.sids.join()), ["x5"]);
+  assert.strictEqual(w.on(), "tgt:x6", "the old sixth row");
+  assert.strictEqual(picked(w, "tgt"), "", "and it is not selected");
+  w.key("Delete"); await settle();
+  assert.strictEqual(w.edits().length, 1, "a second Delete does nothing");
+  w.key("ArrowDown");
+  assert.strictEqual(w.on(), "tgt:x7");
+  w.key("Delete"); await settle();
+  assert.deepStrictEqual(w.edits().map((e) => e.sids.join()), ["x5", "x7"]);
+  assert.strictEqual(w.on(), "tgt:x8");
+});
+
+test("the last row removed: the keyboard goes to the new last row; a button of the pane that lost its rows gives the focus back to a row", async () => {
+  const w = focusWorld(4);
+  w.go("tgt", "x4");
+  const button = { tagName: "BUTTON", isConnected: true, closest: (sel) => sel === "[data-rbl-pane]" ? { dataset: { rblPane: "tgt" } } : null };
+  w.doc.activeElement = button;   // Remove pressed with the mouse
+  await w.run("rblRemoveSel()"); await settle();
+  assert.strictEqual(w.on(), "tgt:x3");
+  assert.strictEqual(picked(w, "tgt"), "");
+});
+
+test("the header's Undo: the track comes back, the keyboard is on the list last used and nothing gets selected", async () => {
+  const w = focusWorld();
+  // rekordbox after the undo of an add: the track that was added (x3) is gone from the playlist
+  const api = w.ctx.api, back = clone(w.run("RBL_LIST.rows")).filter((r) => r.sid !== "x3");
+  w.ctx.api = async (url, body) => body && body.op === "list" ? { id: "p1", ver: "lv3", rows: back } : api(url, body);
+  w.run("RBL.last_undo = { key: 'rb:lib', at: 7, kind: 'rb_pl_add', vars: { n: 1, name: 'Peak time' } }");
+  w.go("tgt", "x3");
+  await w.run("rblUndo()"); await settle();
+  assert.deepStrictEqual(clone(w.state.undone), [[{ key: "rb:lib", at: 7 }]]);
+  assert.strictEqual(w.on(), "tgt:x4", "the row now at its place");
+  assert.strictEqual(picked(w, "tgt"), "");
+});
+
+test("up and down keep the focus and the selection on the moved track and keep its row in view", async () => {
+  const w = focusWorld();
+  let list = null;
+  w.state.answer = (body) => {
+    list = body.order.map((sid) => track(0, "c" + sid.slice(1), sid));
+    return { nodes: clone(NODES), ver: "tv2", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, undo: ["u1"], list: { id: "p1", ver: "lv2", rows: list } };
+  };
+  w.go("tgt", "x5");
+  await w.run("rblNudgeSel(-1)"); await settle();
+  assert.deepStrictEqual(list.slice(3, 5).map((r) => r.sid), ["x5", "x4"]);
+  assert.strictEqual(w.on(), "tgt:x5");
+  assert.strictEqual(picked(w, "tgt"), "x5");
+  assert.strictEqual(w.scrolled[w.scrolled.length - 1], "x5");
+});
+
+test("an add with \"Not in this playlist\" on: the added track leaves the source, the keyboard goes to the next one, nothing is selected by it", async () => {
+  const w = focusWorld();
+  w.run("RBL_SHOW.set(['notin'])");
+  assert.deepStrictEqual(clone(w.run("rblShownKeys('src')")), ["c13", "c14", "c15"]);
+  w.go("src", "c14");
+  await w.run("rblAddSel()"); await settle();
+  assert.deepStrictEqual(w.edits()[0].content_ids, ["c14"]);
+  assert.deepStrictEqual(clone(w.run("rblShownKeys('src')")), ["c13", "c15"]);
+  assert.strictEqual(w.on(), "src:c15");
+  assert.strictEqual(picked(w, "src"), "");
+});
+
+test("Add, Remove, Up, Down and a drag take only the selected rows on screen, in their order; a hidden one stays selected", async () => {
+  const w = focusWorld(3);
+  const titles = { x1: "Low tide", x2: "Night", x3: "Static" };
+  w.ctx.__t = titles;
+  w.run("RBL_LIST.rows.forEach(r => r.title = __t[r.sid]); RBL_PICK.tgt = RBL_PICK.tgt; ['x3', 'x2', 'x1'].forEach(k => RBL_PICK.tgt.add(k))");
+  w.run("RBL_Q.tgt = 'low'");
+  assert.ok(/ 1 selected$/.test(w.run("rblPaneCount('tgt')")), w.run("rblPaneCount('tgt')"));
+  assert.deepStrictEqual(clone(w.run("rblPicked('tgt')")), ["x1"]);
+  await w.run("rblRemoveSel()"); await settle();
+  assert.deepStrictEqual(w.edits()[0].sids, ["x1"], "Remove takes 1");
+  w.run("RBL_Q.tgt = ''");
+  assert.deepStrictEqual(clone(w.run("rblPicked('tgt')")), ["x2", "x3"], "the hidden rows are still selected, in the list's order");
+  w.run("RBL_Q.tgt = 'nothing like it'");
+  assert.ok(!/selected/.test(w.run("rblPaneCount('tgt')")), w.run("rblPaneCount('tgt')"));
+  const tools = w.run("rblTools()");
+  for (const fn of ["rblRemoveSel()", "rblNudgeSel(-1)", "rblNudgeSel(1)"]) assert.ok(new RegExp(`<button[^>]*disabled[^>]*onclick="${fn.replace(/[()]/g, "\\$&")}"|<button[^>]*onclick="${fn.replace(/[()]/g, "\\$&")}"[^>]*disabled`).test(tools), fn + " off: " + tools);
+  await w.run("rblRemoveSel()"); await w.run("rblNudgeSel(1)"); await settle();
+  assert.strictEqual(w.edits().length, 1);
+});
+
+test("a new playlist becomes the one being changed and its name is open: an add then lands in it; a new folder only opens for its name", async () => {
+  const w = focusWorld(3);
+  const made = (folder) => ({ id: folder ? "f9" : "n9", parent: "root", seq: 9, kind: folder ? "folder" : "playlist", name: "New", special: false, n: 0 });
+  let nodes = clone(NODES);
+  const add = w.state.answer;
+  w.state.answer = (body) => {
+    if (body.op !== "create") return { ...add(body), nodes };
+    nodes = nodes.concat(made(body.folder));
+    return { nodes, ver: "tv2", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, undo: ["u1"] };
+  };
+  await w.run("rblCreate(false)"); await settle();
+  assert.strictEqual(w.run("RBL_SEL"), "n9");
+  assert.strictEqual(w.run("RBL_REN"), "n9");
+  assert.strictEqual(w.run("rblTargetId()"), "n9");
+  w.run("RBL_PICK.src.add('c2')");
+  await w.run("rblAddSel()"); await settle();
+  assert.strictEqual(w.edits()[1].id, "n9", "the tracks land in the new one");
+  await w.run("rblCreate(true)"); await settle();
+  assert.strictEqual(w.run("RBL_SEL"), "n9", "a folder is not chosen");
+  assert.strictEqual(w.run("RBL_REN"), "f9");
+});
+
+test("another playlist or another source starts with an empty search; what the Show menu narrows stays", async () => {
+  const w = focusWorld(3);
+  w.run("RBL_Q.src = 'abc'; RBL_Q.tgt = 'def'; RBL_SHOW.set(['nocue'])");
+  await w.run("rblPick('p2')");
+  assert.deepStrictEqual(clone(w.run("[RBL_Q.src, RBL_Q.tgt]")), ["abc", ""]);
+  w.run("rblSetSrc('p1')"); await settle();
+  assert.strictEqual(w.run("RBL_Q.src"), "");
+  assert.deepStrictEqual(clone(w.run("RBL_SHOW.ids()")), ["nocue"]);
 });
 
 (async () => {
