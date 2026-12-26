@@ -104,6 +104,11 @@ I18N.add('pl', 'common', {
   undone: 'Cofnięto',
   undoFailed: 'Nie udało się cofnąć: {msg}',
   undoWhat: 'Cofnij: {what}',
+  undoneCuesKept: {
+    one: 'Cofnięto. DJ HQ zachowuje nowsze cue pliku {names}. Nie są jeszcze zapisane.',
+    few: 'Cofnięto. DJ HQ zachowuje nowsze cue plików {names}. Nie są jeszcze zapisane.',
+    many: 'Cofnięto. DJ HQ zachowuje nowsze cue plików {names}. Nie są jeszcze zapisane.',
+  },
   undoChanged: {
     title: 'Cofnąć mimo to?',
     text: {

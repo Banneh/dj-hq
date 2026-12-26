@@ -628,7 +628,10 @@ async function undoRefs(refs, confirmChanged, done) {
       if (yes) return undoRefs(changed.map(c => ({ key: c.key, at: c.at })), true, done);
       if (!Number(rep.done)) return false;   // nothing else was undone
     }
-    toast(done || t('common.undone'));
+    // cues changed in DJ HQ since the change that was undone stay there, not saved
+    const kept = Array.isArray(rep.kept) ? rep.kept : [];
+    if (kept.length) toast(tn('common.undoneCuesKept', kept.length, { names: I18N.list(kept) }));
+    else toast(done || t('common.undone'));
     return !changed.length;
   } catch (e) { undoFailed(e); return false; }
 }

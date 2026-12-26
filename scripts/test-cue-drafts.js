@@ -687,17 +687,14 @@ test("Save all: waits while open; closed, it writes everything it may and leaves
 
 const undo = async (refs) => (await ok("/api/undo", { refs })).undo_report;
 
-test("Undo of a cue write leaves a newer draft as it is, and nothing is undone", async () => {
+test("Undo of a cue write keeps a newer draft, says so, and the draft is left to decide", async () => {
   const a = track();
   const r = await save(a, [hot(0, 1000)]);
   await draft(a, [hot(0, 1000), mem(2000)]);
-  const refused_ = await undo(r.undo);
-  assert.deepStrictEqual([refused_.done, refused_.error_items[0]?.code], [0, "undo_cues_changed"]);
-  assert.deepStrictEqual([times(a), (await view(a)).cues.length], ["1000", 2]);
-  // the newer cues set aside, the Undo goes through
-  await ok("/api/track/cues", { path: a, take: "rb" });
-  assert.strictEqual((await undo(r.undo)).done, 1);
-  assert.strictEqual(times(a), "");
+  const got = await undo(r.undo);
+  assert.deepStrictEqual([got.done, got.errors, got.kept], [1, [], [path.basename(a)]]);
+  const v = await view(a);
+  assert.deepStrictEqual([times(a), v.cues.length, v.state], ["", 2, "ask"]);
 });
 
 test("Undo of an export's cues brings back the draft the file had, also for a record made by an earlier version", async () => {

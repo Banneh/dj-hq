@@ -7491,10 +7491,16 @@ export async function historyUndo(data: any): Promise<any> {
     .map((r: any) => ({ key: r.key, at: Number(r.at) }));
   let done = 0;
   const errors: string[] = [], error_items: ErrorItem[] = [], changed: { key: string; at: number; name: string }[] = [];
+  const kept: string[] = [];   // files whose newer cues in DJ HQ stayed (undoRbCues)
   const lease = await fileLease(refs.flatMap(undoPaths), "undo");
   try {
     for (const r of [...refs].reverse()) {
-      try { lease.check(); await undoOne(r, !!data.confirm_changed); done++; }
+      try {
+        lease.check();
+        const newer = await undoOne(r, !!data.confirm_changed);
+        if (newer) kept.push(newer);
+        done++;
+      }
       catch (e: any) {
         if (e?.code === "undo_file_changed") changed.push({ key: r.key, at: r.at, name: String(e.vars?.name || "") });
         else { errors.push(e.message); error_items.push(errItem("", e)); }
@@ -7503,7 +7509,7 @@ export async function historyUndo(data: any): Promise<any> {
   } finally { lease.release(); }
   saveState();
   const view = await buildView();
-  view.undo_report = { done, errors, error_items, ...(changed.length ? { changed } : {}) };
+  view.undo_report = { done, errors, error_items, ...(changed.length ? { changed } : {}), ...(kept.length ? { kept } : {}) };
   return view;
 }
 /** the files an Undo line would change (for the lease) */
@@ -7518,7 +7524,9 @@ function undoWatch(u: any): string | null {
   const p = u.type === "rename" ? u.to : u.type === "original" || u.type === "restore" ? u.file : u.type === "move" ? u.at : u.type === "sync" ? u.watch : null;
   return typeof p === "string" && path.isAbsolute(p) && typeof u.stamp === "string" ? p : null;
 }
-async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
+/** answers the name of a file whose newer cues stayed in DJ HQ */
+async function undoOne(r: HistRef, confirmChanged = false): Promise<string | void> {
+  let kept: string | undefined;
   const list = STATE.history?.[r.key] || [];
   const e = list.find((x) => x.at === r.at);
   if (!e || !e.undo) throw appError("undo_gone", "this change can no longer be undone");
@@ -7543,7 +7551,7 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   }
   else if (u.type === "deleted") undoDelete(u);
   else if (u.type === "key") await undoKey(u);
-  else if (u.type === "rbcues") await undoRbCues(u);
+  else if (u.type === "rbcues") kept = await undoRbCues(u) ? path.basename(String(u.file)) : undefined;
   else if (u.type === "rbphrases") await undoRbPhrases(u);
   else if (u.type === "rbpl") await undoRbPl(u).catch((err) => {
     if (err?.code === "undo_pl_changed") { e.stale = Date.now(); saveState(); }
@@ -7562,6 +7570,7 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<void> {
   else if (u.type === "sync" && SYNC.undo) await SYNC.undo(u);
   else throw appError("undo_gone", "this change can no longer be undone");
   e.undone = Date.now();
+  return kept;
 }
 
 /** Undo of Forget this track (goneForget): the row back at its place, with the records pruned since */
@@ -9241,26 +9250,30 @@ function newerDraft(u: any): boolean {
   const has = (list: TrackCue[]) => { const keys = new Set(cleanCues(list).map(cueKey)); return (c: TrackCue) => keys.has(cueKey(c)); };
   return !(cleanCues(u.draft).every(has(draft)) && cleanCues(draft).every(has([...u.draft, ...(u.after || [])])));
 }
-async function undoRbCues(u: any): Promise<void> {
+/** true when the file's draft was newer than the write: rekordbox goes back and the draft stays, to be decided */
+async function undoRbCues(u: any): Promise<boolean> {
   if (!RB_TRACK) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   RB_TRACK.fresh?.();   // the periodic sync's copy may be older than a change made in rekordbox
   const now = RB_TRACK.info(String(u.file));
   if (now.error) throw appError(now.error, "the rekordbox database could not be read");
-  const changed = () => appError("undo_cues_changed", "the cues of {name} were changed since, so they stay", { name: path.basename(String(u.file)) });
-  if (!sameCues(now.cues, u.after || []) || newerDraft(u)) throw changed();
+  const changed = () => appError("undo_cues_changed", "the cues of {name} were changed in rekordbox since, so they stay", { name: path.basename(String(u.file)) });
+  if (!sameCues(now.cues, u.after || [])) throw changed();
+  const newer = newerDraft(u);
   // the row-level record brings back exactly what was there; an older record writes the cues back. Either write asks the
   // database itself for `after` too (a record made before `rows` kept it gets it here), so a copy that could not be
   // made again changes nothing
   if (u.rows) await RB_TRACK.undo(String(u.file), u.rows.after ? u.rows : { ...u.rows, after: u.after || [] });
   else await RB_TRACK.write(String(u.file), u.before || [], undefined, u.after || []).catch((e) => { throw e?.code === "rb_cues_changed" ? changed() : e; });
   const file = String(u.file), read = rbCuesIn(RB_TRACK.info(file));
+  dropWait(file, "cues");
+  if (newer) return true;
   cueMap()[file] = cleanCues(u.draft || u.before || []);
   // what rekordbox holds now is the base; a draft brought back gets the one it had
   if (!u.draft) baseMap()[file] = cleanCues(read || u.before || []);
   else if (u.draft_base) baseMap()[file] = cleanCues(u.draft_base);
   else delete baseMap()[file];
   delete prevMap()[file];
-  dropWait(file, "cues");
+  return false;
 }
 
 // ---------------- the waiting list: saved after rekordbox closes, or all at once ----------------

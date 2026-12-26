@@ -190,7 +190,7 @@ I18N.add('pl', 'err', {
   rb_schema_changed: 'ta wersja rekordboxa przechowuje kolekcję inaczej; DJ HQ jej nie rusza',
   cues_none: 'żaden plik nie ma tu cue do eksportu',
   rb_cue_unknown: 'cue pliku {name} ma dane, których DJ HQ nie umie przechować, więc zostają bez zmian',
-  undo_cues_changed: 'cue pliku {name} zmieniły się od tego czasu, więc zostają',
+  undo_cues_changed: 'cue pliku {name} zmieniły się w rekordboxie, więc zostają',
 });
 
 /* nowy układ strony: deck, lista, kroki, karty Grid i cue oraz pasek zapisu */

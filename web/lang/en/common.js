@@ -105,6 +105,10 @@ I18N.add('en', 'common', {
   undoFailed: 'Couldn’t undo: {msg}',
   undoWhat: 'Undo: {what}',
   // Undo of a file in a cloud music folder that changed since (maybe on another computer): asked first
+  undoneCuesKept: {
+    one: 'Undone. DJ HQ keeps the newer cues of {names}. They are not saved yet.',
+    other: 'Undone. DJ HQ keeps the newer cues of {names}. They are not saved yet.',
+  },
   undoChanged: {
     title: 'Undo anyway?',
     text: {
