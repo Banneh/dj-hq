@@ -51,6 +51,7 @@ const SB = {
   pick: {},            // the alternative a deck plays instead of its slot's main, not saved: { setId: { slotId: path } }
   drafts: new Map(),   // changes of transitions not saved yet, by [set, a, b], until the app is closed (pages/setdeck.js)
   timers: new Map(),   // key of a draft -> the timer that sends it
+  backs: new Map(),    // key of a draft -> the numbers of the clicks of Undo change still waiting their turn
   busy: new Map(),     // key -> how many sends of it are not answered yet
   chain: Promise.resolve(), changes: 0,   // the sends, one after another; the number of the last change
   steps: new Map(),    // key -> what Undo change goes back to, the newest last: [{ rec (the pair's record or null), note }]
