@@ -222,7 +222,7 @@ const sentPicked = (field, pickExpr, calls) => async (win) => {
 const AIFF_RULE = `DATA.convert_rules = { ...(DATA.convert_rules || {}), wav: 'aiff' };
   { const root = DATA.collection.roots[0].path.replace(/\\/+$/, '');
     const extra = [0, 1, 2].map(i => ({ ...DATA.loose[0], id: null, name: 'Covered ' + i + '.wav', file: 'Covered ' + i + '.wav', disp: 'House/Covered ' + i + '.wav', file_disp: 'House/Covered ' + i + '.wav',
-      path: root + '/House/Covered ' + i + '.wav', title: 'Covered ' + i, tagged: true, rename: '', check_name: false, incompat: null, can_convert: false, lossy: false }));
+      path: root + '/House/Covered ' + i + '.wav', title: 'Covered ' + i, tagged: true, rename: '', check_name: false, incompat: null, can_convert: false, lossy: false, rule: 'aiff' }));
     DATA.loose = [...DATA.loose, ...extra]; DATA.local_count = (DATA.local_count || 0) + extra.length; }`;
 const wholeAiff = async (win) => { await win.js(`go('prepare'); ${WHOLE} ${AIFF_RULE} PP_PICK.clear(); render(); return true;`); };
 const wholeStates = [
@@ -277,7 +277,9 @@ const wholeStates = [
     async enter(win) { await wholeAiff(win); },
     assert: both(inPage(`document.getElementById('pp-aiff') && document.getElementById('pp-aiff').disabled && document.getElementById('pp-aiff').title === t('prepare.scope.none')`,
       "the WAV to AIFF step is missing, or it can start with nothing picked"),
-      inPage(`document.querySelectorAll('.pp-tr .pp-issues .tag').length > 0 && [...document.querySelectorAll('.pp-tr')].filter(r => r.textContent.includes('Covered')).length === 3`, "the covered files are not listed")),
+      inPage(`(() => { const rows = [...document.querySelectorAll('.pp-tr')].filter(r => r.textContent.includes('Covered'));
+        return rows.length === 3 && rows.every(r => [...r.querySelectorAll('.pp-issues .tag')].some(g => g.textContent.includes(t('prepare.list.aiff')))); })()`,
+        "the covered files are not listed, each with the conversion rule's tag")),
     leave: leaveWhole },
   { id: "PRE-08i", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) {
