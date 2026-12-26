@@ -801,8 +801,6 @@ test('rekordbox step, writing off: says so, offers the export and the way to the
   assert.strictEqual(s.text, 'Writing to rekordbox is off');
   assert.ok(/exportXml\(\)/.test(s.btns) && /ppRbTurnOn\(\)[^>]*>Turn on writing</.test(s.btns) && !/ppRbSave/.test(s.btns), s.btns);
   assert.strictEqual(P.sent('/api/rekordbox').length, 0);
-  P.run('ppRbSettings = () => { __P.went = "settings"; }; ppRbTurnOn()');
-  assert.strictEqual(P.went, 'settings');
   P.run('var rbTurnOn = () => { __P.went = "asked"; }; ppRbTurnOn()');
   assert.strictEqual(P.went, 'asked');
 });

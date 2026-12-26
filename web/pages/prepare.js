@@ -380,8 +380,8 @@ async function ppRbSave() {
   ppPaintSteps();
   openRbSave();
 }
-/** rbTurnOn() asks and turns writing on where there is one; else the switch in Settings */
-function ppRbTurnOn() { if (typeof rbTurnOn === 'function') rbTurnOn(); else ppRbSettings(); }
+/** asks, then turns writing to rekordbox on (rbsave.js) */
+function ppRbTurnOn() { rbTurnOn(); }
 
 /** the steps in order, each with what it has left. A green check stands only for files that were read, and
  *  none after a look at them that failed, until one works (ppUnchecked); rekordbox is never checked.

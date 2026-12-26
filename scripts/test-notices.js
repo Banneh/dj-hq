@@ -911,7 +911,7 @@ test("a notice opens the playlist it is about, never another that has its old id
 });
 
 test("the cover of a gone track opens nothing on Prepare either", () => {
-  const run = noticesPage(["player.js", "listkit.js", "pages/playlist.js", "pages/prepare.js"]);
+  const run = noticesPage(["player.js", "pages/playlist.js", "pages/prepare.js"]);
   const html = (gone) => run(`DATA = { devices: [], local_files: [], tracks: [{ id: 2, file: '/m/a.wav', path: '/m/a.wav', title: 'Song 2', artist: 'A', tagged: false,
       art: 'https://i1.sndcdn.com/a.jpg', url: 'https://soundcloud.com/velourstatic/song-2'${gone ? ", gone: 1234" : ""} }] };
     fileIssueTags = () => []; playBtn = () => ''; ppRow(ppAttention()[0])`);
