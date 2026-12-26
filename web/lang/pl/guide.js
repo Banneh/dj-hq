@@ -185,4 +185,74 @@ I18N.add('pl', 'guide', {
       t5: 'Plik skonwertowany samodzielnie albo ze zmienionym rozszerzeniem? DJ HQ zachowuje jego dopasowanie, dopóki w folderze jest jeden plik o tej nazwie.',
     },
   },
+
+  keys: {
+    title: 'Analiza utworu',
+    lead: 'Znajdź tonację utworu ze słuchu, porównaj ją z tagiem i z rekordboxem i ustaw cue.',
+    s1: {
+      h: 'Co tu zrobisz',
+      i1: { name: 'Tonacja', text: 'Graj na pianinie, aż nuty pasują do utworu, a potem zapisz tonację w pliku. Działa dla WAV, AIFF i MP3, a każdy zapis można cofnąć.' },
+      i2: { name: 'Odsłuch', text: 'Utwór gra, gdy używasz pianina. Kliknij lub przeciągnij falę, żeby się po nim przesuwać.' },
+      i3: { name: 'Hot cue i memory cue', text: 'Ustaw je na siatce uderzeń i zapisz w rekordboxie, gdy jest zamknięty.' },
+      i4: { name: 'Proponowane cue', text: 'DJ HQ może zaproponować cue na podstawie budowy utworu. Ty wybierasz, które zostają.' },
+    },
+    s2: {
+      h: 'Warto wiedzieć',
+      t1: 'Filtr nad listą znajdzie utwory bez tonacji albo z inną tonacją niż w rekordboxie.',
+      t2: 'Sposób zapisu tonacji zmienisz w Ustawieniach.',
+      t3: 'Klawisze pianina i cue zmienisz w Ustawieniach, w Skrótach klawiszowych.',
+    },
+  },
+
+  rblib: {
+    title: 'rekordbox',
+    lead: 'Twoje playlisty, foldery i tagi z rekordboxa oraz miejsce, w którym zmienisz playlisty.',
+    s1: {
+      h: 'Co tu zrobisz',
+      i1: { name: 'Dwie listy obok siebie', text: 'Wybierz playlistę w drzewie, a po lewej wskaż, skąd mają pochodzić utwory. Jedna lista pokazuje samą playlistę.' },
+      i2: { name: 'Pokaż', text: 'Zawęź źródło do utworów, których nie ma w tej playliście, nie ma w żadnej albo nie mają cue. Możesz wybrać kilka naraz.' },
+      i3: { name: 'Dodawanie i kolejność', text: 'Przeciągaj utwory między listami albo zaznacz je i użyj przycisków.' },
+      i4: { name: 'Cofnij', text: 'Każdą zmianę playlisty można cofnąć.' },
+    },
+    s2: {
+      h: 'Warto wiedzieć',
+      t1: 'Przeglądać możesz przy otwartym rekordboxie. Żeby coś zmienić, zamknij go.',
+      t2: 'Zmiany wymagają włączonego połączenia z rekordboxem w Ustawieniach.',
+      t3: 'Inteligentne playlisty pokazują swoje reguły. Zmienisz je w rekordboxie.',
+    },
+  },
+
+  setbuilder: {
+    title: 'Kreator setów',
+    lead: 'Zbierz utwory, ułóż ich kolejność i posłuchaj, jak dwa z nich do siebie pasują.',
+    s1: {
+      h: 'Co tu zrobisz',
+      i1: { name: 'Bank', text: 'Utwory, których możesz użyć w secie, z kolekcji albo z playlisty.' },
+      i2: { name: 'Set', text: 'Każde miejsce ma główny utwór i może mieć alternatywy.' },
+      i3: { name: 'Podpowiedzi', text: 'Utwory, które pasują do wybranego miejsca, z oceną od 0 do 100.' },
+      i4: { name: 'Posłuchaj razem', text: 'Odtwórz dwa sąsiednie utwory jako przejście i zapisz je.' },
+      i5: { name: 'Eksport', text: 'Wyślij set do rekordboxa albo zapisz go jako plik M3U8 lub TXT.' },
+    },
+    s2: {
+      h: 'Warto wiedzieć',
+      t1: 'Kreator setów jest w wersji beta, więc może się jeszcze zmieniać.',
+      t2: 'Układanie setu nie przenosi ani nie zmienia twoich plików z muzyką.',
+    },
+  },
+
+  proposals: {
+    title: 'Propozycje',
+    lead: 'Strony podobne do utworów, których ci brakuje, ale DJ HQ nie ma pewności.',
+    s1: {
+      h: 'Co tu zrobisz',
+      i1: { name: 'Najpierw posłuchaj', text: 'Otwórz stronę i porównaj ją z utworem nad nią.' },
+      i2: { name: 'Użyj tego linku', text: 'Link trafi do utworu na stronie Brakujące.' },
+      i3: { name: 'To nie ten utwór', text: 'Propozycja znika i nie wraca przy tym utworze.' },
+    },
+    s2: {
+      h: 'Warto wiedzieć',
+      t1: 'Liczba przy tej stronie w pasku bocznym pojawia się tylko wtedy, gdy jest coś do sprawdzenia.',
+      t2: 'Z tej strony nic się nie pobiera.',
+    },
+  },
 });

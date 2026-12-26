@@ -404,7 +404,7 @@ test('U8-c: the tour has no SoundCloud steps when the user turned SoundCloud off
   const P = page();
   P.run('APP.sc = true;');
   P.set('DATA', view({ settings: { sc_enabled: false, sc_choice: true } }));
-  assert.deepStrictEqual(Array.from(P.run(`TOUR_STEPS().map(s => s.id)`)), ['extras', 'prepare', 'inbox', 'guide', 'end']);
+  assert.deepStrictEqual(Array.from(P.run(`TOUR_STEPS().map(s => s.id)`)), ['extras', 'prepare', 'inbox', 'keys', 'rblib', 'guide', 'end']);
 });
 test('U8-d: the tour has the SoundCloud steps when SoundCloud is on', () => {
   const P = page();
@@ -436,7 +436,7 @@ for (const lang of ['en', 'pl']) test(`U8-g: the tour's text of a SoundCloud-off
   P.run(`I18N.init('${lang}'); APP.sc = true;`);
   P.set('DATA', view({ libraries: [LIB1], active: 'lib1', scope: 'playlist', ready: true, settings: { sc_enabled: false, sc_choice: true } }));
   const steps = P.run('TOUR_STEPS().map(s => [s.id, s.key || s.id])');
-  assert.deepStrictEqual(Array.from(steps, s => Array.from(s)), [['extras', 'extrasOff'], ['prepare', 'prepare'], ['inbox', 'inboxOff'], ['guide', 'guide'], ['end', 'endOff']]);
+  assert.deepStrictEqual(Array.from(steps, s => Array.from(s)), [['extras', 'extrasOff'], ['prepare', 'prepare'], ['inbox', 'inboxOff'], ['keys', 'keys'], ['rblib', 'rblib'], ['guide', 'guide'], ['end', 'endOff']]);
   for (const [, key] of steps) {
     const text = P.run(`t('tour.s.${key}.title') + ' ' + t('tour.s.${key}.text')`);
     assert.ok(!/tour\.s\./.test(text), `tour.s.${key} has no text in ${lang}`);

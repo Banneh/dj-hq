@@ -185,4 +185,74 @@ I18N.add('en', 'guide', {
       t5: 'Converted a file yourself, or changed its extension? DJ HQ keeps its match as long as one file with that name is in the folder.',
     },
   },
+
+  keys: {
+    title: 'Track analysis',
+    lead: 'Find a track’s key by ear, compare it with the tag and with rekordbox, and set its cues.',
+    s1: {
+      h: 'What you can do here',
+      i1: { name: 'Key', text: 'Play notes on the piano until they fit the track, then write the key into the file. WAV, AIFF and MP3 work, and every write has an Undo.' },
+      i2: { name: 'Listening', text: 'The track plays while you use the piano. Click or drag the waveform to move in it.' },
+      i3: { name: 'Hot cues and memory cues', text: 'Set them on the beat grid and save them to rekordbox while it is closed.' },
+      i4: { name: 'Suggested cues', text: 'DJ HQ can suggest cues from the track’s structure. You decide which ones stay.' },
+    },
+    s2: {
+      h: 'Good to know',
+      t1: 'The filter above the list finds tracks with no key, or with a key that differs from rekordbox.',
+      t2: 'Change how keys are written in Settings.',
+      t3: 'You can change the keys of the piano and the cues in Settings, under Keyboard shortcuts.',
+    },
+  },
+
+  rblib: {
+    title: 'rekordbox',
+    lead: 'Your rekordbox playlists, folders and tags, and the place to change the playlists.',
+    s1: {
+      h: 'What you can do here',
+      i1: { name: 'Two lists side by side', text: 'Pick a playlist in the tree, and choose on the left where the tracks come from. One list shows a single playlist.' },
+      i2: { name: 'Show', text: 'Narrow the source to tracks that are not in this playlist, are in no playlist or have no cues. You can choose several at once.' },
+      i3: { name: 'Adding and order', text: 'Drag tracks between the lists, or select them and use the buttons.' },
+      i4: { name: 'Undo', text: 'Every change to a playlist can be undone.' },
+    },
+    s2: {
+      h: 'Good to know',
+      t1: 'You can look around while rekordbox is open. Close it to change anything.',
+      t2: 'Changes need the rekordbox connection to be on in Settings.',
+      t3: 'Intelligent playlists show their rules. You change them in rekordbox.',
+    },
+  },
+
+  setbuilder: {
+    title: 'Set builder',
+    lead: 'Collect tracks, put them in order and hear how two of them go together.',
+    s1: {
+      h: 'What you can do here',
+      i1: { name: 'Bank', text: 'The tracks you may use in the set, from your collection or a playlist.' },
+      i2: { name: 'The set', text: 'Every place has a main track and can hold alternatives.' },
+      i3: { name: 'Hints', text: 'Tracks that suit the chosen place, with a score from 0 to 100.' },
+      i4: { name: 'Listen together', text: 'Play two neighbouring tracks as a transition and save it.' },
+      i5: { name: 'Export', text: 'Send the set to rekordbox, or save it as an M3U8 or TXT file.' },
+    },
+    s2: {
+      h: 'Good to know',
+      t1: 'Set builder is in beta, so parts of it may still change.',
+      t2: 'Building a set does not move or change your music files.',
+    },
+  },
+
+  proposals: {
+    title: 'Suggestions',
+    lead: 'Pages that look like tracks you are missing, but DJ HQ is not sure.',
+    s1: {
+      h: 'What you can do here',
+      i1: { name: 'Listen first', text: 'Open the page and compare it with the track above it.' },
+      i2: { name: 'Use this link', text: 'The link is added to the track on Missing.' },
+      i3: { name: 'Not this track', text: 'The suggestion goes away and does not come back for this track.' },
+    },
+    s2: {
+      h: 'Good to know',
+      t1: 'The page shows in the sidebar with a number only while there is something to decide.',
+      t2: 'Nothing is downloaded from here.',
+    },
+  },
 });

@@ -135,9 +135,9 @@ const endTour = async (win) => {
   await closeAll(win);
 };
 
-const STEPS = ["extras", "prepare", "inbox", "library", "missing", "status", "have", "discover", "new", "refresh", "guide", "end"];
+const STEPS = ["extras", "prepare", "inbox", "library", "missing", "status", "have", "discover", "new", "refresh", "keys", "rblib", "guide", "end"];
 /** without SoundCloud: no playlist step */
-const STEPS_NO_SC = ["extras", "prepare", "inbox", "guide", "end"];
+const STEPS_NO_SC = ["extras", "prepare", "inbox", "keys", "rblib", "guide", "end"];
 const stepsAre = (n) => async (win) => (await win.js(`return TOUR.steps.length === ${n}`)) || `the tour has not ${n} steps`;
 const tourState = (id, i) => ({
   id, kind: "popover", profile: "typical", layers: ["core", "min"], boot: "sc", covers: i === 0 ? ["startTour", "tourNext"] : [],
@@ -381,10 +381,11 @@ module.exports = {
       async enter(win) { await win.js(`${NO_LIBRARIES} render(); startTour({ intro: true }); return true;`); await win.tick(600); },
       assert: both(shows(".tour-card.intro"), async (win) => (await win.js(`return TOUR && TOUR.i === -1 && (DATA.libraries || []).length === 0 && !document.getElementById('welcome').hidden`)) || "the intro card is not shown over the welcome screen"),
       async leave(win) { await endTour(win); await win.js(RESTORE); } },
-    ...STEPS.map((_, i) => tourState("ONB-09" + "abcdefghijkl"[i], i)),
-    // the Guide step without SoundCloud: the fourth of five
+    // the letters stay with their steps; keys and rblib took the two after 09m and 09n
+    ...STEPS.map((_, i) => tourState("ONB-09" + "abcdefghijopkl"[i], i)),
+    // the Guide step without SoundCloud: the sixth of seven
     { id: "ONB-09m", kind: "popover", profile: "typical", layers: ["core", "min"], covers: ["startTour", "tourNext"],
-      enter: tourAt(3), assert: both(tourStep(STEPS_NO_SC[3], 3), stepsAre(STEPS_NO_SC.length)), leave: endTour },
+      enter: tourAt(5), assert: both(tourStep(STEPS_NO_SC[5], 5), stepsAre(STEPS_NO_SC.length)), leave: endTour },
     // the tour over a user who turned SoundCloud off: the sample data carries that switch
     { id: "ONB-09n", kind: "popover", profile: "typical", layers: ["core", "min"], boot: "sc", covers: [],
       async enter(win) {

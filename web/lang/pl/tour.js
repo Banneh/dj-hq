@@ -47,6 +47,14 @@ I18N.add('pl', 'tour', {
       title: 'Zawsze na bieżąco',
       text: 'Playlista jest sprawdzana co 15 minut, gdy okno jest otwarte. Odśwież sprawdza ją od razu i przy okazji ponownie skanuje foldery kolekcji.',
     },
+    keys: {
+      title: 'Analiza utworu: tonacja i cue',
+      text: 'Sprawdź tonację utworu ze słuchu na pianinie, zapisz ją w pliku i ustaw hot cue oraz memory cue, zanim przejdziesz do rekordboxa.',
+    },
+    rblib: {
+      title: 'rekordbox i Kreator setów',
+      text: 'Tu zobaczysz swoje playlisty z rekordboxa i zmienisz je, gdy rekordbox jest zamknięty. Niżej Kreator setów pomaga ułożyć kolejność utworów i posłuchać, jak do siebie pasują.',
+    },
     guide: {
       title: 'Przewodnik',
       text: 'Przycisk ? szczegółowo objaśnia stronę, na której jesteś: każde oznaczenie, przycisk i filtr oraz co z nimi zrobić. To samo daje naciśnięcie ? na klawiaturze.',

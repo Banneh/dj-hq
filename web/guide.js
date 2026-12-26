@@ -43,6 +43,10 @@ const GUIDES = {
   collection: guidePage('extras', 'folder', [['search', 'search', 'plus', 'pencil'], 3]),
   prepare: guidePage('prepare', 'disc', [['disc', 'listMusic', 'tag', 'refresh', 'image', 'sliders', 'history', 'upload', 'alert', 'sliders'], 3]),
   settings: guidePage('settings', 'settings', [['folder', 'inbox', 'refresh', 'sun', 'languages', 'history', 'copy', 'info', 'image'], 5]),
+  keys: guidePage('keys', 'key', [['key', 'headphones', 'disc', 'sparkles'], 3]),
+  rblib: guidePage('rblib', 'library', [['library', 'sliders', 'plus', 'undo'], 3]),
+  setbuilder: guidePage('setbuilder', 'sliders', [['music', 'listMusic', 'sparkles', 'headphones', 'upload'], 2]),
+  proposals: guidePage('proposals', 'search', [['play', 'check', 'x'], 2]),
 };
 
 let GUIDE = null;   // the open panel's root element

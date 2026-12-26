@@ -47,6 +47,14 @@ I18N.add('en', 'tour', {
       title: 'Always up to date',
       text: 'The playlist is checked every 15 minutes while the window is open. Refresh checks right now and rescans the collection folders too.',
     },
+    keys: {
+      title: 'Track analysis: keys and cues',
+      text: 'Check a track’s key by ear on the piano, write it into the file, and set hot cues and memory cues before you go to rekordbox.',
+    },
+    rblib: {
+      title: 'rekordbox and Set builder',
+      text: 'See your rekordbox playlists here and change them while rekordbox is closed. Below it, Set builder helps you put tracks in order and hear how they go together.',
+    },
     guide: {
       title: 'The Guide',
       text: 'The ? button explains the page you are on in detail: every tag, button and chip, and what to do with it. Press ? on the keyboard for the same thing.',

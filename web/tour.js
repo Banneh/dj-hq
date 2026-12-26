@@ -36,6 +36,9 @@ const TOUR_STEPS = () => {
       { id: 'new', page: 'new', target: '#page-body .tr', fallback: '.nav-item[data-page="new"]', place: 'bottom' },
       { id: 'refresh', page: 'missing', target: '#btn-refresh', place: 'bottom' },
     ] : []),
+    // no page opens for these two: the sample data has none, so the sidebar's row is shown
+    { id: 'keys', target: '.nav-item[data-page="keys"]', place: 'right' },
+    { id: 'rblib', target: '.nav-item[data-page="rblib"]', place: 'right' },
     // without SoundCloud there is no refresh button to fall back to, and no Missing page to go to
     sc ? { id: 'guide', page: 'missing', target: '#btn-guide', fallback: '#btn-refresh', place: 'bottom' }
        : { id: 'guide', target: '#btn-guide', place: 'bottom' },

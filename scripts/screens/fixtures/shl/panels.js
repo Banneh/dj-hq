@@ -1,7 +1,9 @@
 /* The header and the parts that stay over a page: the Tasks panel (SHL-07), the guide (SHL-08), the search
  * field (SHL-09), the player (SHL-10), the toasts (SHL-11) and the Notifications panel (SHL-19). */
 "use strict";
-const { clickJs } = require("../../scenario-lib");
+const { clickJs, until } = require("../../scenario-lib");
+const KEY = require("../key/lib");
+const RB = require("../rbl/data");
 const { CM, ST, VIEW, ask, home, calm, closeAll, shows, both } = require("./lib");
 
 // ---- SHL-07: the Tasks panel ----
@@ -56,14 +58,28 @@ const tasks = (id, build, o = {}) => ({ id, kind: "popover", profile: "typical",
 
 // ---- SHL-08: the guide of each page ----
 const GUIDE_PAGES = [["SHL-08a", "missing"], ["SHL-08b", "all"], ["SHL-08c", "have"], ["SHL-08d", "new"], ["SHL-08e", "inbox"], ["SHL-08f", "collection"],
-  ["SHL-08g", "prepare"], ["SHL-08h", "settings"], ["SHL-08i", "discover", "sc"], ["SHL-08j", "likes", "sc"]];
-const guide = ([id, page, boot]) => ({ id, kind: "dialog", profile: "typical", layers: CM, covers: ["openGuide"], ...(boot ? { boot } : {}),
-  async enter(win) { await win.js(`go(${JSON.stringify(page)}); return true;`); await win.tick(500); await win.js(`openGuide(); return true;`); await win.tick(500); },
+  ["SHL-08g", "prepare"], ["SHL-08h", "settings"], ["SHL-08i", "discover", "sc"], ["SHL-08j", "likes", "sc"],
+  // Track analysis and the rekordbox page read routes of their own, so they answer with their groups' made-up data
+  ["SHL-08k", "keys", null, { routes: KEY.routes(), open: (win) => KEY.open(win, { file: false }), leave: KEY.leave }],
+  ["SHL-08l", "rblib", null, { routes: { "POST /api/rblib": RB.route(RB.tree(), { "p-warm": RB.rows(12) }), "POST /api/rekordbox": RB.status(false) },
+    async open(win) {
+      await win.js(`go('rblib'); return true;`);
+      await until(win, "RBL && !RBL_BUSY");
+      await win.js(`rblPick('p-warm'); return true;`);
+      await until(win, "RBL_LIST && !RBL_LIST.busy && RBL_SLIST && !RBL_SLIST.busy");
+    } }],
+  ["SHL-08m", "setbuilder"], ["SHL-08n", "proposals"]];
+const guide = ([id, page, boot, own]) => ({ id, kind: "dialog", profile: "typical", layers: CM, covers: ["openGuide"], ...(boot ? { boot } : {}),
+  ...(own ? { fresh: true, routes: own.routes } : {}),
+  async enter(win) {
+    if (own) await own.open(win); else await win.js(`go(${JSON.stringify(page)}); return true;`);
+    await win.tick(500); await win.js(`openGuide(); return true;`); await win.tick(500);
+  },
   async assert(win) {
     const r = await win.js(`const h = document.querySelector('.guide .guide-head h3'); return { page: PAGE, title: h && h.textContent, want: GUIDES[PAGE] && GUIDES[PAGE].title };`);
     return (r.page === page && r.title && r.title === r.want) || `the guide of ${page} is not open (page ${r.page}, title ${r.title})`;
   },
-  leave: home });
+  async leave(win) { if (own && own.leave) await own.leave(win); await home(win); } });
 
 // ---- SHL-09: the search field with a query ----
 const SEARCH_WORD = `((DATA.tracks.map(r => (r.artist || '').match(/\\S{3,}/)).find(Boolean) || [''])[0])`;
