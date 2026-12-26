@@ -215,12 +215,13 @@ function ksugAutoSet(id) {
   kcRender(); kpDraw();
   ksugRefocus(was);
 }
-/** the suggestions of `ids` become cues of the draft, on the pads their rows name; one edit for all of them */
-function ksugAdd(ids) {
+/** the suggestions of `ids` become cues of the draft, on the pads their rows name; one edit for all of them.
+ *  `all` (Add all): a toast with Undo says how many cues came */
+function ksugAdd(ids, all) {
   if (!ksugShown() || !kcReady()) return;
   const rows = ksugPlan().filter(r => ids.includes(r.s.id) && ksugCan(r));
   if (!rows.length) return;
-  const was = ksugFocused();
+  const was = ksugFocused(), before = KC.cues.map(c => ({ ...c }));
   for (const { s, slot, mem, auto } of rows) {
     const comment = ksugNote(s), beats = s.out == null ? null : s.rule.loop, color = s.rule.color ? { color: s.rule.color } : {};
     if (slot != null) { KC.cues.push({ kind: 'hot', slot, ms: s.ms, out: s.out, comment, ...color }); SUG.added.push({ path: KC.path, kind: 'hot', slot, ms: s.ms, out: s.out, comment, beats }); }
@@ -228,6 +229,12 @@ function ksugAdd(ids) {
   }
   kcChanged();
   ksugRefocus(was);
+  if (all) kcUndoToast(t('keys.cue.added', { n: I18N.num(KC.cues.length - before.length) }), before);
+}
+/** `cue.addAll`: Add all, while the suggestions of the open file show */
+function ksugAddAll() {
+  if (typeof kpTabNow === 'function' && kpTabNow() !== 'cue') return;
+  if (kcPart() === 'cue' && ksugShown()) ksugAdd(ksugPlan().map(r => r.s.id), true);
 }
 /** Listen: the file plays from the suggestion (a loop plays round). A file the player does not hold, or whose length it
  *  has not read yet, is loaded first and goes there once it has: nothing then if another file was opened meanwhile or
@@ -314,7 +321,7 @@ function ksugCard() {
   const say = cur.busy ? spin(t('keys.sug.busy')) : cur.err ? esc(errText(cur.err)) : !cur.list.length ? esc(t('keys.sug.none')) : !rows.length ? esc(t('keys.sug.have')) : '';
   return `<section class="card kc-card kc-p-cue ksug">
     <div class="kc-h"><b>${esc(t('keys.sug.title'))}</b><span class="faint kc-hint">${esc(t('keys.sug.hint'))}${ksugTplNote(cur) ? ' ' + esc(ksugTplNote(cur)) : ''}</span><span class="spacer"></span>
-      ${rows.filter(ksugCan).length > 1 ? `<button class="btn btn-sm" data-sa="all" data-sid="">${icon('plus')}${esc(t('keys.sug.all'))}</button>` : ''}
+      ${rows.filter(ksugCan).length > 1 ? `<button class="btn btn-sm" data-sa="all" data-sid=""${kbAria('cue.addAll')}>${icon('plus')}${esc(t('keys.sug.all'))}${kbKbd('cue.addAll')}</button>` : ''}
       <button class="btn btn-sm btn-icon btn-ghost" data-sa="close" data-sid="" title="${esc(t('keys.sug.close'))}" aria-label="${esc(t('keys.sug.close'))}">${icon('x')}</button></div>
     ${say ? `<div class="ksug-state${cur.err ? ' err' : ''}" role="status">${say}</div>` : ksugRules(cur).map(rule => {
       const r = rows.find(x => x.s.id === rule.id);
@@ -329,7 +336,7 @@ function ksugBind(box) {
   box.querySelectorAll('.ksug [data-sa]').forEach(b => { b.onclick = () => {
     const act = b.dataset.sa, id = b.dataset.sid;
     if (act === 'close') ksugClose();
-    else if (act === 'all') ksugAdd(ksugPlan().map(r => r.s.id));
+    else if (act === 'all') ksugAdd(ksugPlan().map(r => r.s.id), true);
     else if (act === 'add') ksugAdd([id]);
     else if (act === 'listen') ksugListen(id);
     else if (act === 'skip') ksugSkip(id);

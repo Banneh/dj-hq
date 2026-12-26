@@ -4097,8 +4097,8 @@ export interface ScLook { at: number; q: string; c: Omit<Candidate, "in_playlist
 /** the maps of AppState keyed "x:" + the file's path (moveRecords, remapPaths) */
 const X_KEYED = ["found", "edits", "no_sc", "sc_look"] as const;
 /** the maps keyed by the file's path itself: track analysis (cues, a beat grid set by hand, the phrase start bar
- *  and length) and the Free DL records (dl_origin) */
-const PATH_KEYED = ["cues", "grids", "phrase_bar", "phrase_len", "dl_origin"] as const;
+ *  and length, the drafts and what waits for rekordbox) and the Free DL records (dl_origin) */
+const PATH_KEYED = ["cues", "grids", "phrase_bar", "phrase_len", "cue_base", "cue_prev", "phr_draft", "rb_wait", "dl_origin"] as const;
 /** Move what DJ HQ remembers about one file to another name: the pins of this library's tracks
  *  (`assigned`, by_hand stays with the track), the found / edits records keyed "x:" + path
  *  (never over a record the new path has already), and the old path's cache entry. Old and new
@@ -8305,10 +8305,16 @@ export const rbPathKey = (p: string) => process.platform === "win32" ? path.norm
 export async function keysList(rb: Map<string, { key: string; bpm: number; cues?: number }> | null, rbError: string | null): Promise<any> {
   const files = await scanCollection();
   const cam = (k: string | null | undefined) => { const x = parseKey(k); return x ? formatKey(x, "camelot") : null; };
+  // where DJ HQ's drafts stand, for the rows that have one: a state, or "wait" (docs/arch/track-analysis.md)
+  const drafts = draftStates(files.map((f) => f.path));
+  if (drafts.changed) saveState();
   return {
-    format: keyFormat(), names: keyNames(),
+    format: keyFormat(), names: keyNames(), palette: RB_PALETTE,
     rb: rb ? { on: true, n: rb.size } : { on: false, error: rbError },
     files: files.map((f) => {
+      const d = drafts.map.get(f.path);
+      const cs = d && (d.wait?.cues ? "wait" : d.cues !== "none" ? d.cues : null);
+      const ps = d && (d.wait?.phr ? "wait" : d.phr !== "none" ? d.phr : null);
       const r = rb?.get(rbPathKey(f.path)) || null;
       const ext = path.extname(f.path).toLowerCase();
       const k = parseKey(f.key), rk = r ? parseKey(r.key) : null;
@@ -8316,7 +8322,7 @@ export async function keysList(rb: Map<string, { key: string; bpm: number; cues?
         artist: (f.tags && f.tags[0]) || "", title: (f.tags && f.tags[1]) || "",
         key: f.key || null, cam: cam(f.key), can_write: ID3_EXT.includes(ext),
         rb: r ? { key: r.key || null, cam: cam(r.key), bpm: r.bpm, cues: r.cues ?? 0 } : null,
-        differ: !!k && !!rk && !sameKey(k, rk), pic: !!f.pic, ...(isOnline(f) ? { cloud_only: true } : {}) };
+        differ: !!k && !!rk && !sameKey(k, rk), pic: !!f.pic, ...(isOnline(f) ? { cloud_only: true } : {}), ...(cs ? { cs } : {}), ...(ps ? { ps } : {}) };
     }),
   };
 }
@@ -8360,8 +8366,11 @@ export interface TrackCue { kind: "hot" | "memory"; slot?: number; ms: number; o
   /** rekordbox's own colour of a cue read from it: [Color, ColorTableIndex], written back as it was */ rb_color?: [number, number] | null;
   /** a memory cue's loop that turns on by itself when the track is loaded (rekordbox's Active Loop; one per track) */ active?: boolean; }
 /** the rekordbox side, wired by rekordbox.init(): read a file's cues and grid, write its cues */
-let RB_TRACK: { info: (p: string, hint?: { artist?: string; title?: string; dur?: number }) => any; write: (p: string, cues: TrackCue[], pads?: string[]) => Promise<{ before: TrackCue[]; backup: string | null; undo: any }>;
+let RB_TRACK: { info: (p: string, hint?: { artist?: string; title?: string; dur?: number }) => any; write: (p: string, cues: TrackCue[], pads?: string[], seen?: TrackCue[]) => Promise<{ before: TrackCue[]; backup: string | null; undo: any }>;
   undo: (p: string, u: any) => Promise<void>;
+  /** whether rekordbox runs (null: it couldn't be checked) */ running?: () => Promise<boolean | null>;
+  /** the copy rekordbox is read from follows rekordbox now */ fresh?: () => void;
+  cuesOf?: (paths: string[], phrasesFor: Set<string>) => { map: Map<string, { cues: TrackCue[]; sha: string | null }> | null; error: string | null };
   phrases?: (p: string, edits: { beat: number; from: number; kind?: number }[], sha: string) => Promise<{ unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string }>;
   phrasesUndo?: (u: any) => Promise<void> } | null = null;
 export function setRbTrack(fn: typeof RB_TRACK): void { RB_TRACK = fn; }
@@ -8411,28 +8420,209 @@ export function cleanCues(list: any): TrackCue[] {
   // one order for the same cues however they came: by time, then memory before hot, then pad
   return out.sort((a, b) => a.ms - b.ms || (a.kind === b.kind ? 0 : a.kind === "memory" ? -1 : 1) || (a.slot ?? -1) - (b.slot ?? -1));
 }
-/** what decides whether two cue lists are the same in rekordbox: kind, pad, position, loop, comment
- *  (DJ HQ's colours don't go into the database; rekordbox's own stay as they are) */
-const cueSig = (l: TrackCue[]) => JSON.stringify(cleanCues(l).map((c) => [c.kind, c.slot ?? -1, c.ms, c.out || 0, c.comment || "",
-  c.color ? rbColorIndex(c.color) : c.rb_color ? c.rb_color[1] : 0, c.active ? 1 : 0]));
-const sameCues = (a: TrackCue[], b: TrackCue[]) => cueSig(a) === cueSig(b);
+/** the place in rekordbox's palette of the colour a cue has there: DJ HQ's colour's nearest, else rekordbox's own, and
+ *  for a hot cue without any its pad's colour */
+const cueColorIdx = (c: TrackCue): number => c.color ? rbColorIndex(c.color) : c.rb_color ? c.rb_color[1]
+  : c.kind === "hot" ? rbColorIndex(cueColors()[c.slot ?? 0]) : 0;
+/** what decides whether two cue lists are the same in rekordbox: kind, pad, position, loop, comment and palette colour */
+const cueKey = (c: TrackCue) => JSON.stringify([c.kind, c.slot ?? -1, c.ms, c.out || 0, c.comment || "", cueColorIdx(c), c.active ? 1 : 0]);
+const cueSig = (l: TrackCue[]) => JSON.stringify(cleanCues(l).map(cueKey));
+export const sameCues = (a: TrackCue[], b: TrackCue[]) => cueSig(a) === cueSig(b);
+/** every cue of `part` is in `all`, unchanged */
+const cuesWithin = (part: TrackCue[], all: TrackCue[]) => {
+  const have = new Set(cleanCues(all).map(cueKey));
+  return cleanCues(part).every((c) => have.has(cueKey(c)));
+};
 
-/** One file for Track analysis: DJ HQ's cues (null = none kept yet), the grid set by hand, and
- *  what rekordbox has (cues, grid, in_rb, error) */
+// ---------------- drafts, the waiting list and conflicts (docs/arch/track-analysis.md) ----------------
+
+/* All by absolute path and of this computer only (never synced or exported; a renamed or converted file keeps them, as it
+ * keeps the phrase start bar): `cue_base` is the cues rekordbox had when the draft was started, `cue_prev` what "Use cues
+ * from rekordbox" replaced, `phr_draft` phrases not saved yet, `rb_wait` what waits for rekordbox to close. */
+interface CuePrev { cues: TrackCue[] | null; base: TrackCue[] | null }
+export interface PhraseDraft { edits: { beat: number; from: number; kind?: number }[]; sha: string }
+/** `seen`: rekordbox's cues as the page showed them at Save; `error`: why the last try failed (that part waits no longer) */
+interface RbWait { at: number; cues?: { seen: TrackCue[] }; phr?: true; error?: string }
+/** a waiting entry as the page gets it */
+interface WaitFlags { cues?: true; phr?: true; error?: string }
+const baseMap = (): Record<string, TrackCue[]> => (STATE as any).cue_base || ((STATE as any).cue_base = {});
+const prevMap = (): Record<string, CuePrev> => (STATE as any).cue_prev || ((STATE as any).cue_prev = {});
+const phraseDraftMap = (): Record<string, PhraseDraft> => (STATE as any).phr_draft || ((STATE as any).phr_draft = {});
+const waitMap = (): Record<string, RbWait> => (STATE as any).rb_wait || ((STATE as any).rb_wait = {});
+const rbSwitchOn = (): boolean => !!(STATE.settings as any)?.rekordbox?.on;
+
+/** where DJ HQ's draft stands against rekordbox: `none` (no draft, or rekordbox doesn't have the file or can't be read),
+ *  `same` (saved), `newer` (not changed in DJ HQ, rekordbox's cues are shown), `unsaved` (saving loses nothing made in
+ *  rekordbox), `ask` (the user decides) */
+export type CueState = "none" | "same" | "newer" | "unsaved" | "ask";
+export type PhraseState = "none" | "unsaved" | "ask";
+export function cueState(draft: TrackCue[] | undefined, base: TrackCue[] | undefined, rb: TrackCue[] | null): CueState {
+  if (!draft || !rb) return "none";
+  if (sameCues(draft, rb)) return "same";
+  if (base && sameCues(draft, base)) return "newer";
+  if (!draft.length && rb.length) return "ask";   // removing every cue is never done unasked
+  return (base ? sameCues(rb, base) : cuesWithin(rb, draft)) ? "unsaved" : "ask";
+}
+/** `sha` of the file's analysis as it is now: null when it has none, undefined when rekordbox doesn't have the file or can't be read */
+const phraseState = (d: PhraseDraft | undefined, sha: string | null | undefined): PhraseState =>
+  !d || sha === undefined ? "none" : d.sha === sha ? "unsaved" : "ask";
+/** rekordbox's cues in an answer of `RB_TRACK.info`, null when it doesn't have the file or can't be read */
+const rbCuesIn = (info: any): TrackCue[] | null => info && !info.error && info.in_rb && Array.isArray(info.cues) ? info.cues : null;
+/** the cues DJ HQ's newest save of this file wrote into rekordbox, not undone since */
+function lastWritten(p: string): TrackCue[] | null {
+  let best: any = null;
+  for (const e of STATE.history?.["f:" + p] || [])
+    if (e.kind === "rb_cues" && !e.undone && e.undo?.type === "rbcues" && Array.isArray(e.undo.after) && (!best || e.at > best.at)) best = e;
+  return best ? best.undo.after : null;
+}
+/** where the file's draft stands against rekordbox's cues now (`rb`). A draft without a base (made before DJ HQ kept
+ *  one) takes one here, and the base follows rekordbox while the draft equals it; `changed`: the caller saves. */
+function lookAt(p: string, rb: TrackCue[] | null): { state: CueState; changed: boolean } {
+  const draft = cueMap()[p];
+  if (!draft || !rb) return { state: "none", changed: false };
+  let base: TrackCue[] | undefined = baseMap()[p], changed = false;
+  if (sameCues(draft, rb)) {
+    if (!base || !sameCues(base, rb)) { baseMap()[p] = cleanCues(rb); changed = true; }
+    return { state: "same", changed };
+  }
+  if (!base) {
+    const after = lastWritten(p);
+    if (after) { base = baseMap()[p] = cleanCues(after); changed = true; }
+  }
+  return { state: cueState(draft, base, rb), changed };
+}
+
+const waitFlags = (p: string): WaitFlags | null => {
+  const w = waitMap()[p];
+  return !w ? null : { ...(w.cues ? { cues: true as const } : {}), ...(w.phr ? { phr: true as const } : {}), ...(w.error ? { error: w.error } : {}) };
+};
+/** takes a part of a file's waiting entry (or all of it) off the list; an entry with nothing left goes */
+function dropWait(p: string, part?: "cues" | "phr"): void {
+  const w = waitMap()[p];
+  if (!w) return;
+  if (part) { delete w[part]; delete w.error; }
+  if (!part || (!w.cues && !w.phr)) delete waitMap()[p];
+}
+function putWait(p: string, part: "cues" | "phr", seen?: TrackCue[]): void {
+  const w = waitMap()[p] || (waitMap()[p] = { at: Date.now() });
+  delete w.error;
+  if (part === "cues") w.cues = { seen: cleanCues(seen) }; else w.phr = true;
+}
+
+/** rekordbox's cues (and, for `phrasesFor`, the phrase analysis) of many files, by path; a file it doesn't have is not there */
+function readMany(paths: string[], phrasesFor: Set<string>): Map<string, { cues: TrackCue[]; sha: string | null }> {
+  if (!RB_TRACK) return new Map();
+  if (RB_TRACK.cuesOf) return RB_TRACK.cuesOf(paths, phrasesFor).map || new Map();
+  const out = new Map<string, { cues: TrackCue[]; sha: string | null }>();
+  for (const p of paths) {
+    const info = RB_TRACK.info(p), cues = rbCuesIn(info);
+    if (cues) out.set(p, { cues, sha: info.phrases?.sha ?? null });
+  }
+  return out;
+}
+interface FileDraft { cues: CueState; phr: PhraseState; wait: WaitFlags | null; rb: TrackCue[] | null }
+/** where the drafts of these files stand, with one read of rekordbox; a file without a draft or a waiting entry is left out */
+function draftStates(paths: string[]): { map: Map<string, FileDraft>; changed: boolean } {
+  const cues = cueMap(), phr = phraseDraftMap(), wait = waitMap();
+  const own = paths.filter((p) => cues[p] || phr[p] || wait[p]);
+  const read = own.length ? readMany(own, new Set(own.filter((p) => phr[p]))) : new Map<string, { cues: TrackCue[]; sha: string | null }>();
+  const map = new Map<string, FileDraft>();
+  let changed = false;
+  for (const p of own) {
+    const r = read.get(p), look = lookAt(p, r ? r.cues : null);
+    changed = changed || look.changed;
+    map.set(p, { cues: look.state, phr: phraseState(phr[p], r ? r.sha : undefined), wait: waitFlags(p), rb: r ? r.cues : null });
+  }
+  return { map, changed };
+}
+/** every file of the collection that has a draft or waits */
+function draftPaths(): string[] {
+  const all = new Set([...Object.keys(cueMap()), ...Object.keys(phraseDraftMap()), ...Object.keys(waitMap())]);
+  return [...all].filter((p) => { try { return !!rootOf(p) && fs.statSync(p).isFile(); } catch { return false; } });
+}
+
+/** One file for Track analysis: DJ HQ's cues (null = none kept yet, or none changed here while rekordbox's did), where they
+ *  and the phrase draft stand against rekordbox, the grid set by hand, and what rekordbox has (cues, grid, in_rb, error) */
 export function trackOf(data: any): any {
   const p = trackFile(data);
   // the file's tags and length, so rekordbox can name the same recording kept under another path
   const ce = STATE.dur_cache[p], tags: any[] = Array.isArray(ce?.[4]) ? ce![4] : [];
   const hint = { artist: String(tags[0] || ""), title: String(tags[1] || ""), dur: Number(ce?.[2]) || 0 };
   const rb = RB_TRACK ? RB_TRACK.info(p, hint) : { in_rb: false, cues: [], grid: null, error: "rb_driver_missing" };
-  return { path: p, cues: cueMap()[p] || null, grid: gridMap()[p] || null, phrase_bar: phraseBarMap()[p] ?? 1, phrase_len: phraseLenMap()[p] ?? null, rb };
+  const look = lookAt(p, rbCuesIn(rb));
+  if (look.changed) saveState();
+  const draft = phraseDraftMap()[p], sha = rb.error || !rb.in_rb ? undefined : rb.phrases?.sha ?? null;
+  return { path: p, cues: look.state === "newer" ? null : cueMap()[p] || null, state: look.state, prev: !!prevMap()[p], wait: waitFlags(p),
+    phr_draft: draft || null, phr_state: phraseState(draft, sha),
+    grid: gridMap()[p] || null, phrase_bar: phraseBarMap()[p] ?? 1, phrase_len: phraseLenMap()[p] ?? null, rb };
 }
-/** keep DJ HQ's cues of a file (no history: a draft until it is saved to rekordbox or exported) */
+/** what "Use cues from rekordbox" replaced comes back */
+function takeBack(p: string): void {
+  const prev = prevMap()[p];
+  if (!prev) return;
+  if (prev.cues) cueMap()[p] = prev.cues; else delete cueMap()[p];
+  if (prev.base) baseMap()[p] = prev.base; else delete baseMap()[p];
+  delete prevMap()[p];
+}
+/** `cues` become the file's draft. A draft with no change of DJ HQ's yet (none, or one equal to its base or to `seen`) is
+ *  new: it takes `seen`, rekordbox's cues as the page had them (null: rekordbox doesn't have the file), as its base. */
+function keepDraft(p: string, cues: TrackCue[], seen: TrackCue[] | null): void {
+  const old = cueMap()[p], base = baseMap()[p];
+  if (!old || (!!base && sameCues(old, base)) || (!!seen && sameCues(old, seen))) {
+    if (seen) baseMap()[p] = seen; else delete baseMap()[p];
+  }
+  cueMap()[p] = cues;
+}
+/** Keep DJ HQ's cues of a file (no history: a draft until it is saved to rekordbox or exported).
+ *  `base`: rekordbox's cues as the page has them, kept when the draft is new (the file then had no change of DJ HQ's).
+ *  `keep_prev`: what was there can be brought back (cues taken from another copy of the file).
+ *  `take`: "rb" sets the draft aside (rekordbox's cues show), "back" brings it back. `cues: null` drops everything. */
 export function setTrackCues(data: any): any {
   const p = trackFile(data);
-  if (data.cues === null) delete cueMap()[p]; else cueMap()[p] = cleanCues(data.cues);
+  if (data.take === "rb") {
+    if (cueMap()[p]) {
+      prevMap()[p] = { cues: cueMap()[p], base: baseMap()[p] || null };
+      delete cueMap()[p]; delete baseMap()[p];
+    }
+    dropWait(p, "cues");
+  } else if (data.take === "back") takeBack(p);
+  else if (data.cues === null) {
+    delete cueMap()[p]; delete baseMap()[p]; delete prevMap()[p];
+    dropWait(p, "cues");
+  } else {
+    const cues = cleanCues(data.cues), seen = data.base == null ? null : cleanCues(data.base);
+    const old = cueMap()[p];
+    if (data.keep_prev === true) prevMap()[p] = { cues: old || null, base: baseMap()[p] || null };
+    // rekordbox's own cues kept as a draft (an XML export) are no edit: what was set aside can still come back
+    else if (old || !seen || !sameCues(cues, seen)) delete prevMap()[p];
+    keepDraft(p, cues, seen);
+    // a waiting track stays on the list with the newer edit; removing every cue is asked first, so it leaves it
+    if (!cues.length || waitMap()[p]?.error) dropWait(p, "cues");
+  }
   saveState();
-  return { cues: cueMap()[p] || null };
+  return { cues: cueMap()[p] || null, prev: !!prevMap()[p], wait: waitFlags(p) };
+}
+/** phrase edits as the page sends them, checked */
+function phraseEdits(list: unknown): PhraseDraft["edits"] {
+  if (!Array.isArray(list) || !list.length || list.length > 500) throw appError("bad_request", "no phrases");
+  return list.map((x: any) => {
+    const beat = Math.round(Number(x?.beat)), from = Math.round(Number(x?.from)), kind = x?.kind == null ? null : Math.round(Number(x.kind));
+    if (!isFinite(beat) || !isFinite(from) || (kind !== null && !isFinite(kind))) throw appError("bad_request", "a phrase needs a beat and its number");
+    return { beat, from, ...(kind !== null ? { kind } : {}) };
+  });
+}
+/** keep the phrases being edited of a file (`edits` null: none); `sha` is rekordbox's analysis as the page read it */
+export function setPhraseDraft(data: any): any {
+  const p = trackFile(data);
+  if (data.edits === null) { delete phraseDraftMap()[p]; dropWait(p, "phr"); }
+  else {
+    const sha = String(data.sha || "");
+    if (!sha) throw appError("bad_request", "phrases need the analysis they were made on");
+    phraseDraftMap()[p] = { edits: phraseEdits(data.edits), sha };
+    if (waitMap()[p]?.error) dropWait(p, "phr");
+  }
+  saveState();
+  return { phr_draft: phraseDraftMap()[p] || null, wait: waitFlags(p) };
 }
 /** the grid of a file set by hand: {bpm, ms}, or reset (null) back to rekordbox's or DJ HQ's guess */
 export function setTrackGrid(data: any): any {
@@ -8556,18 +8746,39 @@ export async function suggestCues(data: any): Promise<{ suggestions: RuleSuggest
            template: { id: template.id, name: template.name, rules: template.rules, lib } };
 }
 /** Write a file's cues into rekordbox's database (rekordbox closed, master.db backed up first);
- *  logged with Undo, which writes the cues rekordbox had back. Nothing to change: no Undo. `draft`: the file's draft
- *  holds changes this write does not send: it becomes `after`, and Undo puts `before` back. */
-export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after: TrackCue[] }): Promise<any> {
+ *  logged with Undo, which writes the cues rekordbox had back. Nothing to change: no Undo. `seen`: rekordbox's cues as
+ *  the page showed them; others there since (and not the ones sent) stay, `rb_cues_changed`. `wait`: while rekordbox is
+ *  open (or that can't be checked) the file goes on the waiting list, `{waiting: true}`. `draft`: the file's draft holds
+ *  changes this write does not send: it becomes `after`, and Undo puts `before` back; `base`: the base the draft keeps,
+ *  else what rekordbox holds after the write. */
+export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after: TrackCue[]; base?: TrackCue[] }): Promise<any> {
   if (!RB_TRACK) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   const p = trackFile(data);
-  const cues = cleanCues(data.cues);
+  const cues = cleanCues(data.cues), seen = data.seen == null ? null : cleanCues(data.seen);
+  RB_TRACK.fresh?.();
   const now = RB_TRACK.info(p);
   if (now.error) throw appError(now.error, "the rekordbox database could not be read");
   if (!now.in_rb) throw appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
-  if (sameCues(now.cues, cues)) return { unchanged: true };
+  if (sameCues(now.cues, cues)) {
+    const d = cueMap()[p];
+    if (d && sameCues(d, now.cues)) { baseMap()[p] = cleanCues(now.cues); delete prevMap()[p]; }
+    dropWait(p, "cues");
+    saveState();
+    return { unchanged: true };
+  }
+  const changed = () => appError("rb_cues_changed", "the cues of {name} changed in rekordbox, so nothing was overwritten", { name: path.basename(p) });
+  if (seen && !sameCues(now.cues, seen)) throw changed();
   // a new hot cue without a colour gets its pad's colour, so rekordbox shows what DJ HQ showed
-  const r = await RB_TRACK.write(p, cues, cueColors());
+  let r: { before: TrackCue[]; backup: string | null; undo: any };
+  try { r = await RB_TRACK.write(p, cues, cueColors(), seen || undefined); }
+  catch (e: any) {
+    if (data.wait !== true || (e?.code !== "rb_running" && e?.code !== "rb_check_failed")) throw e;
+    keepDraft(p, cues, cleanCues(seen || now.cues));
+    delete prevMap()[p];
+    putWait(p, "cues", seen || now.cues);
+    saveState();
+    return { waiting: true };
+  }
   // what rekordbox holds now (with the colours it gave new cues) is what Undo checks against;
   // DJ HQ's own colours stay on the draft
   let read = RB_TRACK.info(p);
@@ -8579,9 +8790,14 @@ export async function rbWriteCues(data: any, draft?: { before: TrackCue[]; after
     const mine = cues.find((x) => x.kind === c.kind && (x.slot ?? -1) === (c.slot ?? -1) && x.ms === c.ms);
     return mine && mine.color && rbColorIndex(mine.color) === (c.rb_color ? c.rb_color[1] : -1) ? { ...c, color: mine.color } : c;
   });
+  const oldBase = baseMap()[p] || null;
   cueMap()[p] = draft ? draft.after : after;
+  baseMap()[p] = cleanCues(draft?.base || held);
+  delete prevMap()[p];
+  dropWait(p, "cues");
   if (!r.undo) { saveState(); return { unchanged: true }; }
-  const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) }, { type: "rbcues", file: p, before: r.before, after, rows: r.undo, ...(draft ? { draft: draft.before } : {}) });
+  const ref = logAction("f:" + p, "rb_cues", { n: cues.length, file: collDisplay(p) },
+    { type: "rbcues", file: p, before: r.before, after, rows: r.undo, ...(draft ? { draft: draft.before, ...(oldBase ? { draft_base: oldBase } : {}) } : {}) });
   saveState();
   return { written: cues.length, backup: r.backup ? path.basename(r.backup) : null, undo: [ref] };
 }
@@ -8618,7 +8834,10 @@ export async function setMemoryCues(data: any): Promise<any> {
       if (!out.undo.length) throw appError(info.error, "the rekordbox database could not be read");
       return { ...out, failed: info.error };
     }
-    const own: TrackCue[] | undefined = cueMap()[s.p], read: TrackCue[] | null = !info.error && info.in_rb && Array.isArray(info.cues) ? info.cues : null;
+    const read = rbCuesIn(info), look = lookAt(s.p, read);
+    if (look.changed) saveState();
+    // a draft nobody changed while rekordbox's cues did is no draft of DJ HQ's
+    const own: TrackCue[] | undefined = look.state === "newer" ? undefined : cueMap()[s.p];
     const held = rbOn ? read : null, base = held || own || read || [];
     const missing = (list: TrackCue[]) => s.want.filter((w) => !list.some((c) => c.kind === "memory" && Math.abs(c.ms - w.ms) <= 50));
     const plus = (list: TrackCue[]) => cleanCues([...list, ...missing(list).map((w) => ({ kind: "memory", ms: w.ms, comment: w.comment, out: w.out }))]);
@@ -8627,12 +8846,16 @@ export async function setMemoryCues(data: any): Promise<any> {
     const cues = plus(base);
     if (held) {
       let r: any;
-      try { r = await rbWriteCues({ path: s.p, cues }, own && !sameCues(own, held) ? { before: own, after: plus(own) } : undefined); }
+      // a draft in conflict stays in conflict: it keeps the base it had, else the cues it was compared with
+      const kept = look.state === "ask" ? { base: baseMap()[s.p] || held } : {};
+      try { r = await rbWriteCues({ path: s.p, cues, seen: held }, own && !sameCues(own, held) ? { before: own, after: plus(own), ...kept } : undefined); }
       catch (e) { if (!out.undo.length) throw e; return { ...out, failed: (e as any)?.code || String((e as any)?.message || e) }; }   // the first one written keeps its Undo
       out.written += add.length;   // the cues written, as the toast counts them
       if (r.undo) out.undo.push(...r.undo);
     } else {
       cueMap()[s.p] = cues;
+      if (!own) { if (read) baseMap()[s.p] = cleanCues(read); else delete baseMap()[s.p]; }   // a new draft starts from rekordbox's cues
+      delete prevMap()[s.p];
       saveState();
       out.drafts++;
       if (!rbOn) out.off = true;
@@ -8643,16 +8866,31 @@ export async function setMemoryCues(data: any): Promise<any> {
 /** Change a file's phrases in rekordbox's analysis (rekordbox closed, the old file backed up):
  *  `phrases` = [{beat, from}] where each phrase starts and which of rekordbox's it continues (the
  *  ones left out are merged into the one before); `sha` = the analysis file as the page read it.
- *  Logged with Undo (the backed-up file comes back). Nothing to change: no Undo. */
+ *  Logged with Undo (the backed-up file comes back). Nothing to change: no Undo. `wait`: while rekordbox is open (or
+ *  that can't be checked) they are kept and go on the waiting list, `{waiting: true}`. */
 export async function rbWritePhrases(data: any): Promise<any> {
   if (!RB_TRACK || !RB_TRACK.phrases) throw appError("rb_driver_missing", "the rekordbox database driver is not available in this build");
   const p = trackFile(data);
   const list = Array.isArray(data.phrases) ? data.phrases : null;
   if (!list || !list.length) throw appError("bad_request", "no phrases");
   const edits = list.map((x: any) => ({ beat: Math.round(Number(x?.beat)), from: Math.round(Number(x?.from)), ...(x?.kind != null ? { kind: Math.round(Number(x.kind)) } : {}) }));
-  const r = await RB_TRACK.phrases(p, edits, String(data.sha || ""));
+  const sha = String(data.sha || "");
+  let r: { unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string };
+  try { r = await RB_TRACK.phrases(p, edits, sha); }
+  catch (e: any) {
+    if (data.wait !== true || (e?.code !== "rb_running" && e?.code !== "rb_check_failed")) throw e;
+    const read = RB_TRACK.info(p);
+    if (!read.error && read.in_rb && read.phrases && read.phrases.sha !== sha)
+      throw appError("rb_phrases_changed", "rekordbox changed the phrases of {name} since they were read; open the file again", { name: path.basename(p) });
+    phraseDraftMap()[p] = { edits, sha };
+    putWait(p, "phr");
+    saveState();
+    return { waiting: true };
+  }
+  delete phraseDraftMap()[p];
+  dropWait(p, "phr");
   const now = RB_TRACK.info(p);
-  if (r.unchanged) return { unchanged: true, phrases: now.phrases || null };
+  if (r.unchanged) { saveState(); return { unchanged: true, phrases: now.phrases || null }; }
   const ref = logAction("f:" + p, "rb_phrases", { n: edits.length, file: collDisplay(p) },
     { type: "rbphrases", file: p, ext: r.ext, backup: r.backup, sha_before: r.sha_before, sha_after: r.sha_after });
   saveState();
@@ -8677,7 +8915,127 @@ async function undoRbCues(u: any): Promise<void> {
   // the row-level record brings back exactly what was there; an older record writes the cues back
   if (u.rows) await RB_TRACK.undo(String(u.file), u.rows);
   else await RB_TRACK.write(String(u.file), u.before || []);
-  cueMap()[String(u.file)] = cleanCues(u.draft || u.before || []);
+  const file = String(u.file), read = rbCuesIn(RB_TRACK.info(file));
+  cueMap()[file] = cleanCues(u.draft || u.before || []);
+  // what rekordbox holds now is the base; a draft brought back gets the one it had
+  if (!u.draft) baseMap()[file] = cleanCues(read || u.before || []);
+  else if (u.draft_base) baseMap()[file] = cleanCues(u.draft_base);
+  else delete baseMap()[file];
+  delete prevMap()[file];
+  dropWait(file, "cues");
+}
+
+// ---------------- the waiting list: saved after rekordbox closes, or all at once ----------------
+
+/** something waits and may be written (the switch is on) */
+export const rbWaiting = (): boolean => rbSwitchOn() && Object.values(waitMap()).some((w) => w.cues || w.phr);
+/** the switch went off: nothing waits any more; the drafts stay and show as not saved */
+export function rbWaitClear(): void {
+  if (!Object.keys(waitMap()).length) return;
+  (STATE as any).rb_wait = {};
+  saveState();
+}
+/** POST /api/track/pending {op: "cancel", path?, part?: "cues" | "phr"}: one file (or one part of it), or all, off the waiting list */
+export function rbCancelWait(data: any): any {
+  if (data?.path) dropWait(path.resolve(String(data.path)), data.part === "cues" || data.part === "phr" ? data.part : undefined);
+  else (STATE as any).rb_wait = {};
+  saveState();
+  return { ok: true };
+}
+interface Saved { undo: string[]; done: { cues?: true; phr?: true }; asks?: true; stop?: true; error?: { code: string; message: string } }
+/** write what of one file is asked for, with what rekordbox showed as the check. `stop`: rekordbox is open or the switch
+ *  is off, so the rest has to wait too. A change in rekordbox takes the part off the list (the file then asks); any
+ *  other error stays on the entry, which waits no longer. */
+async function saveDraft(p: string, seen: TrackCue[] | null, phr: boolean): Promise<Saved> {
+  const out: Saved = { undo: [], done: {} };
+  const one = async (part: "cues" | "phr", run: () => Promise<any>): Promise<void> => {
+    try {
+      const r = await run();
+      if (r.undo) out.undo.push(...r.undo);
+      out.done[part] = true;
+    } catch (e: any) {
+      const code = String(e?.code || "");
+      if (code === "rb_running" || code === "rb_check_failed" || code === "rb_off") { out.stop = true; return; }
+      const w = waitMap()[p];
+      dropWait(p, part);
+      if (code === "rb_cues_changed" || code === "rb_phrases_changed") out.asks = true;
+      else {
+        out.error = { code: code || "rb_save_failed", message: String(e?.message || e) };
+        if (w) { const left = waitMap()[p] || (waitMap()[p] = { at: w.at }); left.error = out.error.code; }
+      }
+      saveState();
+    }
+  };
+  if (seen) {
+    const draft = cueMap()[p];
+    if (!draft) dropWait(p, "cues");
+    else await one("cues", () => rbWriteCues({ path: p, cues: draft, seen }));
+  }
+  if (phr && !out.stop) {
+    const draft = phraseDraftMap()[p];
+    if (!draft) dropWait(p, "phr");
+    else await one("phr", () => rbWritePhrases({ path: p, phrases: draft.edits, sha: draft.sha }));
+  }
+  return out;
+}
+/** what waits goes into rekordbox once it is closed; run by the server's timer, through its write queue */
+export async function rbWaitRun(): Promise<void> {
+  if (!rbWaiting() || !RB_TRACK?.running || (await RB_TRACK.running()) !== false) return;
+  RB_TRACK.fresh?.();
+  for (const [p, w] of Object.entries(waitMap())) {
+    if (!rbSwitchOn()) return;
+    if (!w.cues && !w.phr) continue;
+    if ((await saveDraft(p, w.cues ? w.cues.seen : null, !!w.phr)).stop) return;
+  }
+}
+/** POST /api/track/pending {op: "state"}: every file that is not saved, asks or waits, and how many of each */
+export async function rbPending(): Promise<any> {
+  const { map, changed } = draftStates(draftPaths());
+  if (changed) saveState();
+  const files: Record<string, { cues: CueState; phr: PhraseState; wait: WaitFlags | null }> = {};
+  let unsaved = 0, ask = 0, wait = 0;
+  for (const [p, f] of map) {
+    const w = f.wait;
+    const toSave = (f.cues === "unsaved" && !w?.cues) || (f.phr === "unsaved" && !w?.phr);
+    const decide = (f.cues === "ask" && !w?.cues) || (f.phr === "ask" && !w?.phr);
+    if (!toSave && !decide && !w) continue;
+    files[p] = { cues: f.cues, phr: f.phr, wait: w };
+    if (toSave) unsaved++;
+    if (decide) ask++;
+    if (w?.cues || w?.phr) wait++;
+  }
+  return { files, unsaved, ask, wait, running: RB_TRACK?.running ? await RB_TRACK.running() : null };
+}
+/** POST /api/track/pending {op: "save"} (Save all): every file that can be saved without losing anything goes into
+ *  rekordbox now, or onto the waiting list while it is open. A file in conflict is left to the user. */
+export async function rbSaveAll(): Promise<any> {
+  if (!rbSwitchOn()) throw appError("rb_off", "the rekordbox connection is off in Settings");
+  RB_TRACK?.fresh?.();
+  const { map, changed } = draftStates(draftPaths());
+  if (changed) saveState();
+  const running = RB_TRACK?.running ? await RB_TRACK.running() : null;
+  const out = { saved: 0, waiting: 0, ask: 0, failed: [] as { name: string; code: string; message: string }[], undo: [] as string[] };
+  for (const [p, f] of map) {
+    const w = waitMap()[p], doCues = f.cues === "unsaved" || !!w?.cues, doPhr = f.phr === "unsaved" || !!w?.phr;
+    let asks = (f.cues === "ask" && !w?.cues) || (f.phr === "ask" && !w?.phr);
+    if (doCues || doPhr) {
+      const seen = doCues ? w?.cues?.seen || f.rb : null;
+      let r: Saved = { undo: [], done: {}, stop: true };
+      if (running === false) r = await saveDraft(p, seen, doPhr);
+      out.undo.push(...r.undo);
+      if (r.error) out.failed.push({ name: path.basename(p), ...r.error });
+      if (r.asks) asks = true;
+      if (r.stop) {
+        // rekordbox is open: what was not written waits for it to close
+        if (seen && cueMap()[p] && !r.done.cues) putWait(p, "cues", seen);
+        if (doPhr && phraseDraftMap()[p] && !r.done.phr) putWait(p, "phr");
+        out.waiting++;
+        saveState();
+      } else if (r.done.cues || r.done.phr) out.saved++;
+    }
+    if (asks) out.ask++;
+  }
+  return out;
 }
 
 /** rekordbox's cue colour palette: djmdCue.ColorTableIndex 1–62 → RGB (0 = no colour). From the public
@@ -8725,10 +9083,11 @@ export async function exportCuesXml(data: any): Promise<any> {
   for (const p of want) {
     const f = files.get(p);
     if (!f) continue;
-    const cues = cueMap()[p] || [];
     const sent = data.grids && data.grids[p], sentOk = sent && Number(sent.bpm) >= 40 && Number(sent.bpm) <= 300 && isFinite(Number(sent.ms));
     const hand = gridMap()[p] || null, g = hand || (sentOk ? { bpm: Number(sent.bpm), ms: Number(sent.ms) } : null);
     const rb = RB_TRACK ? RB_TRACK.info(p) : null;
+    // a draft nobody changed here while rekordbox's cues did would put the old ones back: export rekordbox's
+    const held = rbCuesIn(rb), cues = held && cueState(cueMap()[p], baseMap()[p], held) === "newer" ? held : cueMap()[p] || [];
     const [artist, title] = f.tags || ["", ""];
     const lines = [`    <TRACK TrackID="${++id}" Name="${xmlAttr(title || path.parse(f.base).name)}" Artist="${xmlAttr(artist || "")}" TotalTime="${Math.round(f.dur || 0)}"`
       + (g ? ` AverageBpm="${g.bpm.toFixed(2)}"` : "") + ` Location="${xmlAttr(rbLocation(p))}">`];

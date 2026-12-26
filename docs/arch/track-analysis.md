@@ -8,18 +8,36 @@ page's `sub` (beside the h2). Body class `pg-keys` (onShow/onHide) hides the bot
 Layout `.ka` (keys.css): deck slot, list aside and editor (`#kp-mount`), each made once. A container query on the
 page body (`kpage`) puts the list on the right of deck and editor (two columns, list 280–360 px, editor scrolls on its own)
 when 836 px fit; else one column in the scrolling page body: deck (not sticky), the list right under the transport (filter and
-three 44 px rows; folds with `kListFold`), then the editor. The list is one Tab stop (roving tabindex, `kListKey`:
-↑ ↓ Home End move, Enter/Space choose; `kpRowInView` scrolls the list only; `kKeepNow`/`kKeepApply` keep focus and scrolls through a redraw, `K_BACK`/`kBackApply` bring them back on the direct return from another page),
-both tabs,
-from POST /api/keys (rows show tag title/artist via `kTrack`, key, BPM; the key is `kShown`: the tag's, else rekordbox's with the
-disc icon, in the row and the deck's chip `kpKeyChip`; `nokey` = neither has one; filters all|nokey, plus differ|rb|norb only
-when `KEYS.rb.on` — `kStates`; the toggle "Only without cues" (`K_NOCUE`, `kSetNocue`, `kCueOk`; localStorage `djhq.keys.nocue`, a check in its own
-section of the filter's menu under a rule, `.co-chk`, not one of the states) combines with every filter and playlist: no hot cue and no memory cue in
-rekordbox, from `rb.cues` of the list's row, which `rekordbox.analysis()` counts for every file in one pass (a file rekordbox does not have counts as
-having none; `kcLoad` in `pages/cues.js` keeps the open file's `rb.cues` current, the list follows at its next redraw). The button names it ("Warm up ·
-no cues") and counts the resulting rows; the states' counts in the menu are within the toggle, a playlist's is the playlist's own. Over a rekordbox playlist
-the tracks that are not files of the collection are hidden (no cue count to go by, `krbEntries`). Without rekordbox on this computer the toggle is not
-offered and does not filter; "Show all" in an empty list (`kShowAll`) turns it off too); the filtered list is handed to the player's queue (`plSetQueue`, `KP.order`).
+three 44 px rows; folds with `kListFold`), then the editor. The list is one Tab stop (roving tabindex; `K_NAV`, `listNav` of
+web/listkit.js: ↑ ↓ Page Up, Page Down, Home, End move, Enter chooses, Space too through `kListKey`, Shift with the arrows
+stays the beat jump; `kKeepNow`/`kKeepApply` keep focus and scrolls through a redraw, `K_BACK`/`kBackApply` bring them back
+on the direct return from another page).
+**Only the rows in view are drawn** (`K_WIN`, `kWinRange`, `kWinPaint` on scroll and resize): 44 px each (`K_ROW`), at most
+`K_VIEW` in view and `K_OVER` above and below, between two `.kp-gap` blocks that keep the height; a row that stays keeps its
+element, and each says its place (`aria-posinset`, `aria-setsize`). The chosen track is brought into view when the page
+opens, when search, source, Show or sort change the order, and by `kpRowInView` (`kRevealAt` scrolls the list only).
+**Next and Previous** (`kpNeighbour`: `kpStep`, the deck's buttons): the neighbour in `KP.order`; when a filter has dropped
+the open track (a key saved under "without a key"), from its place in the last order that had it (`K_PLACE`, `kPlaceKeep`),
+which a new search or source forgets. Tests: `scripts/test-keys-list.js`, screens `KEY-01d`, `KEY-13d`.
+The list is on both tabs, from POST /api/keys (rows show tag title/artist via `kTrack`, key, BPM; the key is `kShown`: the tag's, else rekordbox's with the
+disc icon, in the row and the deck's chip `kpKeyChip`; `nokey` = neither has one). Every row is 44 px.
+**The head of the list:** the "Show" menu (`K_SHOW`, `showFilter` of web/listkit.js, several at once, kept in
+`PREFS['show.keys']`): groups `key` (`nokey`; `differ`, `rb`, `norb` only when rekordbox can be read, `kRbOn`), `cues`
+(`nocue`: no hot cue and no memory cue in rekordbox, from `rb.cues` of the list's row; a file rekordbox does
+not have counts as having none) and `save` (`unsaved`: anything not yet saved, waiting or to decide, cues or phrases). The
+old `djhq.keys.nocue` is read once into it and removed. Then the source (`#ka-src`, `kSrcOpen`: the whole collection or one
+rekordbox playlist, not a filter, only when rekordbox can be read; below), the sort (`K_SORT`, `listSort`: list order,
+title, artist, key by the Camelot number then A/B, BPM), `listCount` and the strip. `kEntries(q)` is the order everywhere:
+source, search, Show, sort; its files are handed to the player's queue (`plSetQueue`, `KP.order`). `kShowAll` in an empty
+list clears the filters first, else goes back to the whole collection.
+**What is not saved in rekordbox:** `kDraftOf(f)` is the file's answer of `pending` `state` (`KCP.data`, the row's
+`cs`/`ps` before the first one), `kDraftTag(f)` its one tag (To decide first, then cues, phrases, waiting), drawn on the
+row's second line and in the row's name (`kTagHtml`). The strip `#ka-strip` (`kStripHtml`) counts all tracks, not the
+visible ones: Save all (`kSaveAll`: the open file's pending edits first, then `pending` `save`; one toast with Undo of all
+of them), Cancel save when all wait (`kCancelAll`), Show when only the ones to decide are left, Turn on when the switch is
+off (`kTurnOnRb`); its number opens the filter `unsaved` over the whole collection (`kShowUnsaved`). An edit of the open
+track reaches the strip and the row at once (`kcListSoon` of pages/cues.js, `kPendingPaint`). Without rekordbox there is
+no strip and no tag. Tests: `scripts/test-cue-drafts.js` ("the list"), screens `KEY-13a` to `KEY-13c`.
 `kpBuild()` builds three persistent elements once: `KP.deckEl` (head with cover/chips/◀ n/N ▶/? help popover, waveform
 with View menu `kpViewMenu` + zoom overlay, transport with BAR readout `#kp-bar`), `KP.el` (Key tab: three key cards
 `#kp-compare`, piano bar, step tabs `KP.step` 1|2|3|m via `kpSteps`/`kpStepTo`; on step m piano clicks mark notes;
@@ -42,9 +60,9 @@ Piano" artifact ported (Web Audio, own context). Page keys: piano A…', W E T Y
 **Cues** (web/pages/cues.js, `KC`; a switch on top shows Cues & loops or Grid, `kcPart`, localStorage `djhq.keys.part`; the loop / jump / quantize card is moved into the deck's `#kp-cuebar` under the transport): hot cues A–H + memory cues (loops when `out`), a description (`comment`) per
 cue, quantize (1/4, 1/2, 1 beat, bar), beat loops, `kcAuto` (a memory loop's auto switch), beat jump with sizes
 `KC_JUMPS` (1…32 beats, 16/32 bars) remembered in localStorage `djhq.keys.jump`; keys with Shift/Alt only
-(hot cue keys `hot.0…7` default Alt+1…8 and memory `cue.memory`, each deleted with its own modifier `mod.hotDel`/`mod.memDel` — `kbHot`/`kbMem`/`kbDerived` in shortcuts.js; Alt+L, Alt+[ ], Alt+Q, Alt+T, Alt+K, Alt+S (`cue.suggest`: Suggest cues, `ksugKey`), Alt+−/=, Shift+←/→ jump, Shift+↑/↓ and Shift+[ ] jump size)
+(hot cue keys `hot.0…7` default Alt+1…8 and memory `cue.memory`, each deleted with its own modifier `mod.hotDel`/`mod.memDel` — `kbHot`/`kbMem`/`kbDerived` in shortcuts.js; Alt+L, Alt+[ ], Alt+Q, Alt+T, Alt+K, Alt+S (`cue.suggest`: Suggest cues, `ksugKey`), Alt+Shift+S (`cue.addAll`: Add all while suggestions show, `ksugAddAll`), Cmd/Ctrl+S (`cue.save`, `kcSaveByKey`: presses the open tab's button marked `data-save` (Save cues, Save phrases, the piano's Save key, or Remove cues, which asks); Save my cues has no key; the browser's own save never opens), Alt+−/=, Shift+←/→ jump, Shift+↑/↓ and Shift+[ ] jump size)
 so the piano keeps the letters. Grid: rekordbox's ANLZ beats (read-only) else `core.guessGrid` (in `peaks().auto`, at the whole BPM under Settings, "round the tempo"; `peaks().guess` is the guess as found, which the Set builder plays, see `setbuilder.mix`) or one set by hand
-(`STATE.grids`). Drafts in `STATE.cues`. Routes: `/api/track` (trackOf), `/api/track/cues`, `/api/track/grid`,
+(`STATE.grids`). Drafts in `STATE.cues` (see Drafts and the waiting list below). Routes: `/api/track` (trackOf), `/api/track/cues`, `/api/track/grid`,
 `/api/track/phrase-bar` (`core.setTrackPhraseBar`, see Bar markers), `/api/track/rb-write` (rekordbox.writeCues: rekordbox closed — a failed running check blocks too —, backup once per
 session; row-level: a cue already there (kind, in, out, comment) keeps its row and every column, only its colour may
 change; unwanted rows DELETEd (rekordbox leaves no rb_local_deleted rows), new ones inserted as rekordbox writes them
@@ -56,13 +74,68 @@ every column, inserted removed, colours back; refused if any row changed since),
 `/api/track/xml` (exportCuesXml → `<DATA_DIR>/rekordbox-cues.xml`, POSITION_MARK with Red/Green/Blue + TEMPO for
 unanalysed files or a hand grid). Grid priority: hand > rekordbox ANLZ > guess. Colours: DJ HQ's `color` (#hex: shown,
 xml); rekordbox's own `rb_color` [Color, ColorTableIndex] read and written back unchanged; a new cue gets the colour
-this user's rekordbox uses most for that Kind (`slotColor`); Settings `cue_autosave`: `kcAutoSoon` writes the open file's cues 1.5 s after a change (`kcAutoRun`, retries every 15 s while rekordbox runs), only for files rekordbox has. The save bar (`kcSaveState` → `kcActHtml`) says one state per file: loading, not in rekordbox, counts that differ (Save, or Remove behind `kcRbClearAsk` when DJ HQ has none), autosave waiting or running (no Save button then), the library unreadable or missing (Read again), a failed save (Retry save), matching or saved (Undo from the write's refs, `kcUndoSave`), and a draft that DJ HQ could not keep (Try again, `kcSend`). Each file has its own record (`kcF(path)` in `KC_F`): its edit counter `rev` and newest edit, the edit DJ HQ confirmed as its draft (`okRev`), its own 400 ms draft timer, the draft request on its way (one at a time per file, in edit order), the draft error and the edit it was for, a save into rekordbox on its way (`writing`, `autoBusy`) and its result (`say`, with the edit it saved). So an answer lands on the file and edit it was for: opening another file sends the last one's waiting draft at once, an older answer never confirms a newer edit, an autosave of one file never holds up another's, and a read after a save (`kcLoad`) keeps edits not yet confirmed (`kcDirty`). A save into rekordbox sends the waiting draft first (`kcFlush`); the autosave asks again once the draft has answered, right before its write (`autoBusy` is `draft` until then, `write` once sent): turned off, another file open or a newer edit call it off, and the newer edit is saved in turn. The panel is drawn anew on each change; `kcFocusGet`/`kcFocusSet` put the focus back on the same control by what it is (a pad by slot, a memory cue by its time, the rest by id or data attributes). The ColorTableIndex→RGB table is unknown, so DJ HQ
+this user's rekordbox uses most for that Kind (`slotColor`); Settings `cue_autosave`: `kcAutoSoon` writes the open file's cues 1.5 s after a change (`kcAutoRun`), and a file
+left with a change not saved yet is written at once (`kcLeave`), only for files rekordbox has and never when
+rekordbox holds the same (`kcAutoSkip`) or the save would remove all its cues. With rekordbox open the save goes on
+the server's waiting list (`wait: true`, below); with the connection off only the draft is kept. The save bar
+(`kcSaveState` → `kcActHtml`, `kcSayHtml`) says one state per file in two parts, the state in bold and then the
+details: loading, not in rekordbox, not saved yet with what differs (`kcDiffCues`: new, changed, deleted; a hot cue
+by its letter, a memory cue by its time), or Remove behind `kcRbClearAsk` when DJ HQ has none, waiting for rekordbox
+to close (`Cancel save`, `kcCancelWait`; no Save button), rekordbox's cues changed too ("Save my cues" sends the ones
+on screen as `seen`, and no button is lit), the connection off ("Turn on", `kcTurnOn`), the library unreadable or
+missing (Read again), a failed save or wait (Retry save), matching or saved (Undo from the write's refs,
+`kcUndoSave`), rekordbox's cues taken ("Undo: bring my cues back", `kcBack`, from `cue_prev`, so it outlives a
+restart), and a draft that DJ HQ could not keep (Try again, `kcSend`). "Use cues from rekordbox" (`kcFromRb`) is
+the quiet button, last. Colours are compared as rekordbox holds them, a palette index (`kcColIdx`/`kcPalIdx` with
+`KEYS.palette`, `cueColorIdx` in src/core.ts). While something is not saved or waits, the page asks
+`/api/track/pending` every 15 s and when the window gets the focus (`kcPending`, `kcPollSoon`): the open file is
+read again when its wait ended or rekordbox changed it, never over an edit not sent yet. Each file has its own record (`kcF(path)` in `KC_F`): its edit counter `rev` and newest edit, the edit DJ HQ confirmed as its draft (`okRev`), its own 400 ms draft timer, the draft request on its way (one at a time per file, in edit order), the draft error and the edit it was for, a save into rekordbox on its way (`writing`, `autoBusy`) and its result (`say`, with the edit it saved). So an answer lands on the file and edit it was for: opening another file sends the last one's waiting draft at once, an older answer never confirms a newer edit, an autosave of one file never holds up another's, and a read after a save (`kcLoad`) keeps edits not yet confirmed (`kcDirty`). A save into rekordbox sends the waiting draft first (`kcFlush`); the autosave asks again once the draft has answered, right before its write (`autoBusy` is `draft` until then, `write` once sent): turned off or a newer edit call it off, and the newer edit is saved in turn; another file opened does not (the left file is saved too). The panel is drawn anew on each change; `kcFocusGet`/`kcFocusSet` put the focus back on the same control by what it is (a pad by slot, a memory cue by its time, the rest by id or data attributes). The ColorTableIndex→RGB table is unknown, so DJ HQ
 colours never go into the database. Settings `cue_view` color|classic, `cue_colors` (8 hex). Close-up zoom
 `KP.zoom` 0.1–48 s (≤ 6 s draws `/api/peaks/fine`, 1 ms bins from the cached 8 kHz audio; only files up to
 `FINE_MAX_S` = 20 min, else `fine_too_long`); `/api/track/grid-detect` {path, from} detects on a ~40 s window from
 the play head (so long files work too) (tempo from the <1.5 kHz onsets, beat phase from the >2 kHz click);
 Narrow/Widen keep the beat at the play head; metronome `kcTick` from kpLoop; tap tempo; drag grid.
 **Player controls on the deck** (cues.js, as a CDJ has them; all session only, nothing of it is a cue of the track or goes to rekordbox). *Reloop / Exit* (`kcReloop`, key `cue.reloop`, button `#kc-reloop` in the Loop group): in a loop in play (`kcLoopHere`) it ends it and the track plays on past its end; else it goes to the start of `KC.last` (or a cue's loop waiting in `KP.loop`) and engages a copy of it. `KC.last` is the object `KP.loop` was when the Loop button (`kcLoop`) or a cue (`kcGo`, `kcCallCue`) made it, kept when the loop ends, forgotten when another file opens (`kcLoad`); with none the button is off (`kcLoopInfo`). `kcLoopPatch` (from `kcTick`, every frame) keeps the Reloop / Exit label, the Loop button and the length selector true without a redraw. − / + (`kcLoopSize`): in a loop in play `kcLoopScale` halves or doubles it from its start (`kcLoopScaled`: 1/32 to 512 beats, not past the track's end; a Loop-button loop keeps its `beats`, a cue's loop stays `beats: -1` and the stored cue is not touched), the selector shows that loop's length, `KC.loopBeats` follows while it is one of the steps and the jump follows with "loop = jump"; with no loop in play they set the next loop's length as before (`kcSetLoop`). *CUE* (`#kp-cue` in the transport, key `cue.cuePoint`; `KC.cuePoint` in ms, a file opens with its first memory cue, else 0, `kcCueInit`): playing it returns to the cue point and pauses; paused away from it it sets the cue point at the play head (`kcQ` while Quantize is on) and goes there; paused on it it plays while it is held (`kcCueDown` / `kcCueUp`, pointer and key up) and goes back when let go, and Play pressed meanwhile (`togglePlay` asks `kcHoldPlay`) keeps it playing. The cue point is drawn on both waveforms in the `--blue` token. *CALL* (`#kc-callp` / `#kc-calln` in the Memory cues head, keys `cue.callPrev` / `cue.callNext`; keys `cue.mem1`…`cue.mem10`, default Mod+E R T U I O P and Alt+Shift+Q W Y because Mod+Q / W / Y are the system's, `kcCallN`): the previous or next memory cue (n-th in time order) from the play head: it goes there paused, becomes the cue point and its loop is armed in `KC.last` for Reloop, never engaged (and an auto loop is never engaged either). A click on a memory cue's row (`kcGoMemory`) goes there as before (a loop of the cue is engaged, a paused deck stays paused) and also makes it the cue point. A memory cue made while a loop is in play (`kcMemory`) is a loop memory cue: a cue's own loop (`beats: -1`) is copied exactly, a Loop-button loop (also one entered by Reloop) from its start on the Quantize grid as before; a point already there becomes the loop. Pads keep taking a point at the play head in a cue's loop.
+**Drafts and the waiting list** (src/core.ts, by absolute path, this computer only: never synced or exported, and a
+renamed, converted or moved file keeps them, `PATH_KEYED`, `syncfiles.remapRecords`, `syncmusic` `spellings`):
+`cues` the draft; `cue_base` the cues rekordbox had when the draft was started; `cue_prev` `{cues, base}`, what "Use
+cues from rekordbox" or cues taken from another copy replaced, until the next edit or save; `phr_draft` `{edits, sha}`,
+phrases not saved, `sha` = the analysis they were made on; `rb_wait` `{at, cues?: {seen}, phr?: true, error?}`, what
+waits for rekordbox to close, `seen` = rekordbox's cues as the page showed them at Save.
+`core.cueState(draft, base, rb)` says where a draft stands, lists compared by what rekordbox would hold (`cueSig`:
+kind, pad, time, loop end, comment, palette colour, auto loop):
+
+| state | when | meaning |
+| --- | --- | --- |
+| `none` | no draft, or rekordbox doesn't have the file or can't be read | nothing to save now |
+| `same` | draft equals rekordbox | saved |
+| `newer` | draft equals its base, rekordbox differs | no change in DJ HQ: `trackOf` answers `cues: null`, rekordbox's show |
+| `unsaved` | rekordbox equals the base; or no base and every cue of rekordbox is in the draft unchanged | can be saved |
+| `ask` | anything else, and an empty draft where rekordbox has cues | the user decides |
+
+`setTrackCues` keeps the base it is sent only when the draft is new (`keepDraft`). A draft without a base (made before
+DJ HQ kept one) takes one when first looked at (`lookAt`): rekordbox's cues when they are the same, else the `after` of
+the file's newest `rb_cues` history line not undone; without either the last two rows decide. A phrase draft whose `sha`
+is the file's is `unsaved`, else `ask`.
+Routes: `/api/track` also answers `state`, `prev` (boolean), `wait`, `phr_draft`, `phr_state`. `/api/track/cues` takes
+`{path, cues, base}` (`keep_prev: true`: what was there can come back), `{path, take: "rb"}` (set the draft aside) and
+`{path, take: "back"}`. `/api/track/phrase-draft` `{path, edits | null, sha}` (`setPhraseDraft`). `/api/track/rb-write`
+takes `seen` and `wait`: rekordbox's cues that differ from `seen` and from the ones sent are `rb_cues_changed`, asked
+again on the very rows `writeCues` changes; `wait: true` with rekordbox open (or not checkable) keeps the draft, puts
+the file in `rb_wait` and answers `{waiting: true}` (the switch off is `rb_off`, never a wait). `/api/track/phrases`
+takes `wait` the same way. `/api/track/pending`: `{op: "state"}` (not queued) answers `{files: {[path]: {cues, phr,
+wait}}, unsaved, ask, wait, running}`; `{op: "save"}` (`rbSaveAll`, refused while another run is on) saves every file
+that can lose nothing, or puts it on the list, and answers `{saved, waiting, ask, failed: [{name, code, message}],
+undo}`; `{op: "cancel", path?}` takes one or all off the list. `/api/keys` adds `cs` and `ps` (the cue and phrase
+state, or `wait`) to the rows that have them, with one read of rekordbox (`rekordbox.cuesOf`).
+`core.rbWaitRun` writes what waits once rekordbox is closed: the server runs it through its write queue 2 s after the
+start and every 15 s while something waits and the switch is on (not during a long run). Each file is saved with the
+draft as it is at that moment and `seen` as the check, with one history line and Undo of its own. `rb_running` leaves
+the rest waiting; `rb_cues_changed` or `rb_phrases_changed` takes the entry off (the file then asks); another error
+stays in `error` and the file waits no longer. An edit of a waiting file goes with it, an emptied draft cancels the
+wait, and switching the connection off empties the list (`core.rbWaitClear`). After a write or its Undo the base is
+what rekordbox holds then; `setMemoryCues` leaves a draft in conflict in conflict. Export XML writes rekordbox's cues
+for a `newer` file. Tests: `npm run test:cue-drafts`.
 **Bar markers** (cues.js, drawn by `kcDraw`): Settings `bar_marks` (default on) and `bar_phrase` (0 = off, 4, 8, 16, 32; default 8), in
 the Key and waveform card, shared between computers like `wave_style` (`SHARED_SETTINGS`; `core.BAR_PHRASES`; `kcBarMarks`, `kcBarPhrase`).
 The overview (`kcBarsDraw`) gets a short tick at the top for each bar start and a full-height line for each highlighted bar; both come from
@@ -96,9 +169,14 @@ the real bar under the pointer (not reachable by keyboard; the row's controls ar
 "phrase length"), test-cues.js (`setTrackPhraseBar`, the settings); screens KEY-04d, KEY-04e, KEY-04f.
 **Phrases** (web/pages/phrases.js, `kph*`, a third part of the `kcPart` switch, `'phr'`): rekordbox's phrase
 analysis (PSSI in the ANLZ `.EXT` file, read by src/phrases.ts `readPhrases`) as a band on the overview and a tint
-on the close-up; edits where phrases start and which merge, saved straight into rekordbox's file via
-POST /api/track/phrases (`core.rbWritePhrases` → `rekordbox.writePhrases`: rekordbox closed, old file backed up,
-Undo type `rbphrases` → `rekordbox.undoPhrases`). Phrase starts are beats of rekordbox's own grid.
+on the close-up; edits where phrases start and which merge. Every edit is the file's phrase draft (`kphKeep`,
+`kphSend` → `/api/track/phrase-draft`, 400 ms after the last one and at once when the file is left, in the file's
+`kcF` record like the cues) and `kphLoad` brings it back, unless rekordbox's analysis changed since (then
+rekordbox's phrases are drawn). The bar of the part is the same `.kc-save` element (`kphSaveState`): as
+rekordbox has them, not saved, waiting, changed in rekordbox (Discard), connection off, failed. Save is by hand
+only, POST /api/track/phrases with `wait` (`core.rbWritePhrases` → `rekordbox.writePhrases`: old file backed up,
+Undo type `rbphrases` → `rekordbox.undoPhrases`); Revert and Discard drop the draft. Phrase starts are beats of
+rekordbox's own grid.
 Phrase corrections (`kphFix*`): while the part is selected and the analysis can be edited, `kphFixAsk` asks
 `/api/track/suggest` once per file and analysis for its `fixes` (see Suggested cues); an error means none. `kphFixHtml`
 lists the open ones under the phrases with Listen, Accept and Reject (`kphFixAct`), and `kphFixDraw` (from `kcDraw`)
@@ -197,17 +275,19 @@ the search returned none for (`SUG.cur.got`) is a faint `.ksug-miss` line where 
 at all keeps the plain "no good places" text. The second cue's `alt` makes an After / Before switch in its row
 (`ksugAlt`, `data-sa` after / before, `aria-pressed`): the shown and the other place trade (`s.ms`, `s.alt`, `s.early`),
 the focus stays on the pressed button, moving moves the shown one only. Add and Add all end in one `kcChanged`, so the added
-cues are ordinary draft cues. Listen (`ksugListen`) plays from the place (`kcGo`, a loop plays round; a paused file
+cues are ordinary draft cues; Add all also shows a toast with Undo, as deleting a cue does (`kcUndoToast`, `kcUndoCues`: the
+cues as before come back, also when another file is open; changed since, they stay). Listen (`ksugListen`) plays from the place (`kcGo`, a loop plays round; a paused file
 starts): a file the player does not hold is loaded first (`kpToggle`) and goes there once its length is read
 (`loadedmetadata`), unless another file was loaded or the row is gone by then. When Add, Skip or Close take the focused
 button away, `ksugRefocus` puts the focus on the same button of the row now there, else of the last row, else on the
 card's close button, else on Suggest cues; after a search it goes back to Suggest cues only if it was there when the
 search began and is on nothing else now.
 
-## Rekordbox playlists in the list's filter
+## Rekordbox playlists as the list's source
 
-web/pages/keysrb.js, lang/*/keysrb.js (area `krb`), a little CSS in keys.css. The filter dropdown of the file list (`kStateOpen`,
-the `#ka-show` button) ends with a group "rekordbox playlists"; choosing one makes the SAME list show that playlist's tracks.
+web/pages/keysrb.js, lang/*/keysrb.js (area `krb`), a little CSS in keys.css. The source button of the file list
+(`#ka-src`, `kSrcOpen` in pages/keys.js) offers the whole collection, then a group "rekordbox playlists"; choosing one makes
+the SAME list show that playlist's tracks.
 There is one list, one deck counter and one queue. Reads go through the rekordbox page's route, `POST /api/rblib`
 (`{op: 'tree'}` for the menu, `{op: 'list', id}` for the chosen playlist, `{op: 'collection', only: 'orphans'}` for the entry
 below; no SQL on the page side, see [rekordbox.md](rekordbox.md)).
@@ -217,27 +297,28 @@ Read only.
   "Could not read the playlists", Try again: `data-retry`) that reads again without closing the menu. A library without
   playlists has no group. Nothing is read before the menu opens or a playlist is the filter (`krbEnsure`, `krbAfter`); the
   tree is cached (`KRB`) and read again when the page is shown again (`krbShow`) and the menu next opens.
-- **The menu:** `kStateMenuHtml()` is the states, then `krbGroupHtml()`: a `.co-grp` heading (the same markup as Collection's
+- **The menu:** `kSrcHtml()` is "Whole collection", then `krbGroupHtml()`: a `.co-grp` heading (the same markup as Collection's
   "In" picker) with the number of playlists, then one `.co-opt.krb-pl` button per playlist in tree order, named as the path
   (`Sets / Warm up`) with rekordbox's track count; intelligent playlists are left out (rekordbox works their tracks out).
   While the tree is read the group is its heading and a disabled "Reading" line; when the answer comes the open menu is
-  redrawn in place (`krbMenuRefresh`, focus kept on the same entry). Keyboard and focus are the filter's own (the checked
+  redrawn in place (`krbMenuRefresh`, focus kept on the same entry). Keyboard and focus are the menu's own (the checked
   entry takes focus on open; the entries are buttons).
 - **"In no playlist":** the group's first entry (`.co-opt.krb-none`, `krbNone()`; its count is the tree's `collection.orphans`, its
-  title the hint that intelligent playlists and rekordbox's own lists don't count) is `pl:*none` (`KRB_NONE`): the tracks of
+  title the hint that intelligent playlists and rekordbox's own lists don't count) is `*none` (`KRB_NONE`): the tracks of
   rekordbox's collection that are in no normal playlist, read with `{op: 'collection', only: 'orphans'}`. It is chosen, shown
   and remembered like a playlist (the same rows, `krbRow` for any that is not a file of the collection).
-- **The filter:** `KSTATE` is a state or `pl:<id>` (`kPl()`); every choice goes through `kSetState`. The button shows the path
-  and the number of rows the list draws. The choice is kept in localStorage `djhq.keys.rbpl` (the other filters are not kept:
-  they start at All, as before); a playlist that is gone from rekordbox, or when rekordbox can't be read, falls back to All
-  (`krbFix`, called by `body()`), and is forgotten.
-- **The list:** `body()` makes `ents` (`krbEntries(q)`): each track of the playlist in its order as `{ f }` (its file is in
+- **The source:** `KRB_SRC` is empty (the whole collection) or a playlist's id (`kPl()`); every choice goes through
+  `kSetSource`. The button shows the playlist's path. The choice is kept in localStorage `djhq.keys.rbpl`; a playlist that
+  is gone from rekordbox, or when rekordbox can't be read, falls back to the whole collection (`krbFix`, called by
+  `body()`), and is forgotten. Show, search and sort apply to a playlist too; while a filter is on, its rows without a file
+  here are left out.
+- **The list:** `kSource(q)` takes `krbEntries(q)`: each track of the playlist in its order as `{ f }` (its file is in
   `KEYS.files`: drawn by `kRow`, key badge, BPM, click loads with `kpSelect`) or `{ r }` (any other: `file` null, not in the
   collection, or its file gone, or a file the page does not list; `krbRow`): a dimmed `div.kp-row.off` with `aria-disabled`,
   no handler, no tab stop, and the reason ("Not in your collection" / "File missing") on the row and in its title. `KP.order`
   and the player's queue hold only the files, so ◀ ▶, Alt+←/→ and "n / N" follow the filtered list and skip the dimmed
   rows; the list's arrow keys skip them too (`.kp-row:not(.off)`). A search keeps files by name and other tracks by title or
   artist. While the tracks are read, or when that failed (Try again), `krbState()` is the list's content.
-- **Tests:** `scripts/test-shortcuts.js` ("playlists group", "menu reads", "choosing a playlist", "the list says", "remembered", "Only without cues"),
+- **Tests:** `scripts/test-shortcuts.js` ("playlists group", "menu reads", "choosing a playlist", "the list says", "remembered"),
   screens `KEY-12a` to `KEY-12i` (`scripts/screens/scenarios/key.js`, answers of `POST /api/rblib` in `fixtures/key/data.js`);
-  `KEY-06a` and `KEY-06b` cover the menu without the group.
+  `KEY-06a` and `KEY-06b` cover the Show menu with and without rekordbox, `KEY-06c` the source list.

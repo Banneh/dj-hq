@@ -46,6 +46,9 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   save at once; the answer is `{ok, roots}` or `{ok}`, with no view and no scan. The wizard queues `{op: "rescan"}`
   behind the last folder. Every other caller takes the queued route and gets the full view.
 - **`/api/rename`**: the preview is `route`, the run `idle`.
+- **`/api/track/pending`**: `{op: "state"}` is `direct`, `save` is `idle`, `cancel` is `route`
+  ([track-analysis](track-analysis.md)). The server also has one timer for what waits for rekordbox to close
+  (`core.rbWaitRun` through the queue, 2 s after the start and every 15 s; cleared when the server closes).
 - **`/api/dl-dead`** marks a link dead, then starts the link search (`linksearch.start`).
 - **`/api/proposals`** (queued) answers a suggestion (`lookups.answer`): the view with `proposal_was` and,
   when nothing changed, `unchanged`. It writes `link-lookups.json` only: no history line, the page's Undo

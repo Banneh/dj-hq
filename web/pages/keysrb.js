@@ -1,14 +1,15 @@
-/* Track analysis: the rekordbox playlists as a category of the list's filter (loaded after pages/keys.js, which calls
-   the hooks below, each guarded by `typeof`). The filter's menu (kStateOpen) ends with a group "rekordbox playlists":
-   each playlist of rekordbox's library as a path ("Sets / Warm up") with its track count. Choosing one makes KSTATE
-   `pl:<id>` and the SAME list shows that playlist's tracks in its order: a track that is a file of the collection is a
-   normal row (kRow); any other is a dimmed row with the reason, not clickable and not counted in "n / N" (KP.order has
-   only the files). The group is there only while rekordbox's library can be read (KEYS.rb.on, the page's own sign of
-   rekordbox, and POST /api/rblib answers). Read only: POST /api/rblib (src/rblibrary.ts, the same route as the
-   rekordbox page): {op: 'tree'} lazily, when the menu opens or a playlist is the filter, kept until the page is shown
-   again; {op: 'list', id} for the chosen playlist. The chosen playlist is kept in localStorage (the other filters are
-   not: they start at All); one that is gone from rekordbox falls back to All. The group's first entry is not a playlist:
-   `pl:*none` ("In no playlist"), the tracks of rekordbox's collection that are in none of its normal playlists
+/* Track analysis: the rekordbox playlists as the list's source (loaded after pages/keys.js, which calls the hooks
+   below, each guarded by `typeof`). The source button's menu (kSrcOpen) offers the whole collection, then a group
+   "rekordbox playlists": each playlist of rekordbox's library as a path ("Sets / Warm up") with its track count.
+   Choosing one makes the SAME list show that playlist's tracks in its order: a track that is a file of the collection
+   is a normal row (kRow); any other is a dimmed row with the reason, not clickable and not counted in "n / N"
+   (KP.order has only the files). The list's filter, search and sort apply to a playlist too. The button and the group
+   are there only while rekordbox's library can be read (KEYS.rb.on, the page's own sign of rekordbox, and
+   POST /api/rblib answers). Read only: POST /api/rblib (src/rblibrary.ts, the same route as the rekordbox page):
+   {op: 'tree'} lazily, when the menu opens or a playlist is the source, kept until the page is shown again;
+   {op: 'list', id} for the chosen playlist. The chosen playlist is kept in localStorage; one that is gone from
+   rekordbox falls back to the whole collection. The group's first entry is not a playlist: `*none`
+   ("In no playlist"), the tracks of rekordbox's collection that are in none of its normal playlists
    ({op: 'collection', only: 'orphans'}); it is chosen and remembered like a playlist. */
 
 const KRB_LS = 'djhq.keys.rbpl';
@@ -21,10 +22,10 @@ const krbPut = id => { try { if (id) localStorage.setItem(KRB_LS, id); else loca
 /** tree: the last answer of {op: 'tree'}; pls: its playlists in tree order with the folders above them;
  *  list: the chosen playlist's tracks ({ id, rows } | { id, busy } | { id, error }); stale: read the tree again */
 const KRB = { tree: null, pls: [], err: null, busy: false, stale: true, list: null, lseq: 0, files: null, byPath: null };
-{ const id = krbGet(); if (id && KSTATE === 'all') KSTATE = 'pl:' + id; }
+let KRB_SRC = krbGet();
 
-/** the playlist the filter is on ('' when it is on another filter) */
-const kPl = () => typeof KSTATE === 'string' && KSTATE.startsWith('pl:') ? KSTATE.slice(3) : '';
+/** the playlist that is the source ('' the whole collection) */
+const kPl = () => KRB_SRC;
 /** rekordbox can be read here (what the page's own filters ask too) */
 const krbOn = () => !!(KEYS && !KEYS.error && KEYS.rb && KEYS.rb.on);
 /** a read failed in a way that is worth saying (not just "there is no library") */
@@ -51,11 +52,11 @@ const krbPath = p => p.trail.concat(p.name).join(' / ');
 /** the entry "In no playlist", while the tree says how many tracks are in none ({ id, name, n, trail }) */
 const krbNone = () => KRB.tree && KRB.tree.collection ? { id: KRB_NONE, name: t('krb.orphans'), n: KRB.tree.collection.orphans, trail: [] } : null;
 const krbFind = id => id === KRB_NONE ? krbNone() : KRB.pls.find(p => p.id === id) || null;
-/** the filter's name for a playlist (the button and the screen reader) */
+/** the source button's name for a playlist */
 const krbName = id => { const p = krbFind(id); return p ? krbPath(p) : ''; };
 
 /* ---------- reading ---------- */
-/** the tree (and, when a playlist is the filter, its tracks); `manual`: Try again, so a failure is said */
+/** the tree (and, when a playlist is the source, its tracks); `manual`: Try again, so a failure is said */
 async function krbRead(manual) {
   if (KRB.busy || !krbOn()) return;
   KRB.busy = true; KRB.stale = false;
@@ -80,37 +81,36 @@ async function krbReadList(id, quiet) {
   KRB.list = got.error ? { id, error: got.error } : { id, rows: got.rows };   // a collection answer is named by its own id: the list is the one asked for
   krbRepaint();
 }
-/** whatever came (the tree, a list, a failure): the open filter menu and the page are drawn again */
+/** whatever came (the tree, a list, a failure): the open source menu and the page are drawn again */
 function krbRepaint() {
   krbMenuRefresh();
-  // the page only where the list shows a playlist (a redraw would replace the filter's button, which the open menu hangs from)
+  // the page only where the list shows a playlist (a redraw would replace the source button, which the open menu hangs from)
   if (kPl() && typeof PAGE !== 'undefined' && PAGE === 'keys' && typeof render === 'function') render();
 }
 /** the page is shown (again): the library is read again, quietly, when it is next needed */
 function krbShow() { KRB.stale = true; }
-/** after the page's body is in: the reads the filter waits for (a playlist remembered from last time, a page shown again) */
+/** after the page's body is in: the reads the source waits for (a playlist remembered from last time, a page shown again) */
 function krbAfter() {
   const id = kPl();
   if (!id || !krbOn() || KRB.busy) return;
   if (KRB.stale || (!KRB.tree && !KRB.err)) krbRead();
   else if (KRB.tree && krbFind(id) && (!KRB.list || KRB.list.id !== id)) krbReadList(id, true);
 }
-/** the filter chose `k`: a playlist is kept (and its tracks read), any other filter forgets it */
-function kSetState(k) {
-  KSTATE = k;
-  const id = kPl();
-  krbPut(id);
-  if (id) { if (krbFind(id)) krbReadList(id, true); else krbRead(); }
+/** the source chosen: a playlist's id is kept (and its tracks read), '' (the whole collection) forgets it */
+function kSetSource(id) {
+  KRB_SRC = id || '';
+  krbPut(KRB_SRC);
+  if (KRB_SRC) { if (krbFind(KRB_SRC)) krbReadList(KRB_SRC, true); else krbRead(); }
   else KRB.lseq++;
 }
-/** a playlist that is gone (or can't be read here) is not the filter any more: back to All */
+/** a playlist that is gone (or can't be read here) is not the source any more */
 function krbFix() {
   const id = kPl();
   if (!id) return;
-  if (!krbOn() || (KRB.tree && !krbFind(id)) || (!KRB.tree && KRB.err && KRB_ABSENT.includes(KRB.err.code))) { KSTATE = 'all'; krbPut(''); }
+  if (!krbOn() || (KRB.tree && !krbFind(id)) || (!KRB.tree && KRB.err && KRB_ABSENT.includes(KRB.err.code))) { KRB_SRC = ''; krbPut(''); }
 }
 
-/* ---------- the filter's menu ---------- */
+/* ---------- the source's menu ---------- */
 /** the menu's last group: the heading and the playlists (or what stands in their place); '' where there is nothing to choose */
 function krbGroupHtml() {
   if (!krbOn()) return '';
@@ -118,10 +118,10 @@ function krbGroupHtml() {
   if (KRB.tree) {
     const none = krbNone();
     if (!KRB.pls.length && !none) return '';
-    const noneItem = !none ? '' : `<button class="menu-item co-opt krb-none${kPl() === KRB_NONE ? ' checked' : ''}" role="option" aria-selected="${kPl() === KRB_NONE}" data-k="pl:${KRB_NONE}" title="${esc(t('krb.orphansTip'))}"><i class="led"></i><span class="nm">${esc(none.name)}</span><span class="n">${none.n == null ? '' : I18N.num(none.n)}</span></button>`;
+    const noneItem = !none ? '' : `<button class="menu-item co-opt krb-none${kPl() === KRB_NONE ? ' checked' : ''}" role="option" aria-selected="${kPl() === KRB_NONE}" data-src="${KRB_NONE}" title="${esc(t('krb.orphansTip'))}"><i class="led"></i><span class="nm">${esc(none.name)}</span><span class="n">${none.n == null ? '' : I18N.num(none.n)}</span></button>`;
     return head(KRB.pls.length) + noneItem + KRB.pls.map(p => {
       const on = kPl() === p.id, path = krbPath(p);
-      return `<button class="menu-item co-opt krb-pl${on ? ' checked' : ''}" role="option" aria-selected="${on}" data-k="pl:${esc(p.id)}" title="${esc(t('krb.plTip', { path, n: I18N.num(p.n || 0) }))}"><i class="led"></i><span class="nm">${esc(path)}</span><span class="n">${p.n == null ? '' : I18N.num(p.n)}</span></button>`;
+      return `<button class="menu-item co-opt krb-pl${on ? ' checked' : ''}" role="option" aria-selected="${on}" data-src="${esc(p.id)}" title="${esc(t('krb.plTip', { path, n: I18N.num(p.n || 0) }))}"><i class="led"></i><span class="nm">${esc(path)}</span><span class="n">${p.n == null ? '' : I18N.num(p.n)}</span></button>`;
     }).join('');
   }
   if (krbBad()) {
@@ -134,16 +134,16 @@ function krbGroupHtml() {
 function krbEnsure() {
   if (krbOn() && !KRB.busy && (KRB.stale || !KRB.tree)) krbRead();
 }
-/** the open filter menu drawn again with what the library answered (the focus stays on the same entry) */
+/** the open source menu drawn again with what the library answered (the focus stays on the same entry) */
 function krbMenuRefresh() {
   const m = typeof MENU !== 'undefined' ? MENU : null;
-  if (!m || !m._anchor || m._anchor.id !== 'ka-show' || typeof kStateMenuHtml !== 'function') return;
+  if (!m || !m._anchor || m._anchor.id !== 'ka-src' || typeof kSrcHtml !== 'function') return;
   const box = m.querySelector('.co-opts');
   if (!box) return;
-  const id = b => b.dataset.k || (b.hasAttribute('data-nocue') ? 'nocue' : b.hasAttribute('data-retry') ? 'retry' : '');
+  const id = b => b.dataset.src ?? (b.hasAttribute('data-retry') ? 'retry' : null);
   const fe = document.activeElement, was = fe && box.contains(fe) ? id(fe) : null;
-  box.innerHTML = kStateMenuHtml();
-  kStateBind(m);
+  box.innerHTML = kSrcHtml();
+  kSrcBind(m);
   if (was !== null) {
     const its = [...box.querySelectorAll('.menu-item:not(:disabled)')], again = its.find(b => id(b) === was) || its[0];
     if (again) again.focus({ preventScroll: true });
@@ -165,18 +165,17 @@ function krbEntries(q) {
   const by = krbPaths(), out = [];
   for (const r of L.rows) {
     const f = r.file && by.get(r.file.path);
-    if (f) { if (kMatches(f, q) && kCueOk(f)) out.push({ f }); }
-    else if (kNocue()) continue;   // the toggle "Only without cues": a track that is not a file of the collection has no cue count to go by
+    if (f) { if (kMatches(f, q)) out.push({ f }); }
     else if (!q || ((r.title || '') + ' ' + (r.artist || '')).toLowerCase().includes(q)) out.push({ r });
   }
   return out;
 }
 /** a track of the playlist that is not a file of the list: dimmed, in its place, with the reason; no button, no tab stop */
-function krbRow(r) {
+function krbRow(r, w) {
   const known = !!(r.file || r.exists);   // rekordbox has a file the collection doesn't list: not in the collection; a path that is gone: missing
   const name = r.title || (r.file && r.file.disp) || '', sub = r.artist || '';
   const why = t(known ? 'krb.notIn' : 'krb.gone'), tip = t(known ? 'krb.notInTip' : 'krb.goneTip');
-  return `<div class="kp-row off" role="option" aria-selected="false" aria-disabled="true" title="${esc(name + (sub ? ' - ' + sub : '') + '\n' + tip)}">
+  return `<div class="kp-row off" role="option" aria-selected="false" aria-disabled="true"${kPlaceAttrs(w)} title="${esc(name + (sub ? ' - ' + sub : '') + '\n' + tip)}">
     ${artTile('', false)}<b class="kp-rt trunc">${esc(name)}</b>
     <span class="kp-rs"><span class="trunc">${esc(sub)}</span><span class="kp-why">${esc(why)}</span></span></div>`;
 }
@@ -188,6 +187,6 @@ function krbState() {
   if (L && L.id === id && L.error) return krbMsg(errText(L.error), 'krbReadList(' + JSON.stringify(id) + ')');
   if (krbBad() && !KRB.busy) return krbMsg(errText(KRB.err), 'krbRead(true)');
   if (!L || L.id !== id || L.busy || !KRB.tree) return `<div class="kp-state" role="status"><span class="spin"></span><span>${esc(t('krb.readingList'))}</span></div>`;
-  if (!L.rows.length && !Q.trim()) return emptyHtml({ ico: 'disc', title: esc(t(id === KRB_NONE ? 'krb.emptyNone' : 'krb.empty')), acts: `<button class="btn btn-sm" onclick="kShowAll()">${esc(t('keys.st.showAll'))}</button>` });
+  if (!L.rows.length && !Q.trim()) return emptyHtml({ ico: 'disc', title: esc(t(id === KRB_NONE ? 'krb.emptyNone' : 'krb.empty')), acts: `<button class="btn btn-sm" onclick="kShowCollection()">${esc(t('keys.st.showAll'))}</button>` });
   return '';
 }

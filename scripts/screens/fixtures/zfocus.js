@@ -76,7 +76,7 @@ module.exports = {
     area("FOC-keys", async (win) => {
       await K.open(win, { tab: "cue", part: "cue", file: "same" });
       await K.freeze(win);
-    }, { routes: K.routes(), extra: "#kp-list .kp-row", want: ["#ka-show", ".kp-row", ".kp-row.on", ".kc-pad"], min: 10 }),
+    }, { routes: K.routes(), extra: "#kp-list .kp-row", want: ["#show-keys", ".kp-row", ".kp-row.on", ".kc-pad"], min: 10 }),
     area("FOC-review", async (win) => {
       await syn.fixture(win, "conflicts", "settings");
       await win.js(`syncReview(); return true;`);

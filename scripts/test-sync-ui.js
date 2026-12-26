@@ -722,8 +722,10 @@ test('Track analysis: a file with no key in its tag shows rekordbox’s; "No key
             assert.ok(title.includes(want), `${at}: the title "${title}" lacks "${want}"`);
         }
       }
-      assert.strictEqual(P.run(`kState(${f}, 'nokey')`), key === null, `${what}: in the filter "No key" (${lang})`);
-      assert.strictEqual(P.run(`kState(${f}, 'rb')`), !!(fields.rb && fields.rb.key), `${what}: in the filter "Analysed" (${lang})`);
+      const passes = id => P.run(`KEYS = { rb: { on: true }, files: [] }; K_SHOW.set(['${id}']); K_SHOW.apply([${f}]).length === 1`);
+      assert.strictEqual(passes('nokey'), key === null, `${what}: in the filter "No key" (${lang})`);
+      assert.strictEqual(passes('rb'), !!(fields.rb && fields.rb.key), `${what}: in the filter "Analysed" (${lang})`);
+      P.run('KEYS = null; K_SHOW.set([])');
     }
   }
 });

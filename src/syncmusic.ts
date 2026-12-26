@@ -393,6 +393,7 @@ function spellings(): { from: (p: string) => string; to: (from: string, to: stri
     const add = (x: unknown) => { if (typeof x === "string" && x && !m.has(fold(x))) m.set(fold(x), x); };
     const keysOf = (o: unknown, pre = "") => { if (o && typeof o === "object") for (const k of Object.keys(o)) if (k.startsWith(pre)) add(k.slice(pre.length)); };
     keysOf(st.dur_cache); keysOf(st.dl_origin); keysOf(st.cues); keysOf(st.grids); keysOf(st.phrase_bar); keysOf(st.phrase_len);
+    keysOf(st.cue_base); keysOf(st.cue_prev); keysOf(st.phr_draft); keysOf(st.rb_wait);
     keysOf(st.found, "x:"); keysOf(st.edits, "x:"); keysOf(st.no_sc, "x:"); keysOf(st.history, "f:");
     for (const o of [st.assigned, st.match_ok]) if (o && typeof o === "object") Object.values(o).forEach(add);
     if (st.rejected && typeof st.rejected === "object") for (const l of Object.values(st.rejected)) if (Array.isArray(l)) l.forEach(add);

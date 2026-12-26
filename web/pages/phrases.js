@@ -1,11 +1,12 @@
 /* DJ HQ: Track analysis, rekordbox's phrases (Intro, Up, Down, Chorus, Outro … from its .EXT analysis).
    Shown as a band on the overview and a tint on the close-up; the Phrases part (kcPart 'phr') lists them
-   and edits where they start and which merge. Saved straight into rekordbox's file (POST /api/track/phrases,
-   rekordbox closed, the old file backed up, Undo). Phrase starts are beats of rekordbox's own grid.
+   and edits where they start and which merge. Every edit is kept as the file's phrase draft in DJ HQ; Save writes
+   it straight into rekordbox's file (POST /api/track/phrases, the old file backed up, Undo), or after rekordbox
+   closes while it is open. Phrase starts are beats of rekordbox's own grid.
    The part also offers corrections: starts the waveform contradicts (POST /api/track/suggest), each to take as
    an ordinary edit or to turn down. */
 
-const KPH = { path: null, edit: null, sel: 0, saving: false };
+const KPH = { path: null, edit: null, sel: 0 };
 /** the corrections asked for, by file and analysis (`kphFixKey`): [{from, beat}], [] while asked; and the ones turned
  *  down, until the app closes */
 const KPH_FIX = new Map(), KPH_NO = new Set();
@@ -13,6 +14,7 @@ const KPH_FIX = new Map(), KPH_NO = new Set();
 /** rekordbox's phrases of the open file: {mood, end_beat, list, editable, sha}, or null */
 function kphInfo() { return KC.path === KSEL && KC.rb && KC.rb.phrases && KC.rb.grid && KC.rb.grid.length ? KC.rb.phrases : null; }
 function kphReset() { KPH.path = KC.path; KPH.edit = null; KPH.sel = 0; }
+const kphSaving = () => !!(kcF() && kcF().pSaving);
 
 /** what a phrase is, by rekordbox's mood (1 high, 2 mid, 3 low) and kind: [kind name, verse number] */
 function kphKind(mood, kind) {
@@ -56,7 +58,7 @@ function kphSnap(ms, fine) {
 }
 /** where phrase s may start: after the one before, before the one after */
 function kphRoom(L, s) { const info = kphInfo(); return [s > 0 ? L[s - 1].beat + 1 : 1, (s + 1 < L.length ? L[s + 1].beat : info.end_beat) - 1]; }
-function kphSet(ed) { KPH.edit = ed; }
+function kphSet(ed) { KPH.edit = ed; kphKeep(); }
 function kphDirty() { return !!KPH.edit && kphInfo() && JSON.stringify(KPH.edit) !== JSON.stringify(kphInfo().list.map((x, i) => ({ beat: x.beat, from: i + 1 }))); }
 
 /** a beat of rekordbox's grid (1-based) → ms; past its last beat at its last tempo */
@@ -82,6 +84,63 @@ function kphBar(beat) {
 }
 /** the phrase playing at a time (index into kphList) */
 function kphAt(ms, L) { let k = 0; for (let i = 0; i < L.length; i++) if (kphMs(L[i].beat) <= ms + 1) k = i; return k; }
+
+/* ---------- the draft ---------- */
+/** the open file as just read: the phrases being edited are its newest edit not confirmed yet, else the draft DJ HQ
+ *  holds, while rekordbox's analysis is still the one they were made on; else rekordbox's are drawn (the bar asks) */
+function kphLoad(p, r) {
+  const f = kcF(p), now = r.rb && r.rb.phrases, d = r.phr_draft || null;
+  if (KPH.path !== p) { KPH.path = p; KPH.sel = 0; f.pFail = ''; }
+  if (f.pRev === f.pOk) { f.pEdit = d ? d.edits : null; f.pSha = d ? d.sha : ''; f.pAsk = r.phr_state === 'ask'; }
+  else f.pAsk = !!f.pEdit && !!now && now.sha !== f.pSha;
+  KPH.edit = f.pEdit && !f.pAsk && now && now.sha === f.pSha ? f.pEdit.map(x => ({ ...x })) : null;
+}
+/** an edit of the open file's phrases: kept as its phrase draft 400 ms after the last one (each file its own timer);
+ *  phrases as rekordbox has them are no draft */
+function kphKeep() {
+  const p = KC.path, info = kphInfo(), f = kcF(p); if (!f || !info) return;
+  f.pRev++; f.pEdit = kphDirty() ? KPH.edit.map(x => ({ ...x })) : null; f.pSha = info.sha; f.pFail = ''; f.pAsk = false;
+  clearTimeout(f.pTimer);
+  f.pTimer = setTimeout(() => kphSend(p), 400);
+}
+/** send the file's newest phrase edit as its draft now, after the one still on its way, as kcSend does for cues */
+function kphSend(p) {
+  const f = kcF(p);
+  clearTimeout(f.pTimer); f.pTimer = null;
+  const rev = f.pRev, edits = f.pEdit, sha = f.pSha;
+  const sent = (f.pSent || Promise.resolve()).then(() => api('/api/track/phrase-draft', { path: p, edits, sha })).then(r => {
+    if (rev > f.pOk) f.pOk = rev;
+    if (rev >= f.pErrRev) f.pErr = null;
+    if (KC.path === p && r && r.wait !== undefined) KC.wait = r.wait;
+    kcListSoon();
+    return true;
+  }, e => {
+    if (rev > f.pOk) { f.pErr = errText(e); f.pErrRev = rev; }
+    return false;
+  }).then(ok => {
+    if (f.pSent === sent) { f.pSent = null; f.pSentRev = -1; }
+    if (KC.path === p) { kcRender(); kcPollSoon(); }
+    return ok;
+  });
+  f.pSent = sent; f.pSentRev = rev;
+  return sent;
+}
+/** the phrase bar (as kcSaveState for cues): null where there is nothing to save */
+function kphSaveState() {
+  const info = kphInfo(), f = kcF(); if (!info || !f || KC.loading) return null;
+  const wait = KC.wait || {}, dirty = !!kphDirty();
+  const why = wait.error && dirty ? errText({ code: wait.error, message: wait.error, vars: { name: String(KC.path || '').split(/[\\/]/).pop() } }) : '';
+  let r;
+  if (f.pSaving) r = { tone: 'amber', say: t('keys.phr.saving'), acts: ['phrBusy'] };
+  else if (f.pAsk) r = { tone: 'amber', say: t('keys.phr.ask'), more: t('keys.phr.askMore'), acts: ['phrDiscard'] };
+  else if (!dirty) r = { tone: '', say: t('keys.phr.clean'), acts: [] };
+  else if (f.pFail || why) r = { tone: 'red', say: t('keys.phr.failed') + ' ' + (f.pFail || why), acts: ['phrRetry', 'phrRevert'] };
+  else if (wait.phr) r = { tone: 'amber', say: t('keys.save.waiting'), more: t('keys.phr.waitingMore'), acts: ['phrCancel', 'phrRevert'] };
+  else if (kcRbOff()) r = { tone: 'amber', say: t('keys.save.off'), more: t('keys.phr.offMore'), acts: ['turnon', 'phrRevert'] };
+  else r = { tone: 'amber', say: t('keys.phr.notYet'), more: '', acts: ['phrSave', 'phrRevert'] };
+  if (f.pErr) r = { tone: 'red', say: t('keys.save.draftFailed'), title: t('keys.save.draftFailed') + ' ' + f.pErr, acts: ['phrDraft', 'phrRevert'] };
+  return r;
+}
 
 /* ---------- corrections ---------- */
 /** the open file and its analysis, when its phrases can be edited; else null */
@@ -121,7 +180,7 @@ function kphFixAct(a, from) {
 function kphFixHtml() {
   const fixes = kphFixes(); if (!fixes.length) return '';
   const L = kphList();
-  const btn = (a, from, ico, cls = '') => `<button class="btn btn-sm${cls}" data-fx="${a}" data-from="${from}"${a === 'Yes' && KPH.saving ? ' disabled' : ''}>${icon(ico)}${esc(t('keys.phr.fix' + a))}</button>`;
+  const btn = (a, from, ico, cls = '') => `<button class="btn btn-sm${cls}" data-fx="${a}" data-from="${from}"${a === 'Yes' && kphSaving() ? ' disabled' : ''}>${icon(ico)}${esc(t('keys.phr.fix' + a))}</button>`;
   return `<div class="kph-fixes">
     <b>${esc(t('keys.phr.fixTitle'))}</b><p class="faint kc-ghint">${esc(t('keys.phr.fixHint'))}</p>
     ${fixes.map(f => `<div class="kph-fix">
@@ -195,7 +254,7 @@ function kphCard() {
         <span class="faint tnum">${esc(tn('keys.phr.len', Number.isInteger(bars) ? bars : +bars.toFixed(2)))}</span></div>`;
     }).join('');
     const s = KPH.sel, first = s === 0, last = s === L.length - 1, ro = !info.editable;
-    const dis = c => c || ro || KPH.saving ? ' disabled' : '';
+    const dis = c => c || ro || kphSaving() ? ' disabled' : '';
     if (kcPart() === 'phr') kphFixAsk();
     body = `${ro ? `<p class="faint kc-ghint">${esc(t('keys.phr.masked'))}</p>` : ''}
       <div class="kph-list">${rows}</div>
@@ -213,12 +272,7 @@ function kphCard() {
           `<option value="${k}"${k === L[s].k ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></div>
         <button class="btn btn-sm" data-pa="split" title="${esc(t('keys.phr.splitTip'))}"${dis(false)}>${esc(t('keys.phr.split'))}</button>
       </div>
-      <p class="faint kc-ghint">${esc(t('keys.phr.hint'))} ${esc(t('keys.phr.dragHint'))}</p>
-      <div class="kph-save">
-        <span class="faint">${esc(t(kphDirty() ? 'keys.phr.dirty' : 'keys.phr.clean'))}</span><span class="spacer"></span>
-        <button class="btn btn-sm btn-ghost" data-pa="revert"${kphDirty() && !KPH.saving ? '' : ' disabled'}>${esc(t('keys.phr.revert'))}</button>
-        <button class="btn btn-sm btn-primary" data-pa="save" title="${esc(t('keys.phr.saveTip'))}"${kphDirty() && !KPH.saving ? '' : ' disabled'}>${icon('check')}${esc(t(KPH.saving ? 'keys.phr.saving' : 'keys.phr.save'))}</button>
-      </div>`;
+      <p class="faint kc-ghint">${esc(t('keys.phr.hint'))} ${esc(t('keys.phr.dragHint'))}</p>`;
   }
   const mood = info ? `<span class="faint tnum">${esc(t('keys.phr.mood.' + info.mood))}</span>` : '';
   return `<section class="card kc-card kph kc-p-phr">
@@ -245,7 +299,9 @@ function kphBind(box) {
 function kphAct(a, fine, arg) {
   const info = kphInfo(); if (!info) return;
   if (a === 'save') return kphSave();
-  if (a === 'revert') { KPH.edit = null; kcRender(); kpDraw(); return; }
+  if (kphSaving()) return;
+  // Revert, and Discard of changes that no longer fit: the draft goes at once
+  if (a === 'revert') { KPH.edit = null; kphKeep(); kphSend(KC.path); kcRender(); kpDraw(); return; }
   if (!info.editable) return;
   const L = kphList(), s = KPH.sel, head = kphBeatAt(kpAt() * 1000);
   const [lo, hi] = kphRoom(L, s);
@@ -304,7 +360,7 @@ function kphHook(c) {
   });
   c.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !kphOn() || !kphInBand(c, e.clientY)) return;
-    const i = kphInfo().editable ? kphEdgeAt(c, e.clientX) : -1;
+    const i = kphInfo().editable && !kphSaving() ? kphEdgeAt(c, e.clientX) : -1;
     if (i < 0) {
       // the overview's band: a click picks the phrase and goes there
       if (c.id !== 'kp-over') return;
@@ -343,19 +399,30 @@ function kphMenu(c, x, y) {
   const anchor = { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y }), setAttribute() {}, removeAttribute() {} };
   showMenu(anchor, items);
 }
+/** Save, pressed by hand only: the draft goes first, so it cannot come after the write and bring it back. rekordbox
+ *  open: the phrases wait for it to close */
 async function kphSave() {
-  const info = kphInfo(), p = KC.path; if (!info || !KPH.edit || KPH.saving) return;
-  KPH.saving = true; kcRender();
+  const info = kphInfo(), p = KC.path, f = kcF(p); if (!info || !f || !KPH.edit || f.pSaving) return;
+  const phrases = KPH.edit.map(x => ({ ...x }));
+  f.pSaving = true; f.pFail = ''; kcRender();
   try {
-    const r = await api('/api/track/phrases', { path: p, phrases: KPH.edit, sha: info.sha });
-    KPH.saving = false;
-    if (KC.path === p && KC.rb) { KC.rb.phrases = r.phrases; KPH.edit = null; }
+    if (f.pTimer) kphSend(p);
+    await f.pSent;
+    const r = await api('/api/track/phrases', { path: p, phrases, sha: info.sha, wait: true });
+    f.pSaving = false;
+    if (!r.waiting) { f.pEdit = null; f.pOk = f.pRev; }
     if (r.unchanged) toast(t('keys.phr.same'));
-    else {
+    else if (!r.waiting) {
       const refs = r.undo;
       toast(t('keys.phr.saved', { n: r.written }), false, 0,
         refs && refs.length ? { label: t('common.undo'), onclick: async () => { await undoRefs(refs); if (KSEL === p) kcLoad(p); } } : null);
     }
-  } catch (e) { KPH.saving = false; toast(errText(e), true); }
-  kcRender(); kpDraw();
+  } catch (e) {
+    f.pSaving = false;
+    // the analysis changed in rekordbox meanwhile: read again, and the bar asks
+    if (e.code !== 'rb_phrases_changed') f.pFail = errText(e);
+  }
+  kcListSoon();
+  if (KC.path === p) await kcLoad(p);
+  kpDraw();
 }
