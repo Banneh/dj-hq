@@ -9331,11 +9331,13 @@ function sameVersion(a: VersionSig, b: VersionSig): boolean {
 }
 
 /** A download that may go in without a question: the length within 2 seconds, and the track's own Free DL or a name
- *  that is the track's in full (`namePart`) with the same version; a title alone counts only when the file names no
- *  other artist in its tags. */
-function inboxExact(f: InboxFile, t: PlTrack, shown: { artist: string; title: string }, namePart: number, durDiff: number, ownDl: boolean): boolean {
-  if (!(f.dur > 0 && t.dur > 0) || Math.abs(durDiff) > 2) return false;
-  if (ownDl) return true;
+ *  that is the track's (inboxSameName). */
+function inboxExact(f: InboxFile, t: PlTrack, sameName: boolean, durDiff: number): boolean {
+  return f.dur > 0 && t.dur > 0 && Math.abs(durDiff) <= 2 && sameName;
+}
+/** the download's name is the track's in full (`namePart`) with the same version; a title alone counts only when the
+ *  file names no other artist in its tags */
+function inboxSameName(f: InboxFile, t: PlTrack, shown: { artist: string; title: string }, namePart: number): boolean {
   if (namePart < 0.999) return false;
   const artists = [shown.artist, ...nameParts(shown.artist), ...(t.pub_artist ? [t.pub_artist, ...nameParts(t.pub_artist)] : [])].filter((a) => compact(a));
   const title = STATE.edits[String(t.id)]?.title || (sourceOfId(t.id) === "youtube" ? ytTitle(t.title) : t.title);
@@ -9490,9 +9492,10 @@ export async function inboxView(): Promise<any> {
   };
   const itemOf = (f: InboxFile, t: PlTrack, row: any, score: number, action: string, fromDl: boolean, namePart: number) => {
     const durDiff = Math.round(f.dur - t.dur), err = moveError(inboxKey(f), f);
+    const sameName = (fromDl && (!f.zip || oneInZip(f.zip))) || inboxSameName(f, t, shownName(shown.get(t.id)!, STATE.edits[String(t.id)]), namePart);
     const it = { name: f.name, zip: f.zip || null, dur: fmtDur(Math.round(f.dur)), dur_diff: durDiff, lossy: LOSSY.test(f.fmt[0]),
                  id: t.id, n: row.n, artist: row.artist, title: row.title, score: Math.min(1, score), action, cur_file: row.file, from_dl: fromDl,
-                 exact: inboxExact(f, t, shownName(shown.get(t.id)!, STATE.edits[String(t.id)]), namePart, durDiff, fromDl && (!f.zip || oneInZip(f.zip))),
+                 exact: inboxExact(f, t, sameName, durDiff), same_name: sameName,
                  added: fileAdded(f.zip ? path.join(dir, f.zip) : f.path), ...(err ? { move_error: err } : {}) };
     fileOf.set(it, f);
     return it;

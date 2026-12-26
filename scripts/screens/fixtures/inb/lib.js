@@ -40,16 +40,18 @@ const withHidden = (view) => ({ ...view, hidden: hiddenRows() });
 function matchKinds(view) {
   const items = view.items.map((it, k) => {
     const kind = k % 5;
-    if (kind === 0) return { ...it, score: 0.82, dur_diff: 14, from_dl: false, exact: false };
-    if (kind === 1) return { ...it, score: 0.9, dur_diff: 1, from_dl: false, exact: false };
-    if (kind === 2) return { ...it, score: 1, dur_diff: 0, from_dl: true, exact: true };
-    if (kind === 3) return { ...it, score: 0.7, dur_diff: -37, from_dl: false, exact: false };
-    return { ...it, lossy: true, score: 1, dur_diff: 0, from_dl: false, exact: true };
+    if (kind === 0) return { ...it, score: 0.82, dur_diff: 14, from_dl: false, exact: false, same_name: false };
+    if (kind === 1) return { ...it, score: 0.9, dur_diff: 1, from_dl: false, exact: false, same_name: false };
+    if (kind === 2) return { ...it, score: 1, dur_diff: 0, from_dl: true, exact: true, same_name: true };
+    if (kind === 3) return { ...it, score: 1, dur_diff: -37, from_dl: false, exact: false, same_name: true };
+    return { ...it, lossy: true, score: 1, dur_diff: 0, from_dl: false, exact: true, same_name: true };
   });
   const unmatched = view.unmatched.map((it, k) => (k === 0 ? { ...it, lossy: true } : it));
   return { ...view, items, unmatched };
 }
 const noMatches = (view) => ({ ...view, items: [] });
+/** every match a close one: the lengths differ */
+const closeOnly = (view) => ({ ...view, items: view.items.map((it, k) => ({ ...it, exact: false, same_name: k % 2 === 0, from_dl: false, dur_diff: k % 2 ? -9 : 14 })) });
 const noUpgrades = (view) => ({ ...view, items: view.items.map((it) => ({ ...it, action: "move", cur_file: null })) });
 const alreadyThere = (view) => ({ ...view, already: 3 });
 /** a folder that is not there (what the server answers when it is gone) */
@@ -83,7 +85,7 @@ function addStress(view, picks) {
   const DIFF = [0, 1, -37, 12, 0, 3, 0], SCORE = [1, 0.93, 0.78, 1, 0.64, 1, 1];
   const items = picks.map((p, k) => ({ name: fit(`${p.artist} - ${p.title}`) + (k === 3 ? ".mp3" : ".wav"), zip: null, dur: SECONDS(6 + k, 5 + k), dur_diff: DIFF[k % 7],
     lossy: k === 3, id: p.id, n: p.n, artist: p.artist, title: p.title, score: SCORE[k % 7], action: k % 2 ? "upgrade" : "move",
-    exact: DIFF[k % 7] === 0 && SCORE[k % 7] === 1, best: true, rivals: 1, added: Date.now() - k * 3600000,
+    exact: DIFF[k % 7] === 0 && SCORE[k % 7] === 1, same_name: SCORE[k % 7] === 1, best: true, rivals: 1, added: Date.now() - k * 3600000,
     cur_file: k % 2 ? `C:\\Users\\you\\Music\\${fit(p.artist + " - " + p.title)}.mp3` : null, from_dl: k === 4 }));
   const other = (name, o = {}) => ({ name, zip: null, dur: SECONDS(5, 9), lossy: false, artist: name.split(" - ")[0], title: name.replace(/\.[^.]+$/, "").split(" - ").slice(1).join(" - "), ...o });
   const extra = [
@@ -104,7 +106,7 @@ async function openInbox(win, shape = (v) => v) {
     const base = stress ? addStress(res.json, picks) : res.json;
     return { ...res, json: shape({ ...base, others: (base.unmatched || []).length }) };
   } });
-  await win.js(`INBOX = null; if (typeof IB_PICK !== 'undefined') { IB_PICK.clear(); IB_FAIL.clear(); } go('inbox'); return true;`);
+  await win.js(`INBOX = null; if (typeof IB_PICK !== 'undefined') { IB_PICK.clear(); IB_FAIL.clear(); IB_REP.close(); } go('inbox'); return true;`);
   await until(win, "INBOX && !IB_BUSY");
 }
 
@@ -139,5 +141,5 @@ async function leaveToast(win) {
   return closeAll(win);
 }
 
-module.exports = { inPage, say, ANY, hasKey, holds, toastIs, withHidden, matchKinds, noMatches, noUpgrades, alreadyThere, noFolder, autoMoved, rivalsAndSpare,
+module.exports = { inPage, say, ANY, hasKey, holds, toastIs, withHidden, matchKinds, noMatches, noUpgrades, alreadyThere, noFolder, autoMoved, rivalsAndSpare, closeOnly,
   openInbox, candidatesFor, REF, leaveToast };

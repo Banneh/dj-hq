@@ -52,3 +52,7 @@
 .ph-title .sub .ib-change { height: auto; padding: 0 var(--sp-1); font-size: inherit; color: var(--accent-text); vertical-align: baseline; }
 .opt .fi.ib-have { color: var(--amber); flex-wrap: nowrap; align-items: flex-start; overflow-wrap: anywhere; }
 .opt .fi.ib-have .ic { width: 14px; height: 14px; flex: none; }
+/* a file listed in the question of moving many: a line to read, not to press */
+.opt.ib-mv { cursor: default; }
+.opt.ib-mv:hover { background: transparent; }
+.opt.ib-mv .fi { display: block; }

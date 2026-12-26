@@ -345,6 +345,34 @@ test("a move over a file of the track changes nothing without `replace`; with it
   assert.deepStrictEqual(await kept("replaced"), []);
 });
 
+test("moving many: what can go goes, a name taken meanwhile is said, and Undo restores every file", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30], [2, "Velour Static", "Harbor", 30], [3, "Velour Static", "Lantern", 30]]);
+  audio(path.join(w.music, "Velour Static - Tide.mp3"));
+  for (const n of ["Tide", "Harbor", "Lantern"]) audio(path.join(w.inbox, `Velour Static - ${n}.wav`));
+  const items = (await post("/api/inbox")).items;
+  assert.strictEqual(items.length, 3);
+  // the name is taken where the file would land, after the list was read
+  fs.mkdirSync(path.join(w.music, "Velour Static - Lantern.wav"));
+  const before = [shas(w.music), shas(w.inbox)];
+  const r = await post("/api/inbox-move-many", { items: items.map((x) => ({ file: x.name, id: x.id, ...(x.action === "upgrade" ? { replace: x.cur_file } : {}) })) });
+  const rep = r.inbox_report;
+  assert.ok(rep, JSON.stringify(r).slice(0, 300));
+  assert.deepStrictEqual([rep.done, rep.replaced, rep.errors.length], [2, 1, 1]);
+  assert.deepStrictEqual(rep.error_items.map((e) => [e.file, e.code]), [["Velour Static - Lantern.wav", "name_taken"]]);
+  assert.deepStrictEqual(Object.keys(shas(w.inbox)), ["Velour Static - Lantern.wav"]);
+  await post("/api/undo", { refs: rep.undo });
+  assert.deepStrictEqual([shas(w.music), shas(w.inbox)], before);
+});
+
+test("a close match says whether its name or only its length differs", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30], [2, "Velour Static", "Harbor", 30]]);
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"), 44);
+  audio(path.join(w.inbox, "Velour Static - Harbor (VIP).wav"));
+  const by = Object.fromEntries((await post("/api/inbox")).items.map((x) => [x.id, x]));
+  assert.deepStrictEqual([by[1].exact, by[1].same_name], [false, true]);
+  assert.deepStrictEqual([by[2].exact, by[2].same_name], [false, false]);
+});
+
 test("a replaced file comes back from Restore originals", async () => {
   const w = await fresh([[1, "Velour Static", "Tide", 30]]);
   const old = audio(path.join(w.music, "Velour Static - Tide.mp3"));

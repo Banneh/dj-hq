@@ -85,7 +85,9 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   where the row or the question named the file: `ibSend` answers a `would_replace` error with `ibAskReplace`
   and sends its `key`. A failed move stays in its row (`IB_FAIL`, else the scan's `move_error`). The subtitle
   names where new files go; "Change" opens Settings' folder question (`stPickPlTarget`,
-  `stPickMoveTarget`).
+  `stPickMoveTarget`). Moving many (`inboxMoveAll`) takes the `best` rows the search shows, asks with every close
+  match and every replacement listed, and sends exactly the listed files; its report (`IB_REP`) stays above the
+  lists, also for the moves of picked rows.
 - **The icon rail** (under 1040 px) hides the switcher, so the library menu (`libraryMenu`) has a
   Whole collection entry while a playlist is open.
 - **Without a playlist** Discover's bar has no Add (and no add or remove key): the heart, then `dcGetHtml`

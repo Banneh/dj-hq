@@ -126,12 +126,12 @@ function demoInbox() {
     dir: DEMO_HOME + '/Downloads', exists: true,
     items: [
       { name: 'Nova Pulse - Midnight Runner (Extended Mix).wav', dur: '6:42', dur_diff: 0, lossy: false,
-        id: 900001, n: 1, artist: 'Nova Pulse', title: 'Midnight Runner (Extended Mix)', score: 1, action: 'move', cur_file: null, exact: true, best: true, rivals: 1, added: added(1) },
+        id: 900001, n: 1, artist: 'Nova Pulse', title: 'Midnight Runner (Extended Mix)', score: 1, action: 'move', cur_file: null, exact: true, best: true, rivals: 1, added: added(1), same_name: true },
       { name: 'Oriel - Tidal (Original Mix).wav', dur: '5:55', dur_diff: 1, lossy: false,
-        id: 900005, n: 5, artist: 'Oriel', title: 'Tidal (Original Mix)', score: 0.94, action: 'move', cur_file: null, exact: false, best: true, rivals: 1, added: added(2) },
+        id: 900005, n: 5, artist: 'Oriel', title: 'Tidal (Original Mix)', score: 0.94, action: 'move', cur_file: null, exact: false, best: true, rivals: 1, added: added(2), same_name: false },
       { name: 'Luma District - Northern Sky.wav', dur: '6:27', dur_diff: 0, lossy: false,
         id: 900006, n: 6, artist: 'Luma District', title: 'Northern Sky', score: 1, action: 'upgrade',
-        cur_file: 'Luma District - Northern Sky.mp3', exact: true, best: true, rivals: 1, added: added(3) },
+        cur_file: 'Luma District - Northern Sky.mp3', exact: true, best: true, rivals: 1, added: added(3), same_name: true },
     ],
     unmatched: scOff ? [] : [
       { name: 'Vela Sound - Afterglow (Club Mix).wav', zip: null, dur: '7:04', lossy: false, artist: 'Vela Sound', title: 'Afterglow (Club Mix)', n: 1, added: added(4) },

@@ -55,31 +55,27 @@ I18N.add('en', 'inbox', {
   upgrading: 'Upgrading…',
   upgraded: 'Upgraded: {name}',
   moveAll: {
+    button: 'Move exact ({n})',
+    check: 'Check and move ({n})',
+    all: 'Move all ({n})',
+    title: 'Move files to {dir}?',
+    yourCollection: 'your collection',
+    exact: {
+      one: '<b>{n} exact match.</b> The name and length agree with the track on the playlist.',
+      other: '<b>{n} exact matches.</b> The name and length agree with the track on the playlist.',
+    },
+    close: {
+      one: '<b>{n} close match.</b> Check its name and length first:',
+      other: '<b>{n} close matches.</b> Check their names and lengths first:',
+    },
+    longer: '{n} s longer than the track on the playlist.',
+    shorter: '{n} s shorter than the track on the playlist.',
+    name: 'The name differs from the one on the playlist.',
+    replaces: 'Replaces {file}, which goes to the backups.',
     run: 'Moving files',
     rep: 'Files moved: {n}.',
     repReplaced: 'Replaced: {n}.',
     repFailed: 'Not moved: {n}.',
-    title: {
-      one: 'Move {n} file into your collection?',
-      other: 'Move {n} files into your collection?',
-    },
-    body: 'Each file is moved out of <b>{dir}</b> into the collection and matched to its track in the playlist.',
-    ups: {
-      one: 'One of them replaces an MP3 you already have. The replaced file is kept in the backup folder, not deleted.',
-      other: '{n} of them replace an MP3 you already have. The replaced files are kept in the backup folder, not deleted.',
-    },
-    ok: 'Move all',
-    failed: {
-      one: 'Moved {done}, {n} file failed: {err}',
-      other: 'Moved {done}, {n} files failed: {err}',
-    },
-    done: {
-      one: 'Moved {n} file into your collection',
-      other: 'Moved {n} files into your collection',
-    },
-    error: 'Couldn’t move the files: {msg}',
-    button: 'Move all ({n})',
-    tip: 'Move every matching file into the collection',
   },
   search: 'Search downloads…',
   sub: {

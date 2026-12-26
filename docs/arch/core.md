@@ -513,9 +513,10 @@ with its `dl_track`, and `inboxMoveIn` moves it in as "<name> (2)" when the name
 track; any other download with a taken name stays `name_taken`. A 3.x record has no `of` (the track as it was): in the
 collection scope `inboxMoveIn` resolves it from the playlists, the Likes and the playing track, else the record
 moves with the file (`dl_origin` under its new path) so the found record can still be made later.
-**What the list says of a matched file** (`items`): `exact` (`inboxExact`: the length within 2 s and the track's own
-Free DL, from a zip only when it holds one audio file, or the score's name part is full and `versionSig` of both names
-agrees (`sameVersion`), and a file whose name and tags name other artists is not it), `best` (per track: exact first,
+**What the list says of a matched file** (`items`): `same_name` (the track's own Free DL, from a zip only when it
+holds one audio file, or `inboxSameName`: the score's name part is full, `versionSig` of both names agrees
+(`sameVersion`), and a file whose name and tags name other artists is not it), `exact` (`inboxExact`: `same_name` and
+the length within 2 s), `best` (per track: exact first,
 then `betterFile`, then the newer `added`), `rivals`, `added` (`fileAdded`), `move_error` (`MOVE_ERRORS`, in memory).
 Auto-move and `inboxMoveAll` take `exact && best` with `action === "move"` only. After a move for a track the other
 files listed for it (`LAST_INBOX`) are marked `spare` and answered in `spares` while the track has a file.
@@ -526,7 +527,8 @@ like `inbox_hidden`, part of `SNAP_MAPS`. `setInboxHidden` with an `id` keeps a 
 `inboxMoveIn` throws `would_replace` before touching anything unless the request's `replace` is that file's key, lands
 a file only where none is (`name_taken`, the old file goes back) and records the replaced one (`notePutAway`). The
 track's own Free DL leaves a file only guessed by name, which needs no `replace`. A folder the system refuses is
-`move_denied` / `move_denied_src` (`moveDenied`). A folder picked for a move is not remembered.
+`move_denied` / `move_denied_src` (`moveDenied`). The `would_replace` error carries that key as `vars.key`, so a caller
+can ask and send the move again. A folder picked for a move is not remembered.
 
 Each item of `unmatched` and `hidden` carries `dl_track`: the id of the track its download was started for, from the
 record above (null when the download has none), in a playlist's view and in the whole collection alike, so a page

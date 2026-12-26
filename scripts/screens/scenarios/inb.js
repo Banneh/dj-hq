@@ -66,28 +66,27 @@ async function findAndPick(win, { k, add, inPlaylist }) {
   await win.waitFor(TOAST);
 }
 
-/** the confirmation of Move all */
+/** the question of moving many */
+const DLG_GO = ".dialog .dlg-foot .btn-primary";
 async function openMoveAll(win, shape) {
   await openInbox(win, shape);
   await win.click("#ib-moveall");
-  await win.waitFor(".dialog [data-a=ok]");
+  await win.waitFor(DLG_GO);
 }
-/** Move all, confirmed: the answer of /api/inbox-move-all is a route */
+const REP = "#fk-rep-inbox";
+/** move them, confirmed: the answer of /api/inbox-move-many is a route */
 async function moveAll(win, report) {
-  await openInbox(win);
+  await openInbox(win, L.matchKinds);
   const data = await win.js(`return DATA`);
-  const n = await win.js(`return INBOX.items.length`);
-  const first = await win.js(`return INBOX.items[0].name`);
-  win.route("POST /api/inbox-move-all", report(data, n, first));
+  const rows = await win.js(`return INBOX.items.map(x => ({ name: x.name, up: x.action === 'upgrade' }))`);
+  win.route("POST /api/inbox-move-many", report(data, rows));
   await win.click("#ib-moveall");
-  await win.waitFor(".dialog [data-a=ok]");
-  await win.click(".dialog [data-a=ok]");
-  await win.waitFor(TOAST);
+  await win.waitFor(DLG_GO);
+  await win.click('.dialog [data-a="all"]');
+  await win.tick(2000);   // the dialog closes before the run starts
+  await win.waitFor(`!!document.querySelector('${REP} .note') && !document.querySelector('${REP} .spin')`);
 }
-const moveAllToast = (key, o = {}) => async (win) => {
-  const n = await win.js(`return INBOX.items.length`);
-  return toastIs(key, { n: o.n === undefined ? n : o.n, done: ANY, err: ANY, msg: ANY }, { err: !!o.err })(win);
-};
+const clearReport = async (win) => { await win.js(`IB_REP.close(); return true;`); return leaveToast(win); };
 
 /** the whole collection: the server matches nothing there, so every download is in `unmatched` */
 const NO_MATCHES = (v) => ({ ...v, items: [], unmatched: [...(v.items || []).map((x) => ({ name: x.name, dur: x.dur, artist: x.artist, title: x.title, zip: x.zip })), ...(v.unmatched || [])] });
@@ -256,29 +255,48 @@ module.exports = {
       async enter(win) { await openFind(win, foundHave); },
       assert: both(hasKey(".dialog h3", "inbox.find.title"), hasKey("#flist .opt .ib-have", "inbox.have", { file: ANY })), leave: closeAll },
 
-    /* INB-08 Move all: the question, and what follows it */
-    { id: "INB-08a", kind: "dialog", profile: "typical", layers: [...DLG_S], covers: ["inboxMoveAll#uiConfirm"],
+    /* INB-08 moving many: the question, and the report above the list */
+    { id: "INB-08a", kind: "dialog", profile: "typical", layers: [...DLG_S], covers: ["inboxMoveAll"],
+      async enter(win) { await openMoveAll(win, L.matchKinds); },
+      // exact and close ones: the folder, both kinds, why each close one is, and Cancel has the focus
+      assert: both(hasKey(".dialog h3", "inbox.moveAll.title", { dir: ANY }), hasKey(".dialog .dlg-body", "inbox.moveAll.name"),
+        hasKey(".dialog .dlg-body", "inbox.moveAll.longer", { n: 14 }),
+        holds(`!!document.querySelector('.dialog [data-a="all"]') && !!document.querySelector('.dialog [data-a="exact"]')`, "not both choices"),
+        holds(`document.activeElement.matches('.dialog [data-close]')`, "Cancel does not have the focus")),
+      leave: closeAll },
+    { id: "INB-08b", kind: "dialog", profile: "typical", layers: [...DLG], covers: ["inboxMoveAll"],
       async enter(win) { await openMoveAll(win); },
-      assert: both(holds(`INBOX.items.some(x => x.action === 'upgrade')`, "no file replaces an MP3"), async (win) => hasKey(".dialog h3", "inbox.moveAll.title", { n: await win.js(`return INBOX.items.length`) })(win),
-        hasKey(".dialog .dlg-body", "inbox.moveAll.body", { dir: ANY })),
+      // exact ones only, one of them replaces a file: it is named, and there is one choice
+      assert: both(hasKey(".dialog .dlg-body", "inbox.moveAll.replaces", { file: ANY }),
+        holds(`!!document.querySelector('.dialog [data-a="exact"]') && !document.querySelector('.dialog [data-a="all"]')`, "a second choice with exact ones only")),
       leave: closeAll },
-    { id: "INB-08b", kind: "dialog", profile: "typical", layers: [...DLG], covers: ["inboxMoveAll#uiConfirm"],
-      async enter(win) { await openMoveAll(win, L.noUpgrades); },
-      assert: both(holds(`INBOX.items.length > 1 && INBOX.items.every(x => x.action !== 'upgrade')`), async (win) => hasKey(".dialog h3", "inbox.moveAll.title", { n: await win.js(`return INBOX.items.length`) })(win),
-        holds(`document.querySelectorAll('.dialog .dlg-body p').length === 1`, "the replaced-MP3 line is shown")),
-      leave: closeAll },
-    { id: "INB-08c", kind: "toast", profile: "typical", layers: [...DLG], covers: ["inboxMoveAll#toast"],
-      async enter(win) { await moveAll(win, (data, n) => () => ({ json: { ...data, inbox_report: { done: n, errors: [], error_items: [], undo: REF } } })); },
-      assert: moveAllToast("inbox.moveAll.done"), leave: leaveToast },
-    { id: "INB-08d", kind: "toast", profile: "typical", layers: [...DLG], covers: ["inboxMoveAll#toast"],
+    { id: "INB-08c", kind: "page", profile: "typical", layers: [...PAGE_S], covers: [],
       async enter(win) {
-        await moveAll(win, (data, n, first) => () => ({ json: { ...data, inbox_report: { done: n - 1, undo: REF,
-          error_items: [{ name: first, code: "download_gone", vars: { name: first }, text: `${first}: no longer in the downloads folder`, named: true }] } } }));
+        await moveAll(win, (data, rows) => () => ({ json: { ...data, inbox_report: { done: rows.length, replaced: rows.filter((r) => r.up).length,
+          moved: rows.map((r) => r.name), errors: [], error_items: [], aiff_kept: [], undo: REF, run: "moved-many" } } }));
       },
-      assert: moveAllToast("inbox.moveAll.failed", { n: 1, err: true }), leave: leaveToast },
-    { id: "INB-08e", kind: "toast", profile: "typical", layers: [...DLG], covers: ["inboxMoveAll#error"],
+      assert: both(hasKey(REP, "inbox.moveAll.rep", { n: ANY }), hasKey(REP, "inbox.moveAll.repReplaced", { n: ANY }),
+        holds(`!!document.querySelector('${REP} [data-a="undo"]') && !!document.querySelector('${REP} [data-a="backups"]')`, "no Undo or Restore originals")),
+      leave: clearReport },
+    { id: "INB-08d", kind: "page", profile: "typical", layers: [...PAGE], covers: [],
+      async enter(win) {
+        await moveAll(win, (data, rows) => () => ({ json: { ...data, inbox_report: { done: rows.length - 1, replaced: 0, moved: [], aiff_kept: [], undo: REF, run: "moved-many",
+          errors: [], error_items: [{ name: rows[0].name, file: rows[0].name, zip: null, code: "name_taken", vars: { name: rows[0].name }, text: `${rows[0].name}: a file of that name is there`, named: true }] } } }));
+        await win.click(`${REP} [data-a="details"]`);
+        await win.idle();
+      },
+      assert: both(hasKey(REP, "inbox.moveAll.repFailed", { n: 1 }), holds(`document.querySelectorAll('${REP} .pp-rep-list li').length === 1`, "the failure is not listed"),
+        hasKey(".ib-fail .btn", "inbox.pickOther")),
+      async leave(win) { await win.js(`IB_FAIL.clear(); return true;`); return clearReport(win); } },
+    { id: "INB-08e", kind: "page", profile: "typical", layers: [...PAGE], covers: [],
       async enter(win) { await moveAll(win, () => () => ({ status: 500, json: { error: "no_collection_folder" } })); },
-      assert: toastIs("inbox.moveAll.error", { msg: ANY }, { err: true }), leave: leaveToast },
+      assert: hasKey(REP, "common.error", { msg: ANY }), leave: clearReport },
+    { id: "INB-12f", kind: "dialog", profile: "typical", layers: [...DLG_S], covers: ["inboxMoveAll"],
+      async enter(win) { await openMoveAll(win, L.closeOnly); },
+      // close ones only: the header button is plain, and "Move all" is the one choice
+      assert: both(hasKey("#ib-moveall", "inbox.moveAll.check", { n: ANY }), holds(`!document.querySelector('#ib-moveall.btn-primary')`, "the header button is filled"),
+        hasKey(".dialog .dlg-foot .btn-primary", "inbox.moveAll.all", { n: ANY }), holds(`!document.querySelector('.dialog [data-a="exact"]')`)),
+      leave: closeAll },
 
     /* INB-09 a zip that cannot be read */
     { id: "INB-09a", kind: "page", profile: "broken", layers: [...PAGE, "plain-titlebar"], covers: ["page:inbox"],

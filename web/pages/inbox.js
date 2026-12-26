@@ -39,6 +39,13 @@ const ibShortDir = dir => {
 };
 const ibDir = () => ibShortDir(INBOX && INBOX.dir ? INBOX.dir : '~/Downloads');   // "~/Downloads"
 const ibMatches = (it, q) => !q || (it.artist + ' ' + it.title + ' ' + it.name).toLowerCase().includes(q);
+/** what moving many takes: of the rows the search shows, the best file of each track */
+function ibBestRows() {
+  const q = Q.trim().toLowerCase();
+  return INBOX && !INBOX.error ? ibSorted(INBOX.items.filter(it => it.best && ibMatches(it, q))) : [];
+}
+/** a run of several moves is going */
+const ibMoving = () => !!(IB_REP.state && IB_REP.state.busy);
 const ibUnmatched = () => (INBOX && INBOX.unmatched) || [];
 const ibSpares = () => (INBOX && INBOX.spares) || [];
 /** the rows of `INBOX.<kind>` by their place, for a row's buttons */
@@ -522,7 +529,7 @@ async function ibUseSpare(it, btn) {
 /** several files in one run (/api/inbox-move-many): the count above the lists and in Tasks, then the report
  *  with Undo, and Restore originals when a file was replaced */
 async function ibRunMany(items, dest) {
-  if (!items.length) return;
+  if (!items.length || ibMoving()) return;
   const text = t('inbox.moveAll.run');
   IB_REP.busy({ text, total: items.length });
   if (PAGE === 'inbox') render();
@@ -564,27 +571,43 @@ async function ibMovePickedTo() {
   if (dest) await ibMovePicked(dest);
 }
 
+/** what a close match differs in: the length, the name, or both */
+const ibReasons = it => [
+  ibSameLength(it) ? '' : t(it.dur_diff > 0 ? 'inbox.moveAll.longer' : 'inbox.moveAll.shorter', { n: I18N.num(Math.abs(it.dur_diff)) }),
+  it.same_name === false ? t('inbox.moveAll.name') : '',
+];
+/** one file in the question of moving many: its name, what to check, what it replaces */
+function ibMoveLine(it, reasons) {
+  const why = [...reasons, it.action === 'upgrade' ? t('inbox.moveAll.replaces', { file: ibCurName(it) }) : ''].filter(Boolean).join(' ');
+  return `<div class="opt ib-mv">${icon('music', 'lead')}<span class="opt-main"><span class="fn" title="${esc(it.name)}">${esc(it.name)}</span><span class="fi">${esc(why)}</span></span><span class="dur">${esc(it.dur)}</span></div>`;
+}
+/** Move exact / Check and move: the folder, how many exact matches (and which of them replace a file), every close
+ *  match with why it is one. Cancel has the focus. Exactly the files listed for the choice are sent, each
+ *  replacement naming the file the dialog named */
 async function inboxMoveAll() {
-  const items = INBOX ? INBOX.items : [];
-  if (!items.length) return;
-  const ups = items.filter(it => it.action === 'upgrade').length;
-  const ok = await uiConfirm({
-    title: tn('inbox.moveAll.title', items.length),
-    body: `<p>${th('inbox.moveAll.body', { dir: ibDir() })}</p>${ups ? `<p>${tnh('inbox.moveAll.ups', ups)}</p>` : ''}`,
-    ok: t('inbox.moveAll.ok'), icon: 'folderIn',
+  const rows = ibBestRows();
+  if (!rows.length || ibMoving()) return;
+  const exact = rows.filter(ibExact), close = rows.filter(it => !ibExact(it));
+  const dest = ibDest();
+  const list = lines => lines.length ? `<div class="optlist">${lines.join('')}</div>` : '';
+  const choice = await dialog({
+    title: esc(t('inbox.moveAll.title', { dir: dest ? ibShortDir(dest) : t('inbox.moveAll.yourCollection') })),
+    body: (exact.length ? `<p>${tnh('inbox.moveAll.exact', exact.length)}</p>${list(exact.filter(it => it.action === 'upgrade').map(it => ibMoveLine(it, [])))}` : '')
+      + (close.length ? `<p>${tnh('inbox.moveAll.close', close.length)}</p>${list(close.map(it => ibMoveLine(it, ibReasons(it))))}` : ''),
+    foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>${
+      exact.length && close.length ? `<button class="btn" data-a="all">${esc(t('inbox.moveAll.all', { n: I18N.num(rows.length) }))}</button>` : ''}
+      <button class="btn btn-primary" data-a="${exact.length ? 'exact' : 'all'}">${icon('folderIn')}${
+      esc(exact.length ? t('inbox.moveAll.button', { n: I18N.num(exact.length) }) : t('inbox.moveAll.all', { n: I18N.num(rows.length) }))}</button>`,
+    open(dlg, done) {
+      dlg.querySelectorAll('.dlg-foot [data-a]').forEach(b => b.onclick = () => done(b.getAttribute('data-a')));
+      dlg.querySelector('[data-close]:not([data-a])').focus();
+    },
   });
-  if (!ok) return;
-  const b = $('#ib-moveall');
-  if (b) { b.disabled = true; b.innerHTML = spin(t('common.moving')); }
-  try {
-    DATA = await qTask(t('app.queue.moveAll', { lib: qLib() }), () => api('/api/inbox-move-all', {}));
-    const [msg, err] = fileReport(DATA.inbox_report, 'inbox.moveAll.failed', 'inbox.moveAll.done');
-    toast(msg + ibAiffKept(DATA.inbox_report && DATA.inbox_report.aiff_kept), err, 0, undoAction(DATA.inbox_report && DATA.inbox_report.undo));
-  } catch (e) { toast(t('inbox.moveAll.error', { msg: errText(e) }), true); }
-  await loadInbox();
+  if (!choice) return;
+  await ibRunMany((choice === 'exact' ? exact : rows).map(it => ({ file: it.name, ...(it.zip ? { zip: it.zip } : {}), id: it.id,
+    ...(it.action === 'upgrade' ? { replace: it.cur_file } : {}) })));
 }
 
-/* ---------- page ---------- */
 PAGES.inbox = {
   title: () => t('app.nav.inbox'),
   get search() { return t('inbox.search'); },
@@ -610,18 +633,19 @@ PAGES.inbox = {
     return factsHtml(parts);
   },
   actions: () => {
-    const n = INBOX && !INBOX.error ? INBOX.items.length : 0;
+    const rows = ibBestRows(), n = rows.filter(ibExact).length, off = ibMoving() ? ' disabled' : '';
     // while it scans, the spinner stands in for the icon and the label stays ("Scanning…" is only read out): a button that grew pushed the actions under the title for as long as the scan ran
     return `<button class="btn" onclick="loadInbox()" ${IB_BUSY ? `disabled aria-label="${esc(t('inbox.scanningShort'))}"` : ''} title="${esc(t('inbox.rescanTip'))}">${IB_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>${
-      n > 1 ? `<button class="btn btn-primary" id="ib-moveall" onclick="inboxMoveAll()" title="${esc(t('inbox.moveAll.tip'))}">${icon('folderIn')}${esc(t('inbox.moveAll.button', { n: I18N.num(n) }))}</button>` : ''}`;
+      !rows.length ? '' : `<button class="btn${n ? ' btn-primary' : ''}" id="ib-moveall" onclick="inboxMoveAll()"${off}>${icon('folderIn')}${
+        esc(n ? t('inbox.moveAll.button', { n: I18N.num(n) }) : t('inbox.moveAll.check', { n: I18N.num(rows.length) }))}</button>`}`;
   },
   body: q => ibBody(q),
   after: () => { ibFit(); IB_NAV.sync(); IB_NAV_O.sync(); },
   selbar: () => {
     if (!INBOX || INBOX.error || !IB_PICK.size) return IB_PICK.bar('');
     const dest = ibDest();
-    const main = !document.getElementById('ib-moveall');   // one filled button in the view: the header's comes first
-    return IB_PICK.bar(`<button type="button" class="btn btn-sm${main ? ' btn-primary' : ''}" id="ib-movepick" onclick="ibMovePicked()">${icon('folderIn')}${
+    const main = !document.querySelector('#ib-moveall.btn-primary');   // one filled button in the view: the header's comes first
+    return IB_PICK.bar(`<button type="button" class="btn btn-sm${main ? ' btn-primary' : ''}" id="ib-movepick" onclick="ibMovePicked()"${ibMoving() ? ' disabled' : ''}>${icon('folderIn')}${
       esc(dest ? t('inbox.bar.move', { dir: ibShortDir(dest) }) : t('inbox.moveInto'))}</button><button type="button" class="btn btn-ghost btn-sm" onclick="ibMovePickedTo()">${esc(t('inbox.bar.other'))}</button>`);
   },
 };
