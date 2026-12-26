@@ -6,6 +6,7 @@
  * - the SoundCloud page is told the keys only when the switch is on and the view is known (nothing leaves the page
  *   with SoundCloud off), once, and again after it was off in between;
  * - the narrow window's menu offers the whole collection (the switcher is hidden there);
+ * - the whole collection and a playlist each come back to the page they were left on;
  * - Prepare in the whole collection lists the WAV files the AIFF rule covers with check boxes, and sends exactly
  *   the picked ones to /api/aiff with `files`.
  *
@@ -194,6 +195,82 @@ test('U33: the icon rail hides the switcher (#lib sits in .lib-row), so the menu
   assert.ok(/\.lib-row[^{]*\{[^}]*display: none/.test(rail.slice(0, 1500)), 'the rail hides .lib-row');
   assert.ok(/<div class="lib-row">[\s\S]*?id="lib"/.test(INDEX), '#lib is in .lib-row');
   assert.ok(/id="btn-libmenu"/.test(INDEX), 'the menu button is on the rail');
+});
+
+// ---------------- U-105: each scope comes back to the page it was left on ----------------
+
+/** a page whose select answers the other view; pages have no hooks of their own, the page body is a fake, and
+ *  Track analysis' place is recorded */
+function scopes(view = VIEW_ALL()) {
+  const P = page(view);
+  P.answers['/api/library'] = b => (b.id === '_all' ? VIEW_ALL() : { ...VIEW_PL(), active: b.id });
+  P.run(`for (const p of Object.values(PAGES)) { delete p.onShow; delete p.onHide; delete p.place; delete p.placeBack; }
+    __body = { scrollTop: 0 }; document.querySelector = s => (s === '#page-body' ? __body : null);
+    __placed = []; __place = null; PAGES.keys.place = () => __place; PAGES.keys.placeBack = (place, top) => { __placed.push([place, top]); };`);
+  P.select = async (id, opts) => { await P.run(`selectLibrary(${JSON.stringify(id)}, ${JSON.stringify(opts)})`); };
+  P.where = () => P.run('PAGE');
+  return P;
+}
+
+test('U-105: the collection comes back to Track analysis at the place it was left, a playlist to its own page', async () => {
+  const P = scopes();
+  P.run(`PAGE = 'keys'; __body.scrollTop = 300; __place = { list: 40 }`);
+  await P.select('lib1');
+  assert.strictEqual(P.where(), 'keys', 'nothing remembered for the playlist: the page stays');
+  P.run(`go('missing'); __body.scrollTop = 120; __place = null; __placed.length = 0`);
+  await P.select('_all');
+  assert.strictEqual(P.where(), 'keys');
+  assert.strictEqual(P.run('__body.scrollTop'), 300);
+  assert.deepStrictEqual(plain(P.run('__placed')), [[{ list: 40 }, 300]]);
+  assert.deepStrictEqual(plain(P.run('PREFS.scopePages')), { all: 'keys', pl: 'missing' });
+  await P.select('lib1');
+  assert.strictEqual(P.where(), 'missing');
+  assert.strictEqual(P.run('__body.scrollTop'), 120);
+});
+
+test('U-105: the same page in both scopes still gets the place of the scope', async () => {
+  const P = scopes();
+  P.run(`PAGE = 'keys'; __body.scrollTop = 300`);
+  await P.select('lib1');
+  P.run(`__body.scrollTop = 20`);
+  await P.select('_all');
+  assert.strictEqual(P.where(), 'keys');
+  assert.strictEqual(P.run('__body.scrollTop'), 300);
+  await P.select('lib1');
+  assert.strictEqual(P.run('__body.scrollTop'), 20);
+});
+
+test('U-105: after a restart the page names are still known, at their top; a page not offered is not opened', async () => {
+  const P = scopes();
+  P.run(`PREFS = { scopePages: { pl: 'have' } }; PAGE = 'keys'; __body.scrollTop = 50`);
+  await P.select('lib1');
+  assert.strictEqual(P.where(), 'have');
+  assert.strictEqual(P.run('__body.scrollTop'), 0);
+  const Q = scopes();
+  Q.answers['/api/library'] = () => ({ ...VIEW_PL(), settings: { sc_enabled: false } });
+  Q.run(`PREFS = { scopePages: { pl: 'likes' } }; PAGE = 'keys'`);
+  await Q.select('lib1');
+  assert.strictEqual(Q.where(), 'keys', 'Your Likes is off with SoundCloud: today\'s behaviour');
+});
+
+test('U-105: from Settings the user stays, and a playlist to another keeps the page', async () => {
+  const P = scopes();
+  P.run(`PREFS = { scopePages: { pl: 'have', all: 'keys' } }; PAGE = 'settings'`);
+  await P.select('lib1');
+  assert.strictEqual(P.where(), 'settings');
+  assert.deepStrictEqual(plain(P.run('PREFS.scopePages')), { pl: 'have', all: 'keys' }, 'Settings is not remembered');
+  P.run(`go('missing')`);
+  await P.select('lib2');
+  assert.strictEqual(P.where(), 'missing');
+});
+
+test('U-105: opening a playlist from the Playlists screen goes to All tracks, from either scope', async () => {
+  for (const view of [VIEW_ALL(), VIEW_PL()]) {
+    const P = scopes(view);
+    P.run(`PREFS = { scopePages: { pl: 'have' } }; PAGE = 'playlists'`);
+    await P.run(`plmOpen('lib1')`);
+    assert.strictEqual(P.where(), 'all', view.scope);
+  }
 });
 
 // ---------------- U34: WAV to AIFF in Prepare, whole collection ----------------

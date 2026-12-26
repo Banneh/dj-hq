@@ -56,7 +56,12 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
 - **Scope and SoundCloud** (app.js): the sidebar's switcher offers "Whole collection" (`__all`, sent as
   `/api/library {op: 'select', id: '_all'}`) before the playlists; `scopeAll()` reads `DATA.scope`. The playlist card starts with a switch
   (`#lib-scope`, `libScope`) between the whole collection and the last open playlist (`PREFS.lastPlaylist`), shown when a
-  playlist exists and hidden in the icon rail; the select row is hidden in the whole collection. Playlist
+  playlist exists and hidden in the icon rail; the select row is hidden in the whole collection. Each of the two comes back to the sidebar page it was
+  left on (`selectLibrary` → `scopeShow`, `SCOPE_AT`: page, scroll and `place()` until the app closes; the page names
+  in `PREFS.scopePages`); `selectLibrary(id, {page})` overrides it (`plmOpen`). The sidebar's middle fades where more
+  is hidden (`sbFade`), and the open page's item is scrolled into view when a page opens or the update row shows or
+  goes (`sbShowCurrent`). The update is one row at the sidebar's foot (`renderUpdate`, `updCardHtml`), its texts in the
+  button's tooltip and in full in the narrow window's popover (`updPop`). Playlist
   pages exist only in a playlist, Discover and Likes only while SoundCloud is not turned off: `pageOffered`
   keeps `go` and `render` to the pages that exist, the rest falls back to Collection. With zero playlists the
   app opens its normal shell; without a collection folder `pageNotesHtml` asks for one on top of the page.

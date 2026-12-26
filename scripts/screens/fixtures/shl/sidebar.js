@@ -76,6 +76,13 @@ const updater = (state, percent) => async (win) => {
   win.route("GET /api/update", () => ({ json: { supported: true, state, version: v, percent } }));
   await win.js(`APP.updater = true; await checkForUpdates(); return true;`);
 };
+/** assert: the card is the one row of an action and the x, and the action's tooltip holds `expr` */
+const oneRow = (expr) => async (win) => (await ask(win, `(() => { const box = document.getElementById('sb-update'); if (!box.getClientRects().length) return true;   // the narrow window: the strip's button
+  const row = box.firstElementChild, act = box.querySelector('[data-stat="upd"]');
+  return box.children.length === 1 && row.classList.contains('row1') && row.children.length === 2 && act.scrollWidth <= act.clientWidth && act.getBoundingClientRect().height <= 46 && act.title.includes(${expr}); })()`)) || "the card is not one row with its texts in the tooltip, or its label is cut";
+/** assert: the foot's icon buttons keep their 28 px and all lie inside the sidebar */
+const footFits = async (win) => (await ask(win, `(() => { if (innerWidth <= 1040) return true; const right = document.querySelector('.sb-foot').getBoundingClientRect().right;
+  return [...document.querySelectorAll('.sb-row .btn-icon')].every((b) => { const r = b.getBoundingClientRect(); return r.width === 28 && r.right <= right + .5; }); })()`)) || "a button at the foot of the sidebar shrank or is cut off";
 const cardShows = (expr, sel) => async (win) => {
   const r = await sidebarShows("#sb-update", await ask(win, expr))(win);
   if (r !== true || !sel) return r;
@@ -204,13 +211,13 @@ const states = [
 
   // SHL-06: the update card
   sidebar("SHL-06a", { layers: [...CM, "palettes"], covers: ["renderUpdate"], leave: updateLeave, enter: found(true),
-    assert: cardShows(`t('app.update.download', { version: UPDATE.version })`, "a.btn-primary") }),
+    assert: both(cardShows(`t('app.update.get', { version: UPDATE.version })`, "a.btn-primary"), oneRow(`t('app.update.directText')`)) }),
   sidebar("SHL-06b", { covers: ["renderUpdate"], leave: updateLeave, enter: found(false),
-    assert: cardShows(`t('app.update.openPage')`, "a.btn-primary") }),
+    assert: both(cardShows(`t('app.update.see', { version: UPDATE.version })`, "a.btn-primary"), oneRow(`t('app.update.pageText')`)) }),
   sidebar("SHL-06c", { covers: ["updShow"], leave: updateLeave, enter: updater("downloading", 42),
     assert: cardShows(`t('app.update.downloading', { percent: 42 })`, ".upd-bar") }),
   sidebar("SHL-06d", { covers: ["updShow"], leave: updateLeave, enter: updater("ready", 100),
-    assert: cardShows(`t('app.update.restart')`, "button.btn-primary") }),
+    assert: both(cardShows(`t('app.update.install', { version: UPDATE.version })`, "button.btn-primary"), oneRow(`t('app.update.restart')`)) }),
   // the narrow window: the strip's update button opens "DJ HQ update", with the card's action and Not now
   { id: "SHL-06e", kind: "popover", profile: "typical", layers: ["zoom"], covers: ["updPop"], leave: updateLeave,
     async enter(win) { await win.js(`${GO_MISSING} return true;`); await found(true)(win); await calm(win); await win.js(`shownOf('[data-stat="upd"]').click(); return true;`); },
@@ -229,6 +236,16 @@ const states = [
       if (!r.up) return "no control for the update is on screen";
       return !r.wide || r.card.includes(r.want) || `the card says "${r.card.slice(0, 120)}"`;
     } },
+  // the sidebar scrolled to its end with the update row shown: its middle fades at the top only
+  sidebar("SHL-06g", { boot: "sc", layers: [...CM, "zoom"], covers: ["renderSidebar"], leave: async (win) => { await win.js(`document.getElementById('sb-scroll').scrollTop = 0; return true;`); await updateLeave(win); },
+    async enter(win) {
+      await win.js(`${GO_MISSING} return true;`);
+      await found(true)(win);
+      await calm(win);
+      await win.js(`const el = document.getElementById('sb-scroll'); el.scrollTop = el.scrollHeight; return true;`);
+      await win.tick(100);
+    },
+    assert: both(async (win) => (await ask(win, `(() => { const el = document.getElementById('sb-scroll'); return el.scrollTop > 0 && el.classList.contains('more-up') && !el.classList.contains('more-down'); })()`)) || "the sidebar is not scrolled to its end with the fade at the top", footFits) }),
 ];
 
 module.exports = { states, closeAll };

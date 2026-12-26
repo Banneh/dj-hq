@@ -1631,13 +1631,14 @@ const NAV = [   // labels are keys (app.nav.*), looked up when the sidebar is dr
   { sec: 'app.nav.secReady', n: 4 },
   { id: 'prepare', label: 'app.nav.prepare', icon: 'disc', count: () => prepareCount(), kind: () => prepareCount() ? 'accent' : '', hideZero: true },
 ];
-function go(page) {
+/** open a page; `at` ({ top, place }): where it was left, when the scope brings it back */
+function go(page, at) {
   if (!PAGES[page]) return;
   if (DATA && !pageOffered(page)) page = 'collection';
   const body = $('#page-body');
   // Coming straight back to the page you left (Missing → Discover → Missing) lands where you
   // were; opening any page another way starts at the top.
-  const back = PREV && PREV.page === page ? PREV : null, top = back ? back.top : 0;
+  const back = at || (PREV && PREV.page === page ? PREV : null), top = back ? back.top : 0;
   if (page !== PAGE) {
     if (page === 'settings') SET_FROM = PAGE;
     const left = PAGES[PAGE];
@@ -1650,6 +1651,7 @@ function go(page) {
   p.onShow && p.onShow();
   if (body) body.scrollTop = top;
   p.placeBack && p.placeBack(back && back.place, top);
+  sbShowCurrent();
 }
 
 /* ---------- data safety notices ----------
@@ -1859,6 +1861,19 @@ function renderSidebar() {
   }).join('');
   renderSidebarFoot();
   paintStatus();   // the active playlist's own status: switching playlists redraws it at once
+  sbFade();
+}
+/** the sidebar's middle fades where more of it is hidden */
+function sbFade() {
+  const el = $('#sb-scroll'); if (!el) return;
+  el.classList.toggle('more-up', el.scrollTop > 0);
+  el.classList.toggle('more-down', el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+}
+/** the open page's item into view: after a page opens, and when the update row takes or gives back room. Never on a
+ *  plain redraw, which leaves a sidebar the user scrolled where it is */
+function sbShowCurrent() {
+  const on = $('#nav .nav-item.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+  sbFade();
 }
 function renderSidebarFoot() {
   const b = $('#btn-theme'); if (!b) return;
@@ -1902,11 +1917,43 @@ async function addLibrary(dir, url) {
     return false;
   }
 }
-/** make `id` the active playlist (the switcher, Open on the Playlists screen); false when it failed */
-async function selectLibrary(id) {
+/* The whole collection and the playlists each come back to the page they were left on: per scope the page, where it was
+   scrolled to and its own place(), until the app closes; the page names are also kept (PREFS.scopePages). Only the
+   sidebar's pages count: from Settings or the Playlists screen the user stays where he is. */
+const SCOPE_AT = {};
+const scopeKey = () => scopeAll() ? 'all' : 'pl';
+/** draw the view that came with another playlist: `was` and `left` are the scope and the page before it, `page` a page the caller wants */
+function scopeShow(was, left, page) {
+  const now = scopeKey(), moved = now !== was && NAV.some(n => n.id === left.page);
+  let at = null;
+  if (moved) {
+    SCOPE_AT[was] = left;
+    setPref('scopePages', { ...PREFS.scopePages, [was]: left.page });
+    if (!page) {
+      const kept = SCOPE_AT[now] ? SCOPE_AT[now].page : (PREFS.scopePages || {})[now];
+      if (kept && PAGES[kept] && pageOffered(kept)) { page = kept; at = SCOPE_AT[now] || { top: 0, place: null }; }
+    }
+  }
+  if (!page) return render();
+  if (page !== PAGE) return go(page, at);
+  render();
+  if (at) {
+    const body = $('#page-body');
+    if (body) body.scrollTop = at.top;
+    PAGES[page].placeBack && PAGES[page].placeBack(at.place, at.top);
+  }
+  sbShowCurrent();
+}
+/** make `id` the active playlist (the switcher, Open on the Playlists screen); `page`: the page to open with it.
+ *  False when it failed */
+async function selectLibrary(id, { page } = {}) {
   try {
-    // the status line follows at once (render): the other playlist's own freshness, never this one's
-    DATA = await api('/api/library', { op: 'select', id }); EDIT_ID = null; render(); bandcampRun();
+    const view = await api('/api/library', { op: 'select', id });
+    // what is on screen, read before the new view replaces it
+    const was = scopeKey(), body = $('#page-body'), shown = PAGES[PAGE];
+    const left = { page: PAGE, top: body ? body.scrollTop : 0, place: shown && shown.place ? shown.place() : null };
+    // the status line follows at once (the render): the other playlist's own freshness, never this one's
+    DATA = view; EDIT_ID = null; scopeShow(was, left, page); bandcampRun();
     if (typeof loadInbox === 'function') loadInbox();
     // what the account may do depends on the active playlist (SC.can): the status is read again, and Your Likes only after it,
     // so its Add and Remove are the other playlist's (or none, in the whole collection)
@@ -2109,30 +2156,41 @@ let UPD_RETRYING = false;
 const updIcon = () => UPDATE && UPDATE.error ? 'alert' : UPDATE && UPDATE.auto === 'downloading' ? 'download' : 'arrowUpCircle';
 /** the strip's label: "Update 3.9.0" */
 const updShort = () => UPDATE && UPDATE.version ? t('app.update.short', { version: UPDATE.version }) : t('app.update.title');
-/** what the update says and offers, the same in the card and the popover; `pop` adds "Not now" */
+/** what the update says and offers in full: the popover, and the sidebar's card after a failed check; `pop` adds "Not now" */
 function updBodyHtml(pop) {
   const u = UPDATE, block = pop ? '' : ' btn-block', mark = pop ? '' : ' data-stat="upd"';
   const acts = main => `<div class="upd-acts">${main}${pop ? `<button type="button" class="btn btn-sm" data-a="later">${esc(t('app.update.later'))}</button>` : ''}</div>`;
   if (u.error) return `<div class="sub">${esc(t('app.update.checkFailed'))}</div>${u.msg ? `<div class="sub upd-why">${esc(u.msg)}</div>` : ''}
     ${acts(`<button type="button" class="btn btn-primary btn-sm${block}"${mark} onclick="updRetry()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>`)}`;
   if (u.auto === 'downloading') return `<div class="sub" role="status">${esc(t('app.update.downloading', { percent: u.percent }))}</div>
-    <div class="upd-bar"><i style="width:${Math.max(2, u.percent)}%"></i></div>${pop ? acts('') : ''}`;
+    ${updBarHtml()}${acts('')}`;
   if (u.auto === 'ready') return `<div class="sub">${th('app.update.readyText')}</div>
-    ${acts(`<button type="button" class="btn btn-primary btn-sm${block}"${mark} onclick="updInstall()">${icon('refresh')}${esc(t('app.update.restart'))}</button>`)}`;
+    ${acts(`<button type="button" class="btn btn-primary btn-sm" onclick="updInstall()">${icon('refresh')}${esc(t('app.update.restart'))}</button>`)}`;
   const direct = APP.packaged && u.asset;
   return `<div class="sub">${th(direct ? 'app.update.directText' : 'app.update.pageText')}</div>
-    ${acts(`<a class="btn btn-primary btn-sm${block}"${mark} href="${esc(u.url)}" target="_blank" rel="noopener" title="${esc(u.asset || u.page)}">${icon('download')}${direct ? esc(t('app.update.download', { version: u.version })) : esc(t('app.update.openPage'))}</a>`)}`;
+    ${acts(`<a class="btn btn-primary btn-sm" href="${esc(u.url)}" target="_blank" rel="noopener" title="${esc(u.asset || u.page)}">${icon('download')}${direct ? esc(t('app.update.download', { version: u.version })) : esc(t('app.update.openPage'))}</a>`)}`;
+}
+const updBarHtml = () => `<div class="upd-bar"><i style="width:${Math.max(2, UPDATE.percent)}%"></i></div>`;
+/** the sidebar's card: one row, the action and the x, with the card's texts in the action's tooltip; a download shows
+ *  its percent and bar, a failed check says why */
+function updCardHtml() {
+  const u = UPDATE;
+  const x = `<button type="button" class="btn btn-ghost btn-sm btn-icon" title="${esc(t('app.update.later'))}" aria-label="${esc(t('app.update.later'))}" onclick="dismissUpdate()">${icon('x')}</button>`;
+  if (u.error) return `<div class="row1">${icon(updIcon())}<b>${esc(t('app.update.title'))}</b>${x}</div>${updBodyHtml(false)}`;
+  if (u.auto === 'downloading') return `<div class="row1">${icon(updIcon())}<span class="upd-line" role="status">${esc(t('app.update.downloading', { percent: u.percent }))}</span>${x}</div>${updBarHtml()}`;
+  const label = (key, name) => `${icon(name)}<span>${esc(t(key, { version: u.version }))}</span>`;
+  if (u.auto === 'ready') return `<div class="row1"><button type="button" class="btn btn-primary btn-sm" data-stat="upd" onclick="updInstall()" title="${esc(t('app.update.restart') + '\n' + t('app.update.readyText'))}">${label('app.update.install', 'refresh')}</button>${x}</div>`;
+  const direct = APP.packaged && u.asset;
+  return `<div class="row1"><a class="btn btn-primary btn-sm" data-stat="upd" href="${esc(u.url)}" target="_blank" rel="noopener" title="${esc(t(direct ? 'app.update.directText' : 'app.update.pageText') + '\n' + (u.asset || u.page))}">${label(direct ? 'app.update.get' : 'app.update.see', 'download')}</a>${x}</div>`;
 }
 function renderUpdate(force) {
   const box = $('#sb-update'); if (!box) return;
-  const dismissed = PREFS[UPD_KEY] || '';
+  const dismissed = PREFS[UPD_KEY] || '', was = UPD_SHOWN;
   UPD_SHOWN = !!UPDATE && (!!force || !!UPDATE.error || dismissed !== UPDATE.version);
   box.hidden = !UPD_SHOWN;
   if (UPD_SHOWN) {
     const a = document.activeElement, had = box.contains(a) ? focusKey(a) || '[data-stat="upd"]' : null;
-    box.innerHTML = `<div class="row1">${icon(updIcon())}${UPDATE.error ? `<b>${esc(t('app.update.title'))}</b>` : th('app.update.isOut', { version: UPDATE.version })}
-      <button type="button" class="btn btn-ghost btn-sm btn-icon" title="${esc(t('app.update.later'))}" aria-label="${esc(t('app.update.later'))}" onclick="dismissUpdate()">${icon('x')}</button></div>
-      ${updBodyHtml(false)}`;
+    box.innerHTML = updCardHtml();
     if (had) { const b = box.querySelector(had) || box.querySelector('button, a[href]'); if (b) b.focus({ preventScroll: true }); }
   } else box.innerHTML = '';
   // an open "DJ HQ update" popover follows: its new content, or closed when there is nothing to show
@@ -2141,6 +2199,7 @@ function renderUpdate(force) {
     else { const body = MENU.querySelector('.upd-body'); if (body) { body.innerHTML = updBodyHtml(true); updWirePop(MENU); } }
   }
   paintStatus();
+  if (was !== UPD_SHOWN) sbShowCurrent();
 }
 /** "DJ HQ update": the card's content for the narrow window, opened from the strip */
 function updPop(anchor) {
@@ -2171,6 +2230,7 @@ function dismissUpdate() {
   const box = $('#sb-update'); if (box) { box.hidden = true; box.innerHTML = ''; }
   if (MENU && MENU._stat === 'upd') closeMenu();
   paintStatus();
+  sbShowCurrent();
 }
 
 /* ---------- global actions: refresh button, search, keyboard ---------- */
@@ -2253,6 +2313,9 @@ async function boot() {
     const id = e.target.value === '__all' ? '_all' : e.target.value;
     if (!await selectLibrary(id)) e.target.value = libValue();
   };
+  const side = $('#sb-scroll');
+  side.addEventListener('scroll', sbFade, { passive: true });
+  new ResizeObserver(sbFade).observe(side);
   $('#btn-playlists').onclick = () => go('playlists');
   $('#btn-libmenu').onclick = e => { e.stopPropagation(); libraryMenu(e.currentTarget); };
   $('#btn-queue').onclick = e => { e.stopPropagation(); qToggle(e.currentTarget); };

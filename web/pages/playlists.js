@@ -29,7 +29,7 @@ function plmToggle(id) {
   if (!PLM_OPEN.delete(id)) PLM_OPEN.add(id);
   render();
 }
-async function plmOpen(id) { if (await selectLibrary(id)) go('all'); }
+async function plmOpen(id) { await selectLibrary(id, { page: 'all' }); }
 function plmSc(id) { const l = plmLib(id); if (l) scOpen(l.url); }
 function plmCopy(id) { const l = plmLib(id); if (l) copyText(l.url, t('common.linkCopied')); }
 
