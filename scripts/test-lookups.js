@@ -790,6 +790,90 @@ test("the page: a file waiting in Downloads carries the fit Downloads gives it, 
   assert.match(line({ dur_diff: 30 }), /class="tag tag-warn"[^>]*><span class="tx">Close match · \+30 s</);
 });
 
+/** a page that starts moves, against a server that replaces a file only when `replace` names it (HAS: that file's
+ *  key, '' when the track has none). `sent`: the move requests, `asked`: the questions, `said`: the toasts */
+function movePage(scripts = []) {
+  const web = playlistPage(["pages/filekit.js", "pages/inbox.js", "pages/playlist.js", ...scripts]);
+  web(`var sent = [], asked = [], said = [], ANSWER = true, HAS = '', FAIL = '';
+    api = async (url, body) => {
+      if (url !== '/api/inbox-move') return {};
+      sent.push(JSON.parse(JSON.stringify(body)));
+      if (FAIL) throw Object.assign(new Error(FAIL), { code: FAIL, vars: { name: body.file } });
+      if (HAS && body.replace !== HAS) throw Object.assign(new Error('would replace'), { code: 'would_replace', vars: { name: body.file, cur: '~/Music/old.mp3', key: HAS } });
+      return { tracks: [], libraries: [], move_report: { key: '/music/' + body.file, undo: [] } };
+    };
+    uiConfirm = async (o) => { asked.push(o.title); return ANSWER; };
+    toast = (msg, isErr) => { said.push([msg, !!isErr]); };
+    loadInbox = async () => {}; render = () => {};
+    var playBtn = () => '', filePath = () => '', scCan = () => false, titleLink = () => '';   // the player's and Discover's: not what these rows are about
+    DATA = { tracks: [], libraries: [], settings: {} };
+  0`);
+  return web;
+}
+const waiting = (extra) => ({ id: "7", name: "Velour - Tidewater.wav", action: "move", score: 1, dur_diff: 0, exact: true, ...extra });
+const out = (web, what) => JSON.parse(web(`JSON.stringify(${what})`));
+const settle = () => new Promise((r) => setTimeout(r, 5));
+
+test("moves from a track's row (Missing, Have, Your Likes): the waiting file's button asks before it replaces", async () => {
+  const web = movePage(["pages/likes.js"]);
+  const press = async (item, row, { has = "", answer = true } = {}) => {
+    web(`INBOX = { items: [${JSON.stringify(item)}] }; sent = []; asked = []; said = []; HAS = ${JSON.stringify(has)}; ANSWER = ${answer}; PAGE = 'missing'; 0`);
+    const html = web(`trackRow(${JSON.stringify(row)})`);
+    assert.match(html, /onclick="inboxMove\(0, this\)"/, "the row's button");
+    await web("inboxMove(0, null)");
+    return { sent: out(web, "sent"), asked: out(web, "asked"), failed: out(web, "said").filter((s) => s[1]) };
+  };
+  // Missing: nothing to replace, one request, no question
+  let r = await press(waiting(), rowOf({}));
+  assert.deepStrictEqual(r.sent, [{ file: "Velour - Tidewater.wav", id: "7" }]);
+  assert.deepStrictEqual(r.asked, []);
+  // Missing, but the server has a file for the track by now: asked, then sent again naming it
+  r = await press(waiting(), rowOf({}), { has: "/music/old.mp3" });
+  assert.strictEqual(r.asked.length, 1);
+  assert.deepStrictEqual(r.sent.map((b) => b.replace), [undefined, "/music/old.mp3"]);
+  r = await press(waiting(), rowOf({}), { has: "/music/old.mp3", answer: false });
+  assert.strictEqual(r.sent.length, 1, "a no sends nothing more");
+  assert.deepStrictEqual(r.failed, [], "a no is not a failure");
+  // Have, an upgrade row: the button names the file it replaces
+  r = await press(waiting({ action: "upgrade", cur_file: "/music/old.mp3" }), rowOf({ have: true, upgrade: true, file: "/music/old.mp3" }), { has: "/music/old.mp3" });
+  assert.deepStrictEqual(r.sent, [{ file: "Velour - Tidewater.wav", id: "7", replace: "/music/old.mp3" }]);
+  assert.deepStrictEqual(r.asked, []);
+  // Your Likes: the same button in its own row
+  web(`INBOX = { items: [${JSON.stringify(waiting())}] }; 0`);
+  const liked = { id: "7", n: 1, url: "https://soundcloud.com/a/t7", title: "Tidewater", artist: "Velour", user: "Velour", have: false, in_playlist: [], in_active: true, links: [], art: "", dur: "5:00" };
+  assert.match(web(`lkRow(${JSON.stringify(liked)}, { likes_lib: true })`), /onclick="inboxMove\(0, this\)"/);
+});
+
+test("moves from Work through: a found file and an offered one ask before they replace, and a no is not a failure", async () => {
+  const web = movePage(["pages/workthrough.js"]);
+  const press = async (item, which, { has = "", answer = true, fail = "" } = {}) => {
+    web(`sent = []; asked = []; said = []; HAS = ${JSON.stringify(has)}; ANSWER = ${answer}; FAIL = ${JSON.stringify(fail)};
+      DATA.tracks = [{ id: '7', title: 'Tidewater', have: false, na: false }];
+      WT = { ids: ['7'], i: 0, moved: 0, busy: false, dlg: { querySelector: () => null }, found: null, pick: null };
+      WT.${which} = ${JSON.stringify(item)};
+      var advanced = 0, redrawn = 0;
+      wtAdvanceAfter = () => { advanced++; }; wtStatus = () => { redrawn++; }; 0`);
+    await web(`wtMove(WT.${which})`);
+    await settle();
+    return { sent: out(web, "sent"), asked: out(web, "asked"), failed: out(web, "said").filter((s) => s[1]), advanced: web("advanced"), busy: web("WT.busy"), moved: web("WT.moved") };
+  };
+  for (const which of ["found", "pick"]) {
+    let r = await press(waiting({ zip: "Album.zip" }), which);
+    assert.deepStrictEqual(r.sent, [{ file: "Velour - Tidewater.wav", zip: "Album.zip", id: "7" }]);
+    assert.deepStrictEqual([r.asked.length, r.advanced, r.moved, r.busy], [0, 1, 1, false], which);
+    r = await press(waiting(), which, { has: "/music/old.mp3" });
+    assert.deepStrictEqual(r.sent.map((b) => b.replace), [undefined, "/music/old.mp3"], which);
+    assert.deepStrictEqual([r.asked.length, r.failed.length, r.advanced], [1, 0, 1], which);
+    r = await press(waiting(), which, { has: "/music/old.mp3", answer: false });
+    assert.deepStrictEqual([r.sent.length, r.failed.length, r.advanced, r.moved, r.busy], [1, 0, 0, 0, false], which);
+  }
+  const up = await press(waiting({ action: "upgrade", cur_file: "/music/old.mp3" }), "found", { has: "/music/old.mp3" });
+  assert.deepStrictEqual([up.sent.map((b) => b.replace), up.asked.length], [["/music/old.mp3"], 0]);
+  // another refusal is said, and the file stays offered
+  const failed = await press(waiting(), "found", { fail: "name_taken" });
+  assert.deepStrictEqual([failed.failed.length, failed.advanced, failed.busy], [1, 0, false]);
+});
+
 test("the page: a Free DL says whether DJ HQ downloads it or a web page opens", () => {
   const web = playlistPage(["pages/playlist.js"]);
   const btn = (l) => web(`linkBtn(${JSON.stringify(rowOf({ links: [{ kind: "free", host: "h.com", title: "", ...l }] }))}, 'free')`);

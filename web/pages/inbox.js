@@ -496,7 +496,7 @@ async function ibSend(it, body) {
     }
   } catch (e) {
     // a file that is gone leaves no row to say it on
-    if (e.code === 'download_gone') toast(t('common.moveFailed', { msg: errText(e) }), true);
+    if (e.code === 'download_gone') { IB_FAIL.delete(ibKey(it)); toast(t('common.moveFailed', { msg: errText(e) }), true); }
     else IB_FAIL.set(ibKey(it), e);
     return 'failed';
   }
