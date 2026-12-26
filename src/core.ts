@@ -13,7 +13,7 @@ import { buildId3v23, carriedFrames, carriedChunks, appendChunks, prependTag, co
 import { listEntries, extractEntry, ZipEntry } from "./zip";
 import { parseKey, formatKey, sameKey, KEY_FORMATS, KeyFormat } from "./keys";
 import { applyTemplate, beatLevels, CueTemplate, DEFAULT_TEMPLATE, nearestBeat, phraseFixes, RuleSuggestion, templateProblem, TEMPLATES_MAX } from "./cuesuggest";
-import { applySetOp, applyTemplateOp, PlanTemplate, remapSets, REMOVALS as SET_REMOVALS, SetRec, trailSlot, upgradePlans } from "./sets";
+import { applySetOp, applyTemplateOp, PlanTemplate, remapSets, SetRec, TRANS_MAX, trailSlot, UNDOABLE, upgradePlans } from "./sets";
 import { migrateKeys } from "./shortcuts";
 import * as store from "./store";
 import * as notices from "./notices";
@@ -7261,7 +7261,8 @@ const planList = (): PlanTemplate[] => STATE.set_plans || [];
 /** POST /api/sets {op, …}: `list` answers the sets, oldest first, and the saved set plans (`templates`);
  *  `tpl_save` and `tpl_delete` change the saved plans (applyTemplateOp), every other op changes one set
  *  (applySetOp in src/sets.ts); each answers both lists. A path to add that is not a file in a
- *  collection folder is left out and counted in `skipped`. A removal is logged with Undo. */
+ *  collection folder is left out and counted in `skipped`. A removal, a placement and a move (UNDOABLE) are logged
+ *  with Undo; of one set only the newest line keeps its snapshot, as the older ones could only be refused. */
 export function setsOp(data: any): any {
   const op = String(data?.op || "");
   // plans stored by an earlier version are brought to the band shape before anything reads them
@@ -7293,25 +7294,39 @@ export function setsOp(data: any): any {
   else if (op === "trans_set") { d.a = there(data.a); d.b = there(data.b); }
   const sets = STATE.sets || (STATE.sets = {});
   const id = String(data?.id || "");
-  const before: SetRec | null = SET_REMOVALS.has(op) && Object.prototype.hasOwnProperty.call(sets, id) ? JSON.parse(JSON.stringify(sets[id])) : null;
+  const before: SetRec | null = UNDOABLE.has(op) && Object.prototype.hasOwnProperty.call(sets, id) ? JSON.parse(JSON.stringify(sets[id])) : null;
   const r = applySetOp(sets, d);
   let ref: HistRef | null = null;
   if (r.changed) {
-    // `rev`: the set's after the removal, null when the set itself went
-    if (before) ref = historyLog("set:" + id, "set_" + op, { name: before.name }, { type: "set", id, before, rev: sets[id]?.rev ?? null });
+    // `rev`: the set's after the change, null when the set itself went; `pair`: the transition a Clear removed
+    if (before) {
+      ref = historyLog("set:" + id, "set_" + op, { name: before.name },
+        { type: "set", op, id, before, rev: sets[id]?.rev ?? null, ...(op === "trans_remove" ? { pair: [data.a, data.b] } : {}) });
+      for (const e of STATE.history!["set:" + id]) if (e.at !== ref.at) delete e.undo;
+    }
     saveState();
   }
   return { sets: setList(), templates: planList(), ...(r.id ? { id: r.id } : {}), ...(skipped ? { skipped } : {}),
            ...(r.changed ? {} : { unchanged: true }), ...(ref ? { undo_ref: ref } : {}) };
 }
-/** Undo of a removal from a set (setsOp): the set as it was before, only while nothing changed it since
- *  (putting a snapshot back would wipe the newer edits) */
+/** Undo of a change of a set (setsOp): the set as it was before, only while nothing changed it since (putting a
+ *  snapshot back would wipe the newer edits). A saved transition raises no `rev`, so for every op but `delete` the
+ *  transitions the set has now stay, and only those of pairs it has none for come back from the snapshot. A record
+ *  without `op` was written by an older version: its snapshot is put back whole */
 function undoSet(u: any): void {
   const sets = STATE.sets || (STATE.sets = {});
   const now = sets[u.id];
-  if (u.rev === null ? !!now : !now || now.rev !== u.rev)
-    throw appError("undo_set_changed", "this set was changed since, so it stays as it is");
-  sets[u.id] = { ...JSON.parse(JSON.stringify(u.before)), rev: Math.max(u.before.rev, u.rev ?? 0) + 1 };
+  const changed = () => appError("undo_set_changed", "this set was changed since, so it stays as it is");
+  if (u.rev === null ? !!now : !now || now.rev !== u.rev) throw changed();
+  const back: SetRec = JSON.parse(JSON.stringify(u.before));
+  if (u.op && u.op !== "delete") {
+    const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
+    const have = new Set(now.trans.map((t) => pair(t.a, t.b)));
+    // a Clear is not undone over a transition the pair got again meanwhile
+    if (u.pair && have.has(pair(u.pair[0], u.pair[1]))) throw changed();
+    back.trans = [...now.trans, ...back.trans.filter((t) => !have.has(pair(t.a, t.b)))].slice(0, TRANS_MAX);
+  }
+  sets[u.id] = { ...back, rev: Math.max(u.before.rev, u.rev ?? 0) + 1 };
 }
 
 /** Undo of a move out of the downloads folder: the file goes back there (a file taken out of a

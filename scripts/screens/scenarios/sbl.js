@@ -1,10 +1,10 @@
 /* The Set builder page (group sbl): no set yet; a set with its Bank, slots, alternatives, hints and a saved
  * transition (SBL-01); adding tracks from the collection and a playlist (SBL-02); the transition preview with
  * cues, with suggestions only and without a beat grid, with an alternative picked on a deck, and as a stretch with an
- * overlap and a loop at each marker (SBL-03f, at the default zoom; SBL-03g zoomed out); its menus
+ * overlap and a loop at each marker (SBL-03f, at the default zoom; SBL-03g zoomed out), after a save that failed (SBL-03h); its menus
  * and name dialogs (SBL-04); the export to rekordbox, its report and its errors (SBL-05); the panel under the
  * columns (above them) without a track, with the first slot's pair, on its tab Together and after Listen together (SBL-06), and with both decks nudged (SBL-06f); the Bank and the hints folded to their rails (SBL-01g, SBL-01h); a set plan (SBL-01i, with long data SBL-01j, without phases
- * SBL-01k, with a base level set by hand and a fixed phase SBL-01l; SBL-01b shows the strip without a plan), the
+ * SBL-01k, with a base level set by hand and a fixed phase SBL-01l; SBL-01b shows the strip without a plan), hints that are all in the set (SBL-01m), the Show menu and the ranking menu of the hints (SBL-04p, SBL-04q), the
  * choice of a slot's own target (SBL-04j), a phase's popover (SBL-04k against the base, SBL-04o fixed) and the plan's templates (SBL-04l to SBL-04n). Every state answers the routes itself with made-up JSON and
  * pictures (fixtures/sbl/data.js) and nothing plays (fixtures/sbl/prelude.js). */
 "use strict";
@@ -30,7 +30,7 @@ const count = (sel, n) => holds(`document.querySelectorAll(${JSON.stringify(sel)
 /** the page with its set read and the energy of its tracks in; then `code` */
 const opens = (code, ready) => async (win) => {
   // what an earlier frame kept as a preference (a folded column, hidden decks, another set) is not this frame's
-  await win.js(`for (const k of ['setBuilderDecks', 'setBuilderBank', 'setBuilderHints', 'setBuilderLeft', 'setBuilderSet', 'setBuilderHintAlgo', 'setBuilderPlan', 'setBuilderEnergyScale']) delete PREFS[k]; go('setbuilder'); return true;`);
+  await win.js(`for (const k of ['setBuilderDecks', 'setBuilderBank', 'setBuilderHints', 'setBuilderLeft', 'setBuilderSet', 'setBuilderHintAlgo', 'setBuilderHintKey', 'setBuilderHintKeys', 'setBuilderPlan', 'setBuilderEnergyScale']) delete PREFS[k]; go('setbuilder'); return true;`);
   await until(win, "SB.sets !== null || !!SB.err");
   await until(win, "sbState() !== 'cols' || sbSetPaths(sbSet()).every((p) => !sbFile(p) || p in SB.energy)");
   if (code) await win.js(code + " return true;");
@@ -65,6 +65,7 @@ const together = async (win) => {
 const nudged = async (win) => {
   await together(win);
   await win.js(`sbDeckJogSet(SB.deck, 'a', -3, 0.5); sbDeckJogSet(SB.deck, 'b', 12.5, 0.5); return true;`);
+  await until(win, "SB.drafts.size === 0");
   await win.idle();
 };
 /** Listen together between slots 1 and 2 */
@@ -76,7 +77,7 @@ const listening = async (win) => {
   await win.idle();
 };
 /** the exit of deck A set where its play head was moved with the arrow, a note typed, another slot chosen and
- *  the pair opened again */
+ *  the pair opened again: the change saved itself */
 const drafted = async (win) => {
   await deck(P(0), P(1))(win);
   await win.js(`document.querySelector('#sbl-deck [data-sbk="wave:a"]').focus(); return true;`);
@@ -84,7 +85,14 @@ const drafted = async (win) => {
   await win.click('#sbl-deck [data-sbk="here:a"]');
   await win.js(`const n = document.getElementById('sbl-note'); n.value = 'Cut the bass, then the highs'; n.dispatchEvent(new Event('input', { bubbles: true }));
     sbChoose('l3'); void sbDeckOpen(${JSON.stringify(P(0))}, ${JSON.stringify(P(1))}, 'l2'); return true;`);
-  await until(win, "SB.deck && SB.deck.a.wave && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4");
+  await until(win, "SB.drafts.size === 0 && SB.deck && SB.deck.a.wave && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4");
+  await win.idle();
+};
+/** a note typed whose save the server refuses */
+const refused = async (win) => {
+  await deck(P(0), P(1))(win);
+  await win.js(`const n = document.getElementById('sbl-note'); n.value = 'Cut the bass, then the highs'; n.dispatchEvent(new Event('input', { bubbles: true })); return true;`);
+  await until(win, "!!document.querySelector('#sbl-dk-state.bad')");
   await win.idle();
 };
 /** slot 2 chosen, whose main has two alternatives: the alternative is picked on deck A in its head, both waveforms read */
@@ -96,11 +104,11 @@ const picked = async (win) => {
   await win.idle();
 };
 /** the saved pair of slot 1 as a stretch: B comes in 16 bars before A's exit, A loops 4 bars twice at its exit, B 2 bars
- *  three times at its entry (a draft); `zoom` the close-ups' set beats */
+ *  three times at its entry, saved; `zoom` the close-ups' set beats */
 const stretched = (zoom) => async (win) => {
   await deck(P(0), P(1))(win);
   await win.js(`sbDeckLap(16); sbDeckMarkLoop('a', 4); sbDeckMarkLoopN('a', 2); sbDeckMarkLoop('b', 2); sbDeckMarkLoopN('b', 3); SB.zoom = ${zoom}; sbDeckLook(SB.deck); sbDeckPaint(); sbDeckReveal(); return true;`);
-  await until(win, "SB.deck.lap === 16 && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4");
+  await until(win, "SB.drafts.size === 0 && SB.deck.lap === 16 && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4");
   await win.idle();
 };
 /** what every preview state shows: both decks drawn, nothing playing */
@@ -109,11 +117,23 @@ const decks = both(onPage("setbuilder"), count("#sbl-deck canvas[data-side]", 4)
 
 /** open a menu from its button `sel`, brought into the window first (one column at the smallest size) */
 const menu = (sel, code) => opens(`if (sbNarrow()) sbLeftTab('bank'); document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' }); ${code};`, "!!document.querySelector('.menu')");
+/** Show of the hints has the phase on, and its button says so (the value starts with a small letter) */
+const showPhase = holds("SB_SHOW.has('phase') && document.getElementById('show-setbuilder-hints').textContent.toLowerCase().includes(t('setbuilder.hints.show.phase').toLowerCase())", "Show is not on Energy in the phase");
+/** no filter pills, and neither the ranking's value nor Show's is cut */
+const hintCtl = holds("!document.querySelector('#sbl-hint-ctl .seg') && [...document.querySelectorAll('#sbl-hint-ctl .trunc, #sbl-hint-ctl .show-tx')].every((e) => e.scrollWidth <= e.clientWidth + 1)", "filter pills, or a cut value");
 /** press Export, then the confirm */
 const exports_ = async (win) => {
   await opens("void sbExport();", "!!document.querySelector('.dialog')")(win);
   await win.click(".dialog .btn-primary");
   await win.idle();
+};
+/** POST /api/sets of a state that puts a track into slot `id` of the first set: the answer holds it there and has an Undo */
+const puts = (id) => (req) => {
+  const { op, path } = req.body;
+  if (op !== "put") return { json: { sets: lib.sets, templates: [], ...(op === "list" ? {} : { unchanged: true }) } };
+  const to = lib.files.find((f) => f.base === String(path).split(/[\\/]/).pop()).path;
+  const sets = lib.sets.map((set, k) => k ? set : { ...set, bank: [...new Set([...set.bank, to])], slots: set.slots.map((s) => s.id === id ? { ...s, main: to, alts: s.main ? [s.main] : [] } : s) });
+  return { json: { sets, templates: [], undo_ref: { key: "set:s1", at: 1 } } };
 };
 const failed = (code, text) => () => ({ status: 500, json: { error: text, code } });
 const written = (more) => () => ({ json: { name: "Friday warm up", added: 4, missing: [], repeated: [], empty: 0, undo: ["u1"], ...more } });
@@ -128,9 +148,10 @@ module.exports = {
       assert: both(onPage("setbuilder"), says(".empty", "setbuilder.none.title"), says(".empty .btn", "setbuilder.set.new")) }),
     // the set: a chosen slot with its hints, alternatives, a saved transition, a track without analysis, a missing file.
     // From 1180 px up the Bank, the set and the hints are three columns; below it the left column holds Hints, Bank and Add tracks as tabs
-    state("SBL-01b", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: opens(slot("l3"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
+    state("SBL-01b", "page", [...CORE, "palettes", "focus", "large"], { routes: D.routes(lib), enter: opens(slot("l3"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
       assert: both(onPage("setbuilder"), barFits, count("#sbl-set .sbl-slot", 5), says("#sbl-set", "setbuilder.slots.alts"), says("#sbl-plan", "setbuilder.plan.none"),
-        holds("document.querySelector('.sbl-between button[title=\"Cut the bass at the break\"]')", "the saved transition is not marked"),
+        holds("document.querySelector('.sbl-between button[title^=\"Cut the bass at the break\"]')", "the saved transition is not marked"),
+        holds("[...document.querySelectorAll('#sbl-set .sbl-row.alt .sbl-title .trunc')].every((e) => e.scrollWidth <= e.clientWidth || e.clientWidth >= 120)", "an alternative's title is cut under 120 px"),
         holds("(() => { const set = sbSet(), i = set.slots.findIndex((s) => s.id === SB.slot), near = [sbNeighbour(set, i, -1), sbNeighbour(set, i, 1)].map((p) => 'hint:' + p + ':main'); return ![...document.querySelectorAll('#sbl-hints [data-sbk]')].some((b) => near.includes(b.dataset.sbk)); })()", "a neighbour is among the hints"),
         holds("document.querySelectorAll('#sbl-hints .sbl-row .co-art').length > 0", "no cover among the hints"),
         holds("innerWidth >= 1180 ? document.querySelectorAll('.sbl-cols > section').length === 3 : document.querySelectorAll('.sbl-cols > section').length === 2 && document.querySelectorAll('#sbl-left [role=tab]').length === 3", "not the columns of this width"),
@@ -146,8 +167,7 @@ module.exports = {
       assert: both(onPage("setbuilder"), count("#sbl-plan .sbl-ph", 6), count("#sbl-plan .sbl-pl-tr", 8), count("#sbl-plan .sbl-pl-tr.far", 1), count("#sbl-set .sbl-aim", 1),
         holds("document.querySelectorAll('#sbl-plan .sbl-ph.late').length > 0", "no phase runs over"), holds("document.querySelectorAll('#sbl-set .sbl-phase').length >= 4", "not the phase headers"),
         says("#sbl-plan", "setbuilder.plan.len"), says("#sbl-plan", "setbuilder.plan.baseGuessed"), says(".sbl-algo", "setbuilder.explain.linePlan", { aim: "E6", name: "Wyhamowanie" }),
-        count("#sbl-plan .sbl-pl-band", 6), says("#sbl-hints .sbl-filters", "setbuilder.hints.fPhase"),
-        holds("sbHintEnNow() === 'phase' && document.querySelector('[data-sbk=\"hen:phase\"]').getAttribute('aria-pressed') === 'true'", "the energy filter is not In the phase"),
+        count("#sbl-plan .sbl-pl-band", 6), showPhase, hintCtl,
         holds("[...document.querySelectorAll('#sbl-plan .sbl-pl-band')].every((b) => b.getBoundingClientRect().height >= 2 && b.getBoundingClientRect().width > 4)", "a band is not drawn"),
         holds("document.getElementById('sbl-slots').clientHeight >= 200", "the plan leaves the slot list no room"),
         holds("document.querySelector('[data-sbk=\"plan:remove\"]').offsetTop === document.querySelector('[data-sbk=\"plan:tpl\"]').offsetTop", "the strip's buttons wrap")) }),
@@ -156,9 +176,13 @@ module.exports = {
     // a base level set by hand (with the way back to the guess), a fixed phase, and a slot whose hints are those in its band
     state("SBL-01l", "page", CORE, { routes: D.routes(based), enter: opens(onPlan("l8"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
       assert: both(onPage("setbuilder"), says("#sbl-plan", "setbuilder.plan.base"), says("#sbl-plan", "setbuilder.plan.baseBack"), count("#sbl-plan .sbl-pl-guessed", 0),
-        holds("sbHintEnNow() === 'phase' && sbHintList().ranked.every((x) => x.track.energy >= sbTargetOf(sbSet(), 7).lo && x.track.energy <= sbTargetOf(sbSet(), 7).hi)", "the hints are not those in the band"),
+        showPhase, holds("sbHintList().ranked.every((x) => x.track.energy >= sbTargetOf(sbSet(), 7).lo && x.track.energy <= sbTargetOf(sbSet(), 7).hi)", "the hints are not those in the band"),
         holds("document.querySelector('[data-sbk=\"plan:remove\"]').offsetTop === document.querySelector('[data-sbk=\"plan:tpl\"]').offsetTop", "the strip's buttons wrap"),
-        holds("[...document.querySelectorAll('.sbl-filter .seg button')].every((b) => b.scrollWidth <= b.clientWidth + 1)", "a filter's button is cut")) }),
+        hintCtl) }),
+    // every hint of the slot is in the set already: the group is open, under the line that says so and Add tracks
+    state("SBL-01m", "page", CORE, { routes: D.routes({ ...lib, sets: lib.sets.map((set, k) => k ? set : { ...set, bank: [0, 1, 2, 3, 4, 6].map(P) }) }), enter: opens(slot("l4"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
+      assert: both(onPage("setbuilder"), says("#sbl-hint-list", "setbuilder.hints.allUsed"), says("#sbl-hint-list .sbl-addmore", "setbuilder.hints.addMore"),
+        holds("document.querySelector('[data-sbk=\"hints:used\"]').getAttribute('aria-expanded') === 'true' && document.querySelectorAll('#sbl-hints .sbl-row').length === 4", "the group is not open"), hintCtl) }),
     // a new plan: no phases yet
     state("SBL-01k", "page", CORE, { routes: D.routes({ ...lib, sets: lib.sets.map((set, k) => k ? set : { ...set, plan: { len: 60, phases: [] } }) }), enter: opens(slot("l3")),
       assert: both(onPage("setbuilder"), count("#sbl-plan .sbl-ph", 0), says("#sbl-plan", "setbuilder.plan.noPhases")) }),
@@ -204,22 +228,27 @@ module.exports = {
 
     // ---- the transition preview ----
     state("SBL-03a", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: deck(P(0), P(1)),
-      assert: both(decks, barFits, inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-dk-state", "setbuilder.mix.stSaved"), holds("document.getElementById('sbl-note').value === 'Cut the bass at the break'", "the saved note is not there"), says(".sbl-marks", "setbuilder.mix.mem"), says(".sbl-marks", "setbuilder.mix.outro")) }),
+      assert: both(decks, barFits, inWindow("#sbl-note", "#sbl-dk-undo", "#sbl-dk-clear"), says("#sbl-dk-state", "setbuilder.mix.stAuto"), holds("document.getElementById('sbl-note').value === 'Cut the bass at the break'", "the saved note is not there"), says(".sbl-marks", "setbuilder.mix.mem"), says(".sbl-marks", "setbuilder.mix.outro")) }),
     // no cues: the suggested places, on a grid DJ HQ guessed
     state("SBL-03b", "page", CORE, { routes: D.routes(lib, { mixes: { [P(1)]: { points: true, src: "auto" }, [P(2)]: { points: true, src: "auto" } } }), enter: deck(P(1), P(2)),
-      assert: both(decks, inWindow("#sbl-note", "#sbl-dk-save"), says(".sbl-marks", "setbuilder.mix.noCues"), says(".sbl-marks", "setbuilder.mix.drop"), says("#sbl-deck", "setbuilder.deck.guessTag"), holds("document.querySelector('#sbl-deck .sbl-dkline .tag-warn').title === t('setbuilder.mix.guess')", "the full sentence is not the tag's tooltip")) }),
+      assert: both(decks, inWindow("#sbl-note", "#sbl-dk-undo", "#sbl-dk-clear"), says(".sbl-marks", "setbuilder.mix.noCues"), says(".sbl-marks", "setbuilder.mix.drop"), says("#sbl-deck", "setbuilder.deck.guessTag"), holds("document.querySelector('#sbl-deck .sbl-dkline .tag-warn').title === t('setbuilder.mix.guess')", "the full sentence is not the tag's tooltip")) }),
     // no beat grid, no cues, no suggestions
     state("SBL-03c", "page", CORE, { routes: D.routes(lib, { mixes: { [P(1)]: { src: null }, [P(2)]: { src: null } } }), enter: deck(P(1), P(2)),
-      assert: both(decks, inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-deck", "setbuilder.deck.noGridShort"), count("#sbl-deck .sbl-mark", 0)) }),
-    // left without saving and opened again: the draft is there
+      assert: both(decks, inWindow("#sbl-note", "#sbl-dk-undo", "#sbl-dk-clear"), says("#sbl-deck", "setbuilder.deck.noGridShort"), count("#sbl-deck .sbl-mark", 0)) }),
+    // changed, left and opened again: the change saved itself
     state("SBL-03d", "page", CORE, { routes: D.routes(lib), enter: drafted,
-      assert: both(onPage("setbuilder"), inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-dk-state", "setbuilder.mix.stDirty"),
-        holds("document.getElementById('sbl-note').value === 'Cut the bass, then the highs' && SB.deck.out !== 222608", "the draft is not there")) }),
+      assert: both(onPage("setbuilder"), inWindow("#sbl-note", "#sbl-dk-undo", "#sbl-dk-clear"), says("#sbl-dk-state", "setbuilder.mix.stAuto"),
+        holds("document.getElementById('sbl-note').value === 'Cut the bass, then the highs' && SB.deck.out !== 222608", "the change is not there"),
+        holds("(() => { const tr = sbPair(sbSet(), SB.deck.a.path, SB.deck.b.path); return SB.drafts.size === 0 && !!tr && tr.out_ms === Math.round(SB.deck.out) && tr.note === 'Cut the bass, then the highs'; })()", "the change did not save itself")) }),
+    // a save the server refuses: Not saved with Try again, the values stay
+    state("SBL-03h", "page", CORE, { routes: { ...D.routes(lib), "POST /api/sets": (req) => req.body.op === "trans_set" ? failed("internal", "the disk is full")() : { json: { sets: lib.sets, templates: [], ...(req.body.op === "list" ? {} : { unchanged: true }) } } }, enter: refused,
+      assert: both(onPage("setbuilder"), inWindow("#sbl-note", "#sbl-dk-retry", "#sbl-dk-undo", "#sbl-dk-clear"), says("#sbl-dk-state", "setbuilder.mix.stFailed"), says("#sbl-dk-retry", "common.tryAgain"),
+        holds("document.getElementById('sbl-note').value === 'Cut the bass, then the highs' && SB.drafts.size === 1", "the values are not kept")) }),
 
     // a transition as a stretch: the overlap's buttons (16 on), the B comes in marker and the band, a loop at each marker
     // with its count, Use as loop next to a rekordbox loop cue; at the default zoom and zoomed out to show it whole
     ...[["SBL-03f", 64], ["SBL-03g", 128]].map(([id, zoom]) => state(id, "page", CORE, { routes: D.routes(lib), enter: stretched(zoom),
-      assert: both(decks, barFits, inWindow("#sbl-note", "#sbl-dk-save"), says("#sbl-dk-state", "setbuilder.mix.stDirty"), count('#sbl-deck [data-sbk^="dk:lap:"]', 6),
+      assert: both(decks, barFits, inWindow("#sbl-note", "#sbl-dk-undo", "#sbl-dk-clear"), says("#sbl-dk-state", "setbuilder.mix.stAuto"), count('#sbl-deck [data-sbk^="dk:lap:"]', 6),
         holds("document.querySelector('#sbl-deck [data-sbk=\"dk:lap:16\"]').getAttribute('aria-pressed') === 'true' && document.getElementById('sbl-lap').textContent === tn('setbuilder.lap.now', 16)", "the overlap of 16 bars is not shown"),
         holds("document.querySelector('[data-sbk=\"mloop:a\"]').value === '4' && document.querySelector('[data-sbk=\"mloopn:a\"]').value === '2' && document.querySelector('[data-sbk=\"mloop:b\"]').value === '2' && document.querySelector('[data-sbk=\"mloopn:b\"]').value === '3'", "the loops at the markers are not shown"),
         count('#sbl-deck [data-sbk^="cueloop:"]', 2), inWindow('#sbl-deck [data-sbk="mloopn:a"]', '#sbl-deck [data-sbk="mloopn:b"]')) })),
@@ -233,9 +262,15 @@ module.exports = {
 
     // ---- menus and name dialogs ----
     state("SBL-04a", "menu", CORE, { covers: ["sbBankMenu"], routes: D.routes(lib), enter: menu("#sbl-bank .sbl-row:nth-child(7) .sbl-acts button", `sbBankMenu(document.querySelector('[data-sbk="bank:more:' + CSS.escape(sbSet().bank[7]) + '"]'), sbSet().bank[7])`),
-      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.bank.newSlot"), says(".menu", "setbuilder.bank.asAlt", { n: 5 }), says(".menu", "setbuilder.bank.remove")) }),
+      assert: both(onPage("setbuilder"), says(".menu", "setbuilder.bank.newSlot"), says(".menu", "setbuilder.bank.asAlt", { n: 1 }), says(".menu", "setbuilder.bank.remove"), count(".menu .menu-item", 4)) }),
     state("SBL-04b", "menu", CORE, { covers: ["sbSetMenu"], routes: D.routes(lib), enter: menu("#sbl-more", "sbSetMenu(document.getElementById('sbl-more'))"),
       assert: both(onPage("setbuilder"), says(".menu", "setbuilder.set.rename"), says(".menu", "setbuilder.set.delete"), says(".menu", "setbuilder.m3u.menu"), says(".menu", "setbuilder.txt.menu")) }),
+    // Show of the hints with an energy and a key choice on: the count and Clear over the list
+    state("SBL-04p", "menu", CORE, { routes: D.routes(lib), enter: menu("#show-setbuilder-hints", "SB_SHOW.toggle('up'); SB_SHOW.toggle('fit'); document.getElementById('show-setbuilder-hints').click()"),
+      assert: both(onPage("setbuilder"), count(".menu .menu-item.show-it", 5), count(".menu .menu-item.show-it.checked", 2), says(".menu", "setbuilder.hints.show.fit"), says("#sbl-hint-list .list-n", "common.show.clear"), inWindow(".menu")) }),
+    // the hint rankings, each with what it goes by
+    state("SBL-04q", "menu", CORE, { covers: ["sbAlgoMenu"], routes: D.routes(lib), enter: menu('[data-sbk="hints:algo"]', `document.querySelector('[data-sbk="hints:algo"]').click()`),
+      assert: both(onPage("setbuilder"), count(".menu .menu-item", 4), says(".menu", "setbuilder.algo.arcSub"), inWindow(".menu")) }),
     state("SBL-04c", "menu", CORE, { covers: ["sbSlotMenu"], routes: D.routes(lib), enter: menu('[data-sbk="slot:l2:more"]', `sbSlotMenu(document.querySelector('[data-sbk="slot:l2:more"]'), 'l2')`),
       assert: both(onPage("setbuilder"), says(".menu", "setbuilder.slots.up"), says(".menu", "setbuilder.plan.aim"), says(".menu", "setbuilder.slots.remove")) }),
     state("SBL-04h", "menu", CORE, { covers: ["sbAltMenu"], routes: D.routes(lib), enter: menu('[data-sbk^="slot:l2:more:"]', `(b => sbAltMenu(b, 'l2', sbSet().slots[1].alts[0]))(document.querySelector('[data-sbk^="slot:l2:more:"]'))`),
@@ -281,11 +316,11 @@ module.exports = {
     // 60 slots: the chosen slot's entries come first in a Bank track's menu, without scrolling to them
     state("SBL-04f", "menu", ["stress"], { profile: "stress", covers: ["sbBankMenu"], routes: D.routes(D.big()),
       enter: menu("#sbl-bank .sbl-row:nth-child(3) .sbl-acts button", `sbChoose('l40'); const p = sbSet().bank[2]; sbBankMenu(document.querySelector('[data-sbk="bank:more:' + CSS.escape(p) + '"]'), p)`),
-      assert: both(onPage("setbuilder"), holds("(() => { const a = document.querySelector('.menu .menu-item'), r = a.getBoundingClientRect(); return a.textContent.includes(t('setbuilder.bank.asMain', { n: 40 })) && r.top >= 0 && r.bottom <= innerHeight; })()", "the chosen slot's entries are not first and on screen")) }),
+      assert: both(onPage("setbuilder"), holds("(() => { const a = document.querySelector('.menu .menu-item'), r = a.getBoundingClientRect(); return a.textContent.includes(t('setbuilder.bank.asMain', { n: 40 })) && r.top >= 0 && r.bottom <= innerHeight; })()", "the chosen slot's entries are not first and on screen"), count(".menu .menu-item", 4)) }),
 
     // ---- export ----
     state("SBL-05a", "dialog", CORE, { covers: ["sbExportAsk"], routes: D.routes(lib), enter: opens("void sbExport();", "!!document.querySelector('.dialog')"),
-      assert: both(says(".dialog", "setbuilder.export.title"), says(".dialog", "setbuilder.export.modeAlts"), says(".dialog", "setbuilder.export.safe"),
+      assert: both(says(".dialog", "setbuilder.export.title"), says(".dialog", "setbuilder.export.modeAlts"), says("#sbl-mark-note", "setbuilder.export.altsSafe"), says(".dialog", "setbuilder.export.staysHere"), says(".dialog", "setbuilder.export.safe"),
         holds("document.querySelector('.dialog input[name=sbl-mode]:checked').value === 'alts'", "alternatives are not the choice at first")) }),
     state("SBL-05b", "toast", CORE, { covers: ["sbExported#toast"], routes: D.routes(lib, { export: written() }), enter: exports_,
       assert: both(onPage("setbuilder"), says(".toast", "common.undo"), holds("document.querySelector('.toast').textContent.includes(tn('setbuilder.export.done', 4, { name: 'Friday warm up' }))", "no toast that the playlist is written")) }),
@@ -302,26 +337,47 @@ module.exports = {
         await win.click('.dialog input[value="main"]');
         await win.idle();
       },
-      assert: both(says(".dialog", "setbuilder.export.modeMain"), holds("document.getElementById('sbl-alt-n').textContent === t('setbuilder.export.alts', { n: 0 })", "alternatives are still counted")) }),
+      assert: both(says(".dialog", "setbuilder.export.modeMain"), says("#sbl-mark-note", "setbuilder.export.mainSafe"), holds("document.getElementById('sbl-alt-n').textContent === t('setbuilder.export.alts', { n: 0 })", "alternatives are still counted")) }),
+
+    // the ALT box ticked: the sentence under it says the comment changes
+    state("SBL-05h", "dialog", CORE, { covers: ["sbExportAsk"], routes: D.routes(lib),
+      enter: async (win) => {
+        await opens("void sbExport();", "!!document.querySelector('.dialog')")(win);
+        await win.click('#sbl-mark');
+        await win.idle();
+      },
+      assert: both(says("#sbl-mark-note", "setbuilder.export.altsMark"), says(".dialog", "setbuilder.export.staysHere"), says(".dialog", "setbuilder.export.safe"),
+        holds("document.getElementById('sbl-mark').checked", "the box is not ticked")) }),
+
+    // a hint became the slot's main track: the toast says where it went, with Undo
+    state("SBL-05g", "toast", CORE, { covers: ["sbPlace#toast"], routes: { ...D.routes(lib), "POST /api/sets": puts("l3") },
+      enter: async (win) => {
+        await opens(slot("l3"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0")(win);
+        await win.click('#sbl-hints .sbl-hbtns button');
+        await until(win, "!!document.querySelector('.toast')");
+        await win.idle();
+      },
+      assert: both(onPage("setbuilder"), says(".toast", "common.undo"), holds("document.querySelector('.toast').textContent.includes(t('setbuilder.slots.setMain', { n: 3, name: sbTrack(sbSet().slots[2].main, sbScale(sbSet())).title }))", "no toast that says where the track went")) }),
 
     // ---- the panel under the columns ----
     // a set opens on its first slot with a main track: its pair is on the decks, nothing plays, the panel is above the columns
     state("SBL-06a", "page", CORE, { routes: D.routes(lib), enter: opens("", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4"),
       assert: both(onPage("setbuilder"), holds("SB.slot === 'l1' && !SB.deck.playing && !SB.snd", "the first slot is not chosen, or something plays"), count("#sbl-deck canvas[data-side]", 4),
         holds("!!document.querySelector('#sbl-root > #sbl-deck + .sbl-cols')", "the panel is not above the columns")) }),
-    // a set with no slot: the panel keeps its whole layout and its height, the lanes say what goes in them
-    state("SBL-06e", "page", CORE, { routes: D.routes(lib),
+    // a set with no track: three steps, one in each column, one accent (Add tracks), and the deck panel closed to its toolbar
+    state("SBL-06e", "page", [...CORE, "large"], { routes: D.routes(lib),
       enter: async (win) => {
         await opens("", "SB.deck && SB.deck.a.wave && SB.deck.b && SB.deck.b.wave && document.querySelectorAll('#sbl-deck canvas[data-side]').length === 4")(win);
-        await win.js("window.__sblH = document.getElementById('sbl-deck').getBoundingClientRect().height; sbPick('s2'); return true;");
+        await win.js("sbPick('s2'); return true;");
         await until(win, "SB.setId === 's2' && !SB.deck");
         await win.idle();
       },
-      assert: both(onPage("setbuilder"), says("#sbl-deck", "setbuilder.deck.noTrack"), says("#sbl-deck", "setbuilder.deck.noNext"), count("#sbl-deck canvas[data-side]", 0), count("#sbl-deck .sbl-wnote", 2),
-        count('#sbl-deck [data-sbk^="dk:jog:"][aria-disabled="true"]', 2), says("#sbl-jog-ms-a", "setbuilder.deck.jogVal", { ms: "0" }), says("#sbl-jog-ms-b", "setbuilder.deck.jogVal", { ms: "0" }),
-        holds("document.getElementById('sbl-jog-reset-a').disabled && document.getElementById('sbl-jog-reset-b').disabled", "a reset button is on without a nudge"),
-        count("#sbl-deck .sbl-dkline", 2), count("#sbl-deck .sbl-mixer", 1), holds("document.getElementById('sbl-dk-play').disabled", "Play is on"), says("#sbl-deck", "setbuilder.tempo.fromTracks"),
-        holds("Math.abs(document.getElementById('sbl-deck').getBoundingClientRect().height - window.__sblH) < 1", "the panel changed height when the track went")) }),
+      assert: both(onPage("setbuilder"), says("#sbl-bank", "setbuilder.empty.bank"), says("#sbl-set", "setbuilder.empty.set"), says("#sbl-hints", "setbuilder.empty.hints"),
+        count("#sbl-set .sbl-slot", 0), count("#sbl-hints [data-sbk=\"hints:algo\"]", 1), count("#sbl-hints .show-c", 0),
+        says("#sbl-deck", "setbuilder.deck.show"), count("#sbl-deck .sbl-bar", 1), count("#sbl-deck .sbl-dkrow", 0), count("#sbl-deck .sbl-mini", 0),
+        holds("document.getElementById('sbl-dk-play').disabled", "Play is on"), says("#sbl-deck", "setbuilder.tempo.fromTracks"),
+        holds("document.querySelectorAll('#ph-actions .btn-primary:not(:disabled), #sbl-root .btn-primary:not(:disabled)').length === 1 && !!document.querySelector('[data-sbk=\"bank:add\"].btn-primary')", "Add tracks is not the one accent"),
+        inWindow("#sbl-deck", "#sbl-bank", "#sbl-set", "#sbl-hints")) }),
     state("SBL-06b", "page", [...CORE, "palettes", "focus"], { routes: D.routes(lib), enter: together,
       assert: both(decks, inWindow("#sbl-xfade"), holds("SB.dtab === 'together' && !document.getElementById('sbl-note')", "not the tab Together"),
         count("#sbl-deck .sbl-dkline", 2), count('#sbl-deck [role=group] input[type=range]', 3), count("#sbl-deck .sbl-bar #sbl-tempo", 1), count("#ph-actions #sbl-tempo", 0),
@@ -338,7 +394,7 @@ module.exports = {
     state("SBL-06f", "page", [...CORE, "palettes"], { routes: D.routes(lib), enter: nudged,
       assert: both(decks, inWindow("#sbl-deck .sbl-jogs"), holds("document.getElementById('sbl-jog-ms-a').textContent === sbNudgeText(-3) && /3[.,]0/.test(sbNudgeText(-3)) && sbNudgeText(-3).includes('-')", "deck A's readout is not -3.0 ms"),
         holds("document.getElementById('sbl-jog-ms-b').textContent === sbNudgeText(12.5) && /\\+12[.,]5/.test(sbNudgeText(12.5))", "deck B's readout is not +12.5 ms"),
-        holds("SB.deck.nudge[0] === -3 && SB.deck.nudge[1] === 12.5 && SB.drafts.size === 1", "the nudges are not a draft of the pair"),
+        holds("(() => { const tr = sbPair(sbSet(), SB.deck.a.path, SB.deck.b.path); return SB.deck.nudge[0] === -3 && SB.deck.nudge[1] === 12.5 && SB.drafts.size === 0 && !!tr && tr.nudge_a === -3 && tr.nudge_b === 12.5; })()", "the nudges are not saved with the pair"),
         holds("!document.getElementById('sbl-jog-reset-a').disabled && !document.getElementById('sbl-jog-reset-b').disabled", "a reset button is off"),
         holds("(() => { const j = document.querySelector('#sbl-deck .sbl-jogs').getBoundingClientRect(), m = document.querySelector('#sbl-deck .sbl-mixer').getBoundingClientRect(), a = document.querySelector('#sbl-deck .sbl-jog.a').getBoundingClientRect(), b = document.querySelector('#sbl-deck .sbl-jog.b').getBoundingClientRect(); return Math.abs(j.left - m.left) < 1 && Math.abs(j.right - m.right) < 1 && a.right <= b.left && j.top >= m.bottom - 1; })()", "the strips are not under the mixer, A's before B's"),
         holds("document.querySelector('#sbl-deck [data-sbk=\"dk:jog:b\"]').getAttribute('aria-valuenow') === '12.5'", "the slider does not say its value"))}),

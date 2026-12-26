@@ -6,7 +6,7 @@
 // waveforms, and one row with each deck's line and the mixer between them; it can be hidden to a bar (SB.decksHidden,
 // the preference setBuilderDecks); the state is SB.deck (the pair shown), null without one, SB.cand (the pair picked by hand),
 // SB.pick (the alternative a deck plays instead of its slot's main, by set and slot) and SB.drafts (what was changed
-// and not saved); nothing here runs when the file loads. Each deck has a nudge (d.nudge, ms): how much later it
+// and not saved yet: a transition saves itself); nothing here runs when the file loads. Each deck has a nudge (d.nudge, ms): how much later it
 // sounds than the shared clock says, found by ear with the jog strip beside its line and saved with the transition.
 // A transition is a stretch, not one moment (sbDeckStretch, sbTransSpan of setmath.js): B comes in d.lap whole bars before
 // A's exit (the overlap; a new pair starts at SB_LAP.def), each marker may carry a loop (d.loops = [A's at the exit,
@@ -289,11 +289,10 @@ async function sbDeckRead(d, dk) {
 }
 /** a to b (b may be missing) as the panel's pair: the saved points of the pair, or the defaults */
 function sbDeckLoad(set, a, b) {
-  const saved = b && sbPair(set, a, b), draft = b && SB.drafts && SB.drafts.get(JSON.stringify([set.id, a, b]));
-  const from = draft || (saved ? { out: saved.out_ms, inn: saved.in_ms, note: saved.note, nudge: sbSavedNudge(saved), ...sbSavedStretch(saved) }
-    : { out: null, inn: null, note: '', nudge: [0, 0], lap: SB_LAP.def, loops: [null, null] });
+  const saved = b && sbPair(set, a, b), draft = b && SB.drafts.get(JSON.stringify([set.id, a, b]));
+  const from = draft || (saved ? sbTransValues(saved) : sbTransDefaults(null));
   const d = SB.deck = { set: set.id, a: { path: a }, b: b ? { path: b } : null, out: from.out, inn: from.inn, note: from.note, nudge: [...from.nudge],
-    lap: from.lap, loops: [...from.loops], legs: null, jog: { a: 0, b: 0 }, def: null,
+    lap: from.lap, loops: [...from.loops], touched: !!(draft && draft.touched), legs: null, jog: { a: 0, b: 0 }, def: null,
     playing: false, loading: false, started: false, resume: '', settling: false, gated: false, pos: null, planId: 0, token: 0,
     loop: 0, span: null, free: false, drag: null, dragged: false, since: 0, drawn: '', bpm: null, round: sbGridRound(), ready: null };
   if (b) {
@@ -316,6 +315,9 @@ function sbDeckLoad(set, a, b) {
     d.bpm = sbDeckSetBpm(d);
     sbDeckLook(d);
     sbDeckPaint();
+    // a change that waited for its points goes now that they are there
+    const waiting = d.b && SB.drafts.get(sbDraftKey(d));
+    if (waiting && !waiting.remove && (waiting.out == null || waiting.inn == null)) sbDeckKeep(d);
   })();
   return d.ready;
 }
@@ -323,7 +325,8 @@ function sbDeckLoad(set, a, b) {
 function sbDeckClose() {
   const d = SB.deck;
   if (!d) return;
-  if (sbDeckGrabDrop(d)) sbDeckKeep(d);   // a marker still held: the point stays as a draft, the pair is going anyway
+  if (sbDeckGrabDrop(d)) sbDeckKeep(d);   // a marker still held: the point is saved, the pair is going anyway
+  sbTransFlush();
   d.token++;
   if (d.started) sbSend({ type: 'pause' });
   SB.deck = null;
@@ -343,13 +346,23 @@ function sbDeckReveal() {
   const el = document.getElementById('sbl-deck');
   if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
 }
-/** the panel shown (`on`) or hidden to its bar; kept as the preference setBuilderDecks. Nothing stops playing: the bar has
- *  Play too. Listen together, Preview transition and a pick on a deck show it */
+/** whether the panel is drawn closed: in a set with a main track as the user left it (SB.decksHidden), in one without
+ *  until Show decks (SB.decksEmpty) */
+function sbDecksMin() {
+  const set = sbSet();
+  return sbMains(set) ? SB.decksHidden : !set || SB.decksEmpty !== set.id;
+}
+/** the panel shown (`on`) or closed; with a main track in the set the choice is kept as the preference setBuilderDecks,
+ *  without one it holds for that set alone. Nothing stops playing: the hidden panel's bar has Play too. Listen together,
+ *  Preview transition and a pick on a deck show it */
 function sbDeckShow(on) {
   on = on !== false;
-  if (SB.decksHidden === !on) return;
-  SB.decksHidden = !on;
-  setPref('setBuilderDecks', on ? 'shown' : 'hidden');
+  const set = sbSet();
+  if (!set || sbDecksMin() === !on) return;
+  if (sbMains(set)) {
+    SB.decksHidden = !on;
+    setPref('setBuilderDecks', on ? 'shown' : 'hidden');
+  } else SB.decksEmpty = on ? set.id : '';
   sbDeckPaint();
 }
 /** "Preview transition": the pair on the Transition tab */
@@ -976,7 +989,7 @@ function sbDeckMove(e) {
   d.drag.x = e.clientX;
   sbDeckPan(e.currentTarget.dataset.side, -dx / width * sbDeckZoomNow(d));
 }
-/** the end of a press; a moved marker is set now: the sound starts again and the draft is kept, once; a moved play head
+/** the end of a press; a moved marker is set now: the sound starts again and the change is kept, once; a moved play head
  *  seeks, once. `e` is the pointercancel event when the system took the pointer away: it goes back */
 function sbDeckUp(e) {
   const d = SB.deck, g = d && d.drag;
@@ -1092,6 +1105,7 @@ function sbDeckPoint(side, ms) {
   if (!d || !d.b || !d.a.mix || !d.b.mix) return;
   const at = Math.max(0, Math.min(d[side].mix.dur * 1000, ms));
   if (side === 'a') d.out = at; else d.inn = at;
+  d.touched = true;   // a point set on purpose is saved, also where it is the default one
   if (!d.playing) { d[side].center = at; if (d.lap) sbDeckLook(d); }
   sbDeckMoved(d);
   sbDeckKeep(d);
@@ -1156,34 +1170,176 @@ function sbDeckSetHere(side) {
   sbDeckPoint(side, Math.round(sbDeckNow(d, true)[side === 'a' ? 0 : 1]));
 }
 
-/* ---------- drafts ----------
-   What differs from the saved transition (or, without one, from the default points) is kept per set and pair in
-   SB.drafts until the app is closed, so picking another pair loses nothing. */
+/* ---------- drafts and saving ----------
+   A transition saves itself: SB_SAVE_MS after the last change of a pair, at once when the pair is left. Until it is
+   sent, or when it can't be, the change is kept per set and pair in SB.drafts until the app is closed. Each save adds
+   one step to SB.steps, which Undo change goes back through. */
+const SB_SAVE_MS = 600, SB_STEPS = 50;
 const sbDraftKey = d => JSON.stringify([d.set, d.a.path, d.b.path]);
 /** the nudges of a saved transition, [A, B] ms: a record saved before there were any reads as 0 */
 const sbSavedNudge = tr => [sbNudgeRound(Number(tr.nudge_a) || 0), sbNudgeRound(Number(tr.nudge_b) || 0)];
 /** the overlap and the loops of a saved transition: a record saved before there were any has no overlap and no loops */
 const sbSavedStretch = tr => { const x = sbTransOf(tr); return { lap: x.lap, loops: [x.loopA, x.loopB] }; };
+/** a saved transition as the panel holds it */
+const sbTransValues = r => ({ out: r.out_ms, inn: r.in_ms, note: r.note || '', nudge: sbSavedNudge(r), ...sbSavedStretch(r) });
+/** what the panel shows for a pair with nothing saved; `def`: the default points, null while they are not known */
+const sbTransDefaults = def => ({ out: def ? def.out : null, inn: def ? def.inn : null, note: '', nudge: [0, 0], lap: SB_LAP.def, loops: [null, null] });
+/** whether two saved transitions say the same; null: none */
+const sbSameTrans = (p, q) => !p || !q ? !p && !q : JSON.stringify([p.out_ms, p.in_ms, p.note || '', ...sbSavedNudge(p), sbSavedStretch(p)])
+  === JSON.stringify([q.out_ms, q.in_ms, q.note || '', ...sbSavedNudge(q), sbSavedStretch(q)]);
+/** the transition saved for a pair of set `id`, or null */
+function sbSavedPair(id, a, b) {
+  const set = (SB.sets || []).find(s => s.id === id);
+  return set ? sbPair(set, a, b) : null;
+}
 /** what the panel is compared with */
 function sbDeckBase(d) {
   const set = sbDeckSet(d), pair = set && d.b && sbPair(set, d.a.path, d.b.path);
-  if (pair) return { saved: true, out: pair.out_ms, inn: pair.in_ms, note: pair.note || '', nudge: sbSavedNudge(pair), ...sbSavedStretch(pair) };
-  return { saved: false, out: d.def ? d.def.out : null, inn: d.def ? d.def.inn : null, note: '', nudge: [0, 0], lap: SB_LAP.def, loops: [null, null] };
+  return pair ? { saved: true, ...sbTransValues(pair) } : { saved: false, ...sbTransDefaults(d.def) };
 }
 function sbDeckDirty(d) {
   const base = sbDeckBase(d);
+  // a point set on purpose makes a transition of a pair without one
+  if (!base.saved && d.touched) return true;
   // a point not worked out yet is the base's own; one there is nothing to compare with yet is a change
   const moved = (v, was) => v != null && (was == null || Math.round(v) !== Math.round(was));
   return d.note !== base.note || moved(d.out, base.out) || moved(d.inn, base.inn) || d.nudge.some((v, k) => v !== base.nudge[k])
     || d.lap !== base.lap || JSON.stringify(d.loops) !== JSON.stringify(base.loops);
 }
-/** stores what differs as the pair's draft, or drops the draft when nothing does */
+/** a change of the pair: kept in SB.drafts and sent a moment later. Back at what is saved, with nothing on its way,
+ *  there is nothing to send */
 function sbDeckKeep(d) {
   if (!d.b) return;
-  const drafts = SB.drafts || (SB.drafts = new Map());
-  if (sbDeckDirty(d)) drafts.set(sbDraftKey(d), { out: d.out, inn: d.inn, note: d.note, nudge: [...d.nudge], lap: d.lap, loops: [...d.loops] });
-  else drafts.delete(sbDraftKey(d));
+  const key = sbDraftKey(d);
+  if (sbDeckDirty(d) || SB.busy.get(key)) {
+    SB.drafts.set(key, { out: d.out, inn: d.inn, note: d.note, nudge: [...d.nudge], lap: d.lap, loops: [...d.loops], touched: !!d.touched, rev: ++SB.changes });
+    sbTransSoon(key);
+  } else sbTransDrop(key);
   sbDeckPaintState();
+}
+function sbTransSoon(key) {
+  clearTimeout(SB.timers.get(key));
+  SB.timers.set(key, setTimeout(() => sbTransSend(key), SB_SAVE_MS));
+}
+/** the waiting change of a pair is forgotten */
+function sbTransDrop(key) {
+  clearTimeout(SB.timers.get(key));
+  SB.timers.delete(key);
+  SB.drafts.delete(key);
+}
+/** `run` after everything sent before it: the server gets the changes of the transitions one at a time, in order */
+function sbTransQueue(run) { return SB.chain = SB.chain.then(run, run); }
+/** the pair's waiting change goes now */
+function sbTransSend(key) {
+  clearTimeout(SB.timers.get(key));
+  SB.timers.delete(key);
+  SB.busy.set(key, (SB.busy.get(key) || 0) + 1);
+  const done = () => { const n = SB.busy.get(key) - 1; if (n) SB.busy.set(key, n); else SB.busy.delete(key); };
+  return sbTransQueue(() => sbTransPost(key).finally(done));
+}
+/** every waiting change goes now; answers once all that was sent is answered */
+function sbTransFlush() {
+  for (const key of [...SB.timers.keys()]) sbTransSend(key);
+  return SB.chain;
+}
+/** the request of a waiting change, for the set and pair in its key; null while its points are not known. `remove`:
+ *  the Undo of the first save of a pair */
+function sbTransBody(key, x) {
+  const [id, a, b] = JSON.parse(key);
+  if (x.remove) return { op: 'trans_remove', id, a, b };
+  if (x.out == null || x.inn == null) return null;
+  return { op: 'trans_set', id, a, b, out_ms: Math.round(x.out), in_ms: Math.round(x.inn), note: x.note, nudge_a: x.nudge[0], nudge_b: x.nudge[1],
+    lap: x.lap, loop_a: x.loops[0], loop_b: x.loops[1] };
+}
+async function sbTransPost(key) {
+  const x = SB.drafts.get(key), body = x && sbTransBody(key, x);
+  if (!body) return;
+  const [id, a, b] = JSON.parse(key), rev = x.rev, was = sbSavedPair(id, a, b), seq = ++SB.seq;
+  let r = null, err = null;
+  try {
+    r = await api('/api/sets', body);
+    sbTakeSets(r, seq);
+  } catch (e) { err = e; }
+  const set = r && r.sets.find(s => s.id === id), now = set ? sbPair(set, a, b) : null, y = SB.drafts.get(key);
+  // an answer without the pair: one of its files is gone
+  if (r && set && (x.remove ? !now : now)) {
+    if (!x.undo) sbStepAdd(key, was, now);
+    if (y && y.rev === rev) SB.drafts.delete(key);
+  } else if (err && err.code === 'set_gone') {
+    SB.drafts.delete(key);
+    SB.steps.delete(key);
+  } else if (y) y.err = err ? errText(err) : t('setbuilder.track.goneTip');
+  sbDeckPaintState();
+  if (r && SB.setId === id) sbTransPaint();
+}
+/** the head and the slot list show the transitions saved; held back like the hints while a press or a drag is on */
+function sbTransPaint() {
+  SB.transHeld = SB.down || !!SB.drag;
+  if (!SB.transHeld) sbPaint(['head', 'set']);
+}
+/** the window is left or hidden, or goes: what waits is sent */
+function sbTransHidden() { if (document.hidden) sbTransFlush(); }
+function sbTransUnload() {
+  for (const [key, x] of SB.drafts) {
+    const body = sbTransBody(key, x);
+    if (body) fetch('/api/sets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true }).catch(() => {});
+  }
+}
+/** the changes that could not be saved are sent again */
+function sbTransAgain() {
+  for (const [key, x] of SB.drafts) if (x.err) { delete x.err; sbTransSend(key); }
+}
+/** Try again, beside Not saved */
+function sbDeckRetry() {
+  const d = SB.deck, x = d && d.b && SB.drafts.get(sbDraftKey(d));
+  if (!x) return;
+  delete x.err;
+  sbTransSend(sbDraftKey(d));
+  sbDeckPaintState();
+  sbDeckRefocus();
+}
+/** a save that changed `was` into `now`: one step for Undo change; saves in a row that change only the note are one */
+function sbStepAdd(key, was, now) {
+  if (sbSameTrans(was, now)) return;
+  const list = SB.steps.get(key) || [], note = !!was && !!now && sbSameTrans(was, { ...now, note: was.note });
+  if (!(note && list.length && list[list.length - 1].note)) list.push({ rec: was || null, note });
+  if (list.length > SB_STEPS) list.shift();
+  SB.steps.set(key, list);
+}
+/** the panel shows `v` for its pair */
+function sbDeckShowValues(d, v) {
+  const moved = d.out !== v.out || d.inn !== v.inn || d.lap !== v.lap || JSON.stringify(d.loops) !== JSON.stringify(v.loops);
+  d.out = v.out; d.inn = v.inn; d.note = v.note; d.lap = v.lap; d.loops = [...v.loops]; d.touched = false;
+  for (const k of [0, 1]) sbDeckNudgeTo(d, k, v.nudge[k]);
+  if (moved) sbDeckMoved(d);
+  sbDeckPaint();
+  sbDeckRefocus();
+}
+/** Undo change: what waits is sent, then the pair goes back to how it was before the last save. A change that could
+ *  not be sent is dropped instead, which shows what is saved */
+async function sbDeckUndo() {
+  const d = SB.deck;
+  if (!d || !d.b) return;
+  const key = sbDraftKey(d), [id, a, b] = JSON.parse(key), here = () => SB.deck && SB.deck.b && sbDraftKey(SB.deck) === key ? SB.deck : null;
+  if (SB.timers.has(key)) sbTransSend(key);
+  await SB.chain;
+  if (SB.drafts.has(key)) {
+    sbTransDrop(key);
+    if (here()) sbDeckShowValues(here(), sbDeckBase(here()));
+    return;
+  }
+  const list = SB.steps.get(key) || [], now = sbSavedPair(id, a, b);
+  let step;
+  do { step = list.pop(); } while (step && sbSameTrans(step.rec, now));
+  if (!step) return sbDeckPaintState();
+  if (list.length) list[list.length - 1].note = false;
+  const v = step.rec ? sbTransValues(step.rec) : sbTransDefaults(here() ? here().def : d.def);
+  SB.drafts.set(key, { ...v, undo: true, remove: !step.rec, rev: ++SB.changes });
+  const sent = sbTransSend(key);
+  if (here()) sbDeckShowValues(here(), v);
+  await sent;
+  sbDeckPaintState();
+  sbDeckRefocus();
 }
 function sbDeckNote(value) {
   const d = SB.deck;
@@ -1192,38 +1348,30 @@ function sbDeckNote(value) {
   sbDeckKeep(d);
 }
 const sbDeckReady = d => !!d && !!d.b && !!d.a.mix && !!d.b.mix && !d.a.error && !d.b.error && d.out != null && d.inn != null;
-/** the words next to Save, and which of Save and Discard changes can be pressed */
-function sbDeckState(d) {
-  const saved = sbDeckBase(d).saved, dirty = sbDeckDirty(d);
-  return { key: !saved ? 'stNew' : dirty ? 'stDirty' : 'stSaved', save: sbDeckReady(d) && (!saved || dirty), discard: dirty };
+/** what the bar says of saving, and which of its buttons can be pressed */
+function sbTransState(d) {
+  const key = sbDraftKey(d), x = SB.drafts.get(key), err = x && x.err;
+  return { failed: !!err, tip: err || t('setbuilder.mix.stAutoTip'), html: `${icon(err ? 'alert' : 'check')}<span>${esc(t(err ? 'setbuilder.mix.stFailed' : 'setbuilder.mix.stAuto'))}</span>`,
+    undo: !!x || !!(SB.steps.get(key) || []).length, clear: !!sbSavedPair(d.set, d.a.path, d.b.path) };
 }
 /** written where they are: redrawing would take the note field from under the keyboard */
 function sbDeckPaintState() {
-  const d = SB.deck, el = d && document.getElementById('sbl-dk-state');
+  const d = SB.deck, el = d && d.b && document.getElementById('sbl-dk-state');
   if (!el) return;
-  const s = sbDeckState(d), save = document.getElementById('sbl-dk-save'), discard = document.getElementById('sbl-dk-discard');
-  el.textContent = t('setbuilder.mix.' + s.key);
-  if (save) save.disabled = !s.save;
-  if (discard) discard.disabled = !s.discard;
+  const s = sbTransState(d), retry = document.getElementById('sbl-dk-retry'), undo = document.getElementById('sbl-dk-undo'), clear = document.getElementById('sbl-dk-clear');
+  el.classList.toggle('bad', s.failed);
+  el.setAttribute('title', s.tip);
+  if (el.getAttribute('data-failed') !== String(s.failed)) { el.innerHTML = s.html; el.setAttribute('data-failed', s.failed); }   // told once, not at every change
+  if (retry) retry.hidden = !s.failed;
+  if (undo) undo.disabled = !s.undo;
+  if (clear) clear.disabled = !s.clear;
 }
 /** a button that turned itself off let the focus fall: it goes to Play */
 function sbDeckRefocus() {
   const a = document.activeElement, play = document.getElementById('sbl-dk-play');
-  if (play && (!a || a === document.body || a.disabled)) play.focus({ preventScroll: true });
+  if (play && (!a || a === document.body || a.disabled || a.hidden)) play.focus({ preventScroll: true });
 }
 
-/* ---------- saving ---------- */
-async function sbDeckSave() {
-  const d = SB.deck;
-  if (!sbDeckReady(d)) return;
-  const r = await sbOp('trans_set', { id: d.set, a: d.a.path, b: d.b.path, out_ms: Math.round(d.out), in_ms: Math.round(d.inn), note: d.note, nudge_a: d.nudge[0], nudge_b: d.nudge[1],
-    lap: d.lap, loop_a: d.loops[0], loop_b: d.loops[1] });
-  if (!r) return;
-  sbDeckKeep(d);   // what was typed while Save was on its way stays a draft
-  sbDeckPaint();
-  sbDeckRefocus();
-  toast(t('setbuilder.mix.savedNow'));
-}
 /** a memory cue at the out point of A and at the in point of B (POST /api/sets/cues), each a loop cue when the marker has
  *  a loop, and with an overlap one on A where B comes in: written into rekordbox (closed) with one Undo, or kept as DJ
  *  HQ's draft of a file rekordbox does not have */
@@ -1246,24 +1394,15 @@ async function sbDeckCues() {
 async function sbDeckClear() {
   const d = SB.deck;
   if (!d || !d.b) return;
-  await sbRemove('trans_remove', { id: d.set, a: d.a.path, b: d.b.path }, t('setbuilder.mix.cleared'));
-  // nothing is saved for the pair now (a refused Clear leaves it): the panel goes back as Discard changes does
-  if (!sbDeckBase(d).saved) {
-    if (SB.deck === d) return sbDeckDiscard();
-    if (SB.drafts) SB.drafts.delete(sbDraftKey(d));
-  }
-  sbDeckPaint();
-  sbDeckRefocus();
-}
-/** back to the saved transition, or to the default points and no note */
-function sbDeckDiscard() {
-  const d = SB.deck;
-  if (!d || !d.b) return;
-  const base = sbDeckBase(d), moved = d.out !== base.out || d.inn !== base.inn || d.lap !== base.lap || JSON.stringify(d.loops) !== JSON.stringify(base.loops);
-  d.out = base.out; d.inn = base.inn; d.note = base.note; d.lap = base.lap; d.loops = [...base.loops];
-  for (const k of [0, 1]) sbDeckNudgeTo(d, k, base.nudge[k]);
-  if (moved) sbDeckMoved(d);
-  if (SB.drafts) SB.drafts.delete(sbDraftKey(d));
+  const key = sbDraftKey(d), [id, a, b] = JSON.parse(key);
+  sbTransDrop(key);
+  await sbTransQueue(async () => {
+    const was = sbSavedPair(id, a, b);
+    await sbRemove('trans_remove', { id, a, b }, t('setbuilder.mix.cleared'));
+    if (was && !sbSavedPair(id, a, b)) sbStepAdd(key, was, null);
+  });
+  // nothing is saved for the pair now (a refused Clear leaves it): the panel shows the default points again
+  if (SB.deck === d && !SB.drafts.has(key) && !sbDeckBase(d).saved) return sbDeckShowValues(d, sbTransDefaults(d.def));
   sbDeckPaint();
   sbDeckRefocus();
 }
@@ -1450,7 +1589,7 @@ function sbDeckMarksHtml(d, side) {
   return `<div class="sbl-marks">${at}${here}<div class="sbl-chips">${items.map((x, i) => `<button class="btn btn-sm sbl-mark${x.sug ? ' sug' : ''}" data-sbk="mark:${side}:${i}" aria-pressed="${Math.abs(x.ms - cur) < 1}"${x.color ? ` style="border-left-color:${esc(x.color)}"` : ''} onclick="sbDeckPoint('${side}', ${Number(x.ms)})">${esc(x.label)} <span class="faint tnum">${sbAt(x.ms)}</span></button>${use(x)}`).join('')}${notes}</div></div>`;
 }
 /** a track's name for a list: artist, title */
-const sbTrackName = tr => tr.artist ? tr.artist + ', ' + tr.title : tr.title;
+const sbTrackName = tr => tr.artist ? tr.title + ' · ' + tr.artist : tr.title;
 /** the picker in a deck's head when its slot has alternatives: the slot's main (marked) and each alternative; with
  *  an alternative on the deck, the button that makes it the main track */
 function sbDeckPickHtml(d, side) {
@@ -1514,7 +1653,7 @@ function sbDeckPaintPlay() {
 }
 /** Hide decks, or Show decks on the bar: one control with one key. When the panel is narrower than 1040 px the label is only the tooltip */
 function sbDeckHideBtn() {
-  const hidden = SB.decksHidden, label = t(hidden ? 'setbuilder.deck.show' : 'setbuilder.deck.hide');
+  const hidden = sbDecksMin(), label = t(hidden ? 'setbuilder.deck.show' : 'setbuilder.deck.hide');
   return `<button class="btn btn-ghost sbl-ib" data-sbk="dk:hide" title="${esc(label)}" aria-label="${esc(label)}" aria-expanded="${!hidden}" aria-controls="sbl-deck" onclick="sbDeckShow(${hidden})">${icon(hidden ? 'chevronUp' : 'chevronDown')}<span class="sbl-lbl">${esc(label)}</span></button>`;
 }
 /** the help: what the mouse and the keys do on the waveforms, in a popover (and on Transition how the points are set) */
@@ -1570,17 +1709,17 @@ function sbDeckTransHtml(d) {
     <div class="kc-grp"><button class="btn btn-sm" data-sbk="dk:free" onclick="sbDeckStart('free')"${off}>${icon('play')}${esc(t('setbuilder.trans.together'))}</button></div>
   </div></div>`;
 }
-/** the note and Save of the transition */
-function sbDeckSaveHtml(d) {
-  const set = sbSet(), state = sbDeckState(d);
+/** the note of the transition, that it saves itself, Undo change and Clear, and apart from them the memory cues */
+function sbTransRowHtml(d) {
+  const s = sbTransState(d);
   return `<div class="sbl-save">
       <label for="sbl-note">${esc(t('setbuilder.mix.note'))}</label>
       <input class="input" id="sbl-note" data-sbk="note" type="text" maxlength="500" value="${esc(d.note)}" placeholder="${esc(t('setbuilder.mix.notePh'))}" autocomplete="off" oninput="sbDeckNote(this.value)">
-      <button class="btn" id="sbl-dk-save" data-sbk="dk:save" onclick="sbDeckSave()"${state.save ? '' : ' disabled'}>${icon('pin')}${esc(t('setbuilder.mix.save'))}</button>
-      <span class="sbl-state" id="sbl-dk-state" role="status">${esc(t('setbuilder.mix.' + state.key))}</span>
-      <button class="btn btn-ghost" id="sbl-dk-discard" data-sbk="dk:discard" onclick="sbDeckDiscard()"${state.discard ? '' : ' disabled'}>${esc(t('setbuilder.mix.discard'))}</button>
-      <button class="btn btn-ghost" data-sbk="dk:cues" onclick="sbDeckCues()"${sbDeckReady(d) ? '' : ' disabled'} title="${esc(t('setbuilder.mix.cuesTip'))}">${icon('disc')}${esc(t('setbuilder.mix.cues'))}</button>
-      <button class="btn btn-ghost" data-sbk="dk:clear" onclick="sbDeckClear()"${set && sbPair(set, d.a.path, d.b.path) ? '' : ' disabled'}>${esc(t('setbuilder.mix.clear'))}</button>
+      <span class="sbl-state${s.failed ? ' bad' : ''}" id="sbl-dk-state" role="status" title="${esc(s.tip)}" data-failed="${s.failed}">${s.html}</span>
+      <button class="btn btn-sm" id="sbl-dk-retry" data-sbk="dk:retry" onclick="sbDeckRetry()"${s.failed ? '' : ' hidden'}>${esc(t('common.tryAgain'))}</button>
+      <button class="btn btn-ghost" id="sbl-dk-undo" data-sbk="dk:undo" title="${esc(t('setbuilder.mix.undoChangeTip'))}" onclick="sbDeckUndo()"${s.undo ? '' : ' disabled'}>${icon('undo')}${esc(t('setbuilder.mix.undoChange'))}</button>
+      <button class="btn btn-ghost" id="sbl-dk-clear" data-sbk="dk:clear" onclick="sbDeckClear()"${s.clear ? '' : ' disabled'}>${esc(t('setbuilder.mix.clear'))}</button>
+      <span class="sbl-cuesave"><span class="sbl-sep" aria-hidden="true"></span><button class="btn" data-sbk="dk:cues" onclick="sbDeckCues()"${sbDeckReady(d) ? '' : ' disabled'} title="${esc(t('setbuilder.mix.cuesTip'))}">${icon('disc')}${esc(t('setbuilder.mix.cues'))}</button></span>
     </div>`;
 }
 /** hidden: one bar with Play, the set tempo, the two tracks (title, key, BPM) and Show decks. Playing goes on, and Play there still works */
@@ -1597,16 +1736,19 @@ function sbDeckMiniHtml(d) {
 function sbDeckInner() {
   const d = SB.deck, trans = SB.dtab === 'trans' && !!d && !!d.b;
   if (d) d.pickSig = sbDeckPickSig(d);
-  if (SB.decksHidden) return sbDeckMiniHtml(d);
+  // closed: the mini bar of a set with tracks; without one the toolbar alone, as there is nothing to name on the decks
+  if (sbDecksMin()) return sbMains(sbSet()) ? sbDeckMiniHtml(d) : sbDeckBarHtml(d);
   return `${sbDeckBarHtml(d)}
     ${trans ? sbDeckTransHtml(d) : ''}
     ${sbDeckWavesHtml(d)}
     ${trans ? sbDeckMarksRowsHtml(d) : ''}
     <div class="sbl-dkrow">${sbDeckLineHtml(d, 'a')}${sbDeckMixerHtml(d)}${sbDeckLineHtml(d, 'b')}<div class="sbl-jogs">${sbDeckJogHtml(d, 'a')}${sbDeckJogHtml(d, 'b')}</div></div>
-    ${trans ? sbDeckSaveHtml(d) : ''}`;
+    ${trans ? sbTransRowHtml(d) : ''}`;
 }
+/** the class of the panel drawn as the mini bar */
+const sbDeckMinClass = () => sbDecksMin() && !!sbMains(sbSet());
 function sbDeckHtml() {
-  return `<section class="sbl-deck${SB.decksHidden ? ' min' : ''}" id="sbl-deck" aria-label="${esc(t('setbuilder.deck.title'))}">${sbDeckInner()}</section>`;
+  return `<section class="sbl-deck${sbDeckMinClass() ? ' min' : ''}" id="sbl-deck" aria-label="${esc(t('setbuilder.deck.title'))}">${sbDeckInner()}</section>`;
 }
 /** the panel drawn again in its place (added above the columns when it is not there yet) */
 function sbDeckPaint() {
@@ -1616,7 +1758,7 @@ function sbDeckPaint() {
   sbKeep();
   const field = document.activeElement && document.activeElement.id === 'sbl-tempo' ? document.activeElement : null, typed = field && field.value;
   const el = document.getElementById('sbl-deck');
-  if (el) { el.classList.toggle('min', SB.decksHidden); el.innerHTML = sbDeckInner(); }
+  if (el) { el.classList.toggle('min', sbDeckMinClass()); el.innerHTML = sbDeckInner(); }
   else root.insertAdjacentHTML('afterbegin', sbDeckHtml());
   sbRestore();
   if (field) { const now = document.getElementById('sbl-tempo'); if (now) now.value = typed; }   // a number being typed stays

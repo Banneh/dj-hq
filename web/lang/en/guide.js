@@ -230,13 +230,16 @@ I18N.add('en', 'guide', {
       i1: { name: 'Bank', text: 'The tracks you may use in the set, from your collection or a playlist.' },
       i2: { name: 'The set', text: 'Every place has a main track and can hold alternatives.' },
       i3: { name: 'Hints', text: 'Tracks that suit the chosen place, with a score from 0 to 100.' },
-      i4: { name: 'Listen together', text: 'Play two neighbouring tracks as a transition and save it.' },
+      i4: { name: 'Listen together', text: 'Play two neighbouring tracks as a transition. What you set there is saved by itself.' },
       i5: { name: 'Export', text: 'Send the set to rekordbox, or save it as an M3U8 or TXT file.' },
     },
     s2: {
       h: 'Good to know',
       t1: 'Set builder is in beta, so parts of it may still change.',
       t2: 'Building a set does not move or change your music files.',
+      t3: '<kbd>{k_sb_slotPrev}</kbd> and <kbd>{k_sb_slotNext}</kbd> choose a slot, <kbd>{k_sb_slotUp}</kbd> and <kbd>{k_sb_slotDown}</kbd> move it, <kbd>{k_sb_slotRemove}</kbd> removes it.',
+      t4: '<kbd>{k_sb_hintPrev}</kbd> and <kbd>{k_sb_hintNext}</kbd> play the hints one by one. <kbd>{k_sb_hintMain}</kbd> puts the one you hear into the slot, <kbd>{k_sb_hintAlt}</kbd> adds it as an alternative.',
+      t5: '<kbd>{k_sb_listen}</kbd> plays both decks together, <kbd>{k_sb_preview}</kbd> plays the transition. You can change every shortcut in Settings.',
     },
   },
 

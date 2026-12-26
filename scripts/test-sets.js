@@ -12,7 +12,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const vm = require("vm");
-const { execFileSync } = require("child_process");
+const { execFileSync, spawn } = require("child_process");
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-sets-"));
 process.env.DJHQ_DATA_DIR = path.join(tmp, "data");
@@ -199,13 +199,13 @@ test("saved set plans: the same name is written over, delete takes one, they out
   const w = await world();
   const a = { len: 60, phases: [PHASE("a", 10)] }, b = { len: 90, phases: [PHASE("b", 20, 8)] };
   const names = () => op({ op: "list" }).templates.map((x) => x.name);
-  assert.deepStrictEqual(names(), []);
+  assert.deepStrictEqual(copy(names()), []);
   op({ op: "tpl_save", name: " Friday ", plan: { ...a, base: 8 } });
   assert.deepStrictEqual(copy(op({ op: "list" }).templates[0].plan), a, "a saved plan is for any set: it holds no base level");
   op({ op: "tpl_save", name: "Closing", plan: b });
   assert.strictEqual(op({ op: "tpl_save", name: "Friday", plan: a }).unchanged, true);
   op({ op: "tpl_save", name: "Friday", plan: b });
-  assert.deepStrictEqual(names(), ["Friday", "Closing"]);
+  assert.deepStrictEqual(copy(names()), ["Friday", "Closing"]);
   assert.deepStrictEqual(copy(op({ op: "list" }).templates[0].plan), b);
   fails({ op: "tpl_save", name: "", plan: a }, "set_name_bad");
   fails({ op: "tpl_save", name: "x", plan: { len: 5, phases: [] } }, "bad_request");
@@ -214,13 +214,13 @@ test("saved set plans: the same name is written over, delete takes one, they out
   assert.deepStrictEqual(op({ op: "create", name: "N" }).templates.map((x) => x.name), ["Friday", "Closing"], "every answer lists them");
   core.shutdown();
   core.init(w.data, false);
-  assert.deepStrictEqual(names(), ["Friday", "Closing"]);
+  assert.deepStrictEqual(copy(names()), ["Friday", "Closing"]);
   const next = copy(core.STATE);
   delete next.set_plans;
   core.replaceState(core.withDefaults(next));
-  assert.deepStrictEqual(names(), ["Friday", "Closing"], "an import brings none and takes none");
+  assert.deepStrictEqual(copy(names()), ["Friday", "Closing"], "an import brings none and takes none");
   op({ op: "tpl_delete", name: "Friday" });
-  assert.deepStrictEqual(names(), ["Closing"]);
+  assert.deepStrictEqual(copy(names()), ["Closing"]);
   for (let i = 1; i < 100; i++) op({ op: "tpl_save", name: "t" + i, plan: a });
   fails({ op: "tpl_save", name: "one more", plan: a }, "set_tpl_full");
   op({ op: "tpl_save", name: "Closing", plan: a });
@@ -433,6 +433,127 @@ test("Undo of each removal gives the same set back, and is refused after a later
     assert.deepStrictEqual(await undo(r.undo_ref), ["undo_set_changed"], data.op);
     assert.deepStrictEqual(set(), after, "nothing changed");
     op({ op: "bank_remove", id, paths: [d] });   // (its own line is the newest now)
+  }
+});
+
+test("Undo of a placement or a move gives the set back as it was: put, slot_add, slot_move", async () => {
+  const w = await world();
+  const [a, b, c, d] = ["a.wav", "b.wav", "c.wav", "d.wav"].map((n) => stub(w.file(n)));
+  const { id, s1, s2 } = mentions(w);
+  const set = () => copy(core.STATE.sets[id]);
+  const same = (got, want) => assert.deepStrictEqual({ ...got, rev: 0 }, { ...want, rev: 0 });
+  for (const data of [
+    { op: "put", id, slot: s1, path: d, as: "main" },   // from outside the Bank, onto a filled slot: the old main is the first alternative
+    { op: "put", id, slot: s2, path: d, as: "alt" },
+    { op: "slot_add", id, path: d },
+    { op: "slot_add", id, path: d, at: 0 },
+    { op: "slot_move", id, slot: s2, at: 0 },
+  ]) {
+    const before = set(), r = op(data);
+    assert.ok(r.undo_ref, data.op + " has an Undo");
+    assert.notDeepStrictEqual(set(), before, data.op);
+    assert.deepStrictEqual(await undo(r.undo_ref), [], data.op);
+    same(set(), before);
+    assert.ok(set().rev > before.rev, data.op + ": the set counts as changed");
+  }
+  assert.strictEqual(op({ op: "put", id, slot: s1, path: a, as: "main" }).undo_ref, undefined, "nothing changed, no Undo");
+  assert.ok(b && c);
+});
+
+test("a saved transition raises no rev: the Undo of a placement stays and keeps it; any other change refuses the Undo", async () => {
+  const w = await world();
+  const [, b, , d] = ["a.wav", "b.wav", "c.wav", "d.wav"].map((n) => stub(w.file(n)));
+  const { id, s1, a, c } = mentions(w);
+  const set = () => copy(core.STATE.sets[id]);
+  const before = set();
+  const r = op({ op: "put", id, slot: s1, path: d, as: "main" });
+  const rev = set().rev;
+  op({ op: "trans_set", id, a: d, b: c, out_ms: 5000, in_ms: 6000, note: "new" });   // another pair
+  op({ op: "trans_set", id, a, b: c, out_ms: 1200, in_ms: 2000, note: "go" });   // a pair the snapshot has too
+  assert.strictEqual(set().rev, rev, "trans_set raises no rev");
+  assert.deepStrictEqual(await undo(r.undo_ref), []);
+  assert.deepStrictEqual([set().bank, set().slots], [before.bank, before.slots]);
+  assert.deepStrictEqual(set().trans.map((t) => [t.a, t.b, t.out_ms]), [[a, c, 1200], [d, c, 5000]], "the transitions saved since stay, as they are now");
+  // a removal of a track keeps them too, and brings back what the set has none of
+  const gone = op({ op: "bank_remove", id, paths: [b] });
+  op({ op: "trans_set", id, a: c, b: a, out_ms: 1, in_ms: 2, note: "" });
+  assert.deepStrictEqual(await undo(gone.undo_ref), []);
+  assert.strictEqual(set().trans.length, 3);
+  const late = op({ op: "put", id, slot: s1, path: d, as: "main" });
+  op({ op: "tempo_set", id, bpm: 128 });
+  const now = set();
+  assert.deepStrictEqual(await undo(late.undo_ref), ["undo_set_changed"]);
+  assert.deepStrictEqual(set(), now, "nothing changed");
+});
+
+test("the Undo of a Clear: the pair comes back, and is refused once the pair has a transition again", async () => {
+  const w = await world();
+  ["a.wav", "b.wav", "c.wav"].forEach((n) => stub(w.file(n)));
+  const { id, a, c } = mentions(w);
+  const trans = () => copy(core.STATE.sets[id].trans);
+  const first = op({ op: "trans_remove", id, a, b: c });
+  op({ op: "trans_set", id, a: c, b: a, out_ms: 3, in_ms: 4, note: "" });
+  assert.deepStrictEqual(await undo(first.undo_ref), []);
+  assert.deepStrictEqual(trans().map((t) => [t.a, t.b]), [[c, a], [a, c]], "both stay");
+  const again = op({ op: "trans_remove", id, a, b: c });
+  op({ op: "trans_set", id, a, b: c, out_ms: 9000, in_ms: 2000, note: "" });
+  const now = trans();
+  assert.deepStrictEqual(await undo(again.undo_ref), ["undo_set_changed"]);
+  assert.deepStrictEqual(trans(), now);
+});
+
+test("an Undo record of an older version (no op) puts its snapshot back whole; a set keeps one snapshot", async () => {
+  const w = await world();
+  ["a.wav", "b.wav", "c.wav"].forEach((n) => stub(w.file(n)));
+  const { id, s1, a, b, c } = mentions(w);
+  const set = () => copy(core.STATE.sets[id]);
+  const lines = () => core.STATE.history["set:" + id];
+  const before = set();
+  const r = op({ op: "alt_remove", id, slot: s1, path: b });
+  delete lines().find((e) => e.at === r.undo_ref.at).undo.op;   // as an older version wrote it
+  op({ op: "trans_set", id, a: c, b: a, out_ms: 3, in_ms: 4, note: "" });
+  assert.deepStrictEqual(await undo(r.undo_ref), []);
+  assert.deepStrictEqual([set().slots, set().trans], [before.slots, before.trans], "the newer transition is not in the old snapshot");
+  const one = op({ op: "bank_remove", id, paths: [c] });
+  const two = op({ op: "slot_move", id, slot: s1, at: 1 });
+  const three = op({ op: "slot_add", id, path: a });
+  assert.deepStrictEqual(lines().filter((e) => e.undo).map((e) => e.at), [three.undo_ref.at], "only the newest keeps its snapshot");
+  assert.deepStrictEqual([await undo(one.undo_ref), await undo(two.undo_ref)], [["undo_gone"], ["undo_gone"]]);
+  assert.deepStrictEqual(await undo(three.undo_ref), []);
+});
+
+test("a saved transition is on disk once it is answered for: the server killed right after has it", async () => {
+  const w = await world();
+  const [a, b] = ["a.wav", "b.wav"].map((n) => stub(w.file(n)));
+  const id = op({ op: "create", name: "Night" }).id;
+  core.STATE.libraries = [];
+  core.saveState();
+  await new Promise((r) => setTimeout(r, 1600));   // the history's own save, a moment after the operation
+  core.shutdown();
+  const home = path.join(tmp, "home");
+  fs.mkdirSync(home, { recursive: true });
+  const running = [];
+  const start = () => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(__dirname, "..", "dist", "server.js")], { stdio: ["ignore", "pipe", "inherit"],
+      env: { ...process.env, DJHQ_DATA_DIR: w.data, DJHQ_PORT: "0", HOME: home, USERPROFILE: home } });
+    running.push(child);
+    let said = "";
+    child.stdout.on("data", (x) => { said += x; const m = /localhost:(\d+)/.exec(said); if (m) resolve({ child, port: Number(m[1]) }); });
+    child.on("exit", (code) => reject(new Error("the server stopped " + code + ": " + said)));
+  });
+  const post = async (port, body) => (await fetch(`http://127.0.0.1:${port}/api/sets`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+  const kill = (child) => new Promise((r) => { child.once("exit", r); child.kill("SIGKILL"); });
+  try {
+    const one = await start();
+    const r = await post(one.port, { op: "trans_set", id, a, b, out_ms: 1000, in_ms: 2000, note: "kept" });
+    assert.strictEqual(r.sets[0].trans.length, 1, JSON.stringify(r));
+    await kill(one.child);
+    const two = await start();
+    const after = await post(two.port, { op: "list" });
+    assert.deepStrictEqual(after.sets[0].trans.map((t) => [t.a, t.b, t.out_ms, t.note]), [[a, b, 1000, "kept"]]);
+  } finally {
+    for (const child of running) if (child.exitCode === null && child.signalCode === null) await kill(child);
+    core.init(w.data, false);
   }
 });
 
@@ -1657,6 +1778,7 @@ test("the strings: the same keys in English and Polish, every key the page asks 
   for (const m of src.matchAll(/'setbuilder\.([\w.]+)'/g)) {
     asked++;
     // a key finished in code ('setbuilder.hints.key.' + kind) has to be the start of one
+    if (src.slice(m.index - 4, m.index) === "id: ") continue;   // the id of a shared list part, not a string
     assert.ok(m[1].endsWith(".") ? [...keys].some((k) => k.startsWith(m[1])) : keys.has(m[1]), "setbuilder." + m[1]);
   }
   assert.ok(asked > 40, "the page's keys were found: " + asked);
@@ -2742,9 +2864,11 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
     fmtSecs: (s) => String(s), emptyHtml: (o) => `<div class="empty">${o.title}${o.acts || ""}</div>`, errText: (e) => e.message, errHtml: (e) => e.message,
     kTrack: (f) => ({ title: f.disp, artist: "" }), kShown: (f) => ({ key: f.key }), kParse: (k) => ({ pc: k }), kCam: (k) => k, kShow: (k) => k,
     playBtn: () => '<button class="play"></button>', coArt: (f) => `<button class="play" data-pic="${f.pic}"></button>`,
-    artTile: (path, pic) => `<span class="art" data-pic="${pic}"></span>`, kpBars: () => {}, kbFind: (e) => e.code === "Space" ? "player.toggle" : "", rblDropIndex: () => 0,
+    artTile: (path, pic) => `<span class="art" data-pic="${pic}"></span>`, kpBars: () => {}, kbFind: (e) => e.code === "Space" ? "player.toggle" : "", kbText: (id) => "key:" + id, rblDropIndex: () => 0,
     toast: (msg, _err, _ms, action) => toasts.push({ msg, action }),
     dialog: async () => answers.shift() ?? null, showMenu: () => {},
+    // what web/listkit.js takes from app.js
+    MENU: null, topOverlay: () => null, layerHow: () => "", menuFocus: (el) => el.focus(), th: (k) => k,
     showPopover: (_anchor, html) => { ctx.closeMenu(); dom.document.body.insertAdjacentHTML("beforeend", `<div class="menu popover">${html}</div>`); },
     closeMenu: () => { const m = dom.document.querySelector(".popover"); if (m) m.remove(); },
     api,
@@ -2774,6 +2898,8 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
   }
   vm.createContext(ctx);
   if (discover) vm.runInContext(read("web/pages/discover.js"), ctx, { filename: "discover.js" });
+  vm.runInContext(read("web/listkit.js"), ctx, { filename: "listkit.js" });
+  const shared = dom.listening();   // the shared list parts' own listeners, there for every page
   for (const f of ["setmath", "setbank", "setdeck", "setplan", "setbuilder"]) vm.runInContext(read(`web/pages/${f}.js`), ctx, { filename: f + ".js" });
   const run = (code) => vm.runInContext(code, ctx);
   ctx.PAGES.setbuilder.onShow();
@@ -2798,7 +2924,7 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
     /** the answer of waiting request `i` is worked out now, from the files as they sound now */
     freeze: (i) => { const answer = waiting[i].answer(); waiting[i].answer = () => answer; return answer; },
     fireWindow: (name, e = {}) => [...(windowOn.get(name) || [])].forEach((fn) => fn(e)),
-    listening: () => ({ document: dom.listening(), window: Object.fromEntries([...windowOn].filter(([, fns]) => fns.size).map(([n, fns]) => [n, fns.size])) }),
+    listening: () => ({ document: Object.fromEntries(Object.entries(dom.listening()).map(([n, k]) => [n, k - (shared[n] || 0)]).filter(([, k]) => k)), window: Object.fromEntries([...windowOn].filter(([, fns]) => fns.size).map(([n, fns]) => [n, fns.size])) }),
     /** the energy facts on the page, in its order */
     energyTexts: () => dom.document.querySelectorAll("[data-en]").map((el) => el.textContent),
     /** the clock goes on by `ms` and what was due runs */
@@ -2831,8 +2957,8 @@ test("page U1: a new set, another set, an Undo of a deleted one and deleting all
   const other = p.sets().find((s) => s.name === "Other").id;
   assert.strictEqual(p.run("SB.setId"), other);
   assertClosedDeck(p, "create");
-  await p.run("sbDeckSave()");
-  assert.deepStrictEqual(p.sets().map((s) => s.trans), [[], []], "nothing of the old pair can be saved");
+  await autosaved(p);
+  assert.deepStrictEqual(p.sets().map((s) => s.trans), [[], []], "opening and playing a pair saves nothing");
 
   await playing();
   p.run(`sbPick(${JSON.stringify(p.id)})`);
@@ -2852,13 +2978,14 @@ test("page U1: a new set, another set, an Undo of a deleted one and deleting all
   assertClosedDeck(p, "the last set deleted");
 });
 
-test("page U1: Save and Clear name the set the preview was opened from", async () => {
+test("page U1: a change and Clear name the set the preview was opened from", async () => {
   const p = await pageWorld();
   const other = op({ op: "create", name: "Other" }).id;
   await p.run("sbReload()");
   await p.open(p.a, p.b);
   p.run(`SB.setId = ${JSON.stringify(other)}`);   // the chosen set changed without the page noticing
-  await p.run("sbDeckSave()");
+  p.run("sbDeckNote('mine')");
+  await autosaved(p);
   const sent = () => p.requests.filter((r) => r.url === "/api/sets" && r.body.op.startsWith("trans_")).pop().body;
   assert.deepStrictEqual([sent().op, sent().id], ["trans_set", p.id]);
 });
@@ -3041,7 +3168,7 @@ test("page U2: a drag holds the energy facts and the hints, also past a release,
 
 test("page U2: leaving the page removes every listener and holds nothing", async () => {
   const p = await pageWorld({ hold: true });
-  assert.deepStrictEqual(p.listening(), { document: { pointerdown: 1, pointerup: 1, pointercancel: 1, keydown: 2, keyup: 1 }, window: { blur: 1 } });
+  assert.deepStrictEqual(p.listening(), { document: { pointerdown: 1, pointerup: 1, pointercancel: 1, keydown: 2, keyup: 1, visibilitychange: 1 }, window: { blur: 2, pagehide: 1 } });
   p.fire("pointerdown", { target: p.by("bank:more:" + p.a) });
   while (p.waiting.length) await p.step();
   p.run("PAGES.setbuilder.onHide()");
@@ -3193,8 +3320,22 @@ test("page U9: when another file plays, the hints move the waveform with it", as
   assert.deepStrictEqual(waves(), [p.c]);
 });
 
-/** what the panel says next to Save, and whether Save and Discard changes can be pressed */
-const saveState = (p) => [p.$("#sbl-dk-state").textContent.replace("setbuilder.mix.", ""), !p.$("#sbl-dk-save").disabled, !p.$("#sbl-dk-discard").disabled];
+/** what the bar says of saving, and whether Undo change and Clear can be pressed */
+const saveState = (p) => [p.$("#sbl-dk-state").textContent.replace("setbuilder.mix.", ""), !p.$("#sbl-dk-undo").disabled, !p.$("#sbl-dk-clear").disabled];
+/** the clock goes past the delay of a save, and what was sent is answered */
+const autosaved = async (p) => { await p.pass(600); await p.run("SB.chain"); await settle(); };
+/** the transitions of the page's set */
+const transOf = (p) => p.sets().find((s) => s.id === p.id).trans;
+const transSent = (p) => p.requests.filter((r) => r.url === "/api/sets" && r.body.op.startsWith("trans_")).map((r) => r.body);
+/** every save waits until it is let go: the list of those waiting */
+function holdSaves(p) {
+  const api = p.ctx.api, waiting = [];
+  p.ctx.api = async (url, body) => {
+    if (body && /^trans_/.test(body.op)) await new Promise((release) => waiting.push({ body: copy(body), release }));
+    return api(url, body);
+  };
+  return waiting;
+}
 /** a waveform's key, as the browser hands it over; true when the key was taken */
 function waveKey(run, side, key, over = {}) {
   const took = { prevented: false, stopped: false };
@@ -3203,99 +3344,284 @@ function waveKey(run, side, key, over = {}) {
   return took.prevented;
 }
 
-test("page SB4: a draft stays after the panel closes and after another pair opens, and is not seen in another set", async () => {
+test("saving: a change goes by itself 600 ms after the last one; opening, playing and closing a pair save nothing", async () => {
+  const p = await pageWorld();
+  for (const [x, y] of [["a", "b"], ["b", "c"], ["c", "a"], ["b", "a"], ["a", "c"]]) {
+    await p.open(p[x], p[y]);
+    await act(p, "sbDeckStart()");
+    p.run("sbDeckClose()");
+    await autosaved(p);
+  }
+  assert.deepStrictEqual([transSent(p), transOf(p)], [[], []]);
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual(saveState(p), ["stAuto", false, false]);
+  const field = p.by("note");
+  field.focus();
+  p.run("sbDeckNote('cut')");
+  await p.pass(400);
+  p.run("sbDeckNote('cut the bass')");
+  await p.pass(400);
+  assert.deepStrictEqual([transSent(p), saveState(p)], [[], ["stAuto", true, false]], "each change starts the wait again");
+  await autosaved(p);
+  assert.deepStrictEqual(transSent(p).map((x) => [x.op, x.note]), [["trans_set", "cut the bass"]]);
+  assert.strictEqual(transOf(p)[0].note, "cut the bass");
+  assert.deepStrictEqual([p.run("SB.drafts.size"), saveState(p), p.toasts.length], [0, ["stAuto", true, true], 0], "no toast");
+  assert.strictEqual(p.by("note"), field, "the panel is not drawn again");
+  assert.strictEqual(p.ctx.document.activeElement, field);
+  // typing back to the saved note before the delay is over sends nothing
+  p.run("sbDeckNote('cut the bass!')");
+  p.run("sbDeckNote('cut the bass')");
+  await autosaved(p);
+  assert.strictEqual(transSent(p).length, 1);
+});
+
+test("saving: a point set on purpose is saved also at its default; a change before the points are there goes once they are", async () => {
   const p = await pageWorld();
   await p.open(p.a, p.b);
-  assert.deepStrictEqual(saveState(p), ["stNew", true, false]);
   const def = [p.deck().out, p.deck().inn];
-  p.run("sbDeckNote('cut the bass')");
-  p.run("sbDeckPoint('b', SB.deck.inn + 1000)");
-  assert.deepStrictEqual(saveState(p), ["stNew", true, true]);
-  const want = [def[0], def[1] + 1000, "cut the bass"];
-  const shown = () => [p.deck().out, p.deck().inn, p.by("note").value];
-  p.run("sbDeckClose()");
-  await p.open(p.a, p.b);
-  assert.deepStrictEqual(shown(), want, "after close");
-  await p.open(p.b, p.c);
-  assert.deepStrictEqual([p.deck().note, p.by("note").value], ["", ""], "another pair has its own");
-  await p.open(p.a, p.b);
-  assert.deepStrictEqual(shown(), want, "after another pair");
+  p.run(`sbDeckPoint('a', ${def[0]})`);
+  await autosaved(p);
+  assert.deepStrictEqual(transOf(p).map((x) => [x.a, x.b, x.out_ms, x.in_ms]), [[p.a, p.b, ...def]]);
+
+  const q = await savedPair("waits");
+  core.STATE.sets[q.id].trans.length = 0;
+  await q.run("sbReload()");
+  await q.start();
+  q.run("sbDeckNote('early')");
+  await autosaved(q);
+  assert.deepStrictEqual([transSent(q), q.run("SB.drafts.size")], [[], 1], "no points yet: it waits");
+  await q.loaded();
+  await autosaved(q);
+  assert.deepStrictEqual(transOf(q).map((x) => x.note), ["early"]);
+});
+
+test("saving: another pair or set sends the change at once, into its own; coming back before the answer shows it", async () => {
+  const p = await pageWorld();
   const other = op({ op: "create", name: "Other" }).id;
   op({ op: "bank_add", id: other, paths: [p.a, p.b] });
   await p.run("sbReload()");
-  p.run(`sbPick(${JSON.stringify(other)})`);
   await p.open(p.a, p.b);
-  assert.deepStrictEqual(shown(), [def[0], def[1], ""], "the same two tracks in another set");
+  const waiting = holdSaves(p);
+  p.run("sbDeckNote('first')");
+  await p.open(p.b, p.c);
+  await settle();
+  assert.deepStrictEqual(waiting.map((x) => [x.body.id, x.body.a, x.body.note]), [[p.id, p.a, "first"]], "sent at once, without the delay");
+  p.run("sbDeckNote('second')");
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual([p.deck().note, p.by("note").value], ["first", "first"], "before the answer");
+  await settle();
+  assert.strictEqual(waiting.length, 1, "one request at a time");
+  p.run(`sbPick(${JSON.stringify(other)})`);
+  waiting[0].release();
+  await settle();
+  assert.strictEqual(waiting.length, 2, "then the next, in order");
+  waiting[1].release();
+  await settle();
+  assert.deepStrictEqual(p.sets().map((s) => s.trans.map((x) => [x.a, x.note])), [[[p.a, "first"], [p.b, "second"]], []]);
+  assert.strictEqual(p.run("SB.drafts.size"), 0);
 });
 
-test("page SB5: the state by Save follows what is saved; typing back to the saved note is Saved", async () => {
+test("saving: a change made while the one before is on its way is sent after it, also back to what was saved", async () => {
   const p = await pageWorld();
   op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 30000, in_ms: 0, note: "go" });
   await p.run("sbReload()");
   await p.open(p.a, p.b);
-  assert.deepStrictEqual(saveState(p), ["stSaved", false, false]);
-  const field = p.by("note");
-  field.focus();
+  const waiting = holdSaves(p);
   p.run("sbDeckNote('going')");
-  assert.deepStrictEqual(saveState(p), ["stDirty", true, true]);
-  assert.strictEqual(p.by("note"), field, "typing redraws nothing");
+  await p.pass(600);
   p.run("sbDeckNote('go')");
-  assert.deepStrictEqual([saveState(p), p.run("SB.drafts.size")], [["stSaved", false, false], 0]);
+  await p.pass(600);
+  waiting[0].release();
+  await settle();
+  waiting[1].release();
+  await settle();
+  assert.deepStrictEqual([waiting.map((x) => x.body.note), transOf(p)[0].note, p.run("SB.drafts.size")], [["going", "go"], "go", 0]);
 });
 
-test("page SB4: Save, Clear and Discard drop the draft, a failed Save keeps it, and Play takes the lost focus", async () => {
+test("saving: a failed save keeps the values and says Not saved; Try again, the next change and opening the page send it", async () => {
   const p = await pageWorld();
-  const drafts = () => p.run("SB.drafts.size");
   await p.open(p.a, p.b);
-  const reopen = async () => { p.run("sbDeckClose()"); await p.open(p.a, p.b); };
-  const focused = () => p.ctx.document.activeElement;
+  const api = p.ctx.api;
+  const broken = () => { p.ctx.api = async (url, body) => { if (body && body.op === "trans_set") throw new Error("the disk is full"); return api(url, body); }; };
+  const mended = () => { p.ctx.api = api; };
+  const failed = async (note) => { broken(); p.run(`sbDeckNote('${note}')`); await autosaved(p); mended(); };
 
-  p.run("sbDeckNote('one')");
+  await failed("one");
+  assert.deepStrictEqual([saveState(p), p.$("#sbl-dk-state").title, p.$("#sbl-dk-retry").hidden], [["stFailed", true, false], "the disk is full", false]);
+  assert.strictEqual(p.toasts.length, 0);
+  p.run("sbDeckClose()");
+  await p.open(p.a, p.b);
+  assert.deepStrictEqual([p.by("note").value, saveState(p)[0]], ["one", "stFailed"], "the values stay");
+  await autosaved(p);
+  assert.deepStrictEqual(transOf(p), [], "opening the pair sends nothing");
+  p.by("dk:retry").focus();
+  p.run("sbDeckRetry()");
+  await autosaved(p);
+  assert.deepStrictEqual([transOf(p)[0].note, saveState(p), p.$("#sbl-dk-retry").hidden], ["one", ["stAuto", true, true], true]);
+  assert.strictEqual(p.ctx.document.activeElement, p.by("dk:play"), "Try again went away");
+
+  await failed("two");
+  p.run("sbDeckNote('two, again')");
+  assert.strictEqual(saveState(p)[0], "stAuto");
+  await autosaved(p);
+  assert.strictEqual(transOf(p)[0].note, "two, again", "by the next change");
+
+  await failed("three");
+  p.run("sbDeckClose()");
+  p.ctx.PAGES.setbuilder.onHide();
+  p.ctx.PAGES.setbuilder.onShow();
+  p.ctx.render();
+  await autosaved(p);
+  assert.strictEqual(transOf(p)[0].note, "three", "by opening the page");
+});
+
+test("saving: a gone set drops its change, and a transition of a file that is gone reads as not saved", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  fs.unlinkSync(p.b);
+  p.run("sbDeckNote('x')");
+  await autosaved(p);
+  assert.deepStrictEqual([saveState(p)[0], p.$("#sbl-dk-state").title, transOf(p)], ["stFailed", "setbuilder.track.goneTip", []]);
+  op({ op: "delete", id: p.id });
+  p.run("sbDeckNote('y')");
+  await autosaved(p);
+  assert.strictEqual(p.run("SB.drafts.size"), 0);
+});
+
+test("saving: the window left, hidden or closed, and the files made of the set, send what waits", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  const note = (v) => p.run(`sbDeckNote('${v}')`), saved = () => (transOf(p)[0] || {}).note;
+  note("blur");
+  p.fireWindow("blur");
+  await settle();
+  assert.strictEqual(saved(), "blur");
+  note("hidden");
+  p.fire("visibilitychange");
+  await settle();
+  assert.strictEqual(saved(), "blur", "still shown");
+  p.ctx.document.hidden = true;
+  p.fire("visibilitychange");
+  await settle();
+  assert.strictEqual(saved(), "hidden");
+  p.ctx.document.hidden = false;
+
+  for (const [code, v] of [["sbSaveTxt()", "txt"], ["sbSaveM3u()", "m3u"], ["sbDeleteSet()", "delete"]]) {
+    note(v);
+    const from = p.requests.length;
+    await act(p, code);
+    const urls = p.requests.slice(from).filter((r) => r.body).map((r) => r.body.op === "trans_set" ? "save " + r.body.note : r.body.op || r.url);
+    assert.strictEqual(urls[0], "save " + v, v + " goes after the save: " + urls.join(", "));
+  }
+  await p.toasts.pop().action.onclick();   // the set comes back, with its transition
+  await settle();
+  assert.strictEqual(saved(), "delete");
+
+  await p.open(p.a, p.b);
+  const sent = [];
+  p.ctx.fetch = (url, o) => { sent.push([url, JSON.parse(o.body).note, o.keepalive]); return Promise.resolve(); };
+  note("bye");
+  p.fireWindow("pagehide");
+  assert.deepStrictEqual(sent, [["/api/sets", "bye", true]]);
+  p.ctx.PAGES.setbuilder.onHide();
+  p.fireWindow("pagehide");
+  assert.strictEqual(sent.length, 1, "the page left: its listeners are gone");
+});
+
+test("saving: Export sends what waits first", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  const api = p.ctx.api, asked = [];
+  p.ctx.api = async (url, body) => { if (url === "/api/sets/export") { asked.push((transOf(p)[0] || {}).note); return { name: "Night", added: 1, missing: [], repeated: [], empty: 0, undo: [] }; } return api(url, body); };
+  p.ctx.undoAction = () => null;
+  p.run("sbDeckNote('before the export')");
+  p.answers.push("main");
+  await act(p, "sbExport()");
+  assert.deepStrictEqual(asked, ["before the export"]);
+});
+
+test("Undo change: back one save at a time, per pair; saves that change only the note are one step", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  const def = p.deck().out, shown = () => [p.deck().out, p.by("note").value];
+  const change = async (code) => { p.run(code); await autosaved(p); };
+  const undo = async () => { await p.run("sbDeckUndo()"); await settle(); };
+  await change(`sbDeckPoint('a', ${def - 1000})`);
+  await change(`sbDeckPoint('a', ${def - 2000})`);
+  await change("sbDeckNote('a')");
+  await change("sbDeckNote('a b')");
+  await change("sbDeckNote('a b c')");
+  await undo();
+  assert.deepStrictEqual([shown(), transOf(p)[0].note], [[def - 2000, ""], ""], "the note typed in three saves is one step");
+  await undo();
+  assert.deepStrictEqual([shown(), transOf(p)[0].out_ms], [[def - 1000, ""], def - 1000]);
+  await change("sbDeckNote('n')");
+  await undo();
+  assert.deepStrictEqual(shown(), [def - 1000, ""], "a note after an undo is a step of its own");
+  // another pair and set in between: the steps stay
+  p.run("sbDeckClose()");
+  await p.open(p.b, p.c);
+  assert.deepStrictEqual(saveState(p), ["stAuto", false, false]);
+  await p.open(p.a, p.b);
+  p.by("dk:undo").focus();
+  await undo();
+  assert.deepStrictEqual([shown(), transOf(p), saveState(p)], [[def, ""], [], ["stAuto", false, false]], "back to no transition: the default points");
+  assert.strictEqual(p.ctx.document.activeElement, p.by("dk:play"), "Undo change turned itself off");
+  await autosaved(p);
+  assert.deepStrictEqual(transOf(p), [], "an undo is no change of its own");
+});
+
+test("Undo change: a change still waiting is sent first; one that can't be sent is dropped", async () => {
+  const p = await pageWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 30000, in_ms: 0, note: "go" });
+  await p.run("sbReload()");
+  await p.open(p.a, p.b);
+  p.run("sbDeckNote('waiting')");
+  await p.run("sbDeckUndo()");
+  await settle();
+  assert.deepStrictEqual([transSent(p).map((x) => x.note), transOf(p)[0].note, p.by("note").value], [["waiting", "go"], "go", "go"]);
   const api = p.ctx.api;
   p.ctx.api = async (url, body) => { if (body && body.op === "trans_set") throw new Error("the disk is full"); return api(url, body); };
-  await p.run("sbDeckSave()");
-  await reopen();
-  assert.deepStrictEqual([drafts(), p.by("note").value], [1, "one"], "a failed Save keeps the draft");
-  p.ctx.api = api;
-
-  p.by("dk:save").focus();
-  await p.run("sbDeckSave()");
-  assert.deepStrictEqual([drafts(), saveState(p)], [0, ["stSaved", false, false]]);
-  assert.strictEqual(focused(), p.by("dk:play"), "Save turned itself off");
-  await reopen();
-  assert.strictEqual(p.by("note").value, "one");
-
-  p.run("sbDeckNote('two')");
-  p.run("sbDeckPoint('a', SB.deck.out - 1000)");
-  const saved = p.sets().find((s) => s.id === p.id).trans[0];
-  assert.strictEqual(p.deck().out, saved.out_ms - 1000);
-  p.by("dk:discard").focus();
-  p.run("sbDeckDiscard()");
-  assert.deepStrictEqual([drafts(), p.deck().out, p.by("note").value, saveState(p)], [0, saved.out_ms, "one", ["stSaved", false, false]]);
-  assert.strictEqual(focused(), p.by("dk:play"), "Discard turned itself off");
-  await reopen();
-  assert.deepStrictEqual([p.deck().out, p.by("note").value], [saved.out_ms, "one"]);
-
-  // no saved pair: Discard goes back to the default points and an empty note
-  await p.open(p.b, p.c);
-  const def = p.deck().out;
-  p.run("sbDeckNote('three')");
-  p.run("sbDeckPoint('a', SB.deck.out - 10000)");
-  p.run("sbDeckDiscard()");
-  assert.deepStrictEqual([drafts(), p.deck().out, p.by("note").value, saveState(p)], [0, def, "", ["stNew", true, false]]);
-
-  await p.open(p.a, p.b);
-  p.run("sbDeckNote('four')");
-  assert.strictEqual(drafts(), 1);
-  p.by("dk:clear").focus();
-  await p.run("sbDeckClear()");
-  assert.strictEqual(drafts(), 0, "Clear drops the draft with the pair");
-  assert.strictEqual(focused(), p.by("dk:play"), "Clear turned itself off");
-  await reopen();
-  assert.strictEqual(p.by("note").value, "");
+  p.run("sbDeckNote('lost')");
+  await autosaved(p);
+  await p.run("sbDeckUndo()");
+  await settle();
+  assert.deepStrictEqual([p.by("note").value, saveState(p)[0], p.run("SB.drafts.size")], ["go", "stAuto", 0]);
 });
 
-test("page SB4: after Clear the panel shows the default points as not saved, and Undo brings the saved ones back", async () => {
+test("Clear drops the waiting change with the transition, and Undo change brings it back", async () => {
+  const p = await pageWorld();
+  await p.open(p.a, p.b);
+  const def = p.deck().out;
+  p.run("sbDeckNote('kept')");
+  await autosaved(p);
+  p.run(`sbDeckPoint('a', ${def - 5000})`);
+  p.by("dk:clear").focus();
+  await p.run("sbDeckClear()");
+  await autosaved(p);
+  assert.deepStrictEqual([transOf(p), p.deck().out, p.by("note").value, saveState(p)], [[], def, "", ["stAuto", true, false]]);
+  assert.strictEqual(p.ctx.document.activeElement, p.by("dk:play"), "Clear turned itself off");
+  assert.strictEqual(p.toasts.pop().msg, "setbuilder.mix.cleared");
+  await p.run("sbDeckUndo()");
+  await settle();
+  assert.deepStrictEqual([transOf(p).map((x) => [x.out_ms, x.note]), p.by("note").value], [[[def, "kept"]], "kept"]);
+});
+
+test("saving: a transition of today's shape opens unchanged and nothing is written", async () => {
+  const p = await pageWorld();
+  op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 30000, in_ms: 100, note: "go" });
+  const rec = core.STATE.sets[p.id].trans[0];
+  delete rec.nudge_a; delete rec.nudge_b; delete rec.lap; delete rec.loop_a; delete rec.loop_b;
+  const was = copy(rec);
+  await p.run("sbReload()");
+  await p.open(p.a, p.b);
+  await autosaved(p);
+  p.run("sbDeckClose()");
+  await autosaved(p);
+  assert.deepStrictEqual([transSent(p), transOf(p)], [[], [was]]);
+});
+
+test("page SB4: after Clear the panel shows the default points, and the toast's Undo brings the saved ones back", async () => {
   const p = await pageWorld();
   op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 1000, in_ms: 2000, note: "go" });
   await p.run("sbReload()");
@@ -3307,24 +3633,24 @@ test("page SB4: after Clear the panel shows the default points as not saved, and
   const clear = async () => { await p.run("sbDeckClear()"); await settle(); };
   const undo = async () => { await p.toasts.pop().action.onclick(); await settle(); };
 
-  p.run("sbDeckNote('not saved')");
   await clear();
-  assert.deepStrictEqual([shown(), saveState(p), p.run("SB.drafts.size")], [def, ["stNew", true, false], 0]);
+  assert.deepStrictEqual([shown(), saveState(p)[2]], [def, false]);
   await reopen();
   assert.deepStrictEqual(shown(), def, "the same points after close and open");
   await undo();
-  assert.deepStrictEqual([shown(), saveState(p), p.run("SB.drafts.size")], [saved, ["stSaved", false, false], 0], "reopened, then Undo");
+  assert.deepStrictEqual([shown(), saveState(p)[2], p.run("SB.drafts.size")], [saved, true, 0], "reopened, then Undo");
 
   await clear();
   await undo();
-  assert.deepStrictEqual([shown(), saveState(p)], [saved, ["stSaved", false, false]], "Undo with the panel as Clear left it");
+  assert.deepStrictEqual(shown(), saved, "Undo with the panel as Clear left it");
 
-  // what was moved since Clear stays, as a draft against the restored transition
+  // what was moved just before the Undo stays, and is saved over the restored transition
   await clear();
   p.run("sbDeckPoint('b', SB.deck.inn + 1000)");
   const moved = p.deck().inn;
   await undo();
-  assert.deepStrictEqual([shown(), saveState(p), p.run("SB.drafts.size")], [[1000, moved, "go"], ["stDirty", true, true], 1]);
+  await autosaved(p);
+  assert.deepStrictEqual([shown(), transOf(p)[0].in_ms, transOf(p)[0].note], [[1000, moved, "go"], moved, "go"]);
 });
 
 /** a world with a saved transition a to b, whose deck B waveform answers as `waveB` says: it fails, or it waits
@@ -3359,12 +3685,13 @@ test("page SB4: Undo of Clear gives the saved points back when a waveform failed
   await p.clear();
   assert.deepStrictEqual(p.shown(), [null, null, ""]);
   await p.undo();
-  assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [[1000, 2000, "go"], ["stSaved", false, false], 0]);
-  // a note typed since Clear stays, as a draft against the restored transition
+  assert.deepStrictEqual([p.shown(), p.run("SB.drafts.size")], [[1000, 2000, "go"], 0]);
+  // a note typed just before the Undo stays, and is saved into the restored transition
   await p.clear();
   p.run("sbDeckNote('typed since')");
   await p.undo();
-  assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [[1000, 2000, "typed since"], ["stDirty", false, true], 1]);
+  await autosaved(p);
+  assert.deepStrictEqual([p.shown(), transOf(p)[0].note], [[1000, 2000, "typed since"], "typed since"]);
 });
 
 test("page SB4: Undo of Clear while a waveform still loads gives the saved points back, and loading keeps them", async () => {
@@ -3373,10 +3700,10 @@ test("page SB4: Undo of Clear while a waveform still loads gives the saved point
   await p.clear();
   await p.undo();
   const saved = [1000, 2000, "go"];
-  assert.deepStrictEqual([p.deck().def, p.shown(), saveState(p)], [null, saved, ["stSaved", false, false]]);
+  assert.deepStrictEqual([p.deck().def, p.shown()], [null, saved]);
   await p.loaded();
   assert.ok(p.deck().def.out !== 1000 && p.deck().def.inn !== 2000, "the default points are others");
-  assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [saved, ["stSaved", false, false], 0]);
+  assert.deepStrictEqual([p.shown(), p.run("SB.drafts.size")], [saved, 0]);
 });
 
 test("page SB4: Undo of Clear in a panel opened after it, still loading, gives the saved points back", async () => {
@@ -3388,9 +3715,9 @@ test("page SB4: Undo of Clear in a panel opened after it, still loading, gives t
   assert.deepStrictEqual(p.shown(), [null, null, ""], "opened with nothing saved");
   await p.undo();
   const saved = [1000, 2000, "go"];
-  assert.deepStrictEqual([p.shown(), saveState(p)], [saved, ["stSaved", false, false]]);
+  assert.deepStrictEqual(p.shown(), saved);
   await p.loaded();
-  assert.deepStrictEqual([p.shown(), saveState(p), p.run("SB.drafts.size")], [saved, ["stSaved", false, false], 0]);
+  assert.deepStrictEqual([p.shown(), p.run("SB.drafts.size")], [saved, 0]);
 });
 
 /** a and b on the decks, both with the mix given for them */
@@ -3483,20 +3810,83 @@ test("page SB3: the hints leave out the slot's tracks and both neighbours, and m
   await p.run("sbReload()");
   p.run(`sbChoose(${JSON.stringify(p.s2)})`);
   const hints = () => p.ctx.document.querySelectorAll("#sbl-hints [data-sbk]").map((x) => x.dataset.sbk).filter((k) => /^hint:.*:main$/.test(k)).sort();
-  assert.deepStrictEqual(hints(), [p.b, p.d].map((x) => `hint:${x}:main`).sort(), "a plays before and c after " + s3);
+  assert.deepStrictEqual(hints(), [`hint:${p.d}:main`], "a plays before and c after " + s3 + "; b stands in the closed group");
+  await act(p, "sbHintUsed()");
+  assert.deepStrictEqual(hints(), [p.b, p.d].map((x) => `hint:${x}:main`).sort());
   const tags = p.ctx.document.querySelectorAll("#sbl-hints .tag").map((x) => x.textContent).filter((x) => x === "setbuilder.bank.used");
   assert.strictEqual(tags.length, 1, "b is used further on, d nowhere");
 });
 
-test("page SB7: a Bank track's menu starts with the chosen slot; without one the order is the slots'", async () => {
+test("page SB7: a Bank track's menu holds the chosen slot, the end of the set and Remove", async () => {
   const p = await pageWorld();
   let items = null;
   p.ctx.showMenu = (_anchor, list) => { items = [...list].map((x) => x === "-" ? "-" : x.label.replace("setbuilder.bank.", "")); };
   const open = () => { p.run(`sbBankMenu(null, ${JSON.stringify(p.b)})`); return items; };
   p.run(`sbChoose(${JSON.stringify(p.s2)})`);
-  assert.deepStrictEqual(open(), ["asMain 2", "asAlt 2", "-", "newSlot", "-", "asMain 1", "asAlt 1", "-", "remove"]);
+  assert.deepStrictEqual(open(), ["asMain 2", "asAlt 2", "-", "newSlot", "-", "remove"]);
   p.run("SB.slot = ''");
-  assert.deepStrictEqual(open(), ["newSlot", "-", "asMain 1", "asAlt 1", "-", "asMain 2", "asAlt 2", "-", "remove"]);
+  assert.deepStrictEqual(open(), ["newSlot", "-", "remove"]);
+});
+
+test("page: every way of putting or moving says where it went, and its Undo gives the set back", async () => {
+  const p = await pageWorld();
+  p.ctx.t = (k, v) => (v ? `${k} ${Object.values(v).join(" | ")}` : k);
+  const S = JSON.stringify, shape = () => { const s = p.sets()[0]; return { bank: s.bank, slots: s.slots.map((x) => [x.main, x.alts]) }; };
+  let menu = [];
+  p.ctx.showMenu = (_anchor, list) => { menu = [...list].filter((x) => x !== "-"); };
+  const item = async (code, label) => { p.run(code); await menu.find((x) => x.label.startsWith(label)).onclick(); };
+  const drag = (path, slot, zone) => { p.ctx.ev = { dataTransfer: { types: ["application/x-djhq-setbuilder"] }, currentTarget: { dataset: { slot, zone }, getBoundingClientRect: () => ({}), querySelectorAll: () => [] }, clientY: 0, preventDefault: () => {}, stopPropagation: () => {} }; p.run(`SB.drag = ${S({ kind: "track", path, from: "bank", slot: "" })}`); };
+  p.ctx.ev = null;
+  p.run(`sbAddSlot(${S(p.c)})`);   // a third slot, to have something to move
+  await settle();
+  const ways = [
+    ["a hint's Main", async () => { p.run(p.by(`hint:${p.b}:main`).getAttribute("onclick")); }, "setbuilder.slots.setMain 2 | b.wav"],
+    ["a hint's Alternative", async () => { p.run(p.by(`hint:${p.b}:alt`).getAttribute("onclick")); }, "setbuilder.slots.setAlt 2 | b.wav"],
+    ["the key of the hint heard", async () => { p.run(`SB.hintSel = ${S(p.b)}; sbHintPut('main')`); }, "setbuilder.slots.setMain 2 | b.wav"],
+    ["the Bank menu, main", () => item(`sbBankMenu(null, ${S(p.b)})`, "setbuilder.bank.asMain"), "setbuilder.slots.setMain 2 | b.wav"],
+    ["the Bank menu, alternative", () => item(`sbBankMenu(null, ${S(p.b)})`, "setbuilder.bank.asAlt"), "setbuilder.slots.setAlt 2 | b.wav"],
+    ["the Bank menu, to the end", () => item(`sbBankMenu(null, ${S(p.b)})`, "setbuilder.bank.newSlot"), "setbuilder.slots.added 4 | b.wav"],
+    ["to the end of the set", async () => { p.run(`sbToEnd(${S(p.b)})`); }, "setbuilder.slots.added 4 | b.wav"],
+    ["a drop on a slot", async () => { drag(p.b, p.s1, "alt"); p.run("sbZoneDrop(ev)"); }, "setbuilder.slots.setAlt 1 | b.wav"],
+    ["a drop between slots", async () => { drag(p.b, "", ""); p.run("sbListDrop(ev)"); }, "setbuilder.slots.added 1 | b.wav"],
+    ["a slot menu's Move down", () => item(`sbSlotMenu(null, ${S(p.s1)})`, "setbuilder.slots.down"), "setbuilder.slots.moved 2"],
+    ["the key that moves a slot", async () => { p.run(`sbChoose(${S(p.s1)}); sbSlotShift(1)`); }, "setbuilder.slots.moved 2"],
+  ];
+  for (const [why, go, text] of ways) {
+    p.run(`sbChoose(${S(p.s2)})`);
+    const before = shape();
+    p.toasts.length = 0;
+    await go();
+    await settle();
+    assert.notDeepStrictEqual(shape(), before, why);
+    assert.deepStrictEqual(p.toasts.map((x) => x.msg), [text], why);
+    await p.toasts[0].action.onclick();
+    await settle();
+    assert.deepStrictEqual(shape(), before, why + ": Undo");
+  }
+  p.toasts.length = 0;
+  await act(p, `sbPut(${S(p.s1)}, ${S(p.a)}, 'main')`);
+  assert.deepStrictEqual(p.toasts, [], "nothing changed, no toast");
+});
+
+test("page: To the end of the set keeps the chosen slot and what plays; Add tracks offers it on every row", async () => {
+  const p = await pageWorld();
+  p.run("sbTab('add')");
+  await settle();
+  p.run(`sbChoose(${JSON.stringify(p.s1)})`);
+  p.run(`SB.hintSel = ${JSON.stringify(p.b)}`);
+  await act(p, `sbToEnd(${JSON.stringify(p.c)})`);
+  assert.deepStrictEqual([p.run("SB.slot"), p.run("SB.hintSel")], [p.s1, p.b]);
+  assert.deepStrictEqual(p.sets()[0].slots.map((x) => x.main), [p.a, null, p.c, null], "after the empty slot the user made, before the one at the end");
+  const keys = [p.a, p.b, p.c].map((x) => !!p.by("add:end:" + x));
+  assert.deepStrictEqual(keys, [true, true, true], "in the Bank or not");
+});
+
+test("page: sbScrollIn moves the list alone, by the least that shows the row", async () => {
+  const p = await pageWorld();
+  const box = { scrollTop: 100, clientTop: 0, clientHeight: 200, getBoundingClientRect: () => ({ top: 50, height: 200 }) };
+  const go = (top, height) => { box.scrollTop = 100; p.ctx.box = box; p.ctx.el = { getBoundingClientRect: () => ({ top, height, bottom: top + height }) }; p.run("sbScrollIn(box, el)"); return box.scrollTop; };
+  assert.deepStrictEqual([go(60, 40), go(20, 40), go(240, 40), go(120, 300), go(40, 300)], [100, 70, 130, 170, 90]);
 });
 
 test("page SB9: Add all shown counts what will be added, and is off when that is nothing", async () => {
@@ -3541,7 +3931,7 @@ test("page SB10 and SB11: Export without a main track says why; the picker names
   op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 1000, in_ms: 0, note: "go" });
   await p.run("sbReload()");
   const between = () => p.by(`between:${p.s1}`);
-  assert.ok(between().textContent.includes("setbuilder.mix.stSaved"), between().textContent);
+  assert.ok(between().textContent.includes("setbuilder.mix.tagSaved"), between().textContent);
   op({ op: "slot_remove", id: p.id, slot: p.s2 });
   op({ op: "slot_remove", id: p.id, slot: p.s1 });
   await p.run("sbReload()");
@@ -3594,7 +3984,7 @@ test("decks U2: Space on a control of the panel is the control's; on a waveform 
   await settle();
   const space = () => { let taken = false; p.fire("keydown", { code: "Space", preventDefault: () => { taken = true; }, stopPropagation: () => {} }); return taken; };
   const playing = p.deck().playing;
-  const keys = ["dk:save", "dk:discard", "dk:play", "dk:restart", "dk:tab:trans", "dk:loop:4", "dk:free", "dk:lead", "dk:together", "note", "here:a", "mark:b:0"].filter((k) => p.by(k));
+  const keys = ["dk:undo", "dk:clear", "dk:play", "dk:restart", "dk:tab:trans", "dk:loop:4", "dk:free", "dk:lead", "dk:together", "note", "here:a", "mark:b:0"].filter((k) => p.by(k));
   assert.ok(keys.length >= 11, keys.join(" "));
   for (const key of keys) {
     p.by(key).focus();
@@ -3664,7 +4054,7 @@ test("decks U4: Set entry here in the silence before B and Set exit here past A'
   p.run("sbDeckSetHere('a')");
   await settle();
   assert.strictEqual(p.deck().out, 90000, "not past it");
-  await act(p, "sbDeckSave()");
+  await autosaved(p);
   const saved = p.sets().find((s) => s.id === p.id).trans;
   assert.deepStrictEqual(saved.map((x) => [x.out_ms, x.in_ms]), [[90000, 0]]);
 });
@@ -3732,7 +4122,7 @@ test("decks U2: with SoundCloud's bar shown, Space in the panel stays the panel'
   const sc = [];
   p.ctx.sc = sc;
   p.run("DC.barOn = true; dcKey = (combo) => sc.push(combo)");
-  for (const key of ["dk:save", "dk:play", "dk:tab:trans", "dk:together", "note"]) {
+  for (const key of ["dk:undo", "dk:play", "dk:tab:trans", "dk:together", "note"]) {
     p.by(key).focus();
     assert.ok(!press(p), key + ": its own Space, not taken on the way to it");
   }
@@ -3751,7 +4141,7 @@ test("decks U2: with SoundCloud's bar shown, Space in the panel stays the panel'
     return [...sc];
   };
   const theirs = [["KeyN", {}, "KeyN"], ["KeyP", {}, "KeyP"], ["KeyA", {}, "KeyA"], ["ArrowRight", { shift: true }, "KeyN"], ["KeyA", { shift: true }, "Shift+KeyA"]];
-  for (const key of ["dk:save", "dk:play", "dk:tab:trans"]) {
+  for (const key of ["dk:undo", "dk:play", "dk:tab:trans"]) {
     p.by(key).focus();
     for (const [code, extra, got] of theirs) assert.deepStrictEqual(sent(code, extra), [got], `${key}: ${extra.shift ? "Shift+" : ""}${code} reaches SoundCloud`);
   }
@@ -4243,28 +4633,33 @@ test("page A11: a long list shows 300 rows, Show more adds 300 and Show all the 
   assert.ok(rows() <= 300 && p.run("sbLim('add')") === 300, "a new search starts again at 300");
 });
 
-test("page A12: the hints' energy filter lets through Higher, Same or Lower against the track before, with its counts", async () => {
+/** what Show has on for the chosen slot, and the hints' rows by the first letter of their files */
+const shownOn = (p) => copy(p.run("SB_SHOW.ids()"));
+const toggle = async (p, ...ids) => { for (const id of ids) await act(p, `SB_SHOW.toggle('${id}')`); };
+const letters = (list) => list.map((x) => x.track.path.split("/").pop()[0]);
+const hintRows = (p) => p.ctx.document.querySelectorAll("#sbl-hint-list .sbl-row").length;
+
+test("page A12: Show lets through Higher, Same or Lower energy against the track before, with its counts", async () => {
   const p = await pageWorld({ names: ["a", "b", "c", "d", "e", "f"] });
   p.run(`SB.energy = Object.fromEntries([...SB.files.keys()].map((path, i) => [path, { rms: -20 + (i % 3), bass: 0 }])); SB.checked = new Set(SB.files.keys()); sbPaint();`);
   const h = () => p.run("sbHintList()");
-  const all = h();
-  assert.ok(all.counts && !all.why, JSON.stringify(all.why));
-  const c = all.counts;
-  assert.strictEqual(c.all, all.ranked.length);
-  assert.ok(c.up + c.same + c.down <= c.all && c.up + c.same + c.down > 0, JSON.stringify(c));
+  assert.deepStrictEqual(shownOn(p), [], "no set plan: nothing on at first");
+  assert.ok(p.$("#show-setbuilder-hints") && !p.$(".list-n"), "the Show row, and no count while the whole list is shown");
+  const all = h().ranked.length, c = copy(p.run("SB_SHOW.counts()"));
+  assert.ok(!("phase" in c) && c.up + c.same + c.down <= all && c.up + c.same + c.down > 0, JSON.stringify(c));
   for (const v of ["up", "same", "down"]) {
-    await act(p, `sbHintEn('${v}')`);
+    await toggle(p, v);
     const got = h();
-    if (!c[v]) { assert.strictEqual(got.why, "setbuilder.hints.noneFilter"); continue; }
-    assert.strictEqual(got.ranked.length, c[v], v);
+    assert.deepStrictEqual([got.ranked.length, hintRows(p)], [c[v], c[v]], v);
     assert.ok(got.ranked.every((x) => p.ctx.sbHintEnergy(x) === { up: 1, same: 0, down: -1 }[v]), v);
-    assert.strictEqual(p.by("hen:" + v).attrs["aria-pressed"], "true");
+    if (c[v] < all) assert.ok(p.$(".list-n") && p.$("#show-setbuilder-hints-clear"), v + ": how many, and Clear");
+    if (!c[v]) assert.ok(p.$("#sbl-hint-list").textContent.includes("setbuilder.hints.noneFilter"), v);
+    await toggle(p, v);
   }
-  await act(p, "sbChoose(" + JSON.stringify(p.s1) + ")");
-  assert.strictEqual(p.run("sbHintEnNow()"), "all", "another slot starts from Every: no set plan");
-  await act(p, "sbChoose(" + JSON.stringify(p.s2) + ")");
-  await act(p, "sbHintEn('all')");
-  assert.strictEqual(h().ranked.length, h().counts.all);
+  await toggle(p, "up", "same");
+  assert.strictEqual(h().ranked.length, c.up + c.same, "two of one group add up");
+  await act(p, "SB_SHOW.clear()");
+  assert.deepStrictEqual([shownOn(p), h().ranked.length], [[], all]);
 });
 
 test("page A13: the set's time runs from saved transitions; an alternative used in transitions takes the main's place between slots", async () => {
@@ -4294,29 +4689,107 @@ test("page A13: the set's time runs from saved transitions; an alternative used 
   assert.deepStrictEqual([txt[3].split("\t")[7], rows.map((r) => r[7])], ["setbuilder.txt.aim", ["", "8", "8"]], "the slot's planned energy, on each of its tracks");
 });
 
-test("page A14: the key filter lets through Matching (green), + Jokers (yellow too) or Any, each count under the energy filter", async () => {
+test("page A14: Show lets through Matching key (green) or Joker key (yellow); both groups together narrow", async () => {
   const p = await pageWorld({ names: ["a", "b", "c", "d", "e", "f", "g"] });
   // slot 1 holds a (8A); the hints for slot 2: b 8A, c 9A (green), d 10A (boost), e 9B (diagonal), f 2A and g 3B (red)
   const keys = { b: "8A", c: "9A", d: "10A", e: "9B", f: "2A", g: "3B" };
   p.run(`for (const [p, f] of SB.files) { const n = p.split("/").pop()[0]; if (${JSON.stringify(keys)}[n]) f.key = ${JSON.stringify(keys)}[n]; } sbPaint();`);
+  const names = () => letters(p.run("sbHintList()").ranked).sort();
+  const counts = () => { const c = p.run("SB_SHOW.counts()"); return [c.fit, c.joker]; };
+  assert.deepStrictEqual([counts(), names().length], [[2, 2], 6]);
+  await toggle(p, "fit");
+  assert.deepStrictEqual(copy(names()), ["b", "c"]);
+  assert.deepStrictEqual(copy(p.ctx.PREFS.setBuilderHintKeys), ["fit"], "kept for next time");
+  await toggle(p, "joker");
+  assert.deepStrictEqual(copy(names()), ["b", "c", "d", "e"]);
+  await toggle(p, "fit");
+  assert.deepStrictEqual(copy(names()), ["d", "e"]);
+  assert.deepStrictEqual(copy(p.ctx.PREFS.setBuilderHintKeys), ["joker"]);
+  p.run(`SB.energy = Object.fromEntries([...SB.files.keys()].map((path) => [path, { e: ["/a.wav", "/b.wav", "/d.wav"].some((n) => path.endsWith(n)) ? 5 : 8, parts: { step: 4000, e: [5] } }])); SB.checked = new Set(SB.files.keys()); sbPaint();`);
+  await toggle(p, "same");
+  assert.deepStrictEqual(copy(names()), ["d"], "a key and an energy choice: both hold");
+  // another slot: the energy starts anew, the key choices stay
+  await p.ctx.sbChoose(p.s1);
+  await p.ctx.sbChoose(p.s2);
+  await settle();
+  assert.deepStrictEqual(shownOn(p), ["joker"]);
+});
+
+test("page: Show reads the key choice of an earlier version once, and writes only its own preference", async () => {
+  const p = await pageWorld();
+  const again = async () => { await act(p, `sbChoose(${JSON.stringify(p.s1)})`); await act(p, `sbChoose(${JSON.stringify(p.s2)})`); return shownOn(p); };
+  for (const [old, want] of [["fit", ["fit"]], ["joker", ["fit", "joker"]], ["all", []]]) {
+    p.ctx.PREFS.setBuilderHintKey = old;
+    assert.deepStrictEqual(await again(), want, old);
+    assert.strictEqual(p.ctx.PREFS.setBuilderHintKeys, undefined, "nothing written before the menu is used");
+  }
+  p.ctx.PREFS.setBuilderHintKey = "joker";
+  await again();
+  await toggle(p, "fit");
+  assert.deepStrictEqual([copy(p.ctx.PREFS.setBuilderHintKeys), p.ctx.PREFS.setBuilderHintKey], [["joker"], "joker"]);
+  assert.deepStrictEqual(await again(), ["joker"]);
+});
+
+test("page: a hint whose track the set holds stands in the closed group Already in the set, after the free ones", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c", "d", "e"] });
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "slot_add", id: p.id, path: p.c });
+  await p.run("sbReload()");
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);   // neighbour: b; c is in the set and no neighbour
   const h = () => p.run("sbHintList()");
-  const name = (x) => x.track.path.split("/").pop()[0];
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(h().kcounts)), { fit: 2, joker: 4, all: 6 });
-  await act(p, "sbHintKeyF('fit')");
-  assert.deepStrictEqual(h().ranked.map(name).sort(), ["b", "c"]);
-  assert.strictEqual(p.by("hkey:fit").attrs["aria-pressed"], "true");
-  assert.strictEqual(p.ctx.PREFS.setBuilderHintKey, "fit", "kept for next time");
-  await act(p, "sbHintKeyF('joker')");
-  assert.deepStrictEqual(h().ranked.map(name).sort(), ["b", "c", "d", "e"]);
-  assert.deepStrictEqual(h().ranked.map((x) => p.ctx.sbHintKey(x)).sort(), ["fit", "fit", "joker", "joker"]);
-  await act(p, "sbHintKeyF('all')");
-  assert.strictEqual(h().ranked.length, 6);
-  // with an energy filter on, the key counts are of what it lets through, and the energy counts of what the key filter does
-  p.run(`SB.energy = Object.fromEntries([...SB.files.keys()].map((path) => [path, { e: ["/a.wav", "/b.wav", "/c.wav"].some((n) => path.endsWith(n)) ? 5 : 8, parts: { step: 4000, e: [5] } }])); SB.checked = new Set(SB.files.keys()); sbPaint();`);
-  await act(p, "sbHintEn('same')");
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(h().kcounts)), { fit: 2, joker: 2, all: 2 });
-  await act(p, "sbHintKeyF('joker')");
-  assert.deepStrictEqual([h().counts.up, h().counts.same], [2, 2]);
+  const head = () => p.by("hints:used");
+  assert.deepStrictEqual([letters(h().held), letters(h().ranked).includes("c"), head().attrs["aria-expanded"]], [["c"], false, "false"]);
+  const free = hintRows(p);
+  assert.ok(free === h().free.length && free > 0, "only the free ones are drawn");
+  p.run("SB.hintSel = ''");
+  for (let i = 0; i < 6; i++) await act(p, "sbHintStep(1)");
+  assert.notStrictEqual(p.run("SB.hintSel"), p.c, "the keys stop at the closed group");
+  await act(p, "sbHintUsed()");
+  assert.deepStrictEqual([letters(h().ranked).pop(), head().attrs["aria-expanded"], hintRows(p)], ["c", "true", free + 1]);
+  await act(p, "sbHintStep(1)");
+  assert.strictEqual(p.run("SB.hintSel"), p.c, "and go into the open one");
+  await act(p, `sbChoose(${JSON.stringify(p.s2)})`);
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  assert.strictEqual(head().attrs["aria-expanded"], "true", "the click holds for the set");
+});
+
+test("page: with every hint in the set already, the group is open and Add tracks is offered", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c"] });
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "slot_add", id: p.id, path: p.c });
+  await p.run("sbReload()");
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  const text = () => p.$("#sbl-hint-list").textContent;
+  assert.ok(text().includes("setbuilder.hints.allUsed") && !text().includes("setbuilder.hints.noneFilter"), text());
+  assert.strictEqual(p.by("hints:used").attrs["aria-expanded"], "true");
+  p.run("sbFold('bank')");
+  await act(p, "sbAddMore()");
+  assert.deepStrictEqual([p.run("SB.fold.bank"), p.run("SB.tab")], [false, "add"], "a folded Bank opens first");
+  assert.ok(p.$("#sbl-add-list"));
+});
+
+test("page: the set arc takes its direction from Show only when exactly one energy way is chosen; the ranking has a menu", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c"] });
+  const want = () => p.run("sbAlgoCtx(sbSet(), 1, sbScale(sbSet())).want");
+  assert.strictEqual(want(), undefined);
+  await toggle(p, "up");
+  assert.strictEqual(want(), 1);
+  await toggle(p, "fit");
+  assert.strictEqual(want(), 1, "a key choice is no direction");
+  await toggle(p, "down");
+  assert.strictEqual(want(), undefined, "two ways");
+  await toggle(p, "up");
+  assert.strictEqual(want(), -1);
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  assert.strictEqual(want(), undefined, "another slot");
+
+  let items = null;
+  p.ctx.showMenu = (_a, list) => { items = list; };
+  p.run("sbAlgoMenu(null)");
+  assert.deepStrictEqual(copy(items.map((x) => [x.label, x.checked, x.detail])), ["weighted", "strict", "mix", "arc"].map((id) => [`setbuilder.algo.${id}`, id === "weighted", [`setbuilder.algo.${id}Sub`]]));
+  items[1].onclick();
+  await settle();
+  assert.deepStrictEqual([p.ctx.PREFS.setBuilderHintAlgo, p.by("hints:algo").textContent.trim()], ["strict", "setbuilder.algo.strict"]);
 });
 
 test("page A15: the energy scale is the set's at first; More switches it to the fixed one, the rows and the deck follow", async () => {
@@ -4552,39 +5025,43 @@ test("page: a slot's band is its own target, else its phase's; the list's phase 
   assert.match(p.$(".sbl-pl-status").textContent, /setbuilder\.plan\.left/, "6.77 of its 10 min");
 });
 
-test("page: with a set plan every slot starts on In the phase, else Every; it gives way to Every when empty; a click holds for that slot only", async () => {
+test("page: with a set plan Show starts on Energy in the phase where the band holds a hint; a choice holds for that slot only", async () => {
   const p = await planWorld();
-  const now = async (i) => { await p.chooseSlot(i); return p.run("sbHintEnNow()"); };
-  const h = () => copy(p.run("sbHintList()"));
-  const names = () => h().ranked.map((x) => x.track.path.split("/").pop()[0]).sort();
-  assert.strictEqual(await now(2), "all", "no plan");
-  assert.ok(!p.by("hen:phase") && !("phase" in h().counts), "no plan: the row is as before");
+  const now = async (i) => { await p.chooseSlot(i); p.run("sbHintList()"); return shownOn(p).join(); };
+  const h = () => p.run("sbHintList()");
+  const names = () => letters(h().ranked).sort();
+  const offered = () => [...p.run("SB_SHOW.items()").matchAll(/data-show="(\w+)"/g)].map((m) => m[1]);
+  assert.strictEqual(await now(2), "", "no plan");
+  assert.deepStrictEqual(offered(), ["up", "same", "down", "fit", "joker"]);
   await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
-  assert.deepStrictEqual([await now(0), await now(1), await now(2), await now(3), await now(4)], ["phase", "phase", "phase", "phase", "phase"]);
+  const starts = [];
+  for (let i = 0; i < 5; i++) {
+    const on = await now(i);
+    assert.strictEqual(on, p.run("sbHintAll().all.some((x) => sbInBand(x, sbHintBand()))") ? "phase" : "", "slot " + (i + 1));
+    starts.push(on);
+  }
   // slot 5, after d: the Bank's a (3), b (8) and c (8) against E5-E7, none inside
-  assert.deepStrictEqual([h().counts.phase, h().en, names()], [0, "all", ["a", "b", "c"]], "nothing in the band: Every");
-  assert.strictEqual(p.by("hen:all").attrs["aria-pressed"], "true");
-  assert.ok(p.by("hen:phase"), "the button stands there with its count");
-  const order = () => p.$("#sbl-hints").textContent.match(/setbuilder\.hints\.f(All|Phase|Up|Same|Down)/g).map((x) => x.split(".f")[1]);
-  assert.deepStrictEqual(order(), ["All", "Phase", "Up", "Same", "Down"]);
+  assert.strictEqual(await now(4), "", "nothing in the band: not on");
+  assert.deepStrictEqual(copy([names(), offered()]), [["a", "b", "c"], ["phase", "up", "same", "down", "fit", "joker"]]);
   // base 8: the band is E7-E9
   await act(p, "sbPlanBaseStep(1)"); await act(p, "sbPlanBaseStep(1)");
-  assert.deepStrictEqual([h().counts.phase, h().en, names()], [2, "phase", ["b", "c"]]);
-  assert.strictEqual(p.by("hen:phase").attrs["aria-pressed"], "true");
-  await act(p, "sbHintEn('all')");
-  assert.deepStrictEqual(names(), ["a", "b", "c"]);
+  assert.deepStrictEqual(copy([shownOn(p), names()]), [["phase"], ["b", "c"]]);
+  assert.ok(p.$("#show-setbuilder-hints").textContent.includes("setbuilder.hints.show.phase"));
+  await toggle(p, "phase");
+  assert.deepStrictEqual(copy(names()), ["a", "b", "c"]);
   await act(p, "sbPaint()");
-  assert.strictEqual(p.run("sbHintEnNow()"), "all", "a repaint keeps the click");
-  assert.strictEqual(await now(2), "phase", "another slot goes by the plan");
+  assert.deepStrictEqual(shownOn(p), [], "a repaint keeps the choice");
+  assert.strictEqual(await now(2), starts[2], "another slot goes by the plan");
   assert.strictEqual(await now(4), "phase", "and coming back does too");
-  // a click is kept even where it leaves nothing
+  // a choice is kept even where it leaves nothing: after d (2) no hint is lower, and at base 6 none is in the band
+  assert.strictEqual(shownOn(p).join(), "phase");
+  await toggle(p, "down");
   await act(p, "sbPlanBaseGuess()");
-  await act(p, "sbHintEn('down')"); await act(p, "sbHintEn('phase')");
-  assert.deepStrictEqual([h().why, h().en], ["setbuilder.hints.noneFilter", "phase"]);
-  // the plan goes: In the phase with it
+  assert.deepStrictEqual(copy([shownOn(p), names()]), [["phase", "down"], []]);
+  assert.ok(p.$("#sbl-hint-list").textContent.includes("setbuilder.hints.noneFilter"));
+  // the plan goes: Energy in the phase with it
   await act(p, "sbPlanRemove()");
-  assert.strictEqual(p.run("sbHintEnNow()"), "all");
-  assert.ok(!p.by("hen:phase"));
+  assert.deepStrictEqual(copy([shownOn(p), offered()]), [["down"], ["up", "same", "down", "fit", "joker"]]);
 });
 
 test("page: a drag of a block's edge or of an edge of its band writes the plan once on release; Escape drops it", async () => {
@@ -4824,7 +5301,7 @@ test("page R4: a set opens on its first slot with a main track; nothing plays; s
   assert.ok(silent(p));
 });
 
-test("page R1: the deck panel is shown unless the user hid it, and has its whole layout with no track on a deck", async () => {
+test("page R1: the deck panel is shown unless the user hid it; in a set without a track it is its toolbar until Show decks", async () => {
   const p = await pageWorld({ choose: false });
   p.run("window.innerHeight = 500");
   p.ctx.PAGES.setbuilder.onHide();
@@ -4839,6 +5316,12 @@ test("page R1: the deck panel is shown unless the user hid it, and has its whole
   const empty = op({ op: "create", name: "Empty" }).id;
   await p.run("sbReload()");
   await act(p, `sbPick(${JSON.stringify(empty)})`);
+  const toolbar = () => [p.$("#sbl-deck").classList.contains("min"), p.by("dk:hide").attrs["aria-label"], p.by("dk:hide").attrs["aria-expanded"], p.by("dk:play").disabled];
+  assert.deepStrictEqual(parts().map((n) => n > 0), [true, false, false, false, false, false, false, true], "the toolbar alone");
+  assert.deepStrictEqual(toolbar(), [false, "setbuilder.deck.show", "false", true]);
+  await act(p, "sbDeckShow(true)");
+  assert.strictEqual(p.ctx.PREFS.setBuilderDecks, undefined, "Show decks on an empty set writes no preference");
+  assert.strictEqual(p.by("dk:hide").attrs["aria-label"], "setbuilder.deck.hide");
   const bare = parts();
   assert.deepStrictEqual(bare.map((n) => n > 0), loaded.map((n) => n > 0), "the same parts without a track");
   assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck .sbl-wg").length, 2, "both letters");
@@ -4846,11 +5329,124 @@ test("page R1: the deck panel is shown unless the user hid it, and has its whole
   assert.ok(p.by("dk:play").disabled, "Play is off");
   assert.ok(p.$("#sbl-deck").textContent.includes("setbuilder.deck.noTrack") && p.$("#sbl-deck").textContent.includes("setbuilder.deck.noNext"));
   assert.strictEqual(p.ctx.document.querySelectorAll("#sbl-deck canvas[data-side]").length, 0);
+  // what was opened on an empty set holds until another set is chosen
+  await act(p, `sbPick(${JSON.stringify(p.id)})`);
+  await act(p, `sbPick(${JSON.stringify(empty)})`);
+  assert.strictEqual(p.by("dk:hide").attrs["aria-label"], "setbuilder.deck.show");
   // the user's own choice stays: hidden, the preference is read back
   p.ctx.PREFS.setBuilderDecks = "hidden";
   p.ctx.PAGES.setbuilder.onHide();
   p.ctx.PAGES.setbuilder.onShow();
   assert.strictEqual(p.run("SB.decksHidden"), true);
+});
+
+test("page: the deck panel of a set is closed until it has a main track, and the first one brings it unless the user hid it", async () => {
+  const p = await pageWorld({ choose: false });
+  const empty = op({ op: "create", name: "Empty" }).id;
+  await p.run("sbReload()");
+  const state = () => [p.run("sbDecksMin()"), p.run("sbDeckMinClass()"), p.ctx.PREFS.setBuilderDecks];
+  assert.deepStrictEqual(state(), [false, false, undefined], "a main track: as the user left it, shown");
+  await act(p, "sbDeckShow(false)");
+  assert.deepStrictEqual(state(), [true, true, "hidden"], "a main track, hidden: the mini bar, kept");
+  await act(p, `sbPick(${JSON.stringify(empty)})`);
+  assert.deepStrictEqual(state(), [true, false, "hidden"], "no main track: the toolbar");
+  await act(p, "sbDeckShow(true)");
+  assert.deepStrictEqual(state(), [false, false, "hidden"], "no main track, shown: for this set, nothing kept");
+  await act(p, "sbDeckShow(false)");
+  // the first track: hidden before stays hidden
+  await act(p, `sbToEnd(${JSON.stringify(p.a)})`);
+  assert.deepStrictEqual(state(), [true, true, "hidden"]);
+  await act(p, "sbDeckShow(true)");
+  const slot = p.run("sbSet().slots[0].id");
+  await act(p, `sbOp('slot_remove', { slot: ${JSON.stringify(slot)} })`);
+  assert.deepStrictEqual(state(), [true, false, "shown"], "the last track taken out closes the panel");
+  await act(p, `sbToEnd(${JSON.stringify(p.a)})`);
+  assert.deepStrictEqual(state(), [false, false, "shown"], "and the next one opens it");
+});
+
+test("page: a set with no track in any slot shows its three steps and no slot box; a drop on it puts the track at the end", async () => {
+  const p = await pageWorld({ choose: false });
+  const empty = op({ op: "create", name: "Empty" }).id;
+  await p.run("sbReload()");
+  await act(p, `sbPick(${JSON.stringify(empty)})`);
+  const text = (sel) => p.$(sel).textContent;
+  const slots = () => p.ctx.document.querySelectorAll("#sbl-set .sbl-slot").length;
+  assert.strictEqual(slots(), 0, "no slot box");
+  assert.ok(text("#sbl-slots").includes("setbuilder.empty.set") && text("#sbl-bank").includes("setbuilder.empty.bank") && text("#sbl-hints").includes("setbuilder.empty.hints"));
+  assert.ok(p.by("hints:algo") && !p.ctx.document.querySelector("#sbl-hints .show-c"), "the ranking, and no Show");
+  assert.ok(!text("#sbl-hints").includes("setbuilder.hints.forSlot"), "for no slot");
+  // one accent: Add tracks; Export is a plain button until there is something to export
+  const primary = (el) => el.classList.contains("btn-primary");
+  assert.deepStrictEqual([primary(p.by("bank:add")), primary(p.by("export")), p.by("export").disabled], [true, false, true]);
+  await act(p, "sbAddMore()");
+  assert.strictEqual(p.run("SB.tab"), "add", "Add tracks is opened");
+  await act(p, "sbTab('bank')");
+  await act(p, `sbOp('bank_add', { paths: [${JSON.stringify(p.a)}] })`);
+  assert.ok(p.$("#sbl-bank .sbl-row") && !text("#sbl-bank").includes("setbuilder.empty.bank"), "with tracks in the Bank, its list");
+  p.ctx.ev = { dataTransfer: { types: ["application/x-djhq-setbuilder"] }, currentTarget: { classList: { add: () => {} }, querySelectorAll: () => [] }, clientY: 0, preventDefault: () => {}, stopPropagation: () => {} };
+  p.run(`SB.drag = ${JSON.stringify({ kind: "track", path: p.a, from: "bank", slot: "" })}`);
+  await act(p, "sbListDrop(ev)");
+  assert.deepStrictEqual([slots() > 0, p.run("sbSet().slots[0].main") === p.a, primary(p.by("export"))], [true, true, true]);
+  assert.strictEqual(p.requests.filter((r) => r.body && r.body.op === "slot_add").pop().body.at, undefined, "at the end");
+});
+
+test("page: a slot's alternative says BPM, key and length; the change of tempo and the energy are on the main track", async () => {
+  const p = await pageWorld();
+  op({ op: "put", id: p.id, slot: p.s1, path: p.b, as: "alt" });
+  await p.run("sbReload()");
+  await settle();
+  const cells = (sel) => p.$(sel).children.length;
+  assert.deepStrictEqual([cells("#sbl-set .sbl-row.alt .sbl-facts"), cells("#sbl-set .sbl-main .sbl-facts")], [3, 5]);
+  assert.ok(!p.$("#sbl-set .sbl-row.alt .sbl-en") && !p.$("#sbl-set .sbl-row.alt .sbl-pct"));
+});
+
+test("page: the export says what it changes in the tracks, by the mode and the ALT box", async () => {
+  const p = await pageWorld();
+  let shown = null;
+  p.ctx.dialog = async (o) => { shown = o; return null; };
+  const says = async (mode, mark) => {
+    p.ctx.PREFS.setBuilderExport = mode;
+    p.ctx.PREFS.setBuilderMarkAlts = mark;
+    await act(p, "void sbExportAsk(sbSet(), 1)");
+    return shown.body.match(/id="sbl-mark-note" aria-live="polite">([^<]*)</)[1];
+  };
+  assert.deepStrictEqual([await says("alts", false), await says("alts", true), await says("end", true), await says("main", true)],
+    ["setbuilder.export.altsSafe", "setbuilder.export.altsMark", "setbuilder.export.altsMark", "setbuilder.export.mainSafe"]);
+  assert.ok(shown.body.indexOf("setbuilder.export.mainSafe") < shown.body.indexOf("setbuilder.export.staysHere") && shown.body.indexOf("setbuilder.export.staysHere") < shown.body.indexOf("setbuilder.export.safe<"));
+  // the box and the mode change the sentence at once
+  await says("alts", false);
+  const els = { "#sbl-mark": { checked: false }, "#sbl-mark-note": {}, "#sbl-alt-n": {}, "[data-a=ok]": { focus: () => {} } };
+  const radios = ["alts", "main"].map((value) => ({ value }));
+  shown.open({ querySelector: (sel) => els[sel], querySelectorAll: () => radios }, () => {});
+  const note = () => els["#sbl-mark-note"].textContent;
+  els["#sbl-mark"].checked = true;
+  els["#sbl-mark"].onchange();
+  assert.strictEqual(note(), "setbuilder.export.altsMark");
+  radios[1].onchange();
+  assert.strictEqual(note(), "setbuilder.export.mainSafe");
+  radios[0].onchange();
+  assert.strictEqual(note(), "setbuilder.export.altsMark");
+});
+
+test("page: every key of the Set builder is named in a tooltip and in the Guide", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c", "d"] });
+  const ids = [...read("web/shortcuts.js").matchAll(/g: 'sb', id: '(sb\.\w+)'/g)].map((m) => m[1]);
+  assert.strictEqual(ids.length, 11);
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "put", id: p.id, slot: p.s1, path: p.c, as: "alt" });
+  await p.run("sbReload()");
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  await settle();
+  const titles = p.ctx.document.querySelectorAll("#sbl-root [title]").map((e) => e.attrs.title);
+  let items = [];
+  p.ctx.showMenu = (anchor, list) => { items = list; };
+  await act(p, `sbSlotMenu(null, ${JSON.stringify(p.s1)})`);
+  titles.push(...items.map((i) => i.hint || ""));
+  for (const id of ids) assert.ok(titles.some((x) => x.includes("key:" + id)), "no tooltip names " + id);
+  for (const lang of ["en", "pl"]) {
+    const guide = read(`web/lang/${lang}/guide.js`);
+    for (const id of ids) assert.ok(guide.includes("{k_" + id.replace(".", "_") + "}"), lang + " guide lacks " + id);
+  }
 });
 
 test("page R2: the Bank and the hints fold to a rail, each kept as its own preference; both can be folded; the layout choice is gone", async () => {
@@ -5015,6 +5611,7 @@ test("decks: the strips are there, off and at 0 ms, with no pair on the decks, a
   const empty = op({ op: "create", name: "Empty" }).id;
   await p.run("sbReload()");
   await act(p, `sbPick(${JSON.stringify(empty)})`);
+  await act(p, "sbDeckShow(true)");
   const parts = () => ["#sbl-deck .sbl-jogs", "#sbl-deck .sbl-jog", "#sbl-deck .sbl-jog-strip", "#sbl-deck .sbl-jog-ms", "#sbl-deck .sbl-jog-reset"].map((sel) => p.ctx.document.querySelectorAll(sel).length);
   assert.deepStrictEqual(parts(), [1, 2, 2, 2, 2]);
   assert.deepStrictEqual(strips(p).map((x) => ["aria-disabled" in x.attrs, x.attrs.tabindex]), [[true, "-1"], [true, "-1"]]);
@@ -5099,34 +5696,32 @@ test("decks: paused, a nudge moves that deck's play head by the change and the n
   assert.deepStrictEqual([lastSent(p), plans(p).length], [{ type: "play" }, 2]);
 });
 
-test("page SB7: the nudges are a draft of the pair, shown by Save, saved with the transition, brought back by Discard, loaded with the pair", async () => {
+test("page SB7: the nudges are saved with the transition by themselves, Undo change brings them back, loaded with the pair", async () => {
   const p = await pageWorld();
   jogWords(p);
   const drafts = () => p.run("SB.drafts.size");
   op({ op: "trans_set", id: p.id, a: p.a, b: p.b, out_ms: 30000, in_ms: 0, note: "go", nudge_a: 0, nudge_b: 7.5 });
   await p.run("sbReload()");
   await p.open(p.a, p.b);
-  assert.deepStrictEqual([nudges(p), saveState(p), p.$("#sbl-jog-ms-b").textContent], [[0, 7.5], ["stSaved", false, false], 'setbuilder.deck.jogVal {"ms":"+7.5"}'], "the saved nudges are on the decks");
+  assert.deepStrictEqual([nudges(p), p.$("#sbl-jog-ms-b").textContent], [[0, 7.5], 'setbuilder.deck.jogVal {"ms":"+7.5"}'], "the saved nudges are on the decks");
   jogKey(p, "a", "ArrowRight");
-  assert.deepStrictEqual([nudges(p), saveState(p), drafts()], [[1, 7.5], ["stDirty", true, true], 1], "a nudge is an unsaved change");
-  p.run("sbDeckClose()");
-  await p.open(p.a, p.b);
-  assert.deepStrictEqual([nudges(p), saveState(p)], [[1, 7.5], ["stDirty", true, true]], "and a draft, as the points are");
-  p.by("dk:discard").focus();
-  p.run("sbDeckDiscard()");
-  assert.deepStrictEqual([nudges(p), saveState(p), drafts(), p.$("#sbl-jog-ms-a").textContent], [[0, 7.5], ["stSaved", false, false], 0, 'setbuilder.deck.jogVal {"ms":"0"}']);
+  assert.deepStrictEqual([nudges(p), drafts()], [[1, 7.5], 1], "a nudge is a change");
+  await autosaved(p);
+  assert.deepStrictEqual([transOf(p)[0].nudge_a, transOf(p)[0].nudge_b, drafts()], [1, 7.5, 0]);
+  p.by("dk:undo").focus();
+  await p.run("sbDeckUndo()");
+  await settle();
+  assert.deepStrictEqual([nudges(p), transOf(p)[0].nudge_a, p.$("#sbl-jog-ms-a").textContent], [[0, 7.5], 0, 'setbuilder.deck.jogVal {"ms":"0"}']);
   // back to the saved value by hand is no change
+  const before = p.requests.length;
   jogKey(p, "b", "ArrowRight");
   jogKey(p, "b", "ArrowLeft");
-  assert.deepStrictEqual([saveState(p), drafts()], [["stSaved", false, false], 0]);
-  // Save sends them and the set keeps them
+  await autosaved(p);
+  assert.deepStrictEqual([p.requests.length - before, drafts()], [0, 0]);
   jogKey(p, "b", "ArrowRight", { shiftKey: true });
   jogKey(p, "a", "ArrowLeft");
-  const before = p.requests.length;
-  await p.run("sbDeckSave()");
+  await autosaved(p);
   assert.deepStrictEqual(p.requests.slice(before).filter((r) => r.body && r.body.op === "trans_set").map((r) => [r.body.nudge_a, r.body.nudge_b, r.body.out_ms, r.body.note]), [[-1, 7.6, 30000, "go"]]);
-  const saved = () => p.sets().find((s) => s.id === p.id).trans[0];
-  assert.deepStrictEqual([saved().nudge_a, saved().nudge_b, saveState(p), drafts()], [-1, 7.6, ["stSaved", false, false], 0]);
   p.run("sbDeckClose()");
   await p.open(p.a, p.b);
   assert.deepStrictEqual(nudges(p), [-1, 7.6]);
@@ -5136,24 +5731,16 @@ test("page SB7: the nudges are a draft of the pair, shown by Save, saved with th
   delete core.STATE.sets[p.id].trans[0].nudge_b;
   await p.run("sbReload()");
   await p.open(p.a, p.b);
-  assert.deepStrictEqual([nudges(p), saveState(p)], [[0, 0], ["stSaved", false, false]], "an old record has none");
-  jogKey(p, "b", "ArrowRight");
-  assert.deepStrictEqual(saveState(p), ["stDirty", true, true]);
-  p.run("sbDeckDiscard()");
-  // a pair with no saved transition starts at none, and a nudge is a change of it
+  assert.deepStrictEqual([nudges(p), drafts()], [[0, 0], 0], "an old record has none");
+  // a pair with no saved transition starts at none, and a nudge makes one
   await p.open(p.b, p.c);
-  assert.deepStrictEqual([nudges(p), saveState(p)], [[0, 0], ["stNew", true, false]]);
-  jogKey(p, "a", "ArrowRight", { shiftKey: true });
-  assert.deepStrictEqual([nudges(p), saveState(p), drafts()], [[.1, 0], ["stNew", true, true], 1]);
-  p.run("sbDeckDiscard()");
-  assert.deepStrictEqual([nudges(p), saveState(p), drafts()], [[0, 0], ["stNew", true, false], 0]);
-  // the Together tab has the same nudges: found there, saved by Save on the Transition tab
+  assert.deepStrictEqual(nudges(p), [0, 0]);
+  // the Together tab has the same nudges
   await p.run("sbDeckTab('together')");
   jogKey(p, "b", "ArrowLeft");
+  await autosaved(p);
   await p.run("sbDeckTab('trans')");
-  assert.deepStrictEqual([nudges(p), saveState(p)], [[0, -1], ["stNew", true, true]]);
-  await p.run("sbDeckSave()");
-  assert.deepStrictEqual([p.sets().find((s) => s.id === p.id).trans.find((t) => t.a === p.b).nudge_b, saveState(p)], [-1, ["stSaved", false, false]]);
+  assert.deepStrictEqual([nudges(p), transOf(p).find((t) => t.a === p.b).nudge_b], [[0, -1], -1]);
   // Clear takes the transition and its nudges, and Undo brings them back
   await p.run("sbDeckClear()");
   assert.deepStrictEqual(nudges(p), [0, 0]);
@@ -5379,7 +5966,7 @@ test("decks: a saved cut stays a cut (B at the exit, A plays on), a new pair sta
   p.run("sbDeckToggle()");
   await p.open(p.b, p.c);
   const d = p.deck();
-  assert.deepStrictEqual([d.lap, copy(d.loops), p.run("sbDeckState(SB.deck).key")], [16, [null, null], "stNew"], "a new pair: 16 bars, not a change");
+  assert.deepStrictEqual([d.lap, copy(d.loops), p.run("SB.drafts.size")], [16, [null, null], 0], "a new pair: 16 bars, not a change");
   // the close-ups: B's entry under the place on A where it comes in, both at the middle of the overlap
   const s = p.run("sbDeckStretch(SB.deck)"), A = p.run("sbDeckClk(SB.deck, SB.deck.a)"), B = p.run("sbDeckClk(SB.deck, SB.deck.b)");
   // 64 set beats on the close-up: the 16 bars do not fit with room to spare, B's entry is a fifth from the left
@@ -5401,8 +5988,8 @@ test("decks: the overlap's buttons and the B comes in marker set the overlap, a 
   p.ctx.kcColor = () => "#30d26e";
   p.ctx.undoAction = () => null;
   await p.open(p.a, p.b);
-  const state = () => p.run("sbDeckState(SB.deck).key"), d = () => p.deck();
-  assert.deepStrictEqual([d().lap, state()], [16, "stNew"]);
+  const d = () => p.deck(), drafts = () => p.run("SB.drafts.size");
+  assert.deepStrictEqual([d().lap, drafts()], [16, 0]);
   assert.strictEqual(p.by("dk:lap:16").attrs["aria-pressed"], "true", "the button of the overlap is on");
   p.run("sbDeckLap(4)");
   assert.deepStrictEqual([d().lap, p.by("dk:lap:4").attrs["aria-pressed"], p.by("dk:lap:16").attrs["aria-pressed"], p.run("SB.drafts.size")], [4, "true", "false", 1]);
@@ -5423,14 +6010,15 @@ test("decks: the overlap's buttons and the B comes in marker set the overlap, a 
   p.run("sbDeckCueLoop('a', 0)");
   assert.deepStrictEqual([d().out, copy(d().loops[0])], [Math.round(beatA(160)), { bars: 4, n: 2 }]);
   assert.ok(p.by("cueloop:a:0"), "the cue's button is there");
-  await act(p, "sbDeckSave()");
+  await autosaved(p);
   const saved = p.sets().find((s) => s.id === p.id).trans[0];
-  assert.deepStrictEqual([saved.lap, copy(saved.loop_a), copy(saved.loop_b), state()], [4, { bars: 4, n: 2 }, { bars: 8, n: 5 }, "stSaved"]);
+  assert.deepStrictEqual([saved.lap, copy(saved.loop_a), copy(saved.loop_b), drafts()], [4, { bars: 4, n: 2 }, { bars: 8, n: 5 }, 0]);
   p.run("sbDeckLap(64)");
   p.run("sbDeckMarkLoop('a', 0)");
-  assert.strictEqual(state(), "stDirty");
-  p.run("sbDeckDiscard()");
-  assert.deepStrictEqual([d().lap, copy(d().loops), state()], [4, [{ bars: 4, n: 2 }, { bars: 8, n: 5 }], "stSaved"], "Discard: the saved stretch");
+  assert.strictEqual(drafts(), 1);
+  await p.run("sbDeckUndo()");
+  await settle();
+  assert.deepStrictEqual([d().lap, copy(d().loops), drafts()], [4, [{ bars: 4, n: 2 }, { bars: 8, n: 5 }], 0], "Undo change: the saved stretch");
   // memory cues: one where B comes in, the exit and the entry as loop cues
   const asked = [];
   const api = p.ctx.api;
@@ -5464,7 +6052,9 @@ test("decks: the B comes in marker is taken on A's close-up, dragged in whole ba
   p.run(`sbDeckDown(${ev(px(enter) + 2, { type: "pointerdown" })})`);
   p.run(`sbDeckMove(${ev(px(beatA(160 - 16)) + 2)})`);
   p.run(`sbDeckUp(${ev(px(beatA(160 - 16)), { type: "pointerup" })})`);
-  assert.deepStrictEqual([p.deck().lap, p.run("sbDeckState(SB.deck).key")], [4, "stDirty"], "released: a draft");
+  assert.deepStrictEqual([p.deck().lap, p.run("SB.drafts.size")], [4, 1], "released: a change");
+  await autosaved(p);
+  assert.strictEqual(p.sets().find((s) => s.id === p.id).trans[0].lap, 4);
 });
 
 test("page: the set's time counts the overlap (the next track comes in earlier) and B's entry loop (its passes after the first)", async () => {
