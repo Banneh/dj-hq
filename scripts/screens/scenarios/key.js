@@ -1126,7 +1126,8 @@ module.exports = {
     ].map(([k, at, off, head, act, tags]) => {
       const world = drafts(at);
       return { ...base, id: "KEY-13" + k, kind: "page", layers: ["core", "min"], covers: ["page:keys"],
-        routes: L.routes({ keys: world.keys, pending: world.pending, track: { draft: ONE_MORE }, extra: L.WRITES }),
+        // the open file says what its row says: in "b" its cues wait too
+        routes: L.routes({ keys: world.keys, pending: world.pending, track: { draft: ONE_MORE, ...(at[0].wait ? { wait: at[0].wait } : {}) }, extra: L.WRITES }),
         enter: opens({ tab: "cue", part: "cue", file: "same", off }, looked(tags.length)),
         assert: both(onPage("keys"), strip(head, act, tags)) };
     }),
