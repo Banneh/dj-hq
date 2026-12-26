@@ -40,6 +40,7 @@ const WRAPPERS = {
   stAiffToast: { wrapper: false, why: "the report only fills its own toast or dialog" },
   openBackups: { wrapper: false, why: "the run only chooses which conversion's files it opens on" },
   ppConvertAsk: { wrapper: false, why: "the preview only fills its own dialog" },
+  uiAddLibrary: { wrapper: false, why: "a failed link only fills the field of its own dialog" },
   stRbResult: { wrapper: false, why: "the result only fills its own dialog" },
   syncWizard: { wrapper: false, why: "the mode chooses which of its own flows it opens (set up or join)" },
   scSignOut: { wrapper: false, why: "`again` only skips its confirmation when the user retries a sign-out that was not confirmed" },

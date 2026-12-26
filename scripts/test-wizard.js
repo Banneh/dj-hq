@@ -553,6 +553,18 @@ test('the streaming step says where other services are added, whatever is answer
   }
 });
 
+// ---------------- Add a playlist: the link first, the folder optional ----------------
+test('Add a playlist asks for the link first and takes an empty folder', () => {
+  const P = page();
+  P.set('DATA', view());
+  const html = P.run(`wlFieldsHtml('al', { other: true })`);
+  assert.ok(html.indexOf('id="al-url"') < html.indexOf('id="al-dir"'), 'the link is first');
+  assert.ok(html.includes('Music folder (optional)') && html.includes('Only when the playlist’s files are in a folder that isn’t in the collection yet.'), html);
+  const got = P.run(`(() => { const field = value => ({ value });
+    return wlValidate({ querySelector: s => field(s.endsWith('-dir') ? '' : '${SC_URL}') }, 'al', { other: true }); })()`);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(got)), { dir: '', url: SC_URL });
+});
+
 (async () => {
   let ok = 0, bad = 0;
   for (const [name, fn] of tests) {

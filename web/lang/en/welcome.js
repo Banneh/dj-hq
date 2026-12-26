@@ -71,7 +71,8 @@ I18N.add('en', 'welcome', {
   // the folder + link fields (the Add a library dialog; the link also in the wizard)
   field: {
     dir: 'Music folder',
-    dirHint: 'The folder your tracks live in.',
+    dirOpt: 'Music folder (optional)',
+    dirHint: 'Only when the playlist’s files are in a folder that isn’t in the collection yet.',
     dirExample: '/Users/you/Music/Trance',
     urlExample: 'https://soundcloud.com/you/sets/your-playlist',
     url: 'Playlist link',
@@ -79,7 +80,6 @@ I18N.add('en', 'welcome', {
     urlHintAll: 'A SoundCloud playlist or Likes page, a public YouTube or Apple Music playlist, or a TIDAL playlist. A private SoundCloud playlist works with the link from Share.',
     urlHintNoSc: 'A public YouTube or Apple Music playlist, or a TIDAL playlist',
     urlHint: 'A public playlist, a private one’s link from Share on SoundCloud, or your Likes page: https://soundcloud.com/you/likes',
-    errDir: 'Choose or type the folder that holds your music.',
     errUrl: 'Paste the link to your SoundCloud playlist.',
     errUrlAny: 'Paste the link to your playlist.',
     errNotLink: 'That doesn’t look like a playlist link. It should start with https://soundcloud.com/, https://www.youtube.com/, https://tidal.com/ or https://music.apple.com/',
@@ -92,6 +92,7 @@ I18N.add('en', 'welcome', {
 
   // the Add a library dialog
   add: {
+    checking: 'Checking the link…',
     title: 'Add a playlist',
     sub: 'Link another SoundCloud, YouTube, TIDAL or Apple Music playlist to the collection. If the folder you pick isn’t in the collection yet, it is added. Switch between playlists from the sidebar.',
   },

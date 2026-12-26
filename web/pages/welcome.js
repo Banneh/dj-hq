@@ -26,20 +26,20 @@ function wlFieldsHtml(p, { other = false } = {}) {
   const canPick = !!(DATA && DATA.can_pick);
   return `
     <div class="field">
-      <label for="${p}-dir">${esc(t('welcome.field.dir'))}</label>
+      <label for="${p}-url">${esc(t('welcome.field.url'))}</label>
+      <input id="${p}-url" class="input" placeholder="${esc(t('welcome.field.urlExample'))}" spellcheck="false" autocomplete="off" autocapitalize="off">
+      <div class="hint">${th(scOff() ? 'welcome.field.urlHintNoSc' : 'welcome.field.urlHintAll')}</div>
+      ${other && typeof tdChooseHtml === 'function' ? tdChooseHtml(p) : ''}
+      <div class="wl-err" id="${p}-url-err" hidden></div>
+    </div>
+    <div class="field">
+      <label for="${p}-dir">${esc(t('welcome.field.dirOpt'))}</label>
       <div class="fieldrow">
         <input id="${p}-dir" class="input" placeholder="${esc(t('welcome.field.dirExample'))}" spellcheck="false" autocomplete="off" autocapitalize="off">
         ${canPick ? `<button type="button" class="btn" id="${p}-browse">${icon('folder')}${esc(t('common.browse'))}</button>` : ''}
       </div>
       <div class="hint">${th('welcome.field.dirHint')}</div>
       <div class="wl-err" id="${p}-dir-err" hidden></div>
-    </div>
-    <div class="field">
-      <label for="${p}-url">${esc(t('welcome.field.url'))}</label>
-      <input id="${p}-url" class="input" placeholder="${esc(t('welcome.field.urlExample'))}" spellcheck="false" autocomplete="off" autocapitalize="off">
-      <div class="hint">${th(scOff() ? 'welcome.field.urlHintNoSc' : 'welcome.field.urlHintAll')}</div>
-      ${other && typeof tdChooseHtml === 'function' ? tdChooseHtml(p) : ''}
-      <div class="wl-err" id="${p}-url-err" hidden></div>
     </div>`;
 }
 
@@ -72,7 +72,6 @@ function wlClear(root, p, which) {
  *  says so under the field: nothing could be read from it yet. */
 function wlValidate(root, p, { other = false } = {}) {
   const dir = root.querySelector(`#${p}-dir`).value.trim(), url = root.querySelector(`#${p}-url`).value.trim();
-  if (!dir) { wlError(root, p, 'dir', t('welcome.field.errDir')); return null; }
   if (other) {
     if (!url) { wlError(root, p, 'url', t('welcome.field.errUrlAny')); return null; }
     if (scOff() ? !wlOtherList(url) : !(wlLooksLikeSoundCloud(url) || wlLooksLikeYoutube(url) || wlLooksLikeTidal(url) || wlLooksLikeApple(url))) {
@@ -616,7 +615,13 @@ PAGES.welcome = {
 };
 
 /* ---------- "Add a library" dialog (sidebar + library menu) ---------- */
-function uiAddLibrary() {
+/** the add errors that are about the folder (userDir and the sync folder's guard) */
+const WL_FOLDER_ERRS = ['no_folder', 'folder_not_found', 'root_in_sync_folder'];
+/** "Add a playlist": the link, and a folder only when the files are elsewhere. The link is read while the dialog
+ *  waits: a wrong one leaves it open with the reason at its field, and a failed add leaves nothing behind.
+ *  `pre` {url, error}: a link that failed before, shown with its error */
+function uiAddLibrary(pre) {
+  let closed = false;
   return dialog({
     title: th('welcome.add.title'),
     sub: th('welcome.add.sub'),
@@ -624,12 +629,39 @@ function uiAddLibrary() {
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button><button class="btn btn-primary" data-a="ok">${icon('plus')}${esc(t('app.lib.add'))}</button>`,
     open(dlg, done) {
       const form = dlg.querySelector('#al-form');
-      const { dir } = wlWire(form, 'al');
+      const { url } = wlWire(form, 'al');
       if (typeof tdChooseWire === 'function') tdChooseWire(form, 'al');
-      const submit = () => { const v = wlValidate(form, 'al', { other: true }); if (v) done(v); };
-      dlg.querySelector('[data-a=ok]').onclick = submit;
+      const ok = dlg.querySelector('[data-a=ok]');
+      let busy = false;
+      const lock = on => {
+        busy = on;
+        for (const el of form.querySelectorAll('input, button')) el.disabled = on;
+        ok.disabled = on;
+        ok.innerHTML = on ? spin(t('welcome.add.checking')) : `${icon('plus')}${esc(t('app.lib.add'))}`;
+      };
+      const failed = e => wlError(form, 'al', WL_FOLDER_ERRS.includes(e.code) ? 'dir' : 'url', errText(e));
+      const submit = async () => {
+        if (busy) return;
+        const v = wlValidate(form, 'al', { other: true });
+        if (!v) return;
+        lock(true);
+        dlg.querySelector('[data-close]').focus();
+        let view;
+        try { view = await api('/api/library', { op: 'add', url: v.url, ...(v.dir ? { dir: v.dir } : {}), drop_failed: true }); }
+        catch (e) {
+          if (closed) return libraryAddFailed(e);
+          // a playlist that was here unread stays, and the server names it
+          if (e.vars && e.vars.library) try { DATA = await api('/api/state'); render(); } catch {}
+          lock(false);
+          return failed(e);
+        }
+        done(true);
+        libraryAdded(view);
+      };
+      ok.onclick = submit;
       dlg.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); submit(); } });
-      dir.focus();
+      url.focus();
+      if (pre && pre.url) { url.value = pre.url; if (pre.error) failed(pre.error); }
     },
-  }).then(r => { if (r) addLibrary(r.dir, r.url); });
+  }).then(r => { closed = true; return r; });
 }

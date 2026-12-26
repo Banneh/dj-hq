@@ -1941,27 +1941,35 @@ function themeMenu(anchor) {
 }
 
 /* ---------- library actions (shared by sidebar + onboarding) ---------- */
+/** what follows a playlist added, or found here already (`view`): it opens on Missing */
+function libraryAdded(view) {
+  DATA = view;
+  const known = !!DATA.library_known;   // here already: that playlist is opened, nothing was read
+  if (!known) freshDone(DATA.active, DATA);
+  PAGE = 'missing';
+  render();
+  const unread = unreadableNote(DATA.fetch_report);
+  if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 400);
+  if (typeof loadInbox === 'function') loadInbox();
+  toast(known ? t('app.lib.known') : t('app.lib.added') + unread);
+}
+/** what follows a failed add: the reason in a toast, the view read again */
+async function libraryAddFailed(e) {
+  toast(t('app.lib.addFailed', { msg: errText(e) }), true);
+  try {
+    DATA = await api('/api/state');
+    // the server keeps a library whose read failed, new or tried again, and names it: its status says why
+    if (e.vars && e.vars.library === DATA.active && !DATA.ready) freshOf(DATA.active).err = e;
+  } catch {}
+  render();
+}
 async function addLibrary(dir, url) {
   toast(t('app.lib.adding'));
   try {
-    DATA = await api('/api/library', { op: 'add', dir, url });
-    const known = !!DATA.library_known;   // here already: that playlist is opened, nothing was read
-    if (!known) freshDone(DATA.active, DATA);
-    PAGE = 'missing';
-    render();
-    const unread = unreadableNote(DATA.fetch_report);
-    if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 400);
-    if (typeof loadInbox === 'function') loadInbox();
-    toast(known ? t('app.lib.known') : t('app.lib.added') + unread);
+    libraryAdded(await api('/api/library', { op: 'add', dir, url }));
     return true;
   } catch (e) {
-    toast(t('app.lib.addFailed', { msg: errText(e) }), true);
-    try {
-      DATA = await api('/api/state');
-      // the server keeps a library whose read failed, new or tried again, and names it: its status says why
-      if (e.vars && e.vars.library === DATA.active && !DATA.ready) freshOf(DATA.active).err = e;
-    } catch {}
-    render();
+    await libraryAddFailed(e);
     return false;
   }
 }

@@ -517,6 +517,35 @@ module.exports = {
         async (win) => (await win.js(`return !document.getElementById('toast').classList.contains('show')`)) || "a toast says it too"),
       leave: closeAll },
 
+    // the link is being read: the dialog stays, its fields and its button wait, Cancel does not
+    { id: "ONB-10j", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["uiAddLibrary"],
+      async enter(win) {
+        await win.js(`uiAddLibrary(); return true;`); await win.waitFor("#al-form");
+        const h = win.hold("POST /api/library");
+        await win.js(`document.getElementById('al-url').value = ${JSON.stringify(SC_URL)}; document.querySelector('.dialog [data-a=ok]').click(); return true;`);
+        await h.waitFor(1);
+        await win.idle();
+      },
+      assert: both(shows(".overlay #al-form"), async (win) => (await win.js(`const d = document.querySelector('.dialog'), ok = d.querySelector('[data-a=ok]');
+        return ok.disabled && ok.textContent.includes(t('welcome.add.checking')) && document.getElementById('al-url').disabled && !d.querySelector('[data-close]').disabled || 'the dialog does not wait'`))),
+      async leave(win) {
+        const h = win.held("POST /api/library");
+        if (h) h.releaseAll({ status: 400, json: { error: "private", code: "sc_playlist_private" } });
+        await win.idle();
+        await closeAll(win);
+      } },
+    // the server could not read it: the reason under the link, the link kept
+    { id: "ONB-10k", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: ["uiAddLibrary"],
+      async enter(win) {
+        await win.js(`uiAddLibrary(); return true;`); await win.waitFor("#al-form");
+        win.route("POST /api/library", () => ({ status: 400, json: { error: "private", code: "sc_playlist_private" } }));
+        await win.js(`document.getElementById('al-url').value = ${JSON.stringify(SC_URL)}; document.querySelector('.dialog [data-a=ok]').click(); return true;`);
+        await win.waitFor("#al-url.wl-invalid");
+      },
+      assert: both(shows(".overlay #al-form"), async (win) => (await win.js(`const f = document.getElementById('al-url'), e = document.getElementById('al-url-err');
+        return document.activeElement === f && f.value === ${JSON.stringify(SC_URL)} && !f.disabled && !e.hidden && e.textContent.includes(t('err.sc_playlist_private')) || 'the reason is not at the link'`))),
+      leave: closeAll },
+
     // ---- the first frame before the data arrives (ONB-11): one line says the library is loading
     { id: "ONB-11a", kind: "page", profile: "typical", layers: ["core", "min", "large"], fresh: true, hold: ["GET /api/state"], covers: [],
       async enter(win) { await win.held("GET /api/state").waitFor(1); },

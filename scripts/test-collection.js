@@ -1351,6 +1351,43 @@ test("the new error codes have their text in English and Polish, sc_disabled rig
   }
 });
 
+// ---------------- Add a playlist with drop_failed: a folder is optional ----------------
+
+test("add with drop_failed: a failed read adds neither folder nor playlist, and a folder inside a scanned one is covered", async () => {
+  const keep = { libraries: core.STATE.libraries.slice(), active: core.STATE.active };
+  const root = core.collection().roots[0], subfolders = root.subfolders;
+  const url = (n) => "https://soundcloud.com/velourstatic/sets/" + n;
+  const folder = path.join(tmp, "elsewhere"), inside = path.join(root.path, "covered");
+  for (const d of [folder, inside]) fs.mkdirSync(d, { recursive: true });
+  const prev = outside;
+  outside = (u, init) => u.hostname === "soundcloud.com" && u.pathname.endsWith("/nope") ? null : prev(u, init);
+  const counts = () => [core.STATE.libraries.length, core.collection().roots.length];
+  try {
+    const before = counts();
+    const failed = await post("/api/library", { op: "add", url: url("nope"), dir: folder, drop_failed: true });
+    assert.ok(failed.error && !failed.tracks, JSON.stringify(failed).slice(0, 300));
+    assert.deepStrictEqual(counts(), before, "nothing was added");
+    await refused("/api/library", { op: "add", url: url("set-new"), dir: path.join(tmp, "missing"), drop_failed: true }, "folder_not_found");
+    assert.deepStrictEqual(counts(), before);
+
+    root.subfolders = true;
+    const v = await post("/api/library", { op: "add", url: url("set-new"), dir: inside, drop_failed: true });
+    assert.ok(!v.error && v.tracks, JSON.stringify(v).slice(0, 300));
+    assert.deepStrictEqual(counts(), [before[0] + 1, before[1]], "covered: no new folder");
+    // without drop_failed the same folder is refused, as before
+    await refused("/api/library", { op: "add", url: url("set-newer"), dir: inside }, "folder_inside");
+    // no folder at all is fine
+    const w = await post("/api/library", { op: "add", url: url("set-bare"), drop_failed: true });
+    assert.ok(!w.error && w.tracks, JSON.stringify(w).slice(0, 300));
+  } finally {
+    outside = prev;
+    if (subfolders) root.subfolders = true; else delete root.subfolders;
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    core.saveState();
+  }
+});
+
 // ---------------- run ----------------
 
 (async () => {

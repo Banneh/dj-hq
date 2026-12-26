@@ -6736,7 +6736,8 @@ const SC_LINK = /^(https?:\/\/)?([a-z0-9-]+\.)?soundcloud\.com\//i;
  *  target; "" or null clears it) · {op: "files_ready", id?}
  *  (the ops act on the active library unless `id` says otherwise). add may bring a first
  *  folder along (the setup page): it becomes a collection root when it isn't one yet.
- *  `drop_failed: true` (the first-run wizard): a new playlist is kept only after a good first read.
+ *  `drop_failed: true` (the first-run wizard and Add a playlist): a new playlist is kept only after a good first read,
+ *  its folder is added only then, and a folder inside a scanned one is no error.
  *  A playlist is in DJ HQ once: add of a link that names one already here opens that library and
  *  answers view.library_known = true (one whose first read failed is read again instead), and
  *  set_url refuses another library's playlist (playlist_known).
@@ -6796,13 +6797,22 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
     // a read in hand (the slow half of a TIDAL one) is checked before the first change: one the source rejects
     // (no track could be read) adds no folder, no library and leaves the active one as it is
     if (other && listed) await readOf(other.source, url, null, listed);
-    if (data.dir) addRoot(userDir(data.dir));   // the setup page brings the first folder along
+    // a folder may come along. With drop_failed it is checked now and added only after a good read, so a failed add
+    // leaves nothing behind; one inside a scanned folder is covered already
+    const dir = data.dir ? userDir(data.dir) : "";
+    const later = data.drop_failed === true;
+    const addFolder = () => {
+      if (!dir) return;
+      try { addRoot(dir); } catch (e: any) { if (!later || e.code !== "folder_inside") throw e; }
+    };
+    if (!later) addFolder();
     const key = other ? other.key : playlistKey(url);
     const source = other ? { source: other.source.id } : {};
     const same = key ? libs.filter((l) => libraryKey(l) === key) : [];
     let lib = same.find((l) => l.playlist) || same[0];
     if (lib && key) reclaimRemoved(STATE, lib, key);
     if (lib?.playlist) {   // here already: opened as it is, nothing read from SoundCloud
+      if (later) addFolder();
       STATE.active = lib.id;
       saveState();
       const view = await buildView();
@@ -6814,6 +6824,7 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
       // (nothing to remove, nothing for sync to publish); the error carries no `library`
       lib = { ...newLibIds(STATE, key), uid: newUid(), dir: "", url, playlist: null, ...source };
       const { unreadable } = await fetchPlaylist(lib, listed);
+      addFolder();
       libs.push(lib);
       STATE.active = lib.id;
       saveState();
@@ -6828,6 +6839,7 @@ export async function libraryOp(data: any, listed?: Listed): Promise<any> {
     STATE.active = lib.id;
     // throws on a bad URL / no internet; the library stays for a retry and the answer names it
     const { unreadable } = await fetchPlaylist(lib, listed).catch((e: any) => { e.body = { ...e.body, library: lib!.id }; throw e; });
+    if (later) { addFolder(); saveState(); }
     const view = await buildView();
     view.fetch_report = { unreadable };
     return view;

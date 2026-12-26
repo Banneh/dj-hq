@@ -71,7 +71,8 @@ I18N.add('pl', 'welcome', {
   // the folder + link fields (the Add a library dialog; the link also in the wizard)
   field: {
     dir: 'Folder z muzyką',
-    dirHint: 'Folder, w którym są twoje utwory.',
+    dirOpt: 'Folder z muzyką (nieobowiązkowy)',
+    dirHint: 'Tylko wtedy, gdy pliki tej playlisty są w folderze, którego nie ma jeszcze w kolekcji.',
     dirExample: '/Users/ty/Music/Trance',
     urlExample: 'https://soundcloud.com/ty/sets/twoja-playlista',
     url: 'Link do playlisty',
@@ -79,7 +80,6 @@ I18N.add('pl', 'welcome', {
     urlHintAll: 'Playlista albo strona polubień na SoundCloud, publiczna playlista z YouTube lub Apple Music albo playlista z TIDAL. Prywatna playlista SoundCloud działa z linkiem z przycisku Share (udostępnianie).',
     urlHintNoSc: 'Publiczna playlista z YouTube lub Apple Music albo playlista z TIDAL',
     urlHint: 'Publiczna playlista, link prywatnej playlisty z przycisku Share (udostępnianie) na SoundCloud albo twoja strona polubień: https://soundcloud.com/ty/likes',
-    errDir: 'Wybierz lub wpisz folder, w którym jest twoja muzyka.',
     errUrl: 'Wklej link do swojej playlisty SoundCloud.',
     errUrlAny: 'Wklej link do swojej playlisty.',
     errNotLink: 'To nie wygląda na link do playlisty. Powinien zaczynać się od https://soundcloud.com/, https://www.youtube.com/, https://tidal.com/ albo https://music.apple.com/',
@@ -92,6 +92,7 @@ I18N.add('pl', 'welcome', {
 
   // the Add a library dialog
   add: {
+    checking: 'Sprawdzanie linku…',
     title: 'Dodaj playlistę',
     sub: 'Połącz kolejną playlistę z SoundCloud, YouTube, TIDAL albo Apple Music z kolekcją. Jeśli wybranego folderu nie ma jeszcze w kolekcji, zostanie dodany. Między playlistami przełączasz się na pasku bocznym.',
   },
