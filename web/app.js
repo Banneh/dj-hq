@@ -1788,6 +1788,9 @@ function render() {
   // the keyboard's place (a menu's button, or the control in focus): found again in the new markup below
   const act = document.activeElement, keep = !act || act === document.body ? null
     : MENU && MENU.contains(act) ? { el: MENU._anchor, loc: MENU._loc } : { el: act, loc: layerLoc(act) };
+  // and the caret of a field being typed in: focus() on the new one would put it at the start of the text
+  const caret = act && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT' && (act.type === 'text' || act.type === 'search'))
+    ? { value: act.value, sel: [act.selectionStart, act.selectionEnd, act.selectionDirection] } : null;
   closeMenu();
   const wizard = typeof wzActive === 'function' && wzActive();   // the first-run wizard
   document.body.classList.toggle('onboarding', wizard);
@@ -1837,7 +1840,11 @@ function render() {
   page.after && page.after();
   if (typeof kitAfterRender === 'function') kitAfterRender();   // picked rows and the selection bar
   if (keep && (!document.activeElement || document.activeElement === document.body) && !topOverlay()) {
-    const b = relocate(keep.el, keep.loc); if (b && b !== document.body) b.focus({ preventScroll: true });
+    const b = relocate(keep.el, keep.loc);
+    if (b && b !== document.body) {
+      b.focus({ preventScroll: true });
+      if (caret && b.setSelectionRange && b.value === caret.value) b.setSelectionRange(...caret.sel);
+    }
   }
   if (moved) setTimeout(() => { if (PAGE === 'collection' && page.onShow) page.onShow(); }, 0);   // it reads its list when shown
   setTimeout(askFolderGone, 0);   // a main folder that is gone: asked once per library and session

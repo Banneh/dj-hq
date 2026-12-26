@@ -88,7 +88,7 @@ function page(view) {
   ctx.__view = J.parse(JSON.stringify(view));
   ctx.__P = P;
   vm.runInContext(`
-    __toast = toast;
+    __toast = toast; __render = render;
     I18N.init('en');
     toast = (msg, isErr) => { __P.toasts.push(String(msg)); };
     render = () => {};
@@ -837,6 +837,42 @@ test('rekordbox step, whole collection without a pick: the button is off and say
   assert.ok(!/exportXml/.test(s.btns), s.btns);
   P.run('DATA.rb.on = false');
   assert.ok(/exportXml/.test(rbStep(P).btns), 'the export takes every playlist');
+});
+
+/** the page's own render() over a redraw that replaces the focused field with a new one of the same id, holding
+ *  `next`; the new one has the caret a browser gives it, at the start. `after`: the page's own after() */
+function redraw(was, { next = was.value, after, as } = {}) {
+  const P = page(VIEW_PL()), document = P.run('document');
+  const field = over => ({ ...fakeEl(), id: 'f', tagName: 'INPUT', type: 'search', isConnected: true, selectionStart: 0, selectionEnd: 0, selectionDirection: 'none',
+    focus() { document.activeElement = this; }, setSelectionRange(a, b, d) { Object.assign(this, { selectionStart: a, selectionEnd: b, selectionDirection: d }); }, ...over });
+  const old = field(was), fresh = field({ tagName: old.tagName, type: old.type, value: next, ...as });
+  const els = new Map(), el = sel => els.get(sel) || els.set(sel, { ...fakeEl(), parentElement: fakeEl() }).get(sel);
+  let shown = old;
+  Object.defineProperty(el('#page-body'), 'innerHTML', { set() { shown = fresh; old.isConnected = false; document.activeElement = document.body; } });
+  document.querySelector = el;
+  document.getElementById = id => (id === 'f' ? shown : el('#' + id));
+  document.activeElement = old;
+  if (after) P.run('window').__after = () => after(fresh);
+  P.run(`renderSidebar = () => {}; ntSync = () => {}; PAGE = 'prepare'; PAGES.prepare = { title: () => 'Prepare', body: () => '', after: window.__after }; __render();`);
+  return { fresh, focused: document.activeElement === fresh, caret: [fresh.selectionStart, fresh.selectionEnd, fresh.selectionDirection] };
+}
+const TYPED = { value: 'glass', selectionStart: 2, selectionEnd: 4, selectionDirection: 'backward' };
+
+test('a redraw keeps the caret of the field being typed in: search, text and textarea', () => {
+  for (const kind of [{ type: 'search' }, { type: 'text' }, { tagName: 'TEXTAREA', type: 'textarea' }]) {
+    const r = redraw({ ...TYPED, ...kind });
+    assert.ok(r.focused, 'the focus is back');
+    assert.deepStrictEqual(r.caret, [2, 4, 'backward'], kind.tagName || kind.type);
+  }
+});
+
+test('a redraw leaves the caret alone when the value changed, on other controls, and where the page restores its own', () => {
+  assert.deepStrictEqual(redraw(TYPED, { next: 'other' }).caret, [0, 0, 'none'], 'another value');
+  assert.deepStrictEqual(redraw({ ...TYPED, type: 'checkbox' }).caret, [0, 0, 'none'], 'no caret to keep');
+  const own = redraw(TYPED, { after: f => { f.focus(); f.setSelectionRange(5, 5, 'forward'); } });
+  assert.deepStrictEqual(own.caret, [5, 5, 'forward'], 'the page placed it');
+  // the field is gone and a control with no caret stands in its place (an empty field and a button both say '')
+  assert.ok(redraw({ value: '' }, { as: { tagName: 'BUTTON', type: 'submit', setSelectionRange: undefined } }).focused);
 });
 
 (async () => {
