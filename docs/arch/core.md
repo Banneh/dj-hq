@@ -533,9 +533,12 @@ track; any other download with a taken name stays `name_taken`. A 3.x record has
 collection scope `inboxMoveIn` resolves it from the playlists, the Likes and the playing track, else the record
 moves with the file (`dl_origin` under its new path) so the found record can still be made later.
 **What the list says of a matched file** (`items`): `same_name` (the track's own Free DL, from a zip only when it
-holds one audio file, or `inboxSameName`: the score's name part is full, `versionSig` of both names agrees
-(`sameVersion`), and a file whose name and tags name other artists is not it), `exact` (`inboxExact`: `same_name` and
-the length within 2 s), `best` (per track: exact first,
+holds one audio file, or `inboxSameName`: the score's name part is full; the title is in the name word for word
+(`exactWords`: any alphabet, signs over letters kept, only "Original" / "Extended Mix" left out) with nothing
+beside it but the track's artists (`onlyArtists`); `versionSig` of both names agrees (`sameVersion`); no tag of
+the file names another artist or version), `exact` (`inboxExact`: `same_name` and the unrounded length within 2 s,
+and, but for a Free DL's own file, no other track it could be; of tracks the score cannot tell apart the matcher
+takes the one the name is surely of; `dur_diff` over 2 s is rounded up), `best` (per track: exact first,
 then `betterFile`, then the newer `added`), `rivals`, `added` (`fileAdded`), `move_error` (`MOVE_ERRORS`, in memory).
 Auto-move and `inboxMoveAll` take `exact && best` with `action === "move"` only. After a move for a track the other
 files listed for it (`LAST_INBOX`) are marked `spare` and answered in `spares` while the track has a file.

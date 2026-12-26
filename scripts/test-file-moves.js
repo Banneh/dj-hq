@@ -282,6 +282,49 @@ test("a title alone is not exact when the file names another artist in its tags"
   assert.strictEqual(await exactOf("Tide", "Tide.wav", { tags: ["-metadata", "artist=Velour Static"] }), true);
 });
 
+test("exact compares every letter and word of the title, in any alphabet", async () => {
+  const exact = (title, file) => exactOf(title, "Velour Static - " + file + ".wav");
+  for (const [title, file] of [["Прилив", "Отлив"], ["Side A", "Side X"], ["Søn", "Sæn"], ["Tide A", "Tide"], ["Tide (A)", "Tide (X)"], ["Tide", "Tide X"]])
+    assert.strictEqual(await exact(title, file), false, `${title} / ${file}`);
+  // the same title: other case, composed or decomposed letters, the plain version named on one or both sides
+  for (const [title, file] of [["Żółw Café", "Żółw Café".normalize("NFD")], ["Żółw Café".normalize("NFD"), "żółw café"], ["Прилив", "ПРИЛИВ"],
+    ["Tide (Extended Mix)", "Tide (Extended Mix)"], ["Tide (A)", "Tide (A)"], ["Don't Stop", "Don’t Stop"], ["Side A", "Side A (Original Mix)"]])
+    assert.strictEqual(await exact(title, file), true, `${title} / ${file}`);
+});
+
+test("each of two tracks takes its own download, however much their names look alike to the matcher", async () => {
+  const w = await fresh([[1, "Velour Static", "Прилив", 30], [2, "Velour Static", "Отлив", 31]], { settings: { auto_move: true } });
+  const mp3 = audio(path.join(w.inbox, "Velour Static - Прилив.mp3"), 30), wav = audio(path.join(w.inbox, "Velour Static - Отлив.wav"), 31);
+  const was = { "Velour Static - Прилив.mp3": sha(mp3), "Velour Static - Отлив.wav": sha(wav) };
+  const v = await post("/api/inbox");
+  assert.deepStrictEqual([...v.moved].sort(), Object.keys(was).sort(), JSON.stringify(v.items));
+  assert.deepStrictEqual(shas(w.music), was);
+  assert.deepStrictEqual(v.spares, []);
+});
+
+test("a file that two tracks could be is not exact", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30], [2, "Velour Static", "Tide", 31]], { settings: { auto_move: true } });
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"), 30);
+  const v = await post("/api/inbox");
+  assert.deepStrictEqual([v.moved, v.items.map((i) => i.exact)], [[], [false]]);
+});
+
+test("a tag naming another artist or version blocks exact, and an artist's name inside the title is no artist", async () => {
+  const tag = (k, v) => ["-metadata", `${k}=${v}`];
+  assert.strictEqual(await exactOf("Tide", "Velour Static - Tide.wav", { tags: tag("artist", "Somebody Else") }), false);
+  assert.strictEqual(await exactOf("Tide", "Velour Static - Tide.wav", { tags: tag("title", "Tide (Radio Edit)") }), false);
+  assert.strictEqual(await exactOf("Tide", "Velour Static - Tide.wav", { tags: tag("title", "Tide") }), true);
+  assert.strictEqual(await exactOf("Night Tide", "Night Tide.wav", { user: "Tide", tags: tag("artist", "Somebody Else") }), false);
+  assert.strictEqual(await exactOf("Night Tide", "Tide - Night Tide.wav", { user: "Tide" }), true);
+});
+
+test("2 seconds are counted before the length is rounded", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]], { settings: { auto_move: true } });
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"), 32.4);
+  const v = await post("/api/inbox");
+  assert.deepStrictEqual([v.moved, v.items[0].exact, v.items[0].dur_diff], [[], false, 3]);
+});
+
 test("of a WAV and an MP3 for one track the WAV is best; the other stays as a spare until Undo", async () => {
   for (const order of [["mp3", "wav"], ["wav", "mp3"]]) {
     const w = await fresh([[1, "Velour Static", "Tide", 30]]);

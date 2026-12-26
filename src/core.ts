@@ -9878,23 +9878,26 @@ function inboxMatcher(dir: string, files: InboxFile[], all: PlTrack[], marks: Re
     const prev = zipPick.get(f.zip);
     if (!prev || s > prev[1]) zipPick.set(f.zip, [f.path, s]);
   }
+  const shown = libraryNames(all);
   return (f) => {
     const not = notOf(f);
     const o = dlOriginAt(orig, f.zip ? path.join(dir, f.zip) : f.path), t = o && byId.get(heir.get(o.track) ?? o.track);
     if (t && !not.has(String(t.id)) && (!f.zip || zipPick.get(f.zip)?.[0] === f.path))
       return [t, f.zip ? Math.max(0.6, zipPick.get(f.zip)![1]) : 1, true, bestTrackNames(f.matchNames, f.dur, [t], tnames)[2]];
-    const [bt, s, name] = bestTrackNames(f.matchNames, f.dur, not.size ? tracks.filter((x) => !not.has(String(x.id))) : tracks, tnames);
+    const surely = (x: PlTrack) => inboxSameName(f, x, shownName(shown.get(x.id)!, STATE.edits[String(x.id)]), 1);
+    const [bt, s, name] = bestTrackNames(f.matchNames, f.dur, not.size ? tracks.filter((x) => !not.has(String(x.id))) : tracks, tnames, surely);
     return [bt, s, false, name];
   };
 }
 
 /** the track a file's names fit best, scored like matchFiles; `tnames`: trackMatchNames of the
- *  tracks (built once by the caller; a track missing from it is built here) */
-function bestTrackNames(names: string[], dur: number, tracks: PlTrack[], tnames?: Map<TrackId, string[]>): [PlTrack | null, number, number] {
+ *  tracks (built once by the caller; a track missing from it is built here). `prefer`: of tracks that
+ *  score alike, the one it says (names in other alphabets all score alike) */
+function bestTrackNames(names: string[], dur: number, tracks: PlTrack[], tnames?: Map<TrackId, string[]>, prefer?: (t: PlTrack) => boolean): [PlTrack | null, number, number] {
   let best: PlTrack | null = null, bestS = 0, bestName = 0;
   for (const t of tracks) {
     const name = nameScore(names, tnames?.get(t.id) || trackMatchNames([t]).get(t.id)!), s = name + durBonus(dur, t.dur);
-    if (s > bestS) { best = t; bestS = s; bestName = name; }
+    if (s > bestS || (s === bestS && best && prefer && prefer(t) && !prefer(best))) { best = t; bestS = s; bestName = name; }
   }
   return [best, Math.round(bestS * 100) / 100, bestName];
 }
@@ -9947,21 +9950,60 @@ function sameVersion(a: VersionSig, b: VersionSig): boolean {
   return [...a.who].every((w) => b.all.has(w)) && [...b.who].every((w) => a.all.has(w));
 }
 
-/** A download that may go in without a question: the length within 2 seconds, and the track's own Free DL or a name
- *  that is the track's (inboxSameName). */
-function inboxExact(f: InboxFile, t: PlTrack, sameName: boolean, durDiff: number): boolean {
-  return f.dur > 0 && t.dur > 0 && Math.abs(durDiff) <= 2 && sameName;
+/** the words two names must share to be surely the same one: every letter and digit of every alphabet, case and
+ *  Unicode form aside. Only what names the plain version ("Original Mix", "(Extended)") is left out: no other
+ *  word, however short, and no sign over a letter */
+function exactWords(s: string): string[] {
+  return cleanTitle(s.replace(/\.(wav|mp3|aiff?|flac|m4a|ogg)$/i, "")).normalize("NFKC").toLowerCase()
+    .replace(/[([](?:original|extended)[)\]]/g, " ")
+    .replace(/\b(?:original|extended|club)[\s_-]+(?:mix|version)\b/g, " ")
+    .replace(/['’‘`´]/g, "")
+    .split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean);
 }
-/** the download's name is the track's in full (`namePart`) with the same version; a title alone counts only when the
- *  file names no other artist in its tags */
+/** the words that join the names of artists */
+const ARTIST_JOIN = new Set(["feat", "ft", "featuring", "x", "vs", "and", "aka", "presents", "pres"]);
+/** are these words nothing but names out of `artists`, each alone or behind what joins it to another? */
+function onlyArtists(words: string[], artists: string[]): boolean {
+  const names = new Set(artists.map(compact));
+  const covered = [true, ...words.map(() => false)];   // covered[i]: the first i words are
+  for (let i = 0; i < words.length; i++) {
+    if (!covered[i]) continue;
+    // (a joining word counts only with a name after it: "Tide X" is not "Tide")
+    for (const from of ARTIST_JOIN.has(words[i]) ? [i, i + 1] : [i])
+      for (let j = from + 1; j <= words.length; j++) if (names.has(compact(words.slice(from, j).join(" ")))) covered[j] = true;
+  }
+  return covered[words.length];
+}
+/** is the name the title's words in a row and nothing besides them but the artists? */
+function exactName(file: string, title: string, artists: string[]): boolean {
+  const f = exactWords(file), t = exactWords(title);
+  if (!t.length) return false;
+  for (let i = 0; i + t.length <= f.length; i++)
+    if (t.every((w, j) => f[i + j] === w) && onlyArtists(f.slice(0, i), artists) && onlyArtists(f.slice(i + t.length), artists)) return true;
+  return false;
+}
+
+/** A download that may go in without a question: the length within 2 seconds (before any rounding), and the
+ *  track's own Free DL or a name that is surely the track's (inboxSameName). */
+function inboxExact(f: InboxFile, t: PlTrack, sameName: boolean): boolean {
+  return f.dur > 0 && t.dur > 0 && Math.abs(f.dur - t.dur) <= 2 && sameName;
+}
+/** is the download's name surely the track's? The score's name part (`namePart`) is full, the title is there word
+ *  for word with nothing but the track's artists beside it, both name the same version, and no tag of the file
+ *  names another artist or another version */
 function inboxSameName(f: InboxFile, t: PlTrack, shown: { artist: string; title: string }, namePart: number): boolean {
   if (namePart < 0.999) return false;
   const artists = [shown.artist, ...nameParts(shown.artist), ...(t.pub_artist ? [t.pub_artist, ...nameParts(t.pub_artist)] : [])].filter((a) => compact(a));
   const title = STATE.edits[String(t.id)]?.title || (sourceOfId(t.id) === "youtube" ? ytTitle(t.title) : t.title);
-  if (!sameVersion(versionSig(title, artists), versionSig(f.base, artists))) return false;
-  if (artists.some((a) => nameIn(a, f.base))) return true;
-  const tagged = [f.tags?.[0], f.id3?.[0], f.info?.[0]].map((v) => (v || "").trim()).filter(Boolean);
-  return !tagged.length || tagged.some((v) => artists.some((a) => nameIn(a, v)));
+  const version = versionSig(title, artists);
+  if (!sameVersion(version, versionSig(f.base, artists))) return false;
+  // a zip's entry is also read without its track number and album (zipMatchNames), never as its title alone
+  const names = f.zip ? f.matchNames.slice(0, f.matchNames.length > 2 ? 2 : 1) : [f.base];
+  if (!names.some((n) => exactName(n, shown.title, artists) || exactName(n, title, artists))) return false;
+  const said = (i: 0 | 1) => [f.tags?.[i], f.id3?.[i], f.info?.[i]].map((v) => (v || "").trim()).filter(Boolean);
+  const by = said(0);
+  if (by.length && !by.some((v) => artists.some((a) => nameIn(a, v)))) return false;
+  return !said(1).some((v) => { const s = versionSig(v, artists); return !!(s.strict || s.plain) && !sameVersion(version, s); });
 }
 
 /** when a download came: its creation date, else (a system that gives none) its change date */
@@ -10102,17 +10144,25 @@ export async function inboxView(): Promise<any> {
     }
     return n === 1;
   };
+  const stoodIn = standIns(tracks).heir;
+  /** another track the file could as surely be: then neither is taken without asking */
+  const hasRival = (f: InboxFile, t: PlTrack): boolean => tracks.some((x) => x.id !== t.id && !stoodIn.has(x.id)
+    && !(marks[inboxKey(f)]?.not || []).some((id) => String(id) === String(x.id))
+    && inboxExact(f, x, inboxSameName(f, x, shownName(shown.get(x.id)!, STATE.edits[String(x.id)]), 1)));
   const moveError = (key: string, f: InboxFile) => {
     const k = path.join(dir, key), e = MOVE_ERRORS.get(k);
     if (e && e.size !== inboxSize(dir, f)) { MOVE_ERRORS.delete(k); return undefined; }
     return e?.item;
   };
   const itemOf = (f: InboxFile, t: PlTrack, row: any, score: number, action: string, fromDl: boolean, namePart: number) => {
-    const durDiff = Math.round(f.dur - t.dur), err = moveError(inboxKey(f), f);
-    const sameName = (fromDl && (!f.zip || oneInZip(f.zip))) || inboxSameName(f, t, shownName(shown.get(t.id)!, STATE.edits[String(t.id)]), namePart);
+    // what the list shows is whole seconds; over the 2 s of `exact` it never rounds down to them
+    const off = f.dur - t.dur, err = moveError(inboxKey(f), f);
+    const durDiff = Math.abs(off) > 2 ? Math.sign(off) * Math.ceil(Math.abs(off)) : Math.round(off);
+    const own = fromDl && (!f.zip || oneInZip(f.zip));
+    const sameName = own || inboxSameName(f, t, shownName(shown.get(t.id)!, STATE.edits[String(t.id)]), namePart);
     const it = { name: f.name, zip: f.zip || null, dur: fmtDur(Math.round(f.dur)), dur_diff: durDiff, lossy: LOSSY.test(f.fmt[0]),
                  id: t.id, n: row.n, artist: row.artist, title: row.title, score: Math.min(1, score), action, cur_file: row.file, from_dl: fromDl,
-                 exact: inboxExact(f, t, sameName, durDiff), same_name: sameName,
+                 exact: inboxExact(f, t, sameName) && (own || !hasRival(f, t)), same_name: sameName,
                  added: fileAdded(f.zip ? path.join(dir, f.zip) : f.path), ...(err ? { move_error: err } : {}) };
     fileOf.set(it, f);
     return it;
