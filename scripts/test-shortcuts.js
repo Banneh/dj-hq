@@ -29,7 +29,7 @@ const OSES = ["darwin", "win32"];
 
 // ---------------- the page (web/shortcuts.js) in a sandbox per system ----------------
 const NAV = { darwin: { platform: "MacIntel" }, win32: { platform: "Win32" } };
-const PAGE_FILES = ["web/i18n.js", "web/lang/en/shortcuts.js", "web/lang/pl/shortcuts.js", "web/shortcuts.js"];
+const PAGE_FILES = ["web/i18n.js", "web/lang/en/app.js", "web/lang/en/shortcuts.js", "web/lang/pl/app.js", "web/lang/pl/shortcuts.js", "web/shortcuts.js"];
 const SOURCES = PAGE_FILES.map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]);
 /** a fresh page on a system, with these saved keys (PREFS.keys; undefined = none) */
 function page(plat, keys, lang = "en") {
@@ -44,6 +44,7 @@ function page(plat, keys, lang = "en") {
     icon: () => "",
   });
   ctx.setPref = (k, v) => { ctx.PREFS[k] = v; };
+  ctx.toastHide = (el) => el.classList.remove("show");   // app.js's toast, as far as Discover closes it
   // app.js's switch, as it reads: the app has SoundCloud and the view does not turn it off (the shell's own cases: scripts/test-shell-scope.js)
   ctx.scOn = vm.runInContext("(() => !!APP.sc && !(typeof DATA !== 'undefined' && DATA && DATA.settings && DATA.settings.sc_enabled === false))", ctx);
   for (const [f, src] of SOURCES) vm.runInContext(src, ctx, { filename: f });
@@ -307,7 +308,8 @@ test("two keys that are one key on another system get a note there", () => {
 
 test("a delete modifier's note gives one of its keys per system", () => {
   const pg = page("win32", { $v: 2, "mod.hotDel": "Meta" });   // Win held with Alt+1…8
-  assert.deepStrictEqual(pg.call("kbWarnings", "mod.hotDel"), ["Windows: Alt+Win+1 is a Windows shortcut."]);
+  // on a Mac the same keys are Option+⌘+1, which opens New there
+  assert.deepStrictEqual(pg.call("kbWarnings", "mod.hotDel"), ["macOS: Option+⌘+1 is also “New”.", "Windows: Alt+Win+1 is a Windows shortcut."]);
 });
 
 test("the SoundCloud page and the app menu learn this computer's keydowns", () => {
@@ -378,6 +380,29 @@ testAsync("U50: POST /api/menu/keys hands the valid combos to the app menu", asy
     await new Promise((res) => server.close(res));
     try { core.shutdown(); } catch {}
     fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("the pages' keys: thirteen of them on Mod+Alt, no clash on any system, and a key you saved stays yours", () => {
+  const want = [["new", "Digit1"], ["discover", "Digit2"], ["likes", "Digit3"], ["missing", "Digit4"], ["proposals", "Digit5"], ["inbox", "Digit6"], ["all", "Digit7"],
+    ["have", "Digit8"], ["collection", "Digit9"], ["keys", "Digit0"], ["rblib", "KeyR"], ["setbuilder", "KeyB"], ["prepare", "KeyP"]];
+  for (const p of OSES) {
+    const pg = page(p);
+    assert.deepStrictEqual(pg.run("KB_DEF.filter(d => d.g === 'page').map(d => [d.id.slice(5), kbGet(d.id)])"), want.map(([id, c]) => [id, "Mod+Alt+" + c]), p);
+    assert.strictEqual(pg.run("kbConflict(Object.fromEntries(KB_DEF.map(d => [d.id, kbGet(d.id)])))"), null, p);
+    for (const [id, c] of want) {
+      assert.strictEqual(pg.run(`kbFind(${JSON.stringify(key(PRIM[p] + "+Alt+" + c))}, 'page.')`), "page." + id, p + " " + id);
+      assert.strictEqual(pg.run(`kbFind(${JSON.stringify(key("Alt+" + c))}, 'page.')`), "", p + ": Alt alone opens no page");
+    }
+  }
+  const pg = page("win32", { $v: 2, "cue.tap": "Mod+Alt+KeyB" });
+  assert.strictEqual(pg.run("kbGet('page.setbuilder')"), "", "the saved key stays the tap's");
+  assert.strictEqual(pg.run("kbGet('page.rblib')"), "Mod+Alt+KeyR");
+  // a saved delete modifier that makes a page's key: the delete combo stays, and other keys can still be changed
+  for (const p of OSES) {
+    const held = page(p, { $v: 2, "mod.hotDel": "Mod" });
+    assert.deepStrictEqual(held.run("['page.new', 'page.have', 'page.collection'].map(kbGet)"), ["", "", "Mod+Alt+Digit9"], p);
+    assert.deepStrictEqual(held.call("kbSet", "cue.tap", "Alt+KeyY"), {}, p);
   }
 });
 

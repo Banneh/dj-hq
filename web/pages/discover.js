@@ -677,7 +677,7 @@ function dcUndoHide() {
   const b = DC.undoBtn; DC.undoBtn = null;
   if (!b || !b.btn || !b.btn.isConnected) return;
   if (b.err) { b.btn.remove(); return; }
-  const el = b.btn.closest('#toast'); if (el) el.classList.remove('show');
+  const el = b.btn.closest('#toast'); if (el) toastHide(el);
 }
 /** the remove key: SoundCloud's player is asked which track it has now; only when that is still the one the bar
  *  shows does it go (after Next the bar can be a poll behind), otherwise the bar catches up and the key waits for a new press.

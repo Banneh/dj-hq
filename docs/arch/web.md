@@ -47,10 +47,10 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   `PAGE`, `Q` (search), `PAGES` (page contract documented at the top of app.js: title, sub, actions, tools,
   body(q), search, after, selbar, onShow, onHide, place, placeBack, onCover, toast, noData), `NAV` (sidebar entries; label keys
   `app.nav.*`, `when`, `count`, `kind`), `go(page)` (remembers the page Settings was opened from, `SET_FROM`; `backHtml` draws the button back; the direct return to a page restores its scroll, and what its `place()` read, through `placeBack`), `render()`, `api(path, body?)` (POST when body given;
-  throws Error with `.code/.vars` on `{error}`), `toast(msg, isErr, ms, action)`, `undoAction(refs, done)` (toast
+  throws Error with `.code/.vars` on `{error}`), `toast(msg, isErr, ms, action)` (`#toast` is a polite status; `toastHide` closes it: inert and without its button; its time waits while the pointer or focus is in it, `toastWait`), `pageKey` (the `page.<id>` shortcuts), `undoAction(refs, done)` (toast
   Undo button; `done` is said instead of "Undone" when the refs are only a part, as after a mixed `tagToast`), `undoRefs`, `openHistory`, `undoChip(last_undo)`, `revealItem(path)` (null unless
   `DATA.can_reveal`), `tagOne`, `convertOne` (one file: `/api/convert {only}`, an Undo in the toast; Collection's row menu `exMenu` for `can_convert` rows, Prepare's loose rows), `showMenu`, `showPopover`, `modal`, `dialog`, `uiConfirm`, Tasks panel
-  `qTask`/`qRender` (paints coalesced per frame; `qPaint` replaces only changed rows, keeps scroll)/`qRetryAll`, icons: `PATHS` (lucide paths) + `icon(name, cls)` + `I.<name>` proxy, helpers `$`, `esc`,
+  `qTask`/`qRender` (paints coalesced per frame; `qPaint` replaces only changed rows, keeps scroll)/`qRetryAll` (a failure nobody saw turns the button's dot red, `Q_BAD`, until the panel opens), icons: `PATHS` (lucide paths) + `icon(name, cls)` + `I.<name>` proxy, helpers `$`, `esc`,
   `shortPath`, `fileNameHtml`, `fullPathHtml` (a file value in a dialog: name, folder, the whole value on
   demand; `fpToggle`, `fpFit`), `badge`, `noteHtml`, `emptyHtml`, `spin`.
 - **Scope and SoundCloud** (app.js): the sidebar's switcher offers "Whole collection" (`__all`, sent as
@@ -139,5 +139,6 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   `PREFS.keys`, `kbIs/kbFind/kbNote` for handlers, `kbText/kbKbd` for hints (`{k_cue_loop}` in any dictionary
   string), the Settings editor (piano for note letters, swap on clash). New key? add it to `KB_DEF`, never
   hard-code `e.key`. An action added to an existing group gets `late: true`: `kbGet` gives it no key ('') while a
-  key saved for another action in an overlapping place is its default (`kbTaken`), and `kbSave` reads the map
-  again so it gets its default once that key is free.
+  key saved for another action in an overlapping place is its default (`kbTaken`, the delete combos of saved cue
+  keys and modifiers included), and `kbSave` reads the map again so it gets its default once that key is free. The
+  sidebar's pages have keys of their own (group `page`, named after the `NAV` label, `Mod+Alt+…`).

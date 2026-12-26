@@ -43,6 +43,10 @@ const KB_DEF = [
   { g: 'player', id: 'queue.menu', k: 'Alt+ArrowUp', ctx: 'all' },
   { g: 'app', id: 'app.search', k: 'Slash', ctx: 'all' },
   { g: 'app', id: 'app.guide', k: 'Shift+Slash', ctx: 'all' },
+  // the sidebar's pages (app.js NAV, pageKey), opened by their keys
+  ...[['new', 'Digit1'], ['discover', 'Digit2'], ['likes', 'Digit3'], ['missing', 'Digit4'], ['proposals', 'Digit5'], ['inbox', 'Digit6'], ['all', 'Digit7'], ['have', 'Digit8'],
+    ['collection', 'Digit9'], ['keys', 'Digit0'], ['rblib', 'KeyR'], ['setbuilder', 'KeyB'], ['prepare', 'KeyP']]
+    .map(([id, code]) => ({ g: 'page', id: 'page.' + id, k: 'Mod+Alt+' + code, ctx: 'all', late: true })),
   { g: 'dc', id: 'dc.toggle', k: 'Space', ctx: 'dc', share: 'toggle' },
   { g: 'dc', id: 'dc.back', k: 'ArrowLeft', ctx: 'dc', share: 'back' },
   { g: 'dc', id: 'dc.fwd', k: 'ArrowRight', ctx: 'dc', share: 'fwd' },
@@ -220,8 +224,14 @@ const KB = { map: null, layout: null };
 const kbStored = () => { const k = typeof PREFS === 'object' && PREFS && PREFS.keys; return k && typeof k === 'object' && !Array.isArray(k) ? k : {}; };
 /** a saved key of an action in a set, '' when it has none there */
 const kbOwn = (mine, id) => typeof mine[id] === 'string' ? mine[id] : '';
-/** whether a key saved in this set, in an overlapping place, is the default of d on this computer */
-const kbTaken = (d, mine) => KB_DEF.some(x => x !== d && !x.mod && kbOverlap(x.ctx, d.ctx) && kbPhys(kbOwn(mine, x.id)) === kbPhys(d.k));
+/** whether a key saved in this set, in an overlapping place, is the default of d on this computer: an action's own key,
+ *  or a delete combo that a saved cue key or delete modifier makes */
+function kbTaken(d, mine) {
+  const p = kbPhys(d.k);
+  if (KB_DEF.some(x => x !== d && !x.mod && kbOverlap(x.ctx, d.ctx) && kbPhys(kbOwn(mine, x.id)) === p)) return true;
+  const cues = Object.fromEntries(KB_DEF.filter(x => x.g === 'hot').map(x => [x.id, kbOwn(mine, x.id) || x.k]));
+  return kbDerived(cues).some(x => kbOverlap(x.ctx, d.ctx) && kbPhys(x.c) === p);
+}
 /** the key of an action: yours or the default, as stored ('Mod+KeyK'); '' for a `late` action whose
  *  default is a key you saved for something else */
 function kbGet(id) {
@@ -494,7 +504,7 @@ function kbWarnings(id, ix) {
 }
 
 /* ---------- the editor (Settings › Keyboard shortcuts) ---------- */
-const KB_GROUPS = ['player', 'app', 'dc', 'hot', 'piano', 'cue', 'rbl', 'sb'];
+const KB_GROUPS = ['player', 'app', 'page', 'dc', 'hot', 'piano', 'cue', 'rbl', 'sb'];
 let KBE = null;   // the open editor: { dlg, done, wait: the action waiting for its key, msg, note: a key's warnings }
 
 function kbSettingsCard() {
@@ -577,6 +587,7 @@ function kbLabel(id) {
   if (id.startsWith('hot.')) return t('shortcuts.act.hot', { l: KB_HOT[+id.slice(4)] });
   if (id.startsWith('hotDel.')) return t('shortcuts.act.hotDel', { l: KB_HOT[+id.slice(7)] });
   if (id === 'memDel') return t('shortcuts.act.memDel');
+  if (id.startsWith('page.')) return t('app.nav.' + id.slice(5));   // a page goes by its name in the sidebar
   const mc = /^cue\.mem(\d+)$/.exec(id); if (mc) return t('shortcuts.act.memCall', { n: mc[1] });
   return t('shortcuts.act.' + id);
 }

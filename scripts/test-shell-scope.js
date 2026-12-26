@@ -7,6 +7,7 @@
  *   with SoundCloud off), once, and again after it was off in between;
  * - the narrow window's menu offers the whole collection (the switcher is hidden there);
  * - the whole collection and a playlist each come back to the page they were left on;
+ * - a page's key opens it where the sidebar would, a failed task turns the dot red, a closed toast is out of reach;
  * - Prepare in the whole collection lists the WAV files the AIFF rule covers with check boxes, and sends exactly
  *   the picked ones to /api/aiff with `files`.
  *
@@ -85,6 +86,7 @@ function page(view) {
   ctx.__view = J.parse(JSON.stringify(view));
   ctx.__P = P;
   vm.runInContext(`
+    __toast = toast;
     I18N.init('en');
     toast = (msg, isErr) => { __P.toasts.push(String(msg)); };
     render = () => {};
@@ -271,6 +273,119 @@ test('U-105: opening a playlist from the Playlists screen goes to All tracks, fr
     await P.run(`plmOpen('lib1')`);
     assert.strictEqual(P.where(), 'all', view.scope);
   }
+});
+
+// ---------------- U-104: the pages' keys ----------------
+
+const press = (code, mods = { metaKey: true, altKey: true }) => `pageKey({ code: '${code}', preventDefault() {}, ${Object.keys(mods).map(k => k + ': true').join(', ')} })`;
+
+test('U-104: a page\'s key opens it, but not from a field, under a dialog, the guide, the tour or the wizard', () => {
+  const P = scopes(VIEW_PL());
+  const at = () => P.run('PAGE');
+  P.run(`PAGE = 'settings'`);
+  P.run(press('Digit4'));
+  assert.strictEqual(at(), 'missing');
+  assert.strictEqual(P.run(`kbLabel('page.missing')`), 'Missing', 'the action is named as the sidebar names it');
+  const held = (set, undo, why) => { P.run(`PAGE = 'settings'; ${set}`); P.run(press('Digit4')); assert.strictEqual(at(), 'settings', why); P.run(undo); };
+  held(`document.activeElement = { tagName: 'INPUT' }`, `document.activeElement = null`, 'a text field');
+  held(`__qs = document.querySelector; document.querySelector = s => (s.includes('.overlay') ? {} : __qs(s))`, `document.querySelector = __qs`, 'a dialog or the guide');
+  held(`TOUR = {}`, `TOUR = null`, 'the tour');
+  held(`__wz = wzActive; wzActive = () => true`, `wzActive = __wz`, 'the first-run wizard');
+});
+
+test('U-104: a page that is not offered has no key: a playlist page in the collection, Likes without SoundCloud', () => {
+  const P = scopes();
+  P.run(`PAGE = 'settings'`);
+  P.run(press('Digit4'));
+  assert.strictEqual(P.run('PAGE'), 'settings', 'Missing is a playlist\'s');
+  P.setSc(false);
+  P.run(press('Digit3'));
+  assert.strictEqual(P.run('PAGE'), 'settings');
+  P.run(press('Digit9'));
+  assert.strictEqual(P.run('PAGE'), 'collection');
+});
+
+// ---------------- U-106: a failed task turns the dot red; U-108: the toast ----------------
+
+/** a fake element with a class list, its listeners and, for the toast, a button */
+function live(extra = {}) {
+  const el = fakeEl(), classes = new Set(), on = {};
+  el.classList = { add: c => classes.add(c), remove: c => classes.delete(c), toggle: (c, v) => (v ? classes.add(c) : classes.delete(c)), contains: c => classes.has(c) };
+  el.addEventListener = (type, fn) => { on[type] = fn; };
+  return Object.assign(el, { classes, on }, extra);
+}
+
+test('U-106: a failed task, or one with a failed track, turns the dot red until the panel is opened', async () => {
+  const P = page(VIEW_PL());
+  const badge = fakeEl(), btn = live({ querySelector: () => badge });
+  P.run('document').querySelector = s => (s === '#btn-queue' ? btn : null);
+  const task = (body, opts = '{}') => P.run(`qTask('x', async task => { ${body} }, ${opts}).catch(() => {})`);
+  await task('return 1');
+  assert.strictEqual(badge.className, 'q-badge dot');
+  await task('throw new Error(\'no\')', '{ quiet: true }');
+  assert.strictEqual(badge.className, 'q-badge dot', 'a quiet task counts for nothing');
+  await task('throw new Error(\'no\')');
+  assert.strictEqual(badge.className, 'q-badge dot bad');
+  assert.strictEqual(btn.getAttribute('title'), 'A task failed. Click to see which');
+  assert.strictEqual(btn.getAttribute('aria-label'), 'A task failed. Click to see which');
+  await task('return 1');
+  assert.strictEqual(badge.className, 'q-badge dot bad', 'a failure wins over what finished after it');
+  P.run(`qTask('long', () => new Promise(() => {}))`);
+  assert.strictEqual(badge.textContent, 1, 'a running task still shows its number');
+  P.run(`placeLayer = () => {}; coverNative = () => {}; layerLoc = () => null`);
+  P.run('qToggle')(live());
+  P.run(`MENU = null; QUEUE = []; qRender()`);
+  assert.strictEqual(badge.className, 'q-badge');
+  assert.strictEqual(btn.getAttribute('title'), 'Tasks');
+  // a bulk action that worked but for one track
+  await task(`await qTask('t', async () => { throw new Error('no'); }, { parent: task }).catch(() => {})`);
+  assert.strictEqual(badge.className, 'q-badge dot bad');
+  // its tracks run again from their rows: the result line counts too
+  P.run(`Q_BAD = false; QUEUE = []`);
+  P.run(`qBulkResult({ items: [{ dl: {}, status: 'done' }, { dl: {}, status: 'failed' }] })`);
+  assert.strictEqual(P.run('Q_BAD'), true);
+});
+
+/** a page with the real toast on a fake #toast: `on.button`, `on.hover`, `on.focus` say what is in it */
+function toaster() {
+  const P = page(VIEW_PL()), state = { button: null, hover: false, focus: false };
+  const el = live({ inert: true, offsetWidth: 200, matches: () => state.hover, contains: x => !x && state.focus });
+  el.querySelector = () => state.button;
+  P.run('document').querySelector = s => (s === '#toast' ? el : null);
+  const button = () => { state.button = { removed: false, remove() { this.removed = true; state.button = null; } }; return state.button; };
+  P.say = (ms, action) => { const b = action ? button() : (state.button = null); P.run(`__toast('hello', false, ${ms}, ${action ? '{ label: \'Undo\', onclick() {} }' : 'undefined'})`); return b; };
+  return Object.assign(P, { el, state });
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+test('U-108: a closed toast is inert and has no button; a new one is reachable again', async () => {
+  const P = toaster();
+  const b = P.say(10, true);
+  assert.strictEqual(P.el.inert, false);
+  assert.ok(P.el.classes.has('show'));
+  await wait(40);
+  assert.ok(!P.el.classes.has('show'));
+  assert.strictEqual(P.el.inert, true);
+  assert.strictEqual(b.removed, true);
+  P.say(10);
+  assert.strictEqual(P.el.inert, false);
+});
+
+test('U-108: the time waits while the pointer or the focus is in the toast, and the focus goes back on close', async () => {
+  const P = toaster();
+  P.say(10, true);
+  P.state.hover = true; P.el.on.mouseenter();
+  await wait(40);
+  assert.ok(P.el.classes.has('show'), 'the pointer is on it');
+  let back = 0;
+  P.state.hover = false; P.state.focus = true;
+  P.el.on.focusin({ relatedTarget: { isConnected: true, focus: () => { back++; } } });
+  P.el.on.mouseleave();
+  await wait(40);
+  assert.ok(P.el.classes.has('show'), 'the focus is in it');
+  P.run('toastHide()');
+  assert.strictEqual(back, 1, 'the focus is where it was');
+  assert.ok(!P.el.classes.has('show'));
 });
 
 // ---------------- U34: WAV to AIFF in Prepare, whole collection ----------------

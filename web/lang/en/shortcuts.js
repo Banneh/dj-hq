@@ -57,7 +57,7 @@ I18N.add('en', 'shortcuts', {
       secure: '{key} opens the security screen',
     },
   },
-  group: { hot: 'Hot cues and memory cues', note: 'Piano notes', player: 'Player and queue', app: 'Everywhere', dc: 'Discover (SoundCloud)', piano: 'Track analysis: piano', cue: 'Track analysis: grid & cues', rbl: 'rekordbox playlists', sb: 'Set builder' },
+  group: { page: 'Pages', hot: 'Hot cues and memory cues', note: 'Piano notes', player: 'Player and queue', app: 'Everywhere', dc: 'Discover (SoundCloud)', piano: 'Track analysis: piano', cue: 'Track analysis: grid & cues', rbl: 'rekordbox playlists', sb: 'Set builder' },
   act: {
     player: { toggle: 'Play / pause', back: '10 s back', fwd: '10 s forward' },
     queue: { prev: 'Previous track in the queue', next: 'Next track in the queue', menu: 'Show the queue' },

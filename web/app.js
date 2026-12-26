@@ -256,13 +256,42 @@ function toast(msg, isErr, ms, action, tone) {
   const pg = PAGES[PAGE];
   if (!action && pg && pg.toast && pg.toast(msg, isErr, ms)) return;
   const el = $('#toast'), info = !isErr && tone === 'info';
+  if (!el._wired) toastWire(el);
+  if (el.contains(document.activeElement)) toastBack(el);   // its button is about to be replaced
+  el.inert = false;   // before the text changes, so a screen reader hears it
+  el.style.width = '';
   el.innerHTML = `${icon(isErr ? 'alert' : info ? 'info' : 'checkCircle')}<span>${esc(msg)}</span>`
     + (action ? `<button class="btn btn-sm btn-ghost toast-act">${icon(action.icon || 'undo')}${esc(action.label)}</button>` : '');
   el.classList.toggle('err', !!isErr); el.classList.toggle('info', info); el.classList.toggle('act', !!action); el.classList.add('show');
   const btn = el.querySelector('.toast-act');
-  if (btn) btn.onclick = () => { clearTimeout(el._h); el.classList.remove('show'); action.onclick(); };
+  if (btn) btn.onclick = () => { toastHide(el); action.onclick(); };
+  el._ms = ms || (action ? 7000 : isErr ? 5000 : 2600);
+  toastWait(el);
+}
+/** the toast's time runs while neither the pointer nor the focus is in it */
+function toastWait(el) {
   clearTimeout(el._h);
-  el._h = setTimeout(() => el.classList.remove('show'), ms || (action ? 7000 : isErr ? 5000 : 2600));
+  if (el.inert || (el.matches && el.matches(':hover')) || el.contains(document.activeElement)) return;
+  el._h = setTimeout(() => toastHide(el), el._ms);
+}
+/** the focus that went into the toast goes back to where it was */
+function toastBack(el) { const b = el._back; if (b && b.isConnected) b.focus({ preventScroll: true }); }
+/** close the toast: hidden it is out of reach (inert) and holds no button */
+function toastHide(el = $('#toast')) {
+  clearTimeout(el._h);
+  const had = !!el.contains && el.contains(document.activeElement);
+  const btn = el.querySelector && el.querySelector('.toast-act');
+  if (btn) { el.style.width = el.offsetWidth + 'px'; btn.remove(); }   // it fades out at the width it had
+  el.classList.remove('show');
+  el.inert = true;
+  if (had) toastBack(el);
+}
+function toastWire(el) {
+  el._wired = true;
+  el.addEventListener('mouseenter', () => clearTimeout(el._h));
+  el.addEventListener('mouseleave', () => toastWait(el));
+  el.addEventListener('focusin', e => { if (!el.contains(e.relatedTarget)) el._back = e.relatedTarget; clearTimeout(el._h); });
+  el.addEventListener('focusout', e => { if (!el.contains(e.relatedTarget)) toastWait(el); });
 }
 
 /* ---------- API ---------- */
@@ -307,6 +336,8 @@ const busy = () => INFLIGHT > 0 || EDIT_ID !== null || !!document.querySelector(
    A task of a bulk action (opts.parent) is no row of its own: it goes into parent.items, which the
    parent's row opens with its arrow, one line per track with how it went. */
 let QUEUE = [], Q_SEQ = 0, Q_RUN = null, Q_UNSEEN = 0;
+let Q_BAD = false;   // a task, or a track of one, failed and the panel was not opened since: the dot is red
+const qFailed = task => task.status === 'failed' || (task.items || []).some(i => i.status === 'failed');
 const Q_OPEN = new Set();   // ids of the rows whose items are shown
 /* opts.quiet: a background task nobody pressed a button for: no notification, no dot.
    opts.task: a row already on the list that runs again where it is (Retry), not as a new row */
@@ -336,7 +367,7 @@ async function qTask(label, fn, opts = {}) {
   } finally {
     task.ended = Date.now();
     if (Q_RUN === task) Q_RUN = null;
-    if (!qPanel() && !opts.quiet && !parent) Q_UNSEEN++;
+    if (!qPanel() && !opts.quiet && !parent) { Q_UNSEEN++; if (qFailed(task)) Q_BAD = true; }
     qRender();
     if (!opts.quiet && !parent) { qNotify(task); if (typeof ntTask === 'function') ntTask(task); }
   }
@@ -449,6 +480,7 @@ function qBulkResult(p) {
   const ok = items.filter(i => i.status === 'done').length, bad = items.length - ok;
   p.msg = t('playlist.missing.dlAllResult', { ok, bad });
   p.status = !ok && bad ? 'failed' : 'done';
+  if (!qPanel() && !p.quiet && bad) Q_BAD = true;
   qRender();
 }
 function qOpen(id) { if (Q_OPEN.has(id)) Q_OPEN.delete(id); else Q_OPEN.add(id); qRender(); }
@@ -477,8 +509,10 @@ function qRender() {
     const run = QUEUE.filter(q => q.status === 'running').length;
     const badge = b.querySelector('.q-badge');
     badge.textContent = run || '';
-    badge.className = 'q-badge' + (run ? ' on' : Q_UNSEEN ? ' dot' : '');
+    badge.className = 'q-badge' + (run ? ' on' : Q_BAD ? ' dot bad' : Q_UNSEEN ? ' dot' : '');
     b.classList.toggle('busy-q', !!run);
+    const key = Q_BAD ? 'app.queue.someFailed' : 'app.queue.title';
+    for (const [attr, from] of [['title', 'data-i18n-title'], ['aria-label', 'data-i18n-aria-label']]) { b.setAttribute(from, key); b.setAttribute(attr, t(key)); }
   }
   // the panel is drawn at most once a frame: a bulk download calls this several times per track
   if (qPanel() && !Q_PAINT) {
@@ -528,7 +562,7 @@ function qToggle(anchor) {
   anchor.setAttribute('aria-expanded', 'true');
   MENU = m;
   coverNative(true);
-  Q_UNSEEN = 0; qRender();
+  Q_UNSEEN = 0; Q_BAD = false; qRender();
   requestAnimationFrame(() => m.classList.add('show'));
 }
 
@@ -1851,11 +1885,11 @@ function renderSidebar() {
     if (it.when && !it.when()) return '';
     const c = DATA.ready ? it.count() : '';
     const show = c !== '' && c !== undefined && !(it.hideZero && !c);
-    const label = t(it.label);
+    const label = t(it.label), key = kbText('page.' + it.id);
     // the wide sidebar shows a LED per row (lit on the current page or an accent count);
     // the narrow rail keeps the icon (its label in the tooltip and the accessible name).
     const lit = PAGE === it.id || (it.kind && it.kind() === 'accent');
-    return `<button class="nav-item${PAGE === it.id ? ' on' : ''}" data-page="${it.id}" onclick="go('${it.id}')" title="${esc(label)}${show ? ' · ' + c : ''}">${
+    return `<button class="nav-item${PAGE === it.id ? ' on' : ''}" data-page="${it.id}" onclick="go('${it.id}')" title="${esc(label)}${show ? ' · ' + c : ''}${key ? ' · ' + esc(key) : ''}">${
       icon(it.icon)}<span class="led${lit ? ' lit' : ''}"></span><span class="lbl">${esc(label)}</span>${it.beta ? '<span class="nav-beta">BETA</span>' : ''}${
       show ? badge(c, it.kind ? it.kind() : '') : ''}</button>`;
   }).join('');
@@ -1874,6 +1908,17 @@ function sbFade() {
 function sbShowCurrent() {
   const on = $('#nav .nav-item.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
   sbFade();
+}
+/** a page's key (page.<id>) opens it, where the sidebar would: not from a text field, under a dialog, the guide, the
+ *  tour or the first-run wizard, and not a page that is not offered */
+function pageKey(e) {
+  const action = kbFind(e, 'page.'); if (!action || !DATA) return;
+  const a = document.activeElement;
+  if ((a && (/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) || a.isContentEditable)) || document.querySelector('.overlay, .guide-ov')
+    || (typeof TOUR !== 'undefined' && TOUR) || (typeof wzActive === 'function' && wzActive())) return;
+  const id = action.slice(5), it = NAV.find(n => n.id === id);
+  if (!it || (it.when && !it.when()) || !pageOffered(id)) return;
+  e.preventDefault(); go(id);
 }
 function renderSidebarFoot() {
   const b = $('#btn-theme'); if (!b) return;
@@ -2330,6 +2375,7 @@ async function boot() {
     if (kbIs(e, 'app.search') && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && !document.querySelector('.overlay')) {
       e.preventDefault(); const q = $('#q'); if (!q.hidden) q.focus();
     }
+    pageKey(e);
   });
   try { APP = await (await fetch('/api/app')).json(); } catch {}
   KB.map = null; kbLoadLayout();   // your keys (PREFS.keys); Discover's go to the SoundCloud page with the first render, once the switch is known

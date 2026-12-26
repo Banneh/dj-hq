@@ -859,6 +859,7 @@ body.link-badges .table.no-num.no-status:has(.tr > .get) > .thead, body.link-bad
   background: var(--accent); color: var(--on-accent); font-size: var(--fs-meta); font-weight: 700; line-height: 16px; text-align: center; }
 .q-badge.on { display: block; }
 .q-badge.dot { display: block; min-width: 8px; width: 8px; height: 8px; padding: 0; top: 2px; right: 2px; background: var(--green); }
+.q-badge.dot.bad { background: var(--red); }
 /* the indicator next to the Tasks button (qIndicator): a progress ring, then a check */
 /* a row's X, at its end, in Tasks and Notifications. It keeps its place and only shows when the row is pointed
    at or holds the keyboard: hidden by opacity, so Tab still reaches it */

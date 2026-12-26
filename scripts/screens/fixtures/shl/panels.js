@@ -49,7 +49,7 @@ const DONE_BULK = (n) => `
   QUEUE.push({ id: 9101, label: tn('playlist.missing.dlAllTask', items.length), status: 'done', started: now - 420000, ended: now - 60000, done: items.length, total: items.length,
     msg: t('playlist.missing.dlAllResult', { ok, bad: items.length - ok }), items });
   Q_OPEN.add(9101);`;
-const tasksLeave = async (win) => { await closeAll(win); await win.js(`QUEUE = []; Q_OPEN.clear(); qRender(); return true;`); await home(win); };
+const tasksLeave = async (win) => { await closeAll(win); await win.js(`QUEUE = []; Q_OPEN.clear(); Q_UNSEEN = 0; Q_BAD = false; qRender(); return true;`); await home(win); };
 const tasks = (id, build, o = {}) => ({ id, kind: "popover", profile: "typical", layers: CM, covers: ["qToggle"], leave: tasksLeave,
   async enter(win) { await win.js(`go('missing'); ${await build(win)} ${OPEN}`); },
   assert: shows(".qpanel"), ...o });
@@ -145,6 +145,18 @@ const states = [
   { ...tasks("SHL-07a", (win) => (win.profile === "stress" ? RUNNING_STRESS : RUNNING_TYPICAL), { layers: ST }) },
   tasks("SHL-07b", () => `QUEUE = []; Q_OPEN.clear();`, { assert: both(shows(".qpanel"), shows(".qpanel .q-empty")) }),
   tasks("SHL-07c", (win) => DONE_BULK(win.profile === "stress" ? 200 : 5), { layers: ST, assert: both(shows(".qpanel .q-items .q-item.failed"), shows(".qpanel .q-acts .btn")) }),
+
+  // SHL-07d: a task that failed while the panel was closed: the head's dot is red and the button says so
+  { id: "SHL-07d", kind: "part", profile: "typical", layers: CM, covers: [], crop: ".page-head", leave: tasksLeave,
+    async enter(win) {
+      await win.js(`go('missing'); QUEUE = [{ id: 9102, label: t('app.queue.convert'), status: 'failed', started: Date.now(), ended: Date.now(), done: 0, total: 0, msg: 'HTTP 503' }];
+        Q_UNSEEN = 1; Q_BAD = true; qRender(); return true;`);
+    },
+    async assert(win) {
+      const r = await win.js(`const b = document.getElementById('btn-queue'), d = b.querySelector('.q-badge');
+        return { cls: d.className, seen: d.getClientRects().length > 0, title: b.title, want: t('app.queue.someFailed') };`);
+      return (r.cls === "q-badge dot bad" && r.seen && r.title === r.want) || `no red dot that says so (${JSON.stringify(r)})`;
+    } },
 
   // SHL-08: the guide, one state per page (the ported SHL-08a is the Missing page)
   ...GUIDE_PAGES.filter((g) => !g[2]).map(guide),

@@ -126,7 +126,7 @@ const REF = [{ key: "undo-1", at: 1 }];
 async function leaveToast(win) {
   await win.tick(8000);
   await win.js(`if (DATA) { delete DATA.move_report; delete DATA.inbox_report; }
-    if (typeof qClear === 'function') { qClear(); Q_UNSEEN = 0; qRender(); }
+    if (typeof qClear === 'function') { qClear(); Q_UNSEEN = 0; Q_BAD = false; qRender(); }
     return true;`);
   return closeAll(win);
 }

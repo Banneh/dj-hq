@@ -57,7 +57,7 @@ I18N.add('pl', 'shortcuts', {
       secure: '{key} otwiera ekran zabezpieczeń',
     },
   },
-  group: { hot: 'Hot cue i memory cue', note: 'Nuty pianina', player: 'Odtwarzacz i kolejka', app: 'Wszędzie', dc: 'Discover (SoundCloud)', piano: 'Analiza utworu: pianino', cue: 'Analiza utworu: grid i cue', rbl: 'Playlisty rekordboxa', sb: 'Kreator setów' },
+  group: { page: 'Strony', hot: 'Hot cue i memory cue', note: 'Nuty pianina', player: 'Odtwarzacz i kolejka', app: 'Wszędzie', dc: 'Discover (SoundCloud)', piano: 'Analiza utworu: pianino', cue: 'Analiza utworu: grid i cue', rbl: 'Playlisty rekordboxa', sb: 'Kreator setów' },
   act: {
     player: { toggle: 'Odtwarzaj / pauza', back: '10 s wstecz', fwd: '10 s naprzód' },
     queue: { prev: 'Poprzedni utwór w kolejce', next: 'Następny utwór w kolejce', menu: 'Pokaż kolejkę' },

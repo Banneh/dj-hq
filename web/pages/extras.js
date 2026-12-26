@@ -420,7 +420,7 @@ async function exUnpin(i, u, anchor) {
     const ref = v.undo_ref, same = v.unchanged; delete v.undo_ref; delete v.unchanged;
     DATA = v; await loadCollection({ quiet: true }); render(); inboxChanged();
     if (!same) toast(t('extras.unpinned', { track: u.track }), false, 0, undoAction(ref));
-    else $('#toast').classList.remove('show');   // nothing changed: no Undo and no news
+    else toastHide();   // nothing changed: no Undo and no news
   } catch (e) {
     if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
     toast(t('extras.unpinFailed'), true, 0, { label: t('common.tryAgain'), icon: 'refresh', onclick: () => {
