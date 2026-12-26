@@ -73,7 +73,7 @@ I18N.add('pl', 'guide', {
       h: 'Menu Pokaż',
       t1: '<b>Dostępny bezstratny</b>, <b>Wymaga tagów</b> i <b>Do konwersji</b> pokazują tylko takie utwory. Możesz wybrać kilka naraz.',
       t2: '<b>Nazwa do sprawdzenia</b> pokazuje utwory, w których wykonawca i tytuł mogą być zamienione miejscami. Popraw je przed <b>Zapisz tagi</b>, żeby do plików trafiły właściwe nazwy.',
-      t3: 'Plik, który wymaga tego samego, ale nie jest na playliście, widać na stronie Kolekcja: jej filtr <b>Tagi</b> pokazuje wszystkie pliki, które wymagają tagów.',
+      t3: 'Plik, który wymaga tego samego, ale nie jest na playliście, widać na stronie Kolekcja: opcja <b>Tagi i nazwy</b> w menu <b>Pokaż</b> pokazuje wszystkie pliki, którym brakuje tagów albo dobrej nazwy.',
     },
   },
 

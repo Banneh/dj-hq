@@ -61,7 +61,7 @@ I18N.add('en', 'guide', {
       i1: { name: 'Needs tags', text: 'Artist and title in the file are missing or differ from the name shown, for example after you swapped or edited it. A WAV also needs them in the part of the file rekordbox reads, not only in its ID3 tag. <b>Write tags</b> fixes all of them at once.' },
       i2: { name: 'Convert · 24-bit, 88.2 kHz …', text: 'The player picked on Prepare for player can’t play the file as it is. <b>Convert</b> there turns it into one it can, in place.' },
       i3: { name: 'MP3', text: 'A lossy file. Fine for listening, not what you want on a USB stick if a lossless version exists.' },
-      i4: { name: 'Lossless available', text: 'You have the MP3 and the shop link sells a lossless version. Buy it, and the download offers an <b>Upgrade</b> that keeps the old MP3 in the backups.' },
+      i4: { name: 'Lossless available', text: 'You have the MP3 and the shop link sells a lossless version. Buy it, and the download offers <b>Swap for lossless</b>, which keeps the old MP3 in the backups.' },
       i5: { name: 'Matched by hand · 97% match', text: 'How the file was matched. A percentage is how closely the file name and length fit the playlist entry; anything below 100 % is worth a look.' },
     },
     s2: {
@@ -73,7 +73,7 @@ I18N.add('en', 'guide', {
       h: 'The Show menu',
       t1: '<b>Lossless available</b>, <b>Needs tags</b> and <b>Needs convert</b> show only those tracks. You can choose several at once.',
       t2: '<b>Check name</b> shows the tracks whose artist and title may be the wrong way round. Fix them before <b>Write tags</b>, so the right names go into the files.',
-      t3: 'A file that needs the same work but isn’t in the playlist shows on the Collection page, whose <b>Tags</b> chip lists every file that needs tags.',
+      t3: 'A file that needs the same work but isn’t in the playlist shows on the Collection page, where <b>Tags and names</b> in the <b>Show</b> menu lists every file that needs tags or a better name.',
     },
   },
 
