@@ -119,7 +119,8 @@ writes nothing, not even a backup, when nothing else waits; with "skip" `queueAd
 for a file rekordbox certainly doesn't know (`leftOut`: a download moved in, a rename, a change), what can't be
 told waits in doubt (`dropNeedless` takes it out again), and choosing it drops the new tracks
 that wait (`dropNew`).
-`core.setRbView` puts the view's `rb` `{on, waiting, held, ask, error}`; web/rbsave.js draws it. `op(data)` (POST
+`core.setRbView` puts the view's `rb` `{on, waiting, held, ask, error}`; web/rbsave.js draws it. `core.setRbKnown`
+takes `knownCount(paths)` (rows rekordbox has for those files, for a conversion's warning; reads only, also with the switch off). `op(data)` (POST
 /api/rekordbox): status|set|plan|flush|discard|analysis|add|restore|sync_set|sync|detect (`plan` adds
 `{stamp, items: [{kind: path|add|file, name, path, from?, what: write|there|unknown|gone|format}], more,
 new_tracks, error}`, `stamp` = hash of the three lists, `new_tracks` counted over the whole list; `flush

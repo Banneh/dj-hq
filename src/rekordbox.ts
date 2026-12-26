@@ -1130,6 +1130,16 @@ async function addOne(p0: string): Promise<{ added: boolean; skipped?: string }>
   return r.added.length ? { added: true } : { added: false, skipped: "already" };
 }
 
+/** Of files about to get new names, how many rekordbox has a row for: 0 without a database on this computer, null
+ *  when it can't be read (its drive away, or not readable). Reads only, so it works with the switch off. */
+export function knownCount(paths: string[]): number | null {
+  const r = resolved();
+  if (r.away) return null;
+  if (!paths.length || !fs.existsSync(r.path)) return 0;
+  const rows = rowsNow();
+  return rows ? paths.filter((p) => rowIn(rows, p)).length : null;
+}
+
 /** POST /api/rekordbox: {op: "status"} · {op: "set", on} · {op: "plan"} · {op: "flush", stamp?, adds?, remember?}
  *  · {op: "discard", stamp} · {op: "analysis", value} · {op: "add", path} · {op: "sync_set", min} · {op: "sync"} · {op: "restore", backup, db_path} (both as the status showed them)
  *  · {op: "detect"} (the first-run wizard: rekordbox installed or not, its database, its music folders; reads only) */
@@ -1205,6 +1215,7 @@ export function init(): void {
   core.setRbChangeHook((p, was) => queueChanged(p, was));
   core.setRbBackHook((at, to, restored) => queueBack(at, to, restored));
   core.setRbView(viewState);
+  core.setRbKnown(knownCount);
   if (isOn() && queued()) scheduleSweep();
   syncSchedule();
   if (syncMin()) setTimeout(() => syncNow(false), 3000).unref?.();

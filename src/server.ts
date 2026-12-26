@@ -91,6 +91,8 @@ const syncErrBody = (e: any) => {
 
 /** `files` of a run's request (the whole collection's: what it works on) as strings */
 const fileList = (data: any): string[] => Array.isArray(data?.files) ? data.files.map(String) : [];
+/** the files a run is cut down to: none when the request names no list (with a playlist open an empty list is no work) */
+const namedList = (data: any): string[] | undefined => Array.isArray(data?.files) ? fileList(data) : undefined;
 
 /** where the app's own update is: checking, none (up to date), downloading (percent), ready
  *  (downloaded: installs on restart or quit), error (the page falls back to the release link) */
@@ -391,7 +393,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       // music folders in a cloud drive (syncmusic.ts): files only in the cloud, conflict copies
       if (req.url === "/api/collection/availability") return json(syncmusic.availability());
       if (req.url === "/api/sync/audio-conflicts") return void syncmusic.audioConflicts().then(json, (e) => json(errBody(e), errStatus(e)));
-      if (req.url === "/api/tag/progress") return json(core.TAG_RUN);   // not queued: polled while the run holds the queue
+      // not queued: polled while the run holds the queue; `stopping`: a Stop waits for the current file
+      if (req.url === "/api/tag/progress") return json({ ...core.TAG_RUN, stopping: core.TAG_RUN.running && core.TAG_RUN.stop });
       if (req.url === "/api/bandcamp/progress") return json(linksearch.RUN);
       if (req.url === "/api/beatport/progress") return json(beatport.RUN);
       if (req.url === "/api/state/raw") {   // the saved data as state.json of DJ HQ 1.7 and older (support, going back)
@@ -552,7 +555,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
               if (data.all && !data.preview) core.claimTagRun();
             } catch (e) { return json(errBody(e), 500); }
             return route(() => core.tagAll({ preview: !!data.preview, replace: !!data.replace, keep_file: !!data.keep_file, all: !!data.all,
-                                             seen: Array.isArray(data.seen) ? data.seen.map(String) : [], only: data.only ? String(data.only) : undefined, loose: !!data.loose, files: fileList(data) }));
+                                             seen: Array.isArray(data.seen) ? data.seen.map(String) : [], only: data.only ? String(data.only) : undefined, loose: !!data.loose, files: namedList(data) }));
           }
           case "/api/art": {   // Add cover art: the other every-file run (same progress, same refusals)
             try {
@@ -562,11 +565,13 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             return route(() => core.addArt({ preview: !!data.preview }));
           }
           // the file actions are refused while Write tags in every file runs, not queued for minutes
-          case "/api/convert": {   // an every-file run: its progress is GET /api/tag/progress
-            try { core.tagIdle(); core.claimTagRun("convert", data && data.run); }
+          case "/api/convert": {   // {preview} or the run (an every-file run: GET /api/tag/progress)
+            try { core.tagIdle(); if (!data.preview) core.claimTagRun("convert", data && data.run); }
             catch (e) { return json(errBody(e), 500); }
-            return route(() => core.convertAll({ ...(data && data.only ? { only: String(data.only) } : {}), files: fileList(data) }));
+            return route(() => core.convertAll({ preview: !!data.preview, ...(data && data.only ? { only: String(data.only) } : {}), files: namedList(data) }));
           }
+          // Stop for a conversion that goes: not queued (the run holds the queue)
+          case "/api/tag/stop": return direct(async () => core.stopRun(data && data.run));
           case "/api/backups":  return route(() => core.backupsView());
           case "/api/restore":  return idle(() => core.restoreAll(data.ids));
           case "/api/clean-backups": return idle(() => core.cleanBackups({ loose: !!(data && data.loose) }));

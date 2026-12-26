@@ -34,7 +34,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (111)
+## POST (112)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -132,6 +132,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/sync/roots/map` | syncRoute | `sync.rootsMap`, `watch.sync` |
 | `/api/sync/status` | syncRoute | `sync.status` |
 | `/api/tag` | route | `core.claimTagRun`, `core.tagAll` |
+| `/api/tag/stop` | direct | `core.stopRun` |
 | `/api/tidal/cancel` | direct |  |
 | `/api/tidal/connect` | direct |  |
 | `/api/tidal/disconnect` | direct |  |

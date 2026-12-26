@@ -29,8 +29,10 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 
 - **Every-file runs** (`/api/tag`, `/api/art`, `/api/convert`, `/api/aiff`): refused while another run
   works on the files, then `core.claimTagRun` and `route`; progress is `GET /api/tag/progress`
-  (`TAG_RUN`, not queued: polled while the run holds the queue). `/api/convert` takes the page's `{run}` id, so a page
-  whose request failed tells its own run's report from an earlier one (`ppConvAfter` in `web/pages/prepare.js`).
+  (`TAG_RUN`, not queued: polled while the run holds the queue; `stopping` while a Stop waits for the current file).
+  `/api/convert` takes the page's `{run}` id, so a page whose request failed tells its own run's report from an earlier
+  one (`ppConvAfter` in `web/pages/prepare.js`). `/api/convert` and `/api/aiff` with `{preview: true}` claim no run.
+  **`/api/tag/stop`** `{run}` (`direct`): stops the conversion going under that id before its next file (`core.stopRun`).
 - **`/api/library`** `set_dir` is refused during a run (it would follow the old folder). `remove` refuses the last
   playlist (`last_library`), except the wizard's `setup: true` on a never-read one (`playlist` null): `libraries`
   is then `[]` and the active scope is the whole collection (`ALL_ID`); with other playlists left `setup` changes nothing.
