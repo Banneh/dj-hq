@@ -83,6 +83,7 @@ const TABLE = {
   "POST /api/fetch-link": F(NET + " (a download)"),
   "POST /api/find": F(NET),
   "POST /api/find-all": F(NET),
+  "POST /api/find-all/stop": P("sets a flag in memory"),
   "POST /api/found": P(SANDBOX),
   "POST /api/free-download/stop": P("stops downloads in memory"),
   "POST /api/gone/forget": P(SANDBOX),

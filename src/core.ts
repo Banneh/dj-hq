@@ -397,6 +397,8 @@ export interface AppState {
    *  track another file was moved in for while this one stayed (`spare`); forgotten like inbox_hidden. Of this
    *  computer only, never synced */
   inbox_marks?: Record<string, InboxMark>;
+  /** by path: when a file came, where a rewrite of DJ HQ couldn't keep its creation date. Of this computer only */
+  file_added?: Record<string, number>;
   /** "Free DL doesn't work now": track id -> the free links hidden for it (setDlDead) */
   dl_dead?: Record<string, { urls: string[]; at: number }>;
   /** "Not on SoundCloud" on a collection file in no playlist (setNoSc): "x:" + its path -> when.
@@ -711,6 +713,7 @@ export function replaceState(next: AppState, ownSets = false): () => void {
   if (!next.conversions && prev.conversions) next.conversions = prev.conversions;   // the originals stay on this computer
   if (!next.put_away && prev.put_away) next.put_away = prev.put_away;   // as do the files put away
   if (!next.inbox_marks && prev.inbox_marks) next.inbox_marks = prev.inbox_marks;   // and what was said of downloads
+  if (!next.file_added && prev.file_added) next.file_added = prev.file_added;
   if (!next.loose_aiff_from && prev.loose_aiff_from) next.loose_aiff_from = prev.loose_aiff_from;
   if (!next.sc_look && prev.sc_look) next.sc_look = prev.sc_look;   // what Find all saw is this computer's (pruned by the next view where a file is gone)
   if (prev.sets && !ownSets) next.sets = prev.sets;   // neither an import nor a sync brings sets (an import that moved folders brings them remapped: ownSets)
@@ -2312,6 +2315,8 @@ export function compatReason(fmt: [string, number, number], devKey: string, wext
 /** name: the key the UI and state use (relative to its library folder, "/"-separated,
  *  prefixed with the folder name for extra folders); base: the file name alone. */
 interface LocalFile { name: string; base: string; path: string; dur: number; fmt: [string, number, number]; tags: [string, string, string];
+  /** when the file came (ms): its creation date, else its change date; the date `file_added` kept for it wins */
+  added?: number;
   /** musical key from the file's tags */
   key?: string | null;
   /** a WAV's LIST/INFO [artist, title] (null: it has none, so rekordbox shows no names even
@@ -2451,14 +2456,15 @@ async function scanFolder(d: string, recursive = false, sweep = false, count?: {
   const seen = new Set<string>();
   const availOf = SYNC.avail || ((_p: string, st: fs.Stats) => statAvailability(st));
   const stubs = SYNC.stubs ?? process.platform === "darwin";
-  const listed = (rel: string, f: string, p: string, en: CacheEntry | undefined, avail?: "online_only" | "unknown") => {
+  const listed = (rel: string, f: string, p: string, en: CacheEntry | undefined, avail?: "online_only" | "unknown", st?: fs.Stats) => {
+    const added = STATE.file_added?.[p] || (st ? Math.round(st.birthtimeMs || st.mtimeMs) : 0);
     const wav = path.extname(f).toLowerCase() === ".wav";
     if (!en) {   // only in the cloud, never probed: nothing known but its name
-      files.push({ name: rel + f, base: f, path: p, dur: 0, fmt: ["", 0, 0], tags: ["", "", ""], key: null, pic: false, tagv: 0,
+      files.push({ name: rel + f, base: f, path: p, added, dur: 0, fmt: ["", 0, 0], tags: ["", "", ""], key: null, pic: false, tagv: 0,
                    ...(wav ? { info: null, id3: null, wext: false } : {}), avail: "online_only", unprobed: true });
       return;
     }
-    files.push({ name: rel + f, base: f, path: p, dur: en[2], fmt: en[3], tags: en[4],
+    files.push({ name: rel + f, base: f, path: p, added, dur: en[2], fmt: en[3], tags: en[4],
                  key: en[5]?.[0] ?? null, pic: !!en[5]?.[4], tagv: en[5]?.[5] ?? 0,
                  ...(wav ? { info: en[5]?.[2] ?? null, id3: en[5]?.[3] ?? null, wext: !!en[5]?.[6] } : {}), ...(avail ? { avail } : {}) });
   };
@@ -2497,7 +2503,7 @@ async function scanFolder(d: string, recursive = false, sweep = false, count?: {
       const same = !!c && c[0] === st.size && c[1] === Math.floor(st.mtimeMs / 1000) && c.length >= 5;
       const avail = availOf(p, st);
       if (avail === "online_only") {   // never read: what the cache knows of this very file, else its name
-        listed(rel, f, p, same ? c : undefined, "online_only");
+        listed(rel, f, p, same ? c : undefined, "online_only", st);
         continue;
       }
       // a FLAC or ALAC probed before its depth was read (bits_per_raw_sample) is probed once more
@@ -2505,7 +2511,7 @@ async function scanFolder(d: string, recursive = false, sweep = false, count?: {
         try { await refreshCache(p); } catch (err) { if (goneNow(err)) { seen.delete(p); continue; } throw err; }
         if (count) count.probed++;
       } else if (c!.length < 6 || (c![5]?.length ?? 0) < 7) c![5] = keyEntry(readKeyInfo(p));   // once per older entry
-      listed(rel, f, p, cache[p] as CacheEntry, avail === "unknown" ? "unknown" : undefined);
+      listed(rel, f, p, cache[p] as CacheEntry, avail === "unknown" ? "unknown" : undefined, st);
     }
   };
   const away = folderTrouble(d);
@@ -2516,6 +2522,8 @@ async function scanFolder(d: string, recursive = false, sweep = false, count?: {
     const under = (k: string) => recursive ? k.startsWith(d + path.sep) : path.dirname(k) === d;
     for (const k of Object.keys(cache))
       if (under(k) && !seen.has(k)) delete cache[k];
+    for (const k of Object.keys(STATE.file_added || {}))
+      if (under(k) && !seen.has(k)) delete STATE.file_added![k];
   }
   saveState();
   return files;
@@ -3658,13 +3666,21 @@ async function writeTags(p: string, artist: string, title: string, genre: string
 
 /** What the rename of a rewritten copy over `p` would lose: its mode, its birth date (an
  *  earlier mtime pulls the birth time back on APFS/HFS+; then mtime becomes now) and, on
- *  macOS, its extended attributes (Finder tags, "where from"). Best effort: never fails a write. */
-async function keepFileMeta(p: string, tmp: string): Promise<void> {
+ *  macOS, its extended attributes (Finder tags, "where from"). Best effort: never fails a write.
+ *  `at`: where the copy goes. Where the system didn't keep the date, `file_added` remembers it, so a rewritten
+ *  old file is never "new" in Collection. */
+async function keepFileMeta(p: string, tmp: string, at = p): Promise<void> {
+  let old = 0;
   try {
     const st = fs.statSync(p);
     fs.chmodSync(tmp, st.mode & 0o7777);
     const now = new Date();
+    old = STATE.file_added?.[p] || Math.round(st.birthtimeMs || st.mtimeMs);
     if (st.birthtimeMs > 0) { fs.utimesSync(tmp, st.atime, st.birthtime); fs.utimesSync(tmp, st.atime, now); }
+  } catch { /* ignore */ }
+  try {
+    if (old && Math.abs((fs.statSync(tmp).birthtimeMs || 0) - old) > 1000)
+      STATE.file_added = { ...(STATE.file_added || {}), [at]: old };
   } catch { /* ignore */ }
   if (process.platform !== "darwin") return;
   const names = (await run("/usr/bin/xattr", [p], 10000).catch(() => null))?.stdout.split("\n").filter(Boolean) || [];
@@ -4170,7 +4186,7 @@ export interface ScLook { at: number; q: string; c: Omit<Candidate, "in_playlist
 const X_KEYED = ["found", "edits", "no_sc", "sc_look"] as const;
 /** the maps keyed by the file's path itself: track analysis (cues, a beat grid set by hand, the phrase start bar
  *  and length) and the Free DL records (dl_origin) */
-const PATH_KEYED = ["cues", "grids", "phrase_bar", "phrase_len", "dl_origin"] as const;
+const PATH_KEYED = ["cues", "grids", "phrase_bar", "phrase_len", "dl_origin", "file_added"] as const;
 /** Move what DJ HQ remembers about one file to another name: the pins of this library's tracks
  *  (`assigned`, by_hand stays with the track), the found / edits records keyed "x:" + path
  *  (never over a record the new path has already), and the old path's cache entry. Old and new
@@ -5551,7 +5567,7 @@ export async function collectionView(): Promise<any> {
                 ...(no_name ? { no_name } : {}), ...(tag_plan ? { tag_plan } : {}) };
     }
     return { n: i + 1, name: f.name, last_undo: lastUndo(["f:" + f.name, ...used.map((u) => "t:" + u.row.id), ...(rejectedBy.get(f.name) || []).map((tid) => "t:" + tid)]), disp: collDisplay(f.path), base: f.base, path: f.path, root: rootOf(f.path)?.id || null,
-             art: first?.art || null, pic: !!f.pic,
+             art: first?.art || null, pic: !!f.pic, added: f.added || 0, secs: Math.round(f.dur),
              incompat: f.unprobed ? null : compatReason(f.fmt, dev, f.wext), dur: fmtDur(Math.round(f.dur)), lossy: LOSSY.test(f.fmt[0]),
              can_convert: !f.unprobed && !isOnline(f) && convertWould(f, dev),
            // the format an "always" conversion rule turns it into (Apply rules, Prepare in the whole collection)
@@ -5600,11 +5616,42 @@ export async function collectionView(): Promise<any> {
 
 // ---------------- actions ----------------
 
+/** A file the page picked, as collectionView shows it: its row in its `in[0]` playlist's view (the open one first),
+ *  else as a file in no playlist; `lib` owns its originals, `genre` is what Write tags writes. */
+interface Picked { f: LocalFile; row: any; lib: Library; loose: boolean; genre: string; }
+async function pickedRows(files: unknown): Promise<Picked[]> {
+  const want = await namedFiles(files);
+  let dev = STATE.device || "xdj-700";
+  if (!DEVICES[dev]) dev = "xdj-700";
+  const out = new Map<string, Picked>();
+  const byName = new Map(want.map((f) => [f.name, f]));
+  let openDirs = new Set<string>(), openGenre = "";
+  const libs = [...STATE.libraries].sort((a, b) => Number(b.id === STATE.active) - Number(a.id === STATE.active));
+  for (const l of libs) {
+    if (!l.playlist || (out.size === byName.size && l.id !== STATE.active)) continue;
+    const v = await buildView(l);
+    for (const row of v.tracks || []) {
+      const f = row.file && byName.get(row.file);
+      if (f && !out.has(f.name)) out.set(f.name, { f, row, lib: l, loose: false, genre: v.genre || "Trance" });
+    }
+    if (l.id === STATE.active) {
+      openGenre = v.genre || "";
+      openDirs = dirsOfFiles((v.tracks || []).filter((r: any) => r.file && r.path));
+    }
+  }
+  return want.map((f) => {
+    const hit = out.get(f.name);
+    if (hit) return hit;
+    const genre = openDirs.has(path.dirname(f.path)) ? openGenre : "";
+    return { f, row: looseRow(f, dev, genre), lib: looseLib(), loose: true, genre };
+  });
+}
+
 /** One file Write tags would write: its key, the edit key its name lives under, the plan
  *  (tagPlan), the file's current artist / title, and whether it counts as tagged. `all`:
  *  tagged files too (a view built with plans), except one with no name at all: nothing to
  *  write, and nothing to keep. */
-interface TagTodo { key: string; edit: string; plan: TagPlan; file_artist: string; file_title: string; tagged: boolean; hand: [boolean, boolean]; genre: string; loose?: boolean; }
+interface TagTodo { key: string; edit: string; plan: TagPlan; file_artist: string; file_title: string; tagged: boolean; hand: [boolean, boolean]; genre: string; loose?: boolean; lib?: Library; }
 /** `loose`: the files in no playlist too, with `all` as well as without; the open playlist's genre goes into those
  *  that lie in a folder of its files (looseRow `genre`), no genre into the others. */
 function tagTodo(view: any, all = false, loose = false): TagTodo[] {
@@ -5679,8 +5726,10 @@ export async function tagAll(opts: TagOpts = {}): Promise<any> {
     return view;
   } finally { TAG_RUN.running = false; }   // claimed by the route (claimTagRun)
 }
-/** `files`: what a run over the whole collection works on (paths); ignored with a playlist open. */
-export interface TagOpts { preview?: boolean; replace?: boolean; keep_file?: boolean; seen?: string[]; all?: boolean; only?: string; loose?: boolean; files?: string[]; }
+/** `files`: what a run over the whole collection works on (paths); ignored with a playlist open. `picked`: exactly
+ *  those files, in every scope, each as Collection shows it, and each copied first, so the report's Undo takes back
+ *  exactly this run. */
+export interface TagOpts { preview?: boolean; replace?: boolean; keep_file?: boolean; seen?: string[]; all?: boolean; only?: string; loose?: boolean; files?: string[]; picked?: boolean; }
 /** tagAll; `all` also rewrites the files that count as tagged (with the same plans, so a file's
  *  own spelling and a different own name are treated as above): the repair after other apps
  *  dropped tags DJ HQ can't see missing (a WAV's INFO chunk was lost before 2.0.1 noticed).
@@ -5688,10 +5737,20 @@ export interface TagOpts { preview?: boolean; replace?: boolean; keep_file?: boo
  *  the rewrite would lose something in is left (`left`), and so is one that changed on disk
  *  since its plan was made (`changed`: the run takes minutes; another app may rename meanwhile). */
 async function tagRun(opts: TagOpts): Promise<any> {
-  const lib = workLib(), all = !!opts.all, vo = { plans: all };
-  const named = isLooseLib(lib) ? new Set((await namedFiles(opts.files, opts.only)).map((f) => f.name)) : null;
+  const lib = workLib(), picked = !!opts.picked, all = !!opts.all && !picked, vo = { plans: all };
+  const named = !picked && isLooseLib(lib) ? new Set((await namedFiles(opts.files, opts.only)).map((f) => f.name)) : null;
   let left: string[] = [], cloud = 0;
   const list = async () => {
+    if (picked) {
+      const rows = (await pickedRows(opts.files)).filter((x) => x.row.tag_plan && x.row.tagged === false);
+      cloud = rows.filter((x) => x.row.cloud_only).length;
+      const todo = rows.filter((x) => !x.row.cloud_only).map(({ row, lib, loose, genre }): TagTodo => {
+        const edit = loose ? "x:" + row.path : String(row.id);
+        return { key: row.file, edit, plan: row.tag_plan, tagged: false, file_artist: row.file_artist ?? row.tag_plan.artist,
+                 file_title: row.file_title ?? row.tag_plan.title, hand: handFields(STATE.edits[edit]), genre, lib, ...(loose ? { loose } : {}) };
+      });
+      return { view: null as any, todo, stamps: new Map<string, string>() };
+    }
     const view = await buildView(undefined, vo);
     let todo = tagTodo(view, all, !!named || !!opts.loose || !!opts.only);
     if (named) todo = todo.filter((x) => named.has(x.key));
@@ -5749,7 +5808,7 @@ async function tagRun(opts: TagOpts): Promise<any> {
     else try {
       // a file in no playlist has no conversion backup behind it, and the Undo of a name taken over from a playlist's
       // file must not undo a conversion: a copy made now is what the Undo of such a write puts back
-      const before = x.loose || ownNamed.has(x.key) ? tagCopyPath(lib, p) : "";
+      const before = x.loose || picked || ownNamed.has(x.key) ? tagCopyPath(x.lib || lib, p) : "";
       try {
         if (before) copyPreservingTimes(p, before);
         await writeTags(p, x.plan.artist, x.plan.title, x.genre, same);
@@ -5944,9 +6003,9 @@ function plainWav(tmp: string): void {
  *  The untouched original always goes to the backups first, whatever Settings says about originals
  *  (that rules the "always" rules only); Restore originals brings it back. The run is claimed by
  *  the route (claimTagRun("convert")), so GET /api/tag/progress counts its files. */
-export async function convertAll(opts: { only?: string; files?: string[] } = {}): Promise<any> {
+export async function convertAll(opts: { only?: string; files?: string[]; picked?: boolean } = {}): Promise<any> {
   try {
-    const view = await convertRun(opts.only, opts.files);
+    const view = await convertRun(opts.only, opts.files, opts.picked);
     TAG_RUN.report = view.convert_report;
     return view;
   } finally { TAG_RUN.running = false; }
@@ -5983,7 +6042,7 @@ async function convertFilesOf(lib: Library, only?: string, files?: string[]): Pr
   }
   throw appError("convert_file_unknown", "this file is not in the collection any more");
 }
-async function convertRun(only?: string, files?: string[]): Promise<any> {
+async function convertRun(only?: string, files?: string[], picked?: boolean): Promise<any> {
   const lib = workLib();
   const devKey = DEVICES[STATE.device] ? STATE.device : "xdj-700";
   const dev = DEVICES[devKey];
@@ -5991,7 +6050,8 @@ async function convertRun(only?: string, files?: string[]): Promise<any> {
   let done = 0, aiff = 0, wav = 0;
   const errors: string[] = [], error_items: ErrorItem[] = [];
   const fail = (name: string, e: any) => { errors.push(`${name}: ${e.message}`); error_items.push(errItem(name, e)); };
-  const matched = await convertFilesOf(lib, only, files);
+  const matched: ConvertFile[] = picked ? (await pickedRows(files)).map((x) => ({ f: x.f, own: x.lib, loose: x.loose }))
+    : await convertFilesOf(lib, only, files);
   const own = new Map(matched.map((x) => [x.f.name, x.own]));
   const cloud = matched.filter(({ f }) => isOnline(f) && !f.unprobed && compatReason(f.fmt, devKey, f.wext)).length;
   const all = matched.map((x) => x.f).filter((f) => !isOnline(f) && compatReason(f.fmt, devKey, f.wext));   // one only in the cloud waits until it is here
@@ -6096,7 +6156,7 @@ async function convertRun(only?: string, files?: string[]): Promise<any> {
   saveState();
   const view = await buildView();
   view.convert_report = { done, aiff, wav, skipped, errors, error_items, backup_dir: bdir, run: TAG_RUN.run,
-    ...(loose ? { loose, loose_backup_dir: backupDir(looseLib()) } : {}), ...(only !== undefined ? { undo } : {}),
+    ...(loose ? { loose, loose_backup_dir: backupDir(looseLib()) } : {}), ...(only !== undefined || picked ? { undo } : {}),
     ...(cloud ? { cloud_only: cloud } : {}), ...(stopped ? { stopped } : {}) };
   return view;
 }
@@ -6220,7 +6280,7 @@ async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt:
     if (!after || after.sr !== sr || after.bits !== depth || after.ch !== before.ch || Math.abs(after.dur - before.dur) > 0.1) throw bad("format");
     if (exact && (await pcmMd5(src)) !== (await pcmMd5(tmp))) throw bad("audio");
     if (t.key && readKeyInfo(tmp).key !== t.key) throw bad("tag");
-    await keepFileMeta(src, tmp);
+    await keepFileMeta(src, tmp, dst);
     if (fs.existsSync(dst)) throw appError("aiff_exists", `a ${label} file with this name is already there, so the file was left alone`);
     fs.renameSync(tmp, dst);
   } catch (e) {
@@ -6389,7 +6449,7 @@ export async function wavToAiff(lib: Library, key: string, o: { from?: string; m
     if (after.tags.some((v, i) => !!before.tags[i].trim() && v.trim() !== before.tags[i].trim())) throw fail("names");
     const k1 = readKeyInfo(src), k2 = readKeyInfo(tmp);
     if ((wrote && k2.ver !== 3) || k1.key !== k2.key || !!k1.pic !== !!k2.pic || k1.pn !== k2.pn) throw fail("tag");
-    await keepFileMeta(src, tmp);
+    await keepFileMeta(src, tmp, dst);
     if (fs.existsSync(dst)) throw appError("aiff_exists", "an AIFF file with this name is already there, so the WAV was left alone");
     fs.renameSync(tmp, dst);
   } catch (e) {
@@ -7659,16 +7719,23 @@ function dropKeptName(p: string, pin: { artist: string; title: string; was: AppS
   if (pin.was) STATE.edits[key] = pin.was; else delete STATE.edits[key];
 }
 
-/** POST /api/rename { pattern, keys?, loose?, preview? }: the plan, or the renames done, for the
- *  playlist's files, and the files in no playlist with `loose` or when `keys` names the files. The
- *  pattern is remembered for the next time. */
+/** POST /api/rename { pattern, keys?, loose?, picked?, preview? }: the plan, or the renames done, for the
+ *  playlist's files, and the files in no playlist with `loose` or when `keys` names the files. With `picked` exactly
+ *  `keys`, in every scope, each as Collection shows it. The pattern is remembered for the next time. */
 export const renameFiles = (data: any): Promise<any> => historyRun(() => renameRun(data));
 async function renameRun(data: any): Promise<any> {
   const pattern = renamePattern(data.pattern);
   let only = Array.isArray(data.keys) && data.keys.length ? new Set<string>(data.keys.map(String)) : undefined;
-  if (collectionScope()) only = new Set((await namedFiles(data.keys)).map((f) => f.name));
-  const view = await buildView();
-  const plan = renamePlanOf([...(view.tracks || []), ...(data.loose || only ? view.loose || [] : [])], pattern, only);
+  let rows: any[];
+  if (data.picked) {
+    rows = (await pickedRows(data.keys)).map((x) => x.row);
+    only = new Set(rows.map((r) => r.file));
+  } else {
+    if (collectionScope()) only = new Set((await namedFiles(data.keys)).map((f) => f.name));
+    const view = await buildView();
+    rows = [...(view.tracks || []), ...(data.loose || only ? view.loose || [] : [])];
+  }
+  const plan = renamePlanOf(rows, pattern, only);
   const rb_on = !!RB_RENAME_ON?.();
   if (data.preview) return { pattern, patterns: Object.keys(RENAME_PATTERNS), ...plan, rb_on };
   const s = STATE.settings || (STATE.settings = {});
@@ -8248,48 +8315,98 @@ function undoDelete(u: any): void {
 
 /** files a Find all run looks up at most (`cap`; a test lowers it) */
 const FIND_ALL = { cap: 300 };
+/** POST /api/find-all/stop: the run going ends after the file it is on */
+export function stopFindAll(): { find: typeof FIND_RUN } {
+  if (FIND_RUN.running) FIND_RUN.stop = true;
+  return { find: FIND_RUN };
+}
+/** the failures that are the network's or SoundCloud's, not the file's */
+const scTrouble = (e: any): boolean => e?.code === "sc_offline" || e?.code === "sc_unreachable"
+  || (e?.code === "http_status" && (e.status === 429 || e.status >= 500));
 /** Look up the collection files in no playlist that nothing has settled (not found, not marked "not on
- *  SoundCloud"): up to FIND_ALL.cap a run, files with no record of an earlier look first, then the oldest look. A sure
- *  hit becomes the file's found track; everything else is kept as the file's record (putLook) for its row and for
- *  Find. `left`: files that still have no record after the run. */
-export async function findAll(): Promise<any> {
-  const lib = workLib();   // the open playlist, else the whole collection (no playlist's tracks to prefer)
+ *  SoundCloud"): with `files` exactly those of them, in that order; else up to FIND_ALL.cap a run, files with no record
+ *  of an earlier look first, then the oldest look. A sure hit becomes the file's found track; everything else is kept
+ *  as the file's record (putLook) for its row and for Find. `left`: files that still have no record after the run.
+ *  `turn` runs the plan and each file's result in the server's queue; a SoundCloud request never holds it. */
+export async function findAll(opts: { files?: string[] } = {}, turn: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn()): Promise<any> {
+  if (FIND_RUN.running) throw appError("find_running", "a search on SoundCloud is already running");
   assertScOn();
-  const cv = await collectionView();
-  const fmap = new Map((await scanCollection()).map((f) => [f.name, f]));
-  let found = 0, in_playlist = 0, unsure = 0, none = 0;
-  const errors: string[] = [], error_items: ErrorItem[] = [];
-  const at = (f: LocalFile): number => { const r = validLook(f); return r ? Number(r.at) || 0 : -1; };   // -1: never looked
-  const todo = (cv.files || []).filter((e: any) => e.unmatched && !e.found && !e.no_sc)
-    .map((e: any) => fmap.get(e.name)).filter((f: LocalFile | undefined): f is LocalFile => !!f);
-  const order = new Map<LocalFile, number>(todo.map((f: LocalFile) => [f, at(f)] as [LocalFile, number]));
-  todo.sort((a: LocalFile, b: LocalFile) => order.get(a)! - order.get(b)!);   // stable: the collection's order within a tie
-  for (const f of todo.slice(0, FIND_ALL.cap)) {
-    try {
-      const q = extraQuery(f);
-      // the best score first: a weak playlist track (always listed first) must not hide a sure SoundCloud hit
-      const c = byScore(await searchCandidates(lib, f, q, { local: true }));
-      putLook(f, q, c);
-      if (confident(c)) {
-        const { id, url, title, user, dur } = c[0];
-        STATE.found["x:" + f.path] = { id, url, title, user, dur };
-        found++;
-      } else {
-        const kind = lookKind(c);
-        if (kind === "none") none++; // nothing plausible
-        else if (kind === "playlist") in_playlist++; // matcher missed it; user confirms
-        else unsure++;
+  Object.assign(FIND_RUN, { running: true, done: 0, total: 0, stop: false, report: null });
+  try {
+    let found = 0, in_playlist = 0, unsure = 0, none = 0, looked = 0;
+    const errors: string[] = [], error_items: ErrorItem[] = [];
+    /** what a playlist can change: while it stays, the plan's idea of which files are used does */
+    const sig = () => [COLL_VERSION, STATE.active, ...STATE.libraries.map((l) => l.id + ":" + (l.snap_at || 0))].join();
+    let used = new Set<string>(), usedSig = "";
+    const usedNames = async (): Promise<any[]> => {
+      const cv = await collectionView();
+      used = new Set((cv.files || []).filter((e: any) => !e.unmatched).map((e: any) => e.name));
+      usedSig = sig();
+      return cv.files || [];
+    };
+    const { lib, todo, gen } = await turn(async () => {
+      const lib = workLib();   // the open playlist, else the whole collection (no playlist's tracks to prefer)
+      const rows = await usedNames();
+      const fmap = new Map((await scanCollection()).map((f) => [f.name, f]));
+      const open = new Map(rows.filter((e: any) => e.unmatched && !e.found && !e.no_sc).map((e: any) => [e.name, fmap.get(e.name)!]));
+      let todo: LocalFile[];
+      if (opts.files) todo = [...new Set(opts.files)].flatMap((n) => open.get(n) || []);
+      else {
+        const at = (f: LocalFile): number => { const r = validLook(f); return r ? Number(r.at) || 0 : -1; };   // -1: never looked
+        todo = [...open.values()].filter(Boolean);
+        const order = new Map<LocalFile, number>(todo.map((f) => [f, at(f)] as [LocalFile, number]));
+        todo.sort((a, b) => order.get(a)! - order.get(b)!);   // stable: the collection's order within a tie
       }
-    } catch (err: any) {
-      errors.push(`${f.name}: ${err.message}`);
-      error_items.push(errItem(f.name, err));
+      return { lib, todo, gen: STATE_GEN };
+    });
+    const run = opts.files ? todo : todo.slice(0, FIND_ALL.cap);
+    FIND_RUN.total = run.length;
+    let stopped: "user" | "offline" | null = null, trouble = 0, unsaved = 0;
+    for (const f of run) {
+      if (gen !== STATE_GEN) break;   // another state: these files and records are not its own
+      if (FIND_RUN.stop) { stopped = "user"; break; }
+      try {
+        const q = extraQuery(f);
+        // the best score first: a weak playlist track (always listed first) must not hide a sure SoundCloud hit
+        const c = byScore(await searchCandidates(lib, f, q, { local: true }));
+        trouble = 0;
+        looked++;
+        await turn(async () => {
+          const key = "x:" + f.path;
+          if (gen !== STATE_GEN || !fs.existsSync(f.path) || STATE.found[key] || STATE.no_sc?.[key]) return;
+          if (usedSig !== sig()) await usedNames();
+          if (used.has(f.name) || Object.values(STATE.assigned).includes(f.name)) return;
+          putLook(f, q, c);
+          if (confident(c)) {
+            const { id, url, title, user, dur } = c[0];
+            STATE.found[key] = { id, url, title, user, dur };
+            found++;
+          } else {
+            const kind = lookKind(c);
+            if (kind === "none") none++; // nothing plausible
+            else if (kind === "playlist") in_playlist++; // matcher missed it; user confirms
+            else unsure++;
+          }
+          if (++unsaved >= 25) { saveState(); unsaved = 0; }
+        });
+      } catch (err: any) {
+        errors.push(`${f.name}: ${err.message}`);
+        error_items.push(errItem(f.name, err));
+        trouble = scTrouble(err) ? trouble + 1 : 0;
+        if (trouble >= 3) { stopped = "offline"; break; }
+        if (err?.code === "sc_disabled") break;
+      }
+      FIND_RUN.done++;
     }
-  }
-  saveState();
-  const left = todo.filter((f: LocalFile) => !STATE.found["x:" + f.path] && !validLook(f)).length;
-  const view = await buildView();
-  view.find_report = { found, in_playlist, unsure, none, left, errors, error_items };
-  return view;
+    return await turn(async () => {
+      saveState();
+      const left = todo.filter((f) => !STATE.found["x:" + f.path] && !validLook(f)).length;
+      const view = await buildView();
+      view.find_report = { found, in_playlist, unsure, none, left, errors, error_items, total: run.length, looked, stopped };
+      FIND_RUN.report = view.find_report;
+      return view;
+    });
+  } finally { FIND_RUN.running = false; }
 }
 
 // ---------------- the Keys page: find a track's key by ear, check rekordbox's, write it into the tag ----------------

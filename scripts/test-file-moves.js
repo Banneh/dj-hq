@@ -423,6 +423,52 @@ test("a match hidden with its id stays hidden and is never moved by itself", asy
   assert.strictEqual(Object.keys(shas(w.music)).length, 0);
 });
 
+// ---------------- Collection: picked files ----------------
+
+const collRow = async (p) => (await post("/api/collection/view")).files.find((r) => r.name === p);
+
+test("tags written to a picked file of a playlist that is not open carry that playlist's names, and Undo restores it", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+  core.STATE.libraries.push({ id: "lib2", uid: "b1b1b1b1b1b10002", dir: "", url: "https://soundcloud.com/velourstatic/sets/two",
+    playlist: { title: "Set 2", url: "https://soundcloud.com/velourstatic/sets/two", tracks: [{ id: "2", user: "Marlo", title: "Harbor", dur: 30, url: "https://soundcloud.com/marlo/t2" }] } });
+  const p = audio(path.join(w.music, "harbor.wav"));
+  core.STATE.assigned["2"] = p;
+  core.STATE.edits["2"] = { artist: "Marlo Vance", title: "Harbor Lights" };
+  core.collDirty();
+  const was = sha(p);
+  const v = await post("/api/tag", { picked: true, files: [p] });
+  assert.strictEqual(v.tag_report && v.tag_report.done, 1, JSON.stringify(v.tag_report || v).slice(0, 400));
+  assert.notStrictEqual(sha(p), was);
+  const row = await collRow(p);
+  assert.deepStrictEqual([row.artist, row.title, row.tagged], ["Marlo Vance", "Harbor Lights", true]);
+  await post("/api/undo", { refs: v.tag_report.undo });
+  assert.strictEqual(sha(p), was);
+});
+
+test("rewriting a file never makes it new: tags, rename and conversion keep when it came", async () => {
+  for (const forced of [false, true]) {
+    const w = await fresh();
+    const p = audio(path.join(w.music, "raw name.wav"), 30, ["-c:a", "pcm_s24le", "-ar", "96000"]);
+    await sleep(1200);
+    if (forced) { core.STATE.file_added = { [p]: 946684800000 }; core.collDirty(); }
+    const start = (await collRow(p)).added;
+    assert.ok(forced ? start === 946684800000 : start > 0, String(start));
+    core.STATE.edits["x:" + p] = { artist: "Velour Static", title: "Tide" };
+    const t = await post("/api/tag", { picked: true, files: [p] });
+    assert.strictEqual(t.tag_report.done, 1, JSON.stringify(t.tag_report));
+    assert.strictEqual((await collRow(p)).added, start, "after the tag write");
+    const r = await post("/api/rename", { picked: true, keys: [p], pattern: "at" });
+    assert.strictEqual(r.rename_report.done, 1, JSON.stringify(r.rename_report));
+    const q = path.join(w.music, "Velour Static - Tide.wav");
+    assert.strictEqual((await collRow(q)).added, start, "after the rename");
+    const c = await post("/api/convert", { picked: true, files: [q] });
+    assert.strictEqual(c.convert_report.done, 1, JSON.stringify(c.convert_report));
+    assert.ok(c.convert_report.undo.length === 1);
+    const out = (await post("/api/collection/view")).files[0];
+    assert.deepStrictEqual([out.added, out.secs], [start, 30], `after the conversion (${out.name})`);
+  }
+});
+
 // ---------------- run ----------------
 
 (async () => {

@@ -557,9 +557,9 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/tag": {   // refused, not queued, while Write tags in every file runs (its progress: GET /api/tag/progress)
             try {
               core.tagIdle();
-              if (data.all && !data.preview) core.claimTagRun();
+              if (data.all && !data.preview && !data.picked) core.claimTagRun();
             } catch (e) { return json(errBody(e), 500); }
-            return route(() => core.tagAll({ preview: !!data.preview, replace: !!data.replace, keep_file: !!data.keep_file, all: !!data.all,
+            return route(() => core.tagAll({ preview: !!data.preview, replace: !!data.replace, keep_file: !!data.keep_file, all: !!data.all && !data.picked, picked: !!data.picked,
                                              seen: Array.isArray(data.seen) ? data.seen.map(String) : [], only: data.only ? String(data.only) : undefined, loose: !!data.loose, files: fileList(data) }));
           }
           case "/api/art": {   // Add cover art: the other every-file run (same progress, same refusals)
@@ -573,7 +573,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/convert": {   // an every-file run: its progress is GET /api/tag/progress
             try { core.tagIdle(); core.claimTagRun("convert", data && data.run); }
             catch (e) { return json(errBody(e), 500); }
-            return route(() => core.convertAll({ ...(data && data.only ? { only: String(data.only) } : {}), files: fileList(data) }));
+            return route(() => core.convertAll({ ...(data && data.only ? { only: String(data.only) } : {}), files: fileList(data), picked: !!(data && data.picked) }));
           }
           case "/api/backups":  return route(() => core.backupsView());
           case "/api/restore":  return idle(() => core.restoreAll(data.ids));
@@ -696,7 +696,9 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/gone/forget": return route(() => core.goneForget(data));
           case "/api/find":     return route(() => core.findTrack(data));
           case "/api/found":    return route(() => core.setFound(data));
-          case "/api/find-all": return route(() => core.findAll());
+          // not queued: it takes a turn in the queue for its plan and for each result, not while SoundCloud answers
+          case "/api/find-all": return direct(() => core.findAll(Array.isArray(data.files) ? { files: fileList(data) } : {}, enqueue));
+          case "/api/find-all/stop": return direct(async () => core.stopFindAll());
           // the Access key card: paste a key, check now, remove from this computer, the key's computers
           case "/api/access/unlock": return direct(() => addons.unlock(String(data.key || "")));
           case "/api/access/check": return direct(() => addons.check());

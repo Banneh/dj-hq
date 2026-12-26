@@ -40,6 +40,8 @@ error's own `status`, else 423 for `sync_locked`, else 500.
 - **A delete or a bulk move** (`/api/collection/delete`, `/api/inbox-move-many`): refused while an every-file run goes, then
   `core.claimFileRun` before it is queued (a second one: `files_running`) and `route`; its count is
   `GET /api/run/progress` → `{files, find}` (`FILE_RUN`, `FIND_RUN`; not queued).
+- **Find all** (`/api/find-all`, `direct`: `core.findAll(opts, enqueue)` queues its own steps);
+  `/api/find-all/stop` (`direct`).
 - **`/api/scan/progress`** (`direct`): `{busy, found, probed}` of the scan running now, asked while the view
   that scans holds the queue.
 - **`/api/rename`**: the preview is `route`, the run `idle`.

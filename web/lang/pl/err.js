@@ -176,6 +176,7 @@ I18N.add('pl', 'err', {
   delete_used: 'Plik {name} jest w playliście, więc go nie usunięto',
   delete_last_copy: '{name}: nie ma już innej kopii, więc pliku nie usunięto',
   files_running: 'trwa przenoszenie lub usuwanie plików; poczekaj, aż się skończy',
+  find_running: 'wyszukiwanie na SoundCloud już trwa',
   undo_taken: 'Plik o nazwie {name} znów tam jest, więc usuniętego nie przywrócono',
   undo_file_gone: '{name} nie ma już w kolekcji',
   undo_no_backup: 'nie ma kopii zapasowej pliku {name}',

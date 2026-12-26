@@ -35,7 +35,7 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/update` |  |
 | `/index.html` |  |
 
-## POST (113)
+## POST (114)
 
 | Path | Wrapper | Calls |
 | --- | --- | --- |
@@ -73,7 +73,8 @@ every-file run goes (`core.tagIdle`), then queued; `direct` = not queued; `syncR
 | `/api/export-xml` | route | `core.exportRekordboxXml` |
 | `/api/fetch-link` | direct | `core.knownLink`, `core.isScHost`, `core.assertScOn` |
 | `/api/find` | route | `core.findTrack` |
-| `/api/find-all` | route | `core.findAll` |
+| `/api/find-all` | direct | `core.findAll` |
+| `/api/find-all/stop` | direct | `core.stopFindAll` |
 | `/api/found` | route | `core.setFound` |
 | `/api/free-download/stop` | inline | `dlstop.stopAll` |
 | `/api/gone/forget` | route | `core.goneForget` |

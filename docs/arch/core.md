@@ -276,7 +276,8 @@ week per track (`<DATA_DIR>/sc-buy-lookups.json`), an hour's pause after any fai
 audio), `writeTags(p, artist, title, genre, same?, newKey?)` (temp `p.tmp.<ext>` → verify MD5 → rename; WAV
 gets INFO + `id3 ` chunk, AIFF `ID3 ` chunk, MP3 leading tag, all via `mergedTag` = id3.ts `buildId3v23` with
 `carriedFrames` so MIK key, PN marker, GEOB, COMM, cover survive; flac/m4a/ogg native tags),
-`keepFileMeta` (mode, birthtime, xattrs). **cover art**: `fetchArt`, `writePicture`, `artCounts`.
+`keepFileMeta` (mode, birthtime, xattrs; where the creation date can't be kept, `STATE.file_added[path]` remembers
+it: `PATH_KEYED`, local, gone with the file, so a rewrite never makes a file "new" in Collection). **cover art**: `fetchArt`, `writePicture`, `artCounts`.
 
 **view** — `backupDir(lib)` = `<DATA_DIR>/originals/<lib.id>/`; the originals of files in no playlist are under the id `LOOSE_ID` (`_loose`): `looseLib()` is a stand-in library (id and `aiff_from` = `AppState.loose_aiff_from`, never in `STATE.libraries`) and `backupLibs()` the playlists plus it while `originals/_loose/` exists, which `backupsView` (`loose: true`), `restoreAll`, `restoreOriginal`, `forgetBackups` and the rename code (`renameOne`, `otherBackups`, `aiffRecordsAt`) walk; `originals/<lib>/replaced/` holds
 replaced MP3s, deleted files, AIFFs undone, and the copies Write tags makes of files in no playlist. `backupDirs(lib)`: that folder (new backups go there), then
@@ -357,9 +358,14 @@ library's genre only, and Add cover art (`artRun`) works from the view without `
 every playlist again after any file change, so a step that only looks rows up, and runs once per file (`inboxMoveIn`),
 passes the library. `untagged`, `renames` and
 `name_checks` count the playlist only. `rename` on a row is the name Rename files would give it.
+**picked files** (`picked: true` of /api/tag, /api/rename, /api/convert): `pickedRows(files)` reads each named file
+as `collectionView` shows it (the `in[0]` playlist's row, else a `looseRow`) in every scope. Write tags copies each
+of them first (`tagCopyPath`), so `tag_report.undo` takes back exactly that run; a file whose own names differ stays
+(`kept`); a conversion keeps the original under that playlist and answers `undo`.
 `collectionView()`: every file with `in`
 (playlists using it, built by calling buildView per library; the active one first, and the row's names are
 those of `in[0]`), names, `tagged`, `incompat`, `found`, `no_sc`,
+`added` (ms, `LocalFile.added`: creation date, `file_added` wins) and `secs`,
 `last_undo`, `dup {group, n, keep, others}` (keep = used by a playlist, else best non-copy file); totals
 `dups`, `dups_pending`. `librariesInfo()` (`GET /api/libraries`, the Playlists screen): per library
 `tracks`, `have`, `missing` (from its own buildView; null while never fetched), `snap_at`, and `same`:
@@ -464,9 +470,14 @@ number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (act
 pin via setAssign), `setNoSc` (/api/no-sc: "Not on SoundCloud" mark `no_sc["x:"+path]`, drops `found`),
 `deleteFiles` (/api/collection/delete: refuses used files `delete_used`, moves to replaced/, records it
 (`notePutAway`), logs `delete` with undo `{type:"deleted", from, at, snap}`; with `keep_copy` a file goes only while
-another member of its duplicate group is on disk and not in the request, else `delete_last_copy`), `undoDelete`, `findAll` (/api/find-all, in a playlist or the whole collection (`workLib`), cap `FIND_ALL.cap` = 300 a run,
-skips found/no_sc; files with no valid record first, then the oldest `at`; candidates are judged best score
-first; every searched file's result is kept in `sc_look`, `putLook`).
+another member of its duplicate group is on disk and not in the request, else `delete_last_copy`), `undoDelete`, `findAll` (/api/find-all, in a playlist or the whole collection (`workLib`); `files`: exactly the open ones of
+them, in that order; else cap `FIND_ALL.cap` = 300 a run, skips found/no_sc; files with no valid record first, then
+the oldest `at`; candidates are judged best score first; every searched file's result is kept in `sc_look`,
+`putLook`). One run at a time (`FIND_RUN`, `find_running`); it is not queued: the plan and each result take a turn
+through the `turn` the server passes (`enqueue`), so SoundCloud never holds the queue, and a result for a file that
+is gone, used or settled by then is dropped. `stopFindAll` (/api/find-all/stop) and three failures in a row of the
+network or SoundCloud (`scTrouble`) end it; `find_report` has `total`, `looked`, `stopped`; a new `STATE_GEN` ends
+it too.
 
 **what Find all left (`sc_look`)** — `STATE.sc_look["x:"+path] = {at, q, c}`: the query used (`extraQuery`) and at most
 `LOOK_KEEP` candidates, best score first, without `in_playlist` (worked out when read, against the active playlist:
