@@ -46,6 +46,7 @@ const NOTES = {
   "test:beatport": "Beatport links from MusicBrainz (`src/beatport.ts`) against a stand-in `fetch` (no network): matching, the Buy link on a row, the run's pause, interval and rejected pages",
   "test:shell-scope": "the page shell's scope menu, the SoundCloud switch's key bindings and Prepare's WAV to AIFF in the whole collection, in a node vm",
   "test:rbl-drag": "the rekordbox page's drag and drop, buttons, tree menu and strings, on synthetic events",
+  "test:keys-list": "Track analysis' list on 5000 made-up files in a node vm: the rows in view are drawn, End and the scroll bar reach the last, the chosen track comes into view, Next after a saved key",
   "test:listkit": "the shared list parts (web/listkit.js): the Show menu, counts, sorting, arrow keys, selection, on a fake DOM",
   "test:winsize": "the main window's size per display (`src/winsize.ts`): default, minimum and the fit inside a smaller work area",
   "test:shortcuts": "stored shortcut format (`Mod`), matching, recording, editor warnings, per injected OS",

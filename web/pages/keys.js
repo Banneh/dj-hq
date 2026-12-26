@@ -269,6 +269,100 @@ const K_SORT = listSort({
   },
   changed: () => { if (PAGE === 'keys') render(); },
 });
+/* ---------- the list's drawn rows ---------- */
+// A row is 44 px (keys.css). Only the rows in view and K_OVER above and below are in the page, between two empty blocks
+// that keep the list's height, so the scroll bar and End reach the last file of any library.
+const K_ROW = 44, K_OVER = 20, K_VIEW = 40;   // K_VIEW: the most rows counted as in view (80 in the page at most)
+/** what the list holds: its entries (`kEntries`), the keys of those that can be chosen (`K_NAV`) and where each is,
+ *  the list's height as last seen; `sig` and `src` tell a new order and a new search or source */
+const K_WIN = { ents: [], keys: [], keyOf: [], at: new Map(), h: 600, sig: '', src: '', reveal: false };
+/** a row's key: the file's path, and its turn when a rekordbox playlist holds it more than once */
+const kKeyPath = key => String(key).split('\n')[0];
+function kWinSet(ents) {
+  const seen = new Map();
+  K_WIN.ents = ents; K_WIN.keys = []; K_WIN.keyOf = []; K_WIN.at = new Map();
+  ents.forEach((e, i) => {
+    if (!e.f) return;
+    const n = (seen.get(e.f.path) || 0) + 1, key = n > 1 ? e.f.path + '\n' + n : e.f.path;
+    seen.set(e.f.path, n);
+    K_WIN.keys.push(key); K_WIN.keyOf[i] = key; K_WIN.at.set(key, i);
+  });
+}
+/** the rows to have in the page, [from, to), for a list scrolled to `top` that is `h` high */
+function kWinRange(n, top, h) {
+  const at = Math.max(0, Math.min(n - 1, Math.floor(top / K_ROW))), view = Math.min(K_VIEW, Math.ceil(h / K_ROW) + 1);
+  return [Math.max(0, at - K_OVER), Math.min(n, at + view + K_OVER)];
+}
+/** a row's place in the whole list: what a screen reader is told, what the drawing and `K_NAV` go by */
+const kPlaceAttrs = w => !w ? '' : `${w.key === undefined ? '' : ` data-key="${esc(w.key)}"`} data-i="${w.i}" aria-setsize="${w.n}" aria-posinset="${w.i + 1}"`;
+function kWinRows(from, to, tab) {
+  const n = K_WIN.ents.length;
+  return K_WIN.ents.slice(from, to).map((e, j) => {
+    const i = from + j, w = { key: K_WIN.keyOf[i], i, n };
+    return e.f ? kRow(e.f, w.key === tab, w) : krbRow(e.r, w);
+  }).join('');
+}
+const kGap = (which, rows) => `<div class="kp-gap kp-gap-${which}" style="height:${rows * K_ROW}px" aria-hidden="true"></div>`;
+/** after a scroll or a resize: the rows now in view come, the far ones go; a row that stays keeps its element */
+function kWinPaint() {
+  const list = document.querySelector('#kp-list');
+  const n = K_WIN.ents.length;
+  if (!list || !n) return;
+  const head = list.querySelector('.kp-gap-top'), end = list.querySelector('.kp-gap-end');
+  if (!head || !end) return;
+  if (list.clientHeight) K_WIN.h = list.clientHeight;
+  const [from, to] = kWinRange(n, list.scrollTop, K_WIN.h);
+  let rows = [...list.querySelectorAll('.kp-row')];
+  if (rows.length === to - from && rows.length && +rows[0].dataset.i === from) return;
+  const held = K_NAV.loc(document.activeElement);
+  for (const r of rows) {
+    const i = +r.dataset.i;
+    if (i >= from && i < to) continue;
+    if (r === document.activeElement) K_NAV.held = held;   // the arrows go on from it, and it gets the focus back
+    r.remove();
+  }
+  rows = [...list.querySelectorAll('.kp-row')];
+  const a = rows.length ? +rows[0].dataset.i : to, b = rows.length ? +rows[rows.length - 1].dataset.i + 1 : to;
+  if (from < a) (rows[0] || end).insertAdjacentHTML('beforebegin', kWinRows(from, a));
+  if (to > b) end.insertAdjacentHTML('beforebegin', kWinRows(b, to));
+  head.style.height = from * K_ROW + 'px';
+  end.style.height = (n - to) * K_ROW + 'px';
+  K_NAV.sync();
+}
+let K_FRAME = 0;
+function kWinSchedule() { if (!K_FRAME) K_FRAME = requestAnimationFrame(() => { K_FRAME = 0; kWinPaint(); }); }
+window.addEventListener('resize', () => { if (PAGE === 'keys') kWinSchedule(); });
+/** the entry at `i` into the list's view: only the list scrolls, never the page */
+function kRevealAt(i) {
+  const list = document.querySelector('#kp-list');
+  if (!list || i === undefined || i < 0) return;
+  const top = i * K_ROW, h = list.clientHeight;
+  if (h && top < list.scrollTop) list.scrollTop = top;
+  else if (h && top + K_ROW > list.scrollTop + h) list.scrollTop = top + K_ROW - h;
+  kWinPaint();
+}
+// ↑ ↓ Page Up, Page Down, Home and End move the focus over the files (nothing plays), Enter chooses (web/listkit.js)
+const K_NAV = listNav({
+  id: 'keys', root: '#kp-list', keys: () => K_WIN.keys, reveal: key => kRevealAt(K_WIN.at.get(key)),
+  enter: key => { kpSelect(kKeyPath(key)); kpRowInView(kKeyPath(key)); },
+});
+
+/** the open track's place in the last order that had it: Next and Previous go on from there once a filter drops it */
+let K_PLACE = null;
+function kPlaceKeep() { if (KSEL && (KP.order || []).includes(KSEL)) K_PLACE = { path: KSEL, order: KP.order }; }
+/** the track Next (d = 1) or Previous (d = -1) opens, '' when there is none */
+function kpNeighbour(d) {
+  const o = KP.order || [], i = o.indexOf(KSEL);
+  if (i >= 0) return o[i + d] || '';
+  if (K_PLACE && K_PLACE.path === KSEL) {
+    const was = K_PLACE.order, now = new Set(o);
+    for (let j = was.indexOf(KSEL) + d; j >= 0 && j < was.length; j += d) if (now.has(was[j])) return was[j];
+    return '';
+  }
+  // nothing chosen yet (or never in this list): next starts at the first, previous at the last
+  return o[d > 0 ? 0 : o.length - 1] || '';
+}
+
 /** the way out of a list that came up empty: the filters off, else back to the whole collection */
 function kShowAll() { if (K_SHOW.on()) K_SHOW.clear(); else kShowCollection(); }
 function kShowCollection() { if (typeof kSetSource === 'function') kSetSource(''); render(); }
@@ -333,12 +427,19 @@ PAGES.keys = {
     const byPath = new Map(xs.map(f => [f.path, f]));
     plSetQueue({ paths: KP.order, info: p => { const f = byPath.get(p); if (!f) return null; const k = kTrack(f); return { label: k.title, sub: k.artist }; },
       open: p => { kpSelect(p); kpRowInView(p); } });
-    const shown = ents.slice(0, 600);
+    // a new search or source forgets the open track's old place; a new order brings it into view again
+    const src = JSON.stringify([q, pl]), sig = JSON.stringify([src, K_SORT.col, K_SORT.dir, K_SHOW.ids()]);
+    if (src !== K_WIN.src) { K_WIN.src = src; K_PLACE = null; }
+    K_WIN.reveal = sig !== K_WIN.sig;
+    K_WIN.sig = sig;
+    kPlaceKeep();
+    kWinSet(ents);
+    const [from, to] = kWinRange(ents.length, K_KEEP.list || 0, K_WIN.h);
     // one stop for Tab: the current row when it is drawn, else the first one that can be chosen
-    const entry = shown.some(e => e.f && e.f.path === KSEL) ? KSEL : ((shown.find(e => e.f) || {}).f || {}).path || '';
-    const rows = shown.map(e => e.f ? kRow(e.f, e.f.path === entry) : krbRow(e.r)).join('');
-    const more = ents.length > 600 ? `<div class="kp-more faint">${esc(t('keys.more', { n: I18N.num(ents.length - 600) }))}</div>` : '';
-    const src = kRbOn() && typeof kPl === 'function'
+    const drawn = ents.slice(from, to);
+    const tab = drawn.some(e => e.f && e.f.path === KSEL) ? KSEL : ((drawn.find(e => e.f) || {}).f || {}).path || '';
+    const rows = ents.length ? kGap('top', from) + kWinRows(from, to, tab) + kGap('end', ents.length - to) : '';
+    const srcBtn = kRbOn() && typeof kPl === 'function'
       ? `<button type="button" class="btn btn-sm ka-src${pl ? ' on' : ''}" id="ka-src" onclick="kSrcOpen(this)" aria-haspopup="listbox" title="${esc(kSrcName())}">${icon('disc')}<span class="tx">${esc(kSrcName())}</span>${icon('chevronDown')}</button>` : '';
     // rekordbox off on this computer (no database): its filters are off; a database that could not be read: read it again
     const rbErr = KEYS.rb && !KEYS.rb.on && KEYS.rb.error && KEYS.rb.error !== 'rb_db_missing';
@@ -361,10 +462,10 @@ PAGES.keys = {
       <aside class="ka-list" aria-label="${label}">
         <button class="btn btn-sm ka-unfold" onclick="kListFold(false)" aria-expanded="false" aria-controls="kp-list">${icon('chevronDown')}${esc(t('keys.st.unfold'))}</button>
         <div class="ka-list-h"><div class="ka-list-top">${K_SHOW.button({ compact: true })}<button class="btn btn-sm btn-ghost ka-fold" onclick="kListFold(true)" aria-expanded="true" aria-controls="kp-list">${esc(t('keys.st.fold'))}</button></div>
-          <div class="ka-list-src">${src}${K_SORT.select()}</div>
+          <div class="ka-list-src">${srcBtn}${K_SORT.select()}</div>
           <div id="ka-sync">${kSyncHtml()}</div>${note}${count}</div>
         <div id="ka-strip">${kStripHtml()}</div>
-        <div class="kp-list" id="kp-list"${rows ? ` role="listbox" aria-label="${label}"` : ''}>${rows || empty}</div>${more}
+        <div class="kp-list" id="kp-list"${rows ? ` role="listbox" aria-label="${label}"` : ''}>${rows || empty}</div>
       </aside>
       <div class="kp-main" id="kp-mount"></div>
     </div>`;
@@ -378,26 +479,38 @@ PAGES.keys = {
     kpTab(); kpDeck(); kpPaint(); kpWaveFit();
     if (typeof kcRender === 'function') kcRender();
     const list = $('#kp-list');
-    if (list) { list.onkeydown = kListKey; list.onfocusin = e => { const r = e.target.closest && e.target.closest('.kp-row'); if (r) kRowEntry(r); }; }   // the row with the focus is the one Tab comes back to
+    if (list) kListWire(list);
     kKeepApply();
     if (typeof krbAfter === 'function') krbAfter();   // the reads a rekordbox playlist as the filter waits for (pages/keysrb.js)
   },
 };
+function kListWire(list) {
+  list.onkeydown = kListKey;
+  list.onfocusin = e => { const r = e.target.closest && e.target.closest('.kp-row'); if (r) kRowEntry(r); };   // the row with the focus is the one Tab comes back to
+  list.onscroll = kWinSchedule;
+}
 const kTop = sel => { const e = document.querySelector(sel); return e ? e.scrollTop : null; };
 const kPutTop = (sel, v) => { const e = document.querySelector(sel); if (e && v != null) e.scrollTop = v; };
 /** before a redraw: what the page had (the focused row, the scroll of the list, the editor and the page body) */
 function kKeepNow() {
   const fe = document.activeElement, row = fe && fe.closest && fe.closest('.kp-list .kp-row'), list = kTop('#kp-list');
-  K_KEEP = { focus: row ? row.dataset.path : '', list, main: kTop('#kp-mount'), body: list == null ? null : kTop('#page-body') };
+  K_KEEP = { focus: row ? row.dataset.key : '', list, main: kTop('#kp-mount'), body: list == null ? null : kTop('#page-body') };
 }
-/** after it: the same scrolls, the focus on the same file while it is still in the list; the chosen row in the list's view */
+/** after it: the same scrolls, the focus on the same file while it is still in the list; the chosen row in the list's view
+ *  when the page is opened and when the list's order changed */
 function kKeepApply() {
   const k = K_KEEP;
   kPutTop('#kp-mount', k.main);
   kPutTop('#page-body', k.body);
-  if (k.list != null) kPutTop('#kp-list', k.list); else if (KSEL && !K_BACK) kpRowInView(KSEL);
-  const row = k.focus && kRowEl(k.focus);
-  if (row) { kRowEntry(row); row.focus({ preventScroll: true }); }
+  if (k.list != null) kPutTop('#kp-list', k.list);
+  if (KSEL && !K_BACK && (k.list == null || K_WIN.reveal)) kpRowInView(KSEL);
+  K_WIN.reveal = false;
+  kWinPaint();
+  if (k.focus && K_WIN.at.has(k.focus)) {
+    const row = [...document.querySelectorAll('#kp-list .kp-row')].find(el => el.dataset.key === k.focus);
+    if (row) { kRowEntry(row); row.focus({ preventScroll: true }); } else K_NAV.focus(k.focus);
+  }
+  if (K_WIN.ents.length) K_NAV.sync();
   K_KEEP = { focus: '', list: null, main: null, body: null };
   kBackApply();
 }
@@ -406,48 +519,37 @@ function kBackApply() {
   if (!K_BACK || !document.querySelector('#kp-list')) return;
   const b = K_BACK; K_BACK = null;
   kPutTop('#page-body', b.body); kPutTop('#kp-mount', b.main); kPutTop('#kp-list', b.list);
+  kWinPaint();
 }
 const kRowEl = p => [...document.querySelectorAll('#kp-list .kp-row')].find(el => el.dataset.path === p) || null;
 /** the row is the list's one stop for Tab */
-function kRowEntry(row) { document.querySelectorAll('#kp-list .kp-row:not(.off)').forEach(el => el.tabIndex = el === row ? 0 : -1); }
-/** a row into the list's view: only the list scrolls, never the page */
+function kRowEntry(row) { K_NAV.current(row); K_NAV.sync(); }
+/** a file's row into the list's view, drawn first when it was not; it is the Tab stop when the focus is elsewhere */
 function kpRowInView(p) {
+  const i = K_WIN.ents.findIndex(e => e.f && e.f.path === p);
+  if (i < 0) return;
+  kRevealAt(i);
   const row = kRowEl(p), list = row && row.closest('.kp-list');
-  if (!row || !list) return;
-  const r = row.getBoundingClientRect(), l = list.getBoundingClientRect();
-  if (r.top < l.top) list.scrollTop -= l.top - r.top;
-  else if (r.bottom > l.bottom) list.scrollTop += Math.min(r.top - l.top, r.bottom - l.bottom);
+  if (row && p === KSEL && !list.contains(document.activeElement)) kRowEntry(row);
 }
-/** the list's keys: ↑ ↓ Home End move the focus (nothing plays), Enter and Space choose the row */
+/** Space chooses the row with the focus (Enter and the arrows are `K_NAV`'s; Shift with the arrows stays the beat jump) */
 function kListKey(e) {
   const row = e.target.closest && e.target.closest('.kp-row');
-  if (!row || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
-  const rows = [...this.querySelectorAll('.kp-row:not(.off)')], i = rows.indexOf(row);
-  let to = -1;
-  if (e.key === 'Enter' || e.key === ' ') {
-    e.preventDefault(); e.stopPropagation();
-    // a button presses itself when Space comes up: once is enough (a second press would pause what just started)
-    if (e.key === ' ') row.addEventListener('keyup', u => { if (u.key === ' ') { u.preventDefault(); u.stopPropagation(); } }, { once: true });
-    if (!e.repeat) { kpSelect(row.dataset.path); kpRowInView(row.dataset.path); }
-    return;
-  }
-  if (e.shiftKey) return;   // Shift with the arrows: the cue keys
-  if (e.key === 'ArrowDown') to = Math.min(rows.length - 1, i + 1);
-  else if (e.key === 'ArrowUp') to = Math.max(0, i - 1);
-  else if (e.key === 'Home') to = 0;
-  else if (e.key === 'End') to = rows.length - 1;
-  else return;
+  if (!row || e.key !== ' ' || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
   e.preventDefault(); e.stopPropagation();
-  const r = rows[to]; if (!r) return;
-  kRowEntry(r); r.focus({ preventScroll: true }); kpRowInView(r.dataset.path);
+  // a button presses itself when Space comes up: once is enough (a second press would pause what just started)
+  row.addEventListener('keyup', u => { if (u.key === ' ') { u.preventDefault(); u.stopPropagation(); } }, { once: true });
+  if (!e.repeat) { kpSelect(row.dataset.path); kpRowInView(row.dataset.path); }
 }
 /** fold the list (a narrow window, once a track is chosen): Show track list stays under the transport; the track plays on */
 function kListFold(on) {
   KP.listFolded = !!on;
   const ka = $('#ka'); if (ka) ka.classList.toggle('folded', KP.listFolded && !!KSEL);
   if (on) { const b = document.querySelector('.ka-unfold'); if (b) b.focus(); return; }
+  if (KSEL) kpRowInView(KSEL);
+  kWinPaint();
   const row = (KSEL && kRowEl(KSEL)) || document.querySelector('#kp-list .kp-row:not(.off)');
-  if (row) { kRowEntry(row); row.focus({ preventScroll: true }); kpRowInView(row.dataset.path); }
+  if (row) { kRowEntry(row); row.focus({ preventScroll: true }); }
 }
 /** No matching tracks › Clear search */
 function kClearSearch() { Q = ''; const q = $('#q'); if (q) q.value = ''; renderTop(); }
@@ -493,8 +595,8 @@ function kRbWatch(on) {
 /** a row of the list: the track (title, artist), its key (`kShown`: the tag's, else rekordbox's with a disc)
  *  and BPM; amber where rekordbox's key differs from the tag's, or where neither has a key; before them a tag while
  *  cues or phrases are not saved in rekordbox (`kDraftTag`).
- *  `entry`: the list's one stop for Tab; the current track is the selected option */
-function kRow(f, entry) {
+ *  `tab`: the list's one stop for Tab; `w`: its place in the list (`kPlaceAttrs`); the current track is the selected option */
+function kRow(f, tab, w) {
   // the title has the whole first line; the artist, the key and the BPM share the second
   const k = kTrack(f), bpm = f.rb && f.rb.bpm ? `<span class="kp-k kp-bpm tnum" title="${esc(t('keys.list.bpmLbl'))}">${esc(String(Math.round(f.rb.bpm)))}</span>` : '';
   const rbTip = f.rb && f.rb.key ? ' · ' + t('keys.list.rbKey', { key: f.rb.cam || f.rb.key }) : '';
@@ -505,7 +607,7 @@ function kRow(f, entry) {
   // a file its cloud drive keeps only online: its key is as of its last read here
   const cloud = f.cloud_only ? `<span class="kp-k kp-cloud" title="${esc(t('common.cloud.label') + ' · ' + t('common.cloud.tip'))}" aria-label="${esc(t('common.cloud.label'))}">${icon('cloud')}</span>` : '';
   const on = f.path === KSEL;
-  return `<button class="kp-row${on ? ' on' : ''}" role="option" aria-selected="${on}" tabindex="${entry ? 0 : -1}" data-path="${esc(f.path)}" onclick="kpSelect(this.dataset.path)" title="${esc(f.disp || f.base)}">
+  return `<button class="kp-row${on ? ' on' : ''}" role="option" aria-selected="${on}" tabindex="${tab ? 0 : -1}" data-path="${esc(f.path)}"${kPlaceAttrs(w)} onclick="kpSelect(this.dataset.path)" title="${esc(f.disp || f.base)}">
     ${artTile(f.path, f.pic)}<b class="kp-rt trunc">${esc(k.title)}</b>
     <span class="kp-rs"><span class="trunc">${esc(k.artist || (f.disp || '').split('/').slice(0, -1).join('/'))}</span><span class="kp-tagslot">${kTagHtml(f)}</span><span class="kp-keys">${cloud}${key}${bpm}</span></span></button>`;
 }
@@ -516,6 +618,7 @@ function kpSelect(p) {
   if (!f) return;
   const changed = KSEL !== p;
   KSEL = p;
+  kPlaceKeep();
   document.querySelectorAll('.kp-row').forEach(el => { const on = el.dataset.path === p; el.classList.toggle('on', on); el.setAttribute('aria-selected', String(on)); });
   const row = kRowEl(p); if (row && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#kp-list'))) kRowEntry(row);
   const ka = $('#ka'); if (ka) ka.classList.add('has-sel');   // a track is chosen: the list can fold now
@@ -768,8 +871,7 @@ async function kpFineLoad() {
 const kq = sel => (KP.deckEl && KP.deckEl.querySelector(sel)) || (KP.el && KP.el.querySelector(sel)) || (KP.cueEl && KP.cueEl.querySelector(sel));
 /** the previous / next file of the list as it is shown */
 function kpStep(d) {
-  // nothing chosen yet (or not in this list): next starts at the first, previous at the last
-  const o = KP.order || [], i = o.indexOf(KSEL), p = o[i < 0 ? (d > 0 ? 0 : o.length - 1) : i + d];
+  const p = kpNeighbour(d);
   if (!p) return;
   kpSelect(p);
   kpRowInView(p);
@@ -807,9 +909,9 @@ function kpDeck() {
   if (!KP.el) return;
   const f = kSel(), head = kq('#kp-head'), cmp = kq('#kp-compare');
   const o = KP.order || [], i = f ? o.indexOf(f.path) : -1;
-  const nav = `<span class="kp-nav"><button class="btn btn-sm btn-icon" onclick="kpStep(-1)" title="${esc(t('keys.prevTrack'))} (Alt+←)" aria-label="${esc(t('keys.prevTrack'))}"${i === 0 || !o.length ? ' disabled' : ''}>${icon('arrowLeft')}</button>`
+  const nav = `<span class="kp-nav"><button class="btn btn-sm btn-icon" onclick="kpStep(-1)" title="${esc(t('keys.prevTrack'))} (Alt+←)" aria-label="${esc(t('keys.prevTrack'))}"${kpNeighbour(-1) ? '' : ' disabled'}>${icon('arrowLeft')}</button>`
     + `<span class="kp-pos tnum">${i >= 0 ? `${i + 1} / ${o.length}` : `– / ${o.length}`}</span>`
-    + `<button class="btn btn-sm btn-icon" onclick="kpStep(1)" title="${esc(t('keys.nextTrack'))} (Alt+→)" aria-label="${esc(t('keys.nextTrack'))}"${i >= o.length - 1 ? ' disabled' : ''}>${icon('arrowRight')}</button>`
+    + `<button class="btn btn-sm btn-icon" onclick="kpStep(1)" title="${esc(t('keys.nextTrack'))} (Alt+→)" aria-label="${esc(t('keys.nextTrack'))}"${kpNeighbour(1) ? '' : ' disabled'}>${icon('arrowRight')}</button>`
     + `<button class="btn btn-sm btn-icon" onclick="kpHelp(this)" title="${esc(t('keys.helpTitle'))}" aria-label="${esc(t('keys.helpTitle'))}" aria-haspopup="dialog">?</button></span>`;
   if (!f) {
     head.innerHTML = `<div class="kp-title"><b>${KEYS && KEYS.files && KEYS.files.length ? esc(t('keys.st.pick')) : ''}</b></div>${nav}`;

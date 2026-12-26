@@ -26,7 +26,6 @@ I18N.add('pl', 'keys', {
     unfold: 'Pokaż listę utworów',
   },
   listLabel: 'Pliki',
-  more: 'Jeszcze {n}: zawęź listę wyszukiwaniem',
   sort: { list: 'Kolejność listy', title: 'Tytuł', artist: 'Wykonawca', key: 'Klucz', bpm: 'BPM' },
   strip: {
     cues: 'Niezapisane cue:', phr: 'Niezapisane frazy:', both: 'Niezapisane cue i frazy:', decide: 'Do decyzji:', wait: 'Czeka na zamknięcie rekordboxa:',

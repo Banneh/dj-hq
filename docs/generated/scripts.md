@@ -31,6 +31,7 @@ rekordbox master.db. CI = run by `.github/workflows/test.yml` on macOS and Windo
 | `npm run test:shortcuts` | `npm run build && node scripts/test-shortcuts.js` | yes | stored shortcut format (`Mod`), matching, recording, editor warnings, per injected OS |
 | `npm run test:rbl-drag` | `node scripts/test-rbl-drag.js` | yes | the rekordbox page's drag and drop, buttons, tree menu and strings, on synthetic events |
 | `npm run test:listkit` | `node scripts/test-listkit.js` | yes | the shared list parts (web/listkit.js): the Show menu, counts, sorting, arrow keys, selection, on a fake DOM |
+| `npm run test:keys-list` | `node scripts/test-keys-list.js` | yes | Track analysis' list on 5000 made-up files in a node vm: the rows in view are drawn, End and the scroll bar reach the last, the chosen track comes into view, Next after a saved key |
 | `npm run test:winsize` | `npm run build && node scripts/test-winsize.js` | yes | the main window's size per display (`src/winsize.ts`): default, minimum and the fit inside a smaller work area |
 | `npm run test:sync` | `npm run build && node scripts/test-sync.js` | yes | sync core: merge, sync-folder I/O on an in-memory fs, codec, resolver, cloud folders per OS |
 | `npm run test:sources` | `npm run build && node scripts/test-sources.js` | yes | YouTube playlists by link on a stand-in client (links, continuations, titles, the radio edit); nothing leaves the computer |

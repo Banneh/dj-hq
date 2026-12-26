@@ -419,7 +419,7 @@ function kitNavKey(e) {
   if (e.key === 'Enter') {
     if (el !== row || e.shiftKey || !def.enter) return;
     e.preventDefault(); e.stopPropagation();
-    def.enter(from);
+    if (!e.repeat) def.enter(from);   // a held Enter enters once
     return;
   }
   const arrow = e.key === 'ArrowUp' || e.key === 'ArrowDown';

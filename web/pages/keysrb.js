@@ -171,11 +171,11 @@ function krbEntries(q) {
   return out;
 }
 /** a track of the playlist that is not a file of the list: dimmed, in its place, with the reason; no button, no tab stop */
-function krbRow(r) {
+function krbRow(r, w) {
   const known = !!(r.file || r.exists);   // rekordbox has a file the collection doesn't list: not in the collection; a path that is gone: missing
   const name = r.title || (r.file && r.file.disp) || '', sub = r.artist || '';
   const why = t(known ? 'krb.notIn' : 'krb.gone'), tip = t(known ? 'krb.notInTip' : 'krb.goneTip');
-  return `<div class="kp-row off" role="option" aria-selected="false" aria-disabled="true" title="${esc(name + (sub ? ' - ' + sub : '') + '\n' + tip)}">
+  return `<div class="kp-row off" role="option" aria-selected="false" aria-disabled="true"${kPlaceAttrs(w)} title="${esc(name + (sub ? ' - ' + sub : '') + '\n' + tip)}">
     ${artTile('', false)}<b class="kp-rt trunc">${esc(name)}</b>
     <span class="kp-rs"><span class="trunc">${esc(sub)}</span><span class="kp-why">${esc(why)}</span></span></div>`;
 }

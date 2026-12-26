@@ -26,7 +26,6 @@ I18N.add('en', 'keys', {
     unfold: 'Show track list',
   },
   listLabel: 'Files',
-  more: '{n} more: search to narrow the list',
   sort: { list: 'List order', title: 'Title', artist: 'Artist', key: 'Key', bpm: 'BPM' },
   strip: {
     cues: 'Unsaved cues:', phr: 'Unsaved phrases:', both: 'Unsaved cues and phrases:', decide: 'To decide:', wait: 'Waiting for rekordbox to close:',

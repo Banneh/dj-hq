@@ -202,15 +202,22 @@ const LIST_AT_HAND = L.holds(`(() => { const b = document.getElementById('page-b
   const inView = e => { if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5; };
   return inView(document.getElementById('kp-play')) && inView(document.getElementById('show-keys')) && inView(document.querySelector('#kp-list .kp-row')); })()`,
   "the transport, the filter and the first track are not all on the first screen");
-/** End in the list reaches its last drawn row (no 600 presses of Tab), and focus alone chooses nothing */
-const END_REACHES_LAST = async (win) => (await win.js(`const rows = document.querySelectorAll('#kp-list .kp-row'), first = rows[0], last = rows[rows.length - 1];
+/** End in the list reaches the last file of the whole list (only the rows in view are drawn), and focus alone chooses nothing */
+const END_REACHES_LAST = async (win) => (await win.js(`const rows = () => [...document.querySelectorAll('#kp-list .kp-row')], first = rows()[0];
   if (!first) return 'no row'; const before = KSEL, key = (e, k) => e.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
   first.focus(); key(first, 'ArrowDown');
-  const down = document.activeElement === rows[1];
-  key(rows[1], 'End');
-  const ok = down && document.activeElement === last && KSEL === before && [...rows].filter(r => r.tabIndex === 0).length === 1;
-  first.focus(); last.tabIndex = -1; first.tabIndex = 0; document.activeElement.blur();
-  return ok || '↓ or End does not move the focus in the list, or the focus chose a file'`)) ;
+  const second = rows()[1], down = document.activeElement === second;
+  key(second, 'End');
+  const at = document.activeElement, n = rows().length;
+  const ok = down && at.getAttribute('aria-posinset') === at.getAttribute('aria-setsize') && +at.getAttribute('aria-setsize') === KP.order.length
+    && KSEL === before && n <= 80 && rows().filter(r => r.tabIndex === 0).length === 1;
+  key(at, 'Home'); document.activeElement.blur();
+  return ok || '↓ or End does not reach the last file, or the focus chose one (' + n + ' rows drawn)'`)) ;
+/** assert: a long list: only some of it drawn, the chosen track among the rows in view */
+const WINDOWED = L.holds(`(() => { const list = document.getElementById('kp-list'), on = list.querySelector('.kp-row.on');
+  if (!on) return false; const r = on.getBoundingClientRect(), l = list.getBoundingClientRect(), n = list.querySelectorAll('.kp-row').length;
+  return n <= 80 && KP.order.length === +on.getAttribute('aria-setsize') && +on.getAttribute('aria-posinset') > 40 && r.top >= l.top - 1 && r.bottom <= l.bottom + 1; })()`,
+  "the long list does not show the chosen track, or draws too many rows");
 const onCue = L.holds("PAGE === 'keys' && KSEL && !KP.cueEl.hidden && kpTabNow() === 'cue'");
 
 /** the rekordbox status of a computer that has rekordbox, its sync set as the state says; any other operation is refused */
@@ -243,7 +250,7 @@ module.exports = {
     { ...base, id: "KEY-01d", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       routes: L.routes({ target: 700 }),
       enter: opens({ file: false }),
-      assert: both(onPage("keys"), L.holds("document.querySelectorAll('.kp-row').length === 600 && !!document.querySelector('.kp-more')"), END_REACHES_LAST) },
+      assert: both(onPage("keys"), L.holds("KEYS.files.length >= 700 && document.querySelectorAll('.kp-row').length <= 80"), END_REACHES_LAST) },
     // rekordbox's database is there but can't be read: the list is, with Read again
     { ...base, id: "KEY-01e", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
       routes: L.routes({ keys: (res) => { const r = D.listWithKeys(res, { rb: false }); return { ...r, json: { ...r.json, rb: { on: false, error: "rb_db_unreadable" } } }; } }),
@@ -1123,6 +1130,11 @@ module.exports = {
         enter: opens({ tab: "cue", part: "cue", file: "same", off }, looked(tags.length)),
         assert: both(onPage("keys"), strip(head, act, tags)) };
     }),
+    // a long list sorted by BPM, the chosen track somewhere in the middle of it
+    { ...base, id: "KEY-13d", kind: "page", layers: ["core", "min"], covers: ["page:keys"],
+      routes: L.routes({ target: 700 }),
+      enter: opens({ file: "same" }, async (win) => { await win.js(`K_SORT.set('bpm', 'asc'); return true;`); await L.until(win, "!!document.querySelector('#kp-list .kp-row.on')"); }),
+      assert: both(onPage("keys"), L.holds("document.getElementById('sort-keys').value === 'bpm:asc'"), WINDOWED) },
   ].map(deckVolatile),
   missing: [],
 };

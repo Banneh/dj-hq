@@ -8,10 +8,18 @@ page's `sub` (beside the h2). Body class `pg-keys` (onShow/onHide) hides the bot
 Layout `.ka` (keys.css): deck slot, list aside and editor (`#kp-mount`), each made once. A container query on the
 page body (`kpage`) puts the list on the right of deck and editor (two columns, list 280–360 px, editor scrolls on its own)
 when 836 px fit; else one column in the scrolling page body: deck (not sticky), the list right under the transport (filter and
-three 44 px rows; folds with `kListFold`), then the editor. The list is one Tab stop (roving tabindex, `kListKey`:
-↑ ↓ Home End move, Enter/Space choose; `kpRowInView` scrolls the list only; `kKeepNow`/`kKeepApply` keep focus and scrolls through a redraw, `K_BACK`/`kBackApply` bring them back on the direct return from another page),
-both tabs,
-from POST /api/keys (rows show tag title/artist via `kTrack`, key, BPM; the key is `kShown`: the tag's, else rekordbox's with the
+three 44 px rows; folds with `kListFold`), then the editor. The list is one Tab stop (roving tabindex; `K_NAV`, `listNav` of
+web/listkit.js: ↑ ↓ Page Up, Page Down, Home, End move, Enter chooses, Space too through `kListKey`, Shift with the arrows
+stays the beat jump; `kKeepNow`/`kKeepApply` keep focus and scrolls through a redraw, `K_BACK`/`kBackApply` bring them back
+on the direct return from another page).
+**Only the rows in view are drawn** (`K_WIN`, `kWinRange`, `kWinPaint` on scroll and resize): 44 px each (`K_ROW`), at most
+`K_VIEW` in view and `K_OVER` above and below, between two `.kp-gap` blocks that keep the height; a row that stays keeps its
+element, and each says its place (`aria-posinset`, `aria-setsize`). The chosen track is brought into view when the page
+opens, when search, source, Show or sort change the order, and by `kpRowInView` (`kRevealAt` scrolls the list only).
+**Next and Previous** (`kpNeighbour`: `kpStep`, the deck's buttons): the neighbour in `KP.order`; when a filter has dropped
+the open track (a key saved under "without a key"), from its place in the last order that had it (`K_PLACE`, `kPlaceKeep`),
+which a new search or source forgets. Tests: `scripts/test-keys-list.js`, screens `KEY-01d`, `KEY-13d`.
+The list is on both tabs, from POST /api/keys (rows show tag title/artist via `kTrack`, key, BPM; the key is `kShown`: the tag's, else rekordbox's with the
 disc icon, in the row and the deck's chip `kpKeyChip`; `nokey` = neither has one). Every row is 44 px.
 **The head of the list:** the "Show" menu (`K_SHOW`, `showFilter` of web/listkit.js, several at once, kept in
 `PREFS['show.keys']`): groups `key` (`nokey`; `differ`, `rb`, `norb` only when rekordbox can be read, `kRbOn`), `cues`

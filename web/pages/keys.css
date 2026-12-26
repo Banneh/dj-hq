@@ -47,7 +47,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .ka-unfold { display: none; align-self: flex-start; margin: 6px; }
 .ka-unfold .ic { width: 14px; height: 14px; }
 .ka.folded .ka-unfold { display: inline-flex; }
-.ka.folded .ka-list-h, .ka.folded #ka-strip, .ka.folded .kp-list, .ka.folded .kp-more { display: none; }
+.ka.folded .ka-list-h, .ka.folded #ka-strip, .ka.folded .kp-list { display: none; }
 .ka .kp-list[role=listbox] { max-height: calc(3 * 44px + 6px); }   /* three whole rows and the start of the fourth */
 /* Two columns: the deck over the editor on the left, the list beside both on the right (about 30 % of the
    work area, 280 to 360 px); the deck stays, the editor and the list scroll each on its own */
@@ -60,7 +60,7 @@ body.pg-keys.has-player .toast { bottom: 24px; }
   .ka .kp-list, .ka .kp-list[role=listbox] { max-height: none; flex: 1; }
   .ka-fold, .ka.folded .ka-unfold { display: none; }
   .ka.folded .ka-list-h, .ka.folded .kp-list { display: flex; }
-  .ka.folded .kp-more, .ka.folded #ka-strip { display: block; }
+  .ka.folded #ka-strip { display: block; }
 }
 .ka-sync { display: flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-meta); line-height: 1.4; }
 .ka-sync .ic { width: 13px; height: 13px; flex: none; }
@@ -88,7 +88,10 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .ka-note-err span { flex: 1 1 12em; min-width: 0; }
 .ka-note-err a { color: var(--accent-text); font-weight: 600; text-decoration: none; }
 .ka-note-err a:hover { text-decoration: underline; }
-.kp-list { flex: none; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+/* only the rows in view are drawn, between two blocks that keep the height (keys.js): the browser must not move the
+   scroll on its own as rows come and go */
+.kp-list { flex: none; min-height: 0; overflow-y: auto; overflow-anchor: none; display: flex; flex-direction: column; }
+.kp-gap { flex: none; }
 .kp-list > .empty { padding: 16px 12px; }
 /* a row: title on line 1, artist with key and BPM on line 2, 44 px; the current track (accent and
    aria-selected) and the focus (the ring) read apart; 44 px always, also with a tag */
@@ -131,7 +134,6 @@ body.pg-keys.has-player .toast { bottom: 24px; }
 .kp-rbkey .ic { width: 12px; height: 12px; }
 .kp-dot { position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--surface); }
 .kp-k.kp-bpm { min-width: 5.2em; font-weight: 700; color: var(--text); background: none; }
-.kp-more { padding: 10px 12px; font-size: var(--fs-control); }
 
 /* ---------- the deck ---------- */
 .kp-deck { padding: 12px 14px; display: flex; flex-direction: column; gap: var(--sp-2); border-radius: var(--r-md); }
