@@ -139,7 +139,8 @@ Conventions and "adding a page": [../../web/AGENTS.md](../../web/AGENTS.md).
   list (empty while the whole list is shown). `listSort` (header buttons `head`, the Sort list `select`,
   `PREFS['sort.<id>']`; call `apply` last: filter, search, sort). `listNav` (rows with `attrs(key)`, `sync()`
   after every paint: one row in the Tab order; ↑ ↓ PageUp PageDown Home End, Enter; a redraw gives the focus
-  back to the same row and control; `reveal` draws a row of a windowed list). `listPick` (check boxes
+  back to the same row and control; `reveal` draws a row of a windowed list; a list's id starts with its page's
+  id, and it acts only on that page, since lists share the root `#page-body`). `listPick` (check boxes
   `head`/`box`, Shift ranges over `keys()`, hidden picks kept and never acted on; `PAGES.<id>.selbar` returns
   `bar(actions)`, which `render` puts in `#sel-host` under the page body, above the player; `selPaint()`
   draws it again without a render). `keys()` gives every row in order, also those not in the DOM.

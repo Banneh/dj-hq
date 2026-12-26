@@ -366,17 +366,17 @@ function listNav(def) {
   return api;
 }
 
-/** the list `el` is in (the current page's first) and its row, else null */
+/** the current page's list `el` is in and its row, else null. Lists of other pages share a root (#page-body):
+ *  one of them must not take the rows drawn there now, which have their own keys */
 function kitNavAt(el) {
-  let hit = null;
   for (const nav of KIT_NAVS.values()) {
+    if (typeof PAGE !== 'undefined' && nav.page !== PAGE) continue;
     const root = nav.root();
     if (!root || root === el || !root.contains(el)) continue;
     const row = kitRowOf(el, root);
-    if (!row) continue;
-    if (!hit || (typeof PAGE !== 'undefined' && nav.page === PAGE)) hit = { nav, row };
+    if (row) return { nav, row };
   }
-  return hit;
+  return null;
 }
 /** for app.js: the keyboard's place inside a list (layerLoc) and the element there after a redraw (relocate) */
 function kitLoc(el) {

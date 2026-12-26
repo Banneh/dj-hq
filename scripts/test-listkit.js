@@ -434,6 +434,18 @@ test("rows: arrows, Home and End; Enter on the row itself; keys with Ctrl or Alt
   same(w.run("P.list()"), ["c", "d"], "Shift+arrow picks the range");
 });
 
+test("rows: a list of another page leaves the rows drawn in its root alone", () => {
+  const w = navWorld(["a", "b", "c"]);
+  w.run("PAGE = 'rblib'; KEYS = ['c', 'a', 'x']");   // the other page draws the same ids; this list keeps its old order
+  w.row("a").focus();
+  for (const key of ["ArrowDown", "ArrowUp", "Home", "End", "PageDown", "Enter"]) {
+    const e = w.key(key);
+    assert.ok(!e.prevented && !e.stopped, key + " is the page's");
+    assert.strictEqual(w.focused(), "a", key);
+  }
+  assert.strictEqual(w.run("kitLoc(document.activeElement)"), null, "and a redraw does not place the focus by it");
+});
+
 test("rows: after a redraw the focus is on the same row and control; a removed row gives its place", () => {
   const after = (keys, focus, gone, control = false) => {
     const w = navWorld(keys);
