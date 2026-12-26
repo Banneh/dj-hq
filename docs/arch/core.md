@@ -527,7 +527,13 @@ columns, base64, LRU 40; `round` picks the rounded or exact guessed grid, defaul
 when it says it must). It takes a change of letter case as a plain rename, and first renames the source to itself,
 so a file another program holds is refused before it has a second name. Across volumes and where the volume has no hard links the source goes only once the copy
 holds the same bytes and the source is unchanged (`move_changed`). `restoreEntry` and `undoRestore` move what is at
-the place to `replaced/` first and then claim the free name.
+the place to `replaced/` first and then claim the free name. A copy that fails is removed, so a retry finds the name
+free; a disk that refuses to set a file's time keeps the copy with the time of now.
+Accepted and not guarded against, as each needs another program to write at just the wrong moment (or a crash as
+well): the destination swapped right after the hard link, or the source during the byte compare across volumes; a
+target subfolder turned into a link while a conversion on the way into a cloud folder runs; a zip replaced by one of
+the same size and time; a file swapped between the last check of a yes to replacing and the move. So is an empty file
+another app is writing under the old name at a start after a crash: it is taken for half a copy and removed.
 
 Before a file is written into a folder, where that folder leads is compared with where the collection folders
 lead (`reallyInCollection`, `checkWritable`): a link or junction inside the collection that leads outside takes

@@ -1054,6 +1054,33 @@ test("a move to another volume or one without hard links arrives whole and leave
   }
 });
 
+test("on a disk without hard links a refused file time is no error, and a copy that fails leaves nothing behind", async () => {
+  for (const fault of ["the time is refused", "the copy fails half way"]) {
+    const w = await fresh([[1, "Velour Static", "Tide", 30]]);
+    const dl = audio(path.join(w.inbox, "Velour Static - Tide.wav")), was = sha(dl);
+    const [it] = (await post("/api/inbox")).items;
+    const { linkSync, utimesSync, copyFileSync } = fs;
+    const inMusic = (p) => String(p).startsWith(w.music + path.sep), refuse = (code) => { throw Object.assign(new Error(code), { code }); };
+    fs.linkSync = (from, to) => inMusic(to) ? refuse("ENOTSUP") : linkSync(from, to);
+    if (fault === "the time is refused") fs.utimesSync = (p, a, m) => inMusic(p) ? refuse("EPERM") : utimesSync(p, a, m);
+    else fs.copyFileSync = (from, to, mode) => {
+      if (!inMusic(to) || String(to).includes(".tmp")) return copyFileSync(from, to, mode);
+      fs.writeFileSync(to, fs.readFileSync(from).subarray(0, 1000), { flag: "wx" });
+      return refuse("EIO");
+    };
+    let m;
+    try { m = await post("/api/inbox-move", { file: it.name, id: it.id }); }
+    finally { Object.assign(fs, { linkSync, utimesSync, copyFileSync }); }
+    if (fault === "the copy fails half way") {
+      assert.ok(!m.move_report, JSON.stringify(m).slice(0, 300));
+      assert.deepStrictEqual([shas(w.music), sha(dl)], [{}, was], "the download stays, nothing of the copy does");
+      m = await post("/api/inbox-move", { file: it.name, id: it.id });
+    }
+    assert.ok(m.move_report, fault + " " + JSON.stringify(m).slice(0, 300));
+    assert.deepStrictEqual([shas(w.music), fs.existsSync(dl)], [{ "Velour Static - Tide.wav": was }, false], fault);
+  }
+});
+
 test("a download that changes while it is copied to another volume stays, and nothing arrives", async () => {
   const w = await fresh([[1, "Velour Static", "Tide", 30]]);
   const dl = audio(path.join(w.inbox, "Velour Static - Tide.wav"));

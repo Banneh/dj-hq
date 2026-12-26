@@ -3833,10 +3833,15 @@ async function writePicture(p: string, pic: Picture): Promise<void> {
 
 const takenError = (dst: string) => appError("name_taken", `${path.basename(dst)}: a file with this name is already there, so nothing was written over it`, { name: path.basename(dst) });
 function copyExclusive(src: string, dst: string): void {
+  const there = fs.existsSync(dst);
   try { fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL); }
-  catch (e: any) { if (e?.code === "EEXIST") throw takenError(dst); throw e; }
-  const st = fs.statSync(src);
-  fs.utimesSync(dst, st.atime, st.mtime);
+  catch (e: any) {
+    if (e?.code === "EEXIST") throw takenError(dst);
+    if (!there) try { fs.unlinkSync(dst); } catch { /* none was made */ }   // what was copied goes, so a retry can
+    throw e;
+  }
+  // (some network disks refuse to set a file's time: the copy is whole, with the time of now)
+  try { const st = fs.statSync(src); fs.utimesSync(dst, st.atime, st.mtime); } catch { /* it keeps its own */ }
 }
 /** the file at `src` under the name `dst` as well, or why the file system can't: another volume ("EXDEV"),
  *  or one without hard links (exFAT, some network disks) */
