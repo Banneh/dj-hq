@@ -17,6 +17,7 @@ const MATCHED_MORE = `${MATCHED} .ib-acts .btn-icon`;
 const OTHER_FIND = `${OTHER} .ib-acts .btn-accent`;
 const OTHER_MOVE = `${OTHER} .ib-acts .btn-ghost:not(.btn-icon)`;
 const OTHER_MORE = `${OTHER} .ib-acts .btn-icon`;
+const OTHER_PICK = `${OTHER} .pick-ck`;
 const FIND_READY = "!!document.querySelector('#flist') && !document.querySelector('#flist .ex-wait') && !!document.querySelector('#flist').children.length";
 const TOAST = "#toast.show";
 
@@ -35,6 +36,14 @@ const scBoot = (signedIn) => ({
 
 /* ---------- entries ---------- */
 
+/** the folder picker, from the menu of the first matched file */
+async function openDest(win) {
+  await openInbox(win);
+  await win.click(MATCHED_MORE);
+  await win.waitFor(".menu.show");
+  await win.click(".menu .menu-item:first-child");
+}
+
 /** the Find dialog of the first file that matches nothing, its answer a route */
 async function openFind(win, answer) {
   await openInbox(win);
@@ -43,6 +52,9 @@ async function openFind(win, answer) {
   await win.waitFor(FIND_READY);
 }
 const found = (inPlaylist) => (req) => ({ json: { candidates: candidatesFor(req.body && req.body.file, inPlaylist) } });
+/** the same results, the second one a track you have a file of */
+const foundHave = (req) => ({ json: { candidates: candidatesFor(req.body && req.body.file, 4).map((c, k) =>
+  (k === 1 ? { ...c, cur_file: `${c.user} - ${c.title}.mp3`, cur_key: `/music/${c.user} - ${c.title}.mp3` } : c)) } });
 
 /** Find, then pick result `k`; the move and the add are answered with the page's own view */
 async function findAndPick(win, { k, add, inPlaylist }) {
@@ -157,23 +169,21 @@ module.exports = {
 
     /* INB-05 the folder picker: list, none, error */
     { id: "INB-05a", kind: "dialog", profile: "typical", layers: [...DLG_S], covers: ["ibMoveTo"],
-      async enter(win) { await openInbox(win); await win.click(MATCHED_MORE); await win.waitFor("#dest-list .dest-row"); },
+      async enter(win) { await openDest(win); await win.waitFor("#dest-list .dest-row"); },
       // a radio per folder, nothing chosen yet: the footer says so and its button waits
       assert: both(hasKey(".dialog h3", "inbox.dest.title"), holds(`document.querySelectorAll('#dest-list .dest-row input[type=radio]').length > 0`),
         hasKey("#dest-sel", "inbox.dest.noneSel"), holds(`document.querySelector('.dialog [data-a=pick]').disabled`, "Move here works with no folder chosen")), leave: closeAll },
     { id: "INB-05b", kind: "dialog", profile: "typical", layers: [...DLG], covers: ["ibMoveTo"],
       async enter(win) {
-        await openInbox(win);
         win.route("POST /api/move-targets", () => ({ json: { targets: [] } }));
-        await win.click(MATCHED_MORE);
+        await openDest(win);
         await win.waitFor("!!document.querySelector('#dest-list .empty') && !document.querySelector('#dest-list .ex-wait')");
       },
       assert: both(hasKey(".dialog h3", "inbox.dest.title"), hasKey("#dest-list .empty", "inbox.dest.none")), leave: closeAll },
     { id: "INB-05c", kind: "dialog", profile: "typical", layers: [...DLG], covers: ["ibMoveTo"],
       async enter(win) {
-        await openInbox(win);
         win.route("POST /api/move-targets", () => ({ status: 500, json: { error: "no_collection_folder" } }));
-        await win.click(MATCHED_MORE);
+        await openDest(win);
         await win.waitFor("!!document.querySelector('#dest-list .empty') && !document.querySelector('#dest-list .ex-wait')");
       },
       assert: both(hasKey(".dialog h3", "inbox.dest.title"), hasKey("#dest-list .empty", "inbox.dest.failed"), hasKey("#dest-list .empty", "err.no_collection_folder"),
@@ -193,8 +203,7 @@ module.exports = {
           { path: join(under, "Uplifting"), name: "Uplifting", has_dirs: false }] }] } };
       } } },
       async enter(win) {
-        await openInbox(win);
-        await win.click(MATCHED_MORE);
+        await openDest(win);
         await win.waitFor("#dest-list .dest-x");
         await win.click('#dest-list [data-x="0"]');
         await win.waitFor("document.querySelectorAll('#dest-list .dest-row').length > 2");
@@ -242,6 +251,10 @@ module.exports = {
     { id: "INB-07i", kind: "toast", profile: "typical", layers: [...DLG_S], covers: ["ibFind#movedAs"],
       async enter(win) { await findAndPick(win, { k: 0 }); },
       assert: toastIs("inbox.find.movedAs", { what: ANY }), leave: leaveToast },
+
+    { id: "INB-07j", kind: "dialog", profile: "typical", layers: [...DLG_S], covers: [],
+      async enter(win) { await openFind(win, foundHave); },
+      assert: both(hasKey(".dialog h3", "inbox.find.title"), hasKey("#flist .opt .ib-have", "inbox.have", { file: ANY })), leave: closeAll },
 
     /* INB-08 Move all: the question, and what follows it */
     { id: "INB-08a", kind: "dialog", profile: "typical", layers: [...DLG_S], covers: ["inboxMoveAll#uiConfirm"],
@@ -328,6 +341,58 @@ module.exports = {
             && !document.querySelector('#page-body .ib-acts .btn-accent') && !document.getElementById('ib-moveall')`)) || "the list still matches against a playlist";
       },
       async leave(win) { await closeAll(win); await win.js(`INBOX = null; ${OWN_VIEW}`); await win.js(`go('missing'); return true;`); await win.idle(); } },
+    /* INB-12 the rows: two files for a track and a spare, a matched file's menu, picked rows, a move that failed,
+       the question before a file you have is replaced */
+    { id: "INB-12a", kind: "page", profile: "typical", layers: [...PAGE_S], covers: ["page:inbox", "ibRow"],
+      async enter(win) { await openInbox(win, L.rivalsAndSpare); },
+      assert: both(onPage("inbox"), hasKey(`${MATCHED} .tag`, "inbox.rivals", { n: 2 }), hasKey(`${MATCHED} .tag`, "inbox.spare"),
+        hasKey("#ph-title .sub", "inbox.sub.change")),
+      leave: closeAll },
+    { id: "INB-12b", kind: "menu", profile: "typical", layers: [...DLG_S, "focus"], covers: ["ibRowMenu"],
+      async enter(win) { await openInbox(win); await win.click(MATCHED_MORE); await win.waitFor(".menu.show"); },
+      assert: both(hasKey(".menu", "inbox.moveToMenu"), hasKey(".menu", "inbox.notThis"), hasKey(".menu", "inbox.hide")), leave: closeAll },
+    { id: "INB-12c", kind: "page", profile: "typical", layers: [...PAGE_S], covers: ["page:inbox", "ibOtherRow"],
+      async enter(win) {
+        await openInbox(win);
+        await win.click(OTHER_PICK);
+        await win.waitFor(".sel-bar");
+      },
+      assert: both(onPage("inbox"), hasKey(".sel-bar b", "common.sel.files", { n: 1 }), hasKey(".sel-bar #ib-movepick", "inbox.bar.move", { dir: ANY }), hasKey(".sel-bar", "inbox.bar.other")),
+      async leave(win) { await win.js(`IB_PICK.clear(); return true;`); return closeAll(win); } },
+    { id: "INB-12d", kind: "page", profile: "typical", layers: [...PAGE_S], covers: ["page:inbox"],
+      async enter(win) {
+        await openInbox(win);
+        win.route("POST /api/inbox-move", () => ({ status: 500, json: { error: "move_denied", vars: { dir: "~/Music/Trance" } } }));
+        await win.click(`${MATCHED} .ib-act`);
+        await win.waitFor(".ib-fail");
+        await win.idle();
+      },
+      assert: both(onPage("inbox"), hasKey(".ib-fail[role=alert]", "err.move_denied", { dir: ANY }), hasKey(".ib-fail .btn", "inbox.pickOther")),
+      async leave(win) { await win.js(`IB_FAIL.clear(); return true;`); return closeAll(win); } },
+    { id: "INB-12e", kind: "dialog", profile: "typical", layers: [...DLG_S], covers: ["ibAskReplace"],
+      async enter(win) {
+        await openFind(win, foundHave);
+        await win.click('#flist .opt[data-k="1"]');
+        await win.tick(2000);   // the Find dialog closes before the question opens
+        await win.waitFor("!!document.querySelector('.dialog .optlist .fn')");
+      },
+      // Cancel has the focus: Enter moves nothing
+      assert: both(hasKey(".dialog h3", "inbox.askReplace.title"), holds(`document.querySelectorAll('.dialog .optlist .fn').length === 2`, "both files are not named"),
+        holds(`!!document.activeElement && document.activeElement.matches('.dialog [data-close]')`, "Cancel does not have the focus")),
+      leave: closeAll },
+    { id: "INB-12g", kind: "menu", profile: "typical", layers: [...DLG], covers: ["ibSpareMenu"],
+      async enter(win) { await openInbox(win, L.rivalsAndSpare); await win.click("#ib-matched .tr.ib-row:last-child .btn-icon"); await win.waitFor(".menu.show"); },
+      assert: hasKey(".menu", "inbox.useThis"), leave: closeAll },
+    { id: "INB-12h", kind: "dialog", profile: "typical", layers: [...DLG], covers: ["ibMovePickedTo"],
+      async enter(win) {
+        await openInbox(win);
+        await win.click(OTHER_PICK);
+        await win.waitFor(".sel-bar");
+        await win.click(".sel-bar .btn-ghost:not([data-pick-clear])");
+        await win.waitFor("#dest-list .dest-row");
+      },
+      assert: both(hasKey(".dialog h3", "inbox.dest.title"), holds(`IB_PICK.size === 1`, "the pick is gone while the folder is chosen")),
+      async leave(win) { await closeAll(win); await win.js(`IB_PICK.clear(); return true;`); return closeAll(win); } },
   ],
   missing: [],
 };

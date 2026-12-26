@@ -396,9 +396,11 @@ function exCandidate(c, k) {
   const tags = [];
   if (k === 0 && c.score >= 0.75) tags.push(tag(t('tags.find.bestMatch'), 'accent', 'check'));
   if (c.in_playlist) tags.push(tag(t('tags.find.inPlaylist', { num: c.in_playlist }), 'warn', 'listMusic', t('tags.find.inPlaylistTip')));
+  // the Downloads page's find: picking a track you have a file of would replace that file (asked before the move)
+  const have = c.cur_file ? `<span class="fi ib-have">${icon('arrowUp')}<span>${esc(t('inbox.have', { file: c.cur_file }))}</span></span>` : '';
   return `<button class="opt" data-k="${k}">${icon('cloud', 'lead')}
     <span class="opt-main"><span class="fn">${esc(c.user)} - ${esc(c.title)}</span>
-    <span class="fi"><span>${esc(fmtSecs(c.dur))} · ${esc(durDiff(c.dur_diff))} · ${esc(t('tags.pctMatch', { pct: Math.round(c.score * 100) }))}</span>${tags.join('')}</span></span>
+    <span class="fi"><span>${esc(fmtSecs(c.dur))} · ${esc(durDiff(c.dur_diff))} · ${esc(t('tags.pctMatch', { pct: Math.round(c.score * 100) }))}</span>${tags.join('')}</span>${have}</span>
   </button>`;
 }
 /** the search field + list of the find dialogs (also the Downloads page's) */

@@ -40,11 +40,11 @@ const withHidden = (view) => ({ ...view, hidden: hiddenRows() });
 function matchKinds(view) {
   const items = view.items.map((it, k) => {
     const kind = k % 5;
-    if (kind === 0) return { ...it, score: 0.82, dur_diff: 14, from_dl: false };
-    if (kind === 1) return { ...it, score: 0.9, dur_diff: 1, from_dl: false };
-    if (kind === 2) return { ...it, score: 1, dur_diff: 0, from_dl: true };
-    if (kind === 3) return { ...it, score: 0.7, dur_diff: -37, from_dl: false };
-    return { ...it, lossy: true, score: 1, dur_diff: 0, from_dl: false };
+    if (kind === 0) return { ...it, score: 0.82, dur_diff: 14, from_dl: false, exact: false };
+    if (kind === 1) return { ...it, score: 0.9, dur_diff: 1, from_dl: false, exact: false };
+    if (kind === 2) return { ...it, score: 1, dur_diff: 0, from_dl: true, exact: true };
+    if (kind === 3) return { ...it, score: 0.7, dur_diff: -37, from_dl: false, exact: false };
+    return { ...it, lossy: true, score: 1, dur_diff: 0, from_dl: false, exact: true };
   });
   const unmatched = view.unmatched.map((it, k) => (k === 0 ? { ...it, lossy: true } : it));
   return { ...view, items, unmatched };
@@ -54,6 +54,13 @@ const noUpgrades = (view) => ({ ...view, items: view.items.map((it) => ({ ...it,
 const alreadyThere = (view) => ({ ...view, already: 3 });
 /** a folder that is not there (what the server answers when it is gone) */
 const noFolder = (view) => ({ ...view, exists: false, items: [], unmatched: [], hidden: [], others: 0, already: 0 });
+/** two files for the first track, and another file of a track the collection has already (a spare) */
+const rivalsAndSpare = (view) => {
+  const items = view.items.map((it, k) => (k === 0 ? { ...it, rivals: 2 } : it));
+  const of = view.items[view.items.length - 1];
+  return { ...view, items, spares: of ? [{ ...of, name: of.name.replace(/\.[^.]+$/, "") + " (another copy).mp3", lossy: true, action: "spare",
+    rivals: 1, best: false, cur_file: `C:\\Users\\you\\Music\\${of.name}`, from_dl: false }] : [] };
+};
 /** auto-move put three files into the library on this scan */
 const autoMoved = (view) => ({ ...view, moved: ["Nova Pulse - Midnight Runner (Extended Mix).wav", "Luma District - Northern Sky.wav", "Oriel - Tidal.wav"],
   moved_undo: [{ key: "a", at: 1 }, { key: "b", at: 2 }, { key: "c", at: 3 }] });
@@ -76,6 +83,7 @@ function addStress(view, picks) {
   const DIFF = [0, 1, -37, 12, 0, 3, 0], SCORE = [1, 0.93, 0.78, 1, 0.64, 1, 1];
   const items = picks.map((p, k) => ({ name: fit(`${p.artist} - ${p.title}`) + (k === 3 ? ".mp3" : ".wav"), zip: null, dur: SECONDS(6 + k, 5 + k), dur_diff: DIFF[k % 7],
     lossy: k === 3, id: p.id, n: p.n, artist: p.artist, title: p.title, score: SCORE[k % 7], action: k % 2 ? "upgrade" : "move",
+    exact: DIFF[k % 7] === 0 && SCORE[k % 7] === 1, best: true, rivals: 1, added: Date.now() - k * 3600000,
     cur_file: k % 2 ? `C:\\Users\\you\\Music\\${fit(p.artist + " - " + p.title)}.mp3` : null, from_dl: k === 4 }));
   const other = (name, o = {}) => ({ name, zip: null, dur: SECONDS(5, 9), lossy: false, artist: name.split(" - ")[0], title: name.replace(/\.[^.]+$/, "").split(" - ").slice(1).join(" - "), ...o });
   const extra = [
@@ -96,7 +104,7 @@ async function openInbox(win, shape = (v) => v) {
     const base = stress ? addStress(res.json, picks) : res.json;
     return { ...res, json: shape({ ...base, others: (base.unmatched || []).length }) };
   } });
-  await win.js(`INBOX = null; go('inbox'); return true;`);
+  await win.js(`INBOX = null; if (typeof IB_PICK !== 'undefined') { IB_PICK.clear(); IB_FAIL.clear(); } go('inbox'); return true;`);
   await until(win, "INBOX && !IB_BUSY");
 }
 
@@ -131,5 +139,5 @@ async function leaveToast(win) {
   return closeAll(win);
 }
 
-module.exports = { inPage, say, ANY, hasKey, holds, toastIs, withHidden, matchKinds, noMatches, noUpgrades, alreadyThere, noFolder, autoMoved,
+module.exports = { inPage, say, ANY, hasKey, holds, toastIs, withHidden, matchKinds, noMatches, noUpgrades, alreadyThere, noFolder, autoMoved, rivalsAndSpare,
   openInbox, candidatesFor, REF, leaveToast };

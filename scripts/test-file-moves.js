@@ -331,7 +331,8 @@ test("a move over a file of the track changes nothing without `replace`; with it
   assert.strictEqual(it.action, "upgrade");
   for (const replace of [undefined, path.join(w.music, "another.mp3")]) {
     const r = await refused("/api/inbox-move", { file: it.name, id: it.id, replace }, "would_replace");
-    assert.deepStrictEqual(r.vars, { name: it.name, cur: "Velour Static - Tide.mp3" });
+    // `key` is the value `replace` takes, so a caller can ask and send the move again
+    assert.deepStrictEqual(r.vars, { name: it.name, cur: "Velour Static - Tide.mp3", key: it.cur_file });
     assert.deepStrictEqual([shas(w.music), shas(w.inbox)], before);
   }
   const m = await post("/api/inbox-move", { file: it.name, id: it.id, replace: it.cur_file });

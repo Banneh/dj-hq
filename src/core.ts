@@ -9736,7 +9736,8 @@ async function inboxMoveIn(data: any, leases: FileLease[], run: string): Promise
   const replaces = replacedBy(row, fromDl);
   if (replaces && data.replace !== replaces) {
     const cur = collDisplay(libPath(lib, replaces));
-    throw appError("would_replace", `${name} would replace ${cur}, so nothing was moved`, { name, cur });
+    // `key` is what `replace` takes: the page asks with `cur` and sends the move again with it
+    throw appError("would_replace", `${name} would replace ${cur}, so nothing was moved`, { name, cur, key: replaces });
   }
   const old = replaces ? libPath(lib, replaces) : null;
   // the WAV would become an AIFF that is there already
