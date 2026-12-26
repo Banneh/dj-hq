@@ -21,7 +21,11 @@ const key = (sel, k, vars) => async (win) => {
   const txt = await win.js(`const d = document.createElement('div'); d.innerHTML = th(${JSON.stringify(k)}, ${JSON.stringify(vars || {})}); return d.textContent`);
   return shows(sel, txt)(win);
 };
-const chip = (k) => key(".chips .chip.on", k);
+/** the Show button names these filters (their label keys), as the filter itself words them */
+const showing = (...keys) => async (win) => {
+  const txt = await win.js(`return t('common.show.btn', { names: ${JSON.stringify(keys)}.map((k) => kitLower(t(k))).join(', ') })`);
+  return shows(".show-tx", txt)(win);
+};
 const toastShows = (k) => async (win) =>
   (await win.js(`const e = document.getElementById('toast'); return e.classList.contains('show') && e.textContent.includes(t(${JSON.stringify(k)}))`)) || `the toast does not say ${k}`;
 
@@ -79,24 +83,24 @@ const plm = (id, layers, opts, assert) => ({ id, kind: "page", profile: "typical
   enter: (win) => plmEnter(win, opts), assert, leave: plmLeave });
 
 // ---- Missing and Have: filters ----
-const MFILTER_ENTER = {
-  free: `go('missing'); MFILTER = 'free'; renderTop(); return true;`,
-  buy: `go('missing'); MFILTER = 'buy'; renderTop(); return true;`,
-  none: `go('missing'); MFILTER = 'none'; renderTop(); return true;`,
-  names: `go('missing'); __pls.put(__pls.names(DATA.tracks, (r) => !r.have && !r.na, 3)); MFILTER = 'names'; renderTop(); return true;`,
+const MV_SHOW_ENTER = {
+  free: `go('missing'); MV_SHOW.set(['free']); renderTop(); return true;`,
+  buy: `go('missing'); MV_SHOW.set(['buy']); renderTop(); return true;`,
+  none: `go('missing'); MV_SHOW.set(['none']); renderTop(); return true;`,
+  names: `go('missing'); __pls.put(__pls.names(DATA.tracks, (r) => !r.have && !r.na, 3)); MV_SHOW.set(['names']); renderTop(); return true;`,
 };
-const HFILTER_ENTER = {
-  upgrade: `go('have'); HFILTER = 'upgrade'; renderTop(); return true;`,
-  tags: `go('have'); HFILTER = 'tags'; renderTop(); return true;`,
-  convert: `go('have'); HFILTER = 'convert'; renderTop(); return true;`,
-  names: `go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 3)); HFILTER = 'names'; renderTop(); return true;`,
-  match: `go('have'); __pls.put(__pls.matches(DATA.tracks, (r) => r.have && r.file, 3)); HFILTER = 'match'; renderTop(); return true;`,
+const HV_SHOW_ENTER = {
+  upgrade: `go('have'); HV_SHOW.set(['upgrade']); renderTop(); return true;`,
+  tags: `go('have'); HV_SHOW.set(['tags']); renderTop(); return true;`,
+  convert: `go('have'); HV_SHOW.set(['convert']); renderTop(); return true;`,
+  names: `go('have'); __pls.put(__pls.names(DATA.tracks, (r) => r.have && r.file, 3)); HV_SHOW.set(['names']); renderTop(); return true;`,
+  match: `go('have'); __pls.put(__pls.matches(DATA.tracks, (r) => r.have && r.file, 3)); HV_SHOW.set(['match']); renderTop(); return true;`,
 };
 /** Have with a filter that has no rows: the tracks without what the filter looks for */
 const haveEmpty = (f) => `go('have');
   __pls.put(${f === "all" ? `DATA.tracks.map((r) => ({ ...r, have: false, file: null, upgrade: false, incompat: null, tagged: null, check_match: false }))`
     : `DATA.tracks.map((r) => ({ ...r, upgrade: false, incompat: null, check_name: false, check_match: false, tagged: r.file ? true : r.tagged }))`});
-  HFILTER = ${JSON.stringify(f)}; renderTop(); return true;`;
+  HV_SHOW.set(${JSON.stringify(f === "all" ? [] : [f])}); renderTop(); return true;`;
 
 // ---- Missing: download buttons ----
 const LINK = `const L = (kind, host, o) => ({ kind, url: 'https://' + host + '/sample/' + kind, host, title: kind === 'free' ? 'FREE DOWNLOAD' : 'Buy the WAV', ...o });
@@ -295,13 +299,15 @@ module.exports = {
 
     // ---- Missing ----
     page("MIS-01a", "missing", { layers: [...LIST, "palettes", "focus", "plain-titlebar"], leave: reset }),
-    ...Object.entries(MFILTER_ENTER).map(([f, code], i) => st("MIS-01" + "bcde"[i], "page", LIST, ["page:missing"], code,
-      both(onPage("missing"), chip({ free: "playlist.missing.chip.free", buy: "playlist.missing.chip.buy", none: "playlist.missing.chip.none", names: "playlist.missing.chip.names" }[f])))),
+    st("MIS-10a", "page", LIST, ["page:missing"], `go('missing'); MV_SHOW.set(['free', 'buy']); MV_SORT.set('title'); return true;`,
+      both(onPage("missing"), showing("playlist.missing.chip.free", "playlist.missing.chip.buy"), shows(".list-n b"), shows(".thead .sorted #sort-missing-title"))),
+    ...Object.entries(MV_SHOW_ENTER).map(([f, code], i) => st("MIS-01" + "bcde"[i], "page", LIST, ["page:missing"], code,
+      both(onPage("missing"), showing({ free: "playlist.missing.chip.free", buy: "playlist.missing.chip.buy", none: "playlist.missing.chip.none", names: "playlist.missing.chip.names" }[f])))),
     st("MIS-02a", "page", LIST_EMPTY, ["page:missing"],
       `go('missing'); __pls.put(DATA.tracks.map((r) => ({ ...r, have: true, na: false }))); return true;`,
       both(onPage("missing"), key("#page-body .empty h4", "playlist.missing.nothingTitle"))),
     st("MIS-02b", "page", LIST_EMPTY, ["page:missing"],
-      `go('missing'); __pls.put(DATA.tracks.map((r) => ({ ...r, check_name: false }))); MFILTER = 'names'; renderTop(); return true;`,
+      `go('missing'); __pls.put(DATA.tracks.map((r) => ({ ...r, check_name: false }))); MV_SHOW.set(['names']); renderTop(); return true;`,
       both(onPage("missing"), key("#page-body .empty p", "playlist.missing.noNamesLeft"))),
     st("MIS-02c", "page", LIST_EMPTY, ["page:missing"], `go('missing'); __pls.search('zzzqx'); return true;`,
       both(onPage("missing"), key("#page-body .empty p", "common.tryOtherSearch"))),
@@ -427,8 +433,8 @@ module.exports = {
       key("#page-body .empty h4 span", "proposals.emptyTitle")),
 
     page("HAV-01a", "have", { layers: [...LIST, "palettes", "plain-titlebar"], leave: reset }),
-    ...Object.entries(HFILTER_ENTER).map(([f, code], i) => st("HAV-01" + "bcdef"[i], "page", LIST, ["page:have"], code,
-      both(onPage("have"), chip({ upgrade: "tags.lossless", tags: "tags.needsTags", convert: "playlist.have.chip.convert", names: "playlist.missing.chip.names", match: "playlist.have.chip.match" }[f])))),
+    ...Object.entries(HV_SHOW_ENTER).map(([f, code], i) => st("HAV-01" + "bcdef"[i], "page", LIST, ["page:have"], code,
+      both(onPage("have"), showing({ upgrade: "tags.lossless", tags: "tags.needsTags", convert: "playlist.have.chip.convert", names: "playlist.missing.chip.names", match: "playlist.have.chip.match" }[f])))),
     ...[["all", "playlist.have.noneTitle"], ["upgrade", "playlist.have.noUpgradesTitle"], ["tags", "playlist.have.taggedTitle"],
         ["convert", "playlist.have.playsTitle"], ["names", "names.none"], ["match", "playlist.check.noneLeft"]]
       .map(([f, k], i) => st("HAV-02" + "abcdef"[i], "page", LIST_EMPTY, ["page:have"], haveEmpty(f),
@@ -436,11 +442,29 @@ module.exports = {
     st("HAV-03a", "page", LIST, ["page:have"],
       `go('have'); let T = __pls.matches(DATA.tracks, (r) => r.have && r.file, 3);
         T = __pls.flag(T, (r) => r.have && r.file && r.tagged !== false, 2, () => ({ tagged: false }));
-        __pls.put(T); HFILTER = 'match'; renderTop(); return true;`,
+        __pls.put(T); HV_SHOW.set(['match']); renderTop(); return true;`,
       both(onPage("have"), shows("#page-body .note.note-amber"), shows("#page-body .note-line"))),
 
     // ---- All ----
     page("ALL-01a", "all", { layers: [...LIST, "plain-titlebar"], leave: reset }),
+    // the arrow keys walk the sorted list: one row is in the Tab order, with its own controls
+    { id: "ALL-02b", kind: "page", profile: "typical", layers: LIST, covers: ["page:all"],
+      async enter(win) {
+        await win.js(`go('all'); AL_SORT.set('title'); document.querySelector('#page-body .tr[data-key]').focus(); return true;`);
+        const at = async (key, index) => {
+          await win.press(key);
+          const got = await win.js(`return { key: document.activeElement.getAttribute('data-key'), want: AL_LIST.keys[${index} < 0 ? AL_LIST.keys.length + ${index} : ${index}] }`);
+          if (got.key !== got.want) throw new Error(`${key} went to ${got.key}, not to ${got.want}`);
+        };
+        await at("ArrowDown", 1); await at("End", -1); await at("ArrowUp", -2); await at("Home", 0);
+        await at("PageDown", await win.js(`return Math.min(kitScreenful(document.activeElement), AL_LIST.keys.length - 1)`));
+        await at("PageUp", 0); await at("ArrowDown", 1);
+      },
+      assert: holds(`[...document.querySelectorAll('#page-body .tr[data-key]')].filter((r) => r.tabIndex === 0).length === 1
+        && [...document.querySelectorAll('#page-body .tr[data-key]:not([tabindex="0"]) button')].every((b) => b.tabIndex === -1)`, "more than one row is in the Tab order"),
+      leave: reset },
+    st("ALL-02a", "page", LIST, ["page:all"], `go('all'); AL_SORT.set('added'); return true;`,
+      both(onPage("all"), holds(`document.getElementById('sort-all').value === 'added:desc'`, "the list is not sorted by the date added"))),
     st("ALL-01b", "page", LIST_EMPTY, ["page:all"], `go('all'); __pls.search('zzzqx'); return true;`,
       both(onPage("all"), key("#page-body .empty h4", "tags.empty.noTracks"))),
     st("ALL-01c", "page", LIST, ["page:all"], `${goneRows("all", 2)} return true;`, both(onPage("all"), goneRow)),

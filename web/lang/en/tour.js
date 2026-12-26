@@ -57,7 +57,7 @@ I18N.add('en', 'tour', {
     },
     guide: {
       title: 'The Guide',
-      text: 'The ? button explains the page you are on in detail: every tag, button and chip, and what to do with it. Press ? on the keyboard for the same thing.',
+      text: 'The ? button explains the page you are on in detail: every tag, button and filter, and what to do with it. Press ? on the keyboard for the same thing.',
     },
     end: {
       title: 'That’s the tour',

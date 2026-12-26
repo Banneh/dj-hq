@@ -74,6 +74,10 @@ I18N.add('en', 'tags', {
     track: 'Track',
     getIt: 'Get it',
     upgrade: 'Upgrade',
+    art: 'Cover',
+  },
+  sort: {
+    added: 'Date added',
   },
   reset: 'Reset',
   saved: 'Saved. Tags will use your values',

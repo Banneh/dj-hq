@@ -72,6 +72,10 @@ I18N.add('pl', 'tags', {
     track: 'Utwór',
     getIt: 'Zdobądź',
     upgrade: 'Lepsza wersja',
+    art: 'Okładka',
+  },
+  sort: {
+    added: 'Data dodania',
   },
   reset: 'Przywróć',
   saved: 'Zapisano. Tagi użyją twoich wartości',

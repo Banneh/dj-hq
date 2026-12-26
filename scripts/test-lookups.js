@@ -680,7 +680,7 @@ function playlistPage(scripts = ["pages/playlist.js"], lang = "en") {
   return (code) => vm.runInContext(code, ctx);
 }
 
-test("the page: the No link chip, its list and the line above it count the same tracks", () => {
+test("the page: the No link filter, its list and the line above it count the same tracks", () => {
   const web = playlistPage();
   const r = (id, extra = {}) => ({ id, n: id, title: "T" + id, artist: "A", user: "A", dur: "5:00", url: "https://soundcloud.com/a/t" + id,
     art: "", have: false, na: false, links: [], dead_links: [], bc_at: 0, sc_at: 0, ...extra });
@@ -698,14 +698,14 @@ test("the page: the No link chip, its list and the line above it count the same 
   assert.deepStrictEqual(JSON.parse(web("JSON.stringify(DATA.tracks.map(noLinkState))")),
     [null, null, null, null, null, "queued", "queued", "notFound", "notFound", "dead", "none", null]);
 
-  web("MFILTER = 'none'");
-  const chip = Number(/MFILTER='none';renderTop\(\)">.*?<span class="n">(\d+)</.exec(web("PAGES.missing.tools()"))[1]);
+  web("MV_SHOW.set(['none'])");
+  const count = web("MV_SHOW.counts().none");
   const body = web("PAGES.missing.body('')");
-  assert.strictEqual(web("LAST_ROWS.length"), chip);
-  assert.strictEqual(chip, 6);
+  assert.strictEqual(web("LAST_ROWS.length"), count);
+  assert.strictEqual(count, 6);
   const line = /<div class="note-line nolink-line">(.*?)<\/div>/.exec(body)[1].replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ");
   assert.strictEqual(line, "2 not found \u00b7 2 in the queue \u00b7 1 with a link that stopped working \u00b7 1 not looked up yet");
-  assert.strictEqual(line.match(/\d+/g).reduce((a, n) => a + Number(n), 0), chip);
+  assert.strictEqual(line.match(/\d+/g).reduce((a, n) => a + Number(n), 0), count);
 
   // a row says the same on every list; a track not available says nothing
   const mark = (id) => web(`noLinkNote(DATA.tracks.find((x) => x.id === ${id}))`);
@@ -713,8 +713,47 @@ test("the page: the No link chip, its list and the line above it count the same 
   assert.strictEqual(mark(12), "");
   assert.match(mark(8), /title="Looked up on SoundCloud \([^)]+\)\. Settings &gt; Finding links[^"]*">Not found</);
   assert.match(mark(9), /SoundCloud \([^)]+\) and Bandcamp \([^)]+\)/);
-  web("MFILTER = 'all'");
+  web("MV_SHOW.set([])");
   assert.ok(!web("PAGES.missing.body('')").includes("nolink-line"));
+});
+
+const trackRows = () => [
+  { id: "1", title: "Delta", artist: "A", dur: "4:00", added: 3, bc_at: 1e12 },
+  { id: "2", title: "alpha 10", artist: "B", dur: "9:00", added: 0 },
+  { id: "3", title: "Alpha 2", artist: "C", dur: "5:00", added: 1, links: [{ kind: "buy", url: "https://a.bandcamp.com/x", host: "a.bandcamp.com", title: "" }] },
+  { id: "4", title: "Charlie", artist: "D", dur: "6:00", added: 2, check_name: true },
+  { id: "5", title: "Bravo", artist: "E", dur: "3:00", added: 4, na: true },
+].map((r, i) => ({ n: i + 1, user: r.artist, url: "https://soundcloud.com/a/t" + r.id, art: "", have: false, na: false, links: [], dead_links: [], bc_at: 0, sc_at: 0, ...r }));
+/** the ids of the track rows in the drawn html, top to bottom */
+const drawnIds = (html) => [...html.matchAll(/<div class="tr[^"]*" role="row" data-key="([^"]*)"/g)].map((m) => m[1]);
+
+test("the page: the list is filtered, then searched, then sorted, and Copy links follows it", () => {
+  const web = playlistPage(["pages/playlist.js", "pages/proposals.js"]);
+  web(`ncTip = () => ''; setPref = (k, v) => { PREFS[k] = v; }; renderTop = () => {};
+    DATA = { tracks: ${JSON.stringify(trackRows())}, missing: 4, settings: {} };`);
+  const body = () => drawnIds(web("PAGES.missing.body('')"));
+  assert.deepStrictEqual(body(), ["1", "2", "3", "4", "5"], "playlist order, the not available section last");
+  web("MV_SORT.click('title')");
+  assert.deepStrictEqual(body(), ["3", "2", "4", "1", "5"]);
+  web("MV_SHOW.set(['none', 'names'])");   // two groups: both must hold
+  assert.deepStrictEqual(body(), ["4", "5"]);
+  web("MV_SHOW.set(['none'])");
+  assert.deepStrictEqual(body(), ["2", "4", "1", "5"]);
+  assert.deepStrictEqual(drawnIds(web("PAGES.missing.body('alpha')")), ["2"], "the search narrows the filtered rows");
+  body();
+  assert.deepStrictEqual(JSON.parse(web("JSON.stringify(LAST_ROWS.map((r) => r.id))")), ["2", "4", "1"]);
+  assert.deepStrictEqual(JSON.parse(web("JSON.stringify(MV_LIST.keys)")), ["2", "4", "1", "5"], "the arrow keys walk what is drawn");
+  web("MV_SHOW.set([]); MV_SORT.set('added')");
+  assert.deepStrictEqual(body(), ["1", "4", "3", "2", "5"], "newest first, a track without a date last");
+});
+
+test("the page: Copy links follows the order on screen", () => {
+  const web = playlistPage(["pages/playlist.js", "pages/proposals.js"]);
+  const link = (id) => ({ links: [{ kind: "free", url: "https://hypeddit.com/" + id, host: "hypeddit.com", title: "" }] });
+  web(`ncTip = () => ''; setPref = (k, v) => { PREFS[k] = v; }; renderTop = () => {}; var COPIED = ''; copyText = (text) => { COPIED = text; };
+    DATA = { tracks: ${JSON.stringify(trackRows().map((r) => ({ ...r, ...link(r.id) })))}, settings: {} };
+    AL_SORT.set('dur', 'desc'); PAGES.all.body(''); copyLinks();`);
+  assert.deepStrictEqual(web("COPIED").split("\n").map((l) => l.split("\t")[1].split("/").pop()), ["2", "4", "3", "1", "5"]);
 });
 
 test("the page: a found link that brought no file offers Wrong link, and says the link went", async () => {

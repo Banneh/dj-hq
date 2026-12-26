@@ -127,7 +127,7 @@ I18N.add('pl', 'playlist', {
     allHere: 'Wszystkie utwory z playlisty są w twoim folderze',
     chip: {
       free: 'Za darmo',
-      buy: 'Kup',
+      buy: 'Link do sklepu',
       none: 'Bez linku',
       names: 'Nazwa do sprawdzenia',
     },

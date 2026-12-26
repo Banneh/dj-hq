@@ -41,7 +41,7 @@ I18N.add('pl', 'guide', {
     },
     s2: {
       h: 'Zawężanie listy',
-      i1: { name: 'Filtry', text: '<b>Za darmo</b>, <b>Kup</b> i <b>Bez linku</b> zawężają listę. Bez linku to utwory, których trzeba poszukać gdzie indziej. <b>Nazwa do sprawdzenia</b> pokazuje utwory, w których wykonawca i tytuł mogą być zamienione miejscami.' },
+      i1: { name: 'Menu Pokaż', text: '<b>Za darmo</b>, <b>Link do sklepu</b> i <b>Bez linku</b> zawężają listę. Bez linku to utwory, których trzeba poszukać gdzie indziej. <b>Nazwa do sprawdzenia</b> pokazuje utwory, w których wykonawca i tytuł mogą być zamienione miejscami.' },
       i2: { name: 'Teraz niedostępne', text: 'W menu statusu <b>Teraz niedostępny na SoundCloud</b> odkłada utwór do osobnej sekcji na dole. Wraca sam, gdy tylko pojawi się dla niego link.' },
       i3: { name: 'Status ustawiony ręcznie', text: '<b>Mam</b> albo <b>Brak</b> ustawione w menu statusu ma pierwszeństwo przed dopasowaniem pliku; <b>Przywróć ustawienie automatyczne</b> to cofa. Przydaje się, gdy masz utwór pod inną nazwą albo chcesz któryś pominąć.' },
     },
@@ -70,8 +70,8 @@ I18N.add('pl', 'guide', {
       i2: { name: 'Odsłuch', text: 'Przycisk odtwarzania przed plikiem odtwarza go w aplikacji, zarówno na liście, jak i w oknie dopasowania, więc niepewne dopasowanie można sprawdzić na słuch.' },
     },
     s3: {
-      h: 'Filtry',
-      t1: '<b>Dostępny bezstratny</b>, <b>Wymaga tagów</b> i <b>Do konwersji</b> pokazują tylko takie utwory. Liczniki na kartach strony Przygotuj na odtwarzacz otwierają te same filtry.',
+      h: 'Menu Pokaż',
+      t1: '<b>Dostępny bezstratny</b>, <b>Wymaga tagów</b> i <b>Do konwersji</b> pokazują tylko takie utwory. Możesz wybrać kilka naraz.',
       t2: '<b>Nazwa do sprawdzenia</b> pokazuje utwory, w których wykonawca i tytuł mogą być zamienione miejscami. Popraw je przed <b>Zapisz tagi</b>, żeby do plików trafiły właściwe nazwy.',
       t3: 'Plik, który wymaga tego samego, ale nie jest na playliście, widać na stronie Kolekcja: jej filtr <b>Tagi</b> pokazuje wszystkie pliki, które wymagają tagów.',
     },
