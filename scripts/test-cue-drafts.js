@@ -384,6 +384,56 @@ test("a deleted hot cue comes back with its colour, loop and name after another 
   assert.deepStrictEqual(page.run("KC.cues.map(c => c.ms).join()"), "1000,9000");
 });
 
+const times = (f) => inDb(f).map((x) => x[1]).join();
+/** the page's api with something done just before the answer of its first write into rekordbox arrives */
+function beforeWriteAnswer(page, then) {
+  page.run("(hook) => { const real = api; api = async (u, b) => { const r = await real(u, b); if (u === '/api/track/rb-write') { api = real; await hook(); } return r; }; }")(then);
+}
+
+test("a read that brings a cue added in rekordbox is not the base of an older edit: it goes to To decide", async () => {
+  const a = track(), page = await cuePage();
+  await page.open(a);
+  page.run(`KC.cues.push({ kind: "hot", slot: 0, ms: 1000 }); kcKeep(100000)`);   // the draft has not gone yet
+  addCueInRekordbox(a, 500);
+  await page.open(a);
+  assert.strictEqual(await page.run("kcFlush(KC.path)"), true);
+  assert.strictEqual((await view(a)).state, "ask");
+  page.run("DATA.settings.cue_autosave = true");
+  await page.run("kcAutoRun(KC.path)");
+  assert.strictEqual(times(a), "500");
+  assert.strictEqual((await pending()).files[a].cues, "ask");
+});
+
+test("an edit made while a save is written has the written cues as its base", async () => {
+  const a = track(), page = await cuePage();
+  await page.open(a);
+  page.run(`KC.cues.push({ kind: "hot", slot: 0, ms: 1000 }); kcKeep(100000)`);
+  beforeWriteAnswer(page, async () => {
+    page.run(`KC.cues.push({ kind: "hot", slot: 1, ms: 3000 }); kcSort(); kcKeep(100000); kcSend(KC.path)`);
+    await sleep(300);
+  });
+  await page.run("kcToRb()");
+  assert.strictEqual(times(a), "1000");
+  assert.strictEqual(await page.run("kcFlush(KC.path)"), true);
+  assert.strictEqual((await view(a)).state, "unsaved");
+});
+
+test("a file left while it was written: a cue added in rekordbox since is not overwritten by the next autosave", async () => {
+  const a = track(), b = track(), page = await cuePage();
+  page.run("DATA.settings.cue_autosave = true");
+  await page.open(a);
+  page.run(`KC.cues.push({ kind: "hot", slot: 0, ms: 1000 }); kcKeep(100000)`);
+  beforeWriteAnswer(page, async () => {
+    page.run(`KC.cues.push({ kind: "hot", slot: 1, ms: 3000 }); kcSort(); kcKeep(100000)`);
+    await page.open(b);
+    addCueInRekordbox(a, 500);
+  });
+  await page.run(`kcAutoRun(KSEL)`);
+  await until("the newer edit asks", async () => (await view(a)).state === "ask", 5000);
+  await sleep(300);
+  assert.strictEqual(times(a), "500,1000");
+});
+
 test("a phrase edited on the page is kept, and comes back after another file was opened", async () => {
   const a = track(true, true), b = track(true, true), page = await cuePage();
   await page.open(a);
@@ -753,6 +803,7 @@ test("2000 drafts in a library of 20,000: /api/keys takes under 1 s longer", asy
     const ins = db.prepare(`INSERT INTO djmdCue (ID, ContentID, InMsec, OutMsec, Kind, Color, ColorTableIndex, ActiveLoop, Comment, rb_local_deleted) VALUES (?, ?, ?, -1, 0, -1, 0, 0, '', 0)`);
     for (const { ID } of ids) for (let k = 0; k < 5; k++) ins.run(ID + "-" + k, ID, 1000 * k);
   })());
+  await sleep(200);   // the files were written without a break: the connections the server timed out meanwhile close first
   core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
   const timed = async () => { await ok("/api/keys"); const at = Date.now(); const v = await ok("/api/keys"); return [Date.now() - at, v]; };
   const [without] = await timed();

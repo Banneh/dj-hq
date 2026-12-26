@@ -199,7 +199,11 @@ async function kcLoad(p) {
     const lf = typeof KEYS === 'object' && KEYS && KEYS.files ? KEYS.files.find(x => x.path === p) : null;
     if (lf && lf.rb && r.rb && r.rb.in_rb && Array.isArray(r.rb.cues)) lf.rb.cues = r.rb.cues.length;
     KC.rb = r.rb; KC.state = r.state || 'none'; KC.wait = r.wait || null; KC.prev = !!r.prev;
-    f.inRb = !!(r.rb && r.rb.in_rb && !r.rb.error); f.seen = f.inRb ? (r.rb.cues || []).map(c => ({ ...c })) : null; f.ask = r.state === 'ask';
+    f.inRb = !!(r.rb && r.rb.in_rb && !r.rb.error); f.ask = r.state === 'ask';
+    // `seen` is the rekordbox state the cues on screen were edited from: a newer read never becomes the base of an
+    // older edit (not in rekordbox when it was made: from none)
+    if (!kcDirty(f)) f.seen = f.inRb ? (r.rb.cues || []).map(c => ({ ...c })) : null;
+    else if (f.inRb && !f.seen) f.seen = [];
     KC.hand = r.grid; KC.cmp = null; KC.phr = Number.isInteger(r.phrase_bar) ? r.phrase_bar : 1; KC.plen = KC_BAR_PHRASES.includes(r.phrase_len) && r.phrase_len > 0 ? r.phrase_len : null;
     // an edit DJ HQ has not confirmed yet is newer than anything a read brings (the read may even come before the
     // draft request it overtook): the edit stays. Else the draft DJ HQ holds, or rekordbox's cues.
@@ -258,7 +262,7 @@ function kcSend(p) {
   clearTimeout(f.timer); f.timer = null;
   if (!f.cues) return Promise.resolve(true);
   const rev = f.rev, cues = f.cues.map(c => ({ ...c }));
-  const sent = (f.sent || Promise.resolve()).then(() => api('/api/track/cues', { path: p, cues, base: f.seen })).then(() => {
+  const sent = (f.sent || Promise.resolve()).then(() => f.wrote).then(() => api('/api/track/cues', { path: p, cues, base: f.seen })).then(() => {
     if (rev > f.okRev) f.okRev = rev;
     f.has = true;
     kcListSoon();
@@ -275,6 +279,17 @@ function kcSend(p) {
   });
   f.sent = sent; f.sentRev = rev;
   return sent;
+}
+/** a write of the file's cues into rekordbox. Until it answers no draft of the file goes: an edit made meanwhile was made
+ *  on the cues being written, which are its base once they are in rekordbox */
+async function kcWrite(f, body) {
+  let done;
+  f.wrote = new Promise(r => { done = r; });
+  try {
+    const r = await api('/api/track/rb-write', body);
+    if (!(r && r.waiting)) f.seen = body.cues;   // what rekordbox holds now, the check of this file's next save
+    return r;
+  } finally { f.wrote = null; done(); }
 }
 /** the file's newest edit confirmed as its draft before anything else needs it (a save into rekordbox, the xml):
  *  a waiting draft goes now, one on its way is waited for; resolves true when the newest edit is confirmed */
@@ -329,9 +344,8 @@ async function kcAutoRun(p) {
       return;
     }
     f.autoBusy = 'write';
-    const r = await api('/api/track/rb-write', { path: p, cues, seen, wait: true });
+    const r = await kcWrite(f, { path: p, cues, seen, wait: true });
     f.autoBusy = false;
-    if (!(r && r.waiting)) f.seen = cues;   // what rekordbox holds now, the check of this file's next save
     f.say = r && (r.unchanged || r.waiting) ? null : { kind: 'done', undo: r && r.undo && r.undo.length ? r.undo : null, rev };
     await kcSaved(p, rev);
   } catch (e) {
@@ -354,7 +368,8 @@ async function kcSaved(p, rev) {
     kcRender();
     if (f.rev !== rev) kcAutoSoon();
   } else if (f.rev !== rev && kcAutoOn()) {
-    try { const r = await api('/api/track', { path: p }); if (r.rb && r.rb.in_rb) f.seen = r.rb.cues || []; f.ask = r.state === 'ask'; } catch { return; }
+    // only whether it asks: the newer edit's base stays the cues just written
+    try { const r = await api('/api/track', { path: p }); f.ask = r.state === 'ask'; } catch { return; }
     kcAutoRun(p);
   }
   kcPollSoon();
@@ -534,7 +549,9 @@ async function kcUndoCues(p, before, after) {
   if (!now) {
     let r;
     try { r = await api('/api/track', { path: p }); } catch (e) { toast(errText(e), true); return; }
-    f.inRb = !!(r.rb && r.rb.in_rb && !r.rb.error); f.seen = f.inRb ? copy(r.rb.cues || []) : null; f.ask = r.state === 'ask';
+    f.inRb = !!(r.rb && r.rb.in_rb && !r.rb.error); f.ask = r.state === 'ask';
+    // the read's cues are the base only while they are not changed against the list's (else the list's base stays)
+    if (!f.ask && !(r.rb && r.rb.error)) f.seen = f.inRb ? copy(r.rb.cues || []) : null;
     now = open() ? KC.cues : kcDirty(f) ? f.cues : r.cues || (r.rb && r.rb.cues) || [];
   }
   if (!kcSameCues(now, after)) { toast(t('keys.cue.changedSince'), false, 0, null, 'info'); return; }
@@ -922,9 +939,8 @@ async function kcToRb() {
   f.writing = true; f.say = null; kcRender();
   try {
     await kcFlush(p);
-    const r = await api('/api/track/rb-write', { path: p, cues, seen, wait: true });
+    const r = await kcWrite(f, { path: p, cues, seen, wait: true });
     f.writing = false;
-    if (!r.waiting) f.seen = cues;
     f.say = r.unchanged || r.waiting ? null : { kind: 'done', undo: r.undo && r.undo.length ? r.undo : null, rev };
     if (KC.path === p && r.backup) toast(t('keys.cue.rbBackup'));
     await kcSaved(p, rev);
