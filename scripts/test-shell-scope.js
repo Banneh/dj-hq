@@ -830,6 +830,41 @@ test('rekordbox step, writing on with nothing new: says so, or offers what waits
   }
 });
 
+test('Prepare, whole collection: Check names opens only the picked files on screen, every name without a pick', async () => {
+  const view = VIEW_ALL();
+  view.loose = [loose('a.wav', { check_name: true }), loose('b.wav', { check_name: true }), loose('c.wav', { tagged: false })];
+  const P = page(view);
+  P.run(`var NAMES = []; openCheckNames = async (scope, start, opts) => { NAMES.push(opts); }; ppFocusStep = () => {}`);
+  const button = () => /<button[^>]*id="pp-names"[^>]*>/.exec(steps(P))[0];
+  const opened = async () => { P.run('NAMES.length = 0'); await P.run('ppNames()'); return P.run('NAMES.map(o => o.only ? [...o.only] : null)'); };
+  const only = async () => plain(await opened());
+  steps(P);
+  assert.deepStrictEqual(await only(), [null], 'nothing picked: every name');
+  assert.ok(!/disabled/.test(button()));
+  pick(P, HOME + '/Music/b.wav', HOME + '/Music/c.wav');
+  assert.ok(/Selected: 1 of 2/.test(steps(P)));
+  assert.deepStrictEqual(await only(), [['b.wav', 'c.wav']]);
+  // a pick the search hides is not taken; with no name to check among the rest the button is off
+  P.run(`ppSearch('c.wav')`);
+  assert.ok(/disabled/.test(button()), button());
+  assert.deepStrictEqual(await only(), [], 'no dialog');
+  P.run(`ppSearch('b.wav')`);
+  assert.deepStrictEqual(await only(), [['b.wav']]);
+  P.run(`ppSearch('')`);
+});
+
+test('Check names: opened for some files, both lists and their counts hold just those', () => {
+  const view = VIEW_ALL();
+  view.loose = [loose('a.wav', { check_name: true }), loose('b.wav', { check_name: true }), loose('c.wav')];
+  const P = page(view);
+  P.run(`modal = build => { build({}, () => {}); return new Promise(() => {}); }; ncRender = () => {};
+    openCheckNames('check', null, { files: true, only: new Set(['b.wav', 'c.wav']) })`);
+  const keys = () => plain(P.run('NC.keys.map(k => k.name)'));
+  assert.deepStrictEqual(keys(), ['b.wav']);
+  P.run(`ncScope('all')`);
+  assert.deepStrictEqual(keys(), ['b.wav', 'c.wav']);
+});
+
 test('rekordbox step, whole collection without a pick: the button is off and says why', () => {
   const P = page(VIEW_ALL());
   P.run(`DATA.rb = { on: true, waiting: 0 }; PAGE = 'prepare'; ppVisible()`);

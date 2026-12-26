@@ -426,8 +426,9 @@ function ppStepsHtml(rows, f) {
       btn: (aiffN || aiffRun) && { id: 'pp-aiff', icon: 'swap', label: t('prepare.ops.aiff'), run: 'ppAiff()', tip: t('prepare.ops.aiffTip'),
         html: aiffRun ? spin(typeof stAiffText === 'function' ? stAiffText() : t('settings.aiff.converting')) : '' } }]),
   ];
-  // nothing picked, or nothing of it on screen: no run to start (Check names goes file by file)
-  const nothing = s => s.id !== 'names' && (all || narrowed) && !taken(s.id);
+  // nothing picked, or nothing of it on screen: no run to start. Check names goes file by file, so with nothing
+  // picked it opens every name
+  const nothing = s => (s.id !== 'names' || ppPicking()) && (all || narrowed) && !taken(s.id);
   // while the selection bar shows, its button is the one main action
   const bar = all && (PP_PICK.size || PP_PICK.hidden);
   const first = busy || bar ? null : steps.find(s => s.btn && !nothing(s));
@@ -626,9 +627,14 @@ function ppBusy(id, text) {
   const b = $(id); if (!b) return;
   b.disabled = true; b.innerHTML = spin(text);
 }
-/** step 1: the names worth a look, this playlist's files and those in no playlist */
+/** the whole collection with files picked, on screen or not */
+const ppPicking = () => scopeAll() && !!(PP_PICK.size || PP_PICK.hidden);
+/** step 1: the names worth a look, this playlist's files and those in no playlist. The whole collection with
+ *  files picked: only the picked ones on screen */
 async function ppNames() {
-  await openCheckNames('check', null, { files: true });
+  const only = ppPicking() ? new Set(ppPicked().map(r => r.name)) : null;
+  if (only && !ppStepRows('names').length) return;
+  await openCheckNames('check', null, { files: true, ...(only ? { only } : {}) });
   ppFocusStep('names');
 }
 /** step 2: tags into this playlist's files and those in no playlist that miss them */
