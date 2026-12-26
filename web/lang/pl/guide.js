@@ -230,13 +230,16 @@ I18N.add('pl', 'guide', {
       i1: { name: 'Bank', text: 'Utwory, których możesz użyć w secie, z kolekcji albo z playlisty.' },
       i2: { name: 'Set', text: 'Każde miejsce ma główny utwór i może mieć alternatywy.' },
       i3: { name: 'Podpowiedzi', text: 'Utwory, które pasują do wybranego miejsca, z oceną od 0 do 100.' },
-      i4: { name: 'Posłuchaj razem', text: 'Odtwórz dwa sąsiednie utwory jako przejście i zapisz je.' },
+      i4: { name: 'Posłuchaj razem', text: 'Odtwórz dwa sąsiednie utwory jako przejście. To, co tam ustawisz, zapisze się samo.' },
       i5: { name: 'Eksport', text: 'Wyślij set do rekordboxa albo zapisz go jako plik M3U8 lub TXT.' },
     },
     s2: {
       h: 'Warto wiedzieć',
       t1: 'Kreator setów jest w wersji beta, więc może się jeszcze zmieniać.',
       t2: 'Układanie setu nie przenosi ani nie zmienia twoich plików z muzyką.',
+      t3: '<kbd>{k_sb_slotPrev}</kbd> i <kbd>{k_sb_slotNext}</kbd> wybierają slot, <kbd>{k_sb_slotUp}</kbd> i <kbd>{k_sb_slotDown}</kbd> go przesuwają, a <kbd>{k_sb_slotRemove}</kbd> usuwa.',
+      t4: '<kbd>{k_sb_hintPrev}</kbd> i <kbd>{k_sb_hintNext}</kbd> odtwarzają kolejne podpowiedzi. <kbd>{k_sb_hintMain}</kbd> wstawia słuchaną podpowiedź do slotu, a <kbd>{k_sb_hintAlt}</kbd> dodaje ją jako alternatywę.',
+      t5: '<kbd>{k_sb_listen}</kbd> odtwarza oba decki razem, a <kbd>{k_sb_preview}</kbd> odtwarza przejście. Każdy skrót zmienisz w Ustawieniach.',
     },
   },
 

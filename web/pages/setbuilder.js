@@ -564,17 +564,23 @@ function sbBetweenHtml(set, s, next) {
   const a = sbSlotTrack(set, s), b = sbSlotTrack(set, next), saved = sbPair(set, a, b), tip = saved ? saved.note || t('setbuilder.mix.saved') : '';
   const args = `${sbArg(a)}, ${sbArg(b)}, ${sbArg(s.id)}, ${sbArg(next.id)}`;
   return `<div class="sbl-between">
-    <button class="btn btn-ghost btn-sm" data-sbk="${esc('listen:' + s.id)}" onclick="sbListen(${args})">${icon('headphones')}${esc(t('setbuilder.listen.btn'))}</button>
-    <button class="btn btn-ghost btn-sm" data-sbk="${esc('between:' + s.id)}" onclick="sbDeckOpen(${args})"${tip ? ` title="${esc(tip)}"` : ''}>${icon(saved ? 'pin' : 'sliders')}${esc(t('setbuilder.mix.preview'))}${saved ? tag(t('setbuilder.mix.tagSaved'), 'ok') : ''}</button>
+    <button class="btn btn-ghost btn-sm" data-sbk="${esc('listen:' + s.id)}" title="${esc(sbTip(t('setbuilder.listen.btn'), 'sb.listen'))}" onclick="sbListen(${args})">${icon('headphones')}${esc(t('setbuilder.listen.btn'))}</button>
+    <button class="btn btn-ghost btn-sm" data-sbk="${esc('between:' + s.id)}" onclick="sbDeckOpen(${args})" title="${esc(sbTip(tip || t('setbuilder.mix.preview'), 'sb.preview'))}">${icon(saved ? 'pin' : 'sliders')}${esc(t('setbuilder.mix.preview'))}${saved ? tag(t('setbuilder.mix.tagSaved'), 'ok') : ''}</button>
   </div>`;
 }
-/** the "Listen together" of an alternative or a hint `p` of a slot: the transition into it, marked when that pair is saved */
-function sbListenBtn(set, slot, p, key) {
+/** a tooltip with the keys that do the same: the label, then the keys as they are set now (an action without one is left out) */
+function sbTip(label, ...ids) {
+  const keys = ids.map(kbText).filter(Boolean).join(' / ');
+  return keys ? label + ' · ' + keys : label;
+}
+/** the "Listen together" of an alternative or a hint `p` of a slot: the transition into it, marked when that pair is saved;
+ *  `ids` are the keys its tooltip names */
+function sbListenBtn(set, slot, p, key, ...ids) {
   const pair = sbPairInto(set, slot, p);
   if (!pair) return '';
   const saved = sbPair(set, pair.a, pair.b);
   const label = saved ? t('setbuilder.listen.saved') + (saved.note ? ': ' + saved.note : '') : t('setbuilder.listen.btn');
-  return sbIconBtn(saved ? 'pin' : 'headphones', label, `sbListenInto(${sbArg(slot.id)}, ${sbArg(p)})`, key);
+  return sbIconBtn(saved ? 'pin' : 'headphones', label, `sbListenInto(${sbArg(slot.id)}, ${sbArg(p)})`, key, '', sbTip(label, ...ids));
 }
 /** the index of the nearest slot before `i` (dir -1) or after it (dir 1) that has a main track, -1 when none */
 function sbNeighbourAt(set, i, dir) {
@@ -600,13 +606,13 @@ function sbSlotHtml(set, s, i, scale) {
     col: key + ':alt', energy: true, layout: 'set', badge: true, alt: true, drag: { from: 'alt', slot: s.id },
     mark: pick === p ? tag(t('setbuilder.slots.inTrans'), 'info', '', t('setbuilder.slots.inTransTip')) : '',
     acts: sbIconBtn('sliders', t(pick === p ? 'setbuilder.slots.transMain' : 'setbuilder.slots.transAlt'), `sbAltTrans(${sbArg(s.id)}, ${sbArg(p)})`, key + ':tr:' + p, (sbFile(p) ? '' : ' disabled') + ` aria-pressed="${pick === p}"`)
-      + sbListenBtn(set, s, p, key + ':pre:' + p)
+      + sbListenBtn(set, s, p, key + ':pre:' + p, 'sb.listen')
       + sbIconBtn('more', t('setbuilder.slots.altMore'), `sbAltMenu(this, ${sbArg(s.id)}, ${sbArg(p)})`, key + ':more:' + p, ' aria-haspopup="menu"'),
   }) + (fits ? sbFitHtml(fits, p) : '')).join('');
   const label = t('setbuilder.slots.slot', { n });
   return `<div class="sbl-slot${SB.slot === s.id ? ' on' : ''}" data-slotid="${esc(s.id)}" onclick="sbSlotClick(event, ${sbArg(s.id)})">
     <div class="sbl-gut">
-      <button class="sbl-slot-name tnum" data-sbk="${esc(key)}" aria-pressed="${SB.slot === s.id}" title="${esc(label)}" aria-label="${esc(label)}" onclick="sbChoose(${sbArg(s.id)})">${n}</button>
+      <button class="sbl-slot-name tnum" data-sbk="${esc(key)}" aria-pressed="${SB.slot === s.id}" title="${esc(sbTip(label, 'sb.slotPrev', 'sb.slotNext'))}" aria-label="${esc(label)}" onclick="sbChoose(${sbArg(s.id)})">${n}</button>
       ${trail ? '' : `<span class="sbl-handle" draggable="true" data-from="handle" data-slot="${esc(s.id)}" title="${esc(t('setbuilder.slots.drag', { n }))}" ondragstart="sbDragStart(event)" ondragend="sbDragEnd()" aria-hidden="true">${SB_GRIP}</span>`}
     </div>
     <div class="sbl-slot-body">
@@ -768,12 +774,12 @@ function sbSlotMenu(anchor, id) {
   const set = sbSet(), i = set ? set.slots.findIndex(s => s.id === id) : -1;
   if (i < 0) return;
   showMenu(anchor, [
-    { label: t('setbuilder.slots.up'), icon: 'arrowUp', disabled: i === 0, onclick: () => sbMove(id, i - 1) },
-    { label: t('setbuilder.slots.down'), icon: 'arrowDown', disabled: i >= sbSlotCount(set) - 1, onclick: () => sbMove(id, i + 1) },
+    { label: t('setbuilder.slots.up'), hint: sbTip(t('setbuilder.slots.up'), 'sb.slotUp'), icon: 'arrowUp', disabled: i === 0, onclick: () => sbMove(id, i - 1) },
+    { label: t('setbuilder.slots.down'), hint: sbTip(t('setbuilder.slots.down'), 'sb.slotDown'), icon: 'arrowDown', disabled: i >= sbSlotCount(set) - 1, onclick: () => sbMove(id, i + 1) },
     '-',
     { label: t('setbuilder.plan.aim'), icon: 'sliders', onclick: () => sbAimMenu(anchor, id) },
     '-',
-    { label: t('setbuilder.slots.remove'), icon: 'trash', danger: true, onclick: () => sbRemove('slot_remove', { slot: id }, t('setbuilder.slots.removed')) },
+    { label: t('setbuilder.slots.remove'), hint: sbTip(t('setbuilder.slots.remove'), 'sb.slotRemove'), icon: 'trash', danger: true, onclick: () => sbRemove('slot_remove', { slot: id }, t('setbuilder.slots.removed')) },
   ]);
 }
 
@@ -1006,9 +1012,9 @@ function sbHintRow(h, used, x) {
   const extra = why(prev ? t('setbuilder.hints.after', { name: prev.title }) : '', x.prev, true)
     + why(next ? t('setbuilder.hints.before', { name: next.title }) : '', x.next, false)
     + `<div class="sbl-hbtns">
-      <button class="btn btn-sm" data-sbk="${esc(key + ':main')}" onclick="${put('main')}">${esc(t('setbuilder.hints.main'))}</button>
-      <button class="btn btn-sm" data-sbk="${esc(key + ':alt')}" onclick="${put('alt')}">${esc(t('setbuilder.hints.alt'))}</button>
-      ${sbListenBtn(set, slot, tr.path, key + ':pre')}
+      <button class="btn btn-sm" data-sbk="${esc(key + ':main')}" title="${esc(sbTip(t('setbuilder.hints.main'), 'sb.hintMain'))}" onclick="${put('main')}">${esc(t('setbuilder.hints.main'))}</button>
+      <button class="btn btn-sm" data-sbk="${esc(key + ':alt')}" title="${esc(sbTip(t('setbuilder.hints.alt'), 'sb.hintAlt'))}" onclick="${put('alt')}">${esc(t('setbuilder.hints.alt'))}</button>
+      ${sbListenBtn(set, slot, tr.path, key + ':pre', 'sb.hintPrev', 'sb.hintNext')}
     </div>`;
   return sbRowHtml(tr, { col: 'hint', energy: true, extra, heard: SB.hintSel === tr.path, mark: sbUsedTag(used, tr.path), acts: `<b class="sbl-score tnum" title="${esc(t('setbuilder.hints.score', { n: x.score }))}" aria-label="${esc(t('setbuilder.hints.score', { n: x.score }))}">${x.score}</b>` });
 }
@@ -1165,6 +1171,8 @@ function sbAltCount(set, mode) {
   const mains = new Set(set.slots.map(s => s.main).filter(Boolean));
   return new Set(set.slots.flatMap(s => s.alts).filter(p => !mains.has(p))).size;
 }
+/** what the export changes in the tracks, by what goes on the playlist and the ALT box */
+const sbMarkNote = (mode, mark) => 'setbuilder.export.' + (mode === 'main' ? 'mainSafe' : mark ? 'altsMark' : 'altsSafe');
 /** the export dialog: what goes on the playlist; answers the mode, or nothing when cancelled */
 function sbExportAsk(set, n) {
   let mode = ['alts', 'main', 'end'].includes(PREFS.setBuilderExport) ? PREFS.setBuilderExport : 'alts';
@@ -1175,14 +1183,18 @@ function sbExportAsk(set, n) {
       <fieldset class="sbl-modes"><legend>${esc(t('setbuilder.export.mode'))}</legend>${radio('alts', 'setbuilder.export.modeAlts')}${radio('main', 'setbuilder.export.modeMain')}${radio('end', 'setbuilder.export.modeEnd')}</fieldset>
       <p class="tnum" id="sbl-alt-n">${esc(t('setbuilder.export.alts', { n: sbAltCount(set, mode) }))}</p>
       <label class="sbl-mode"><input type="checkbox" id="sbl-mark"${PREFS.setBuilderMarkAlts ? ' checked' : ''}${mode === 'main' ? ' disabled' : ''}><span>${esc(t('setbuilder.export.mark'))}</span></label>
-      <p>${esc(t('setbuilder.export.altsSafe'))}</p><p>${esc(t('setbuilder.export.safe'))}</p>`,
+      <p id="sbl-mark-note" aria-live="polite">${esc(t(sbMarkNote(mode, !!PREFS.setBuilderMarkAlts)))}</p>
+      <p>${esc(t('setbuilder.export.staysHere'))}</p><p>${esc(t('setbuilder.export.safe'))}</p>`,
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button><button class="btn btn-primary" data-a="ok">${esc(t('setbuilder.export.ok'))}</button>`,
     open(dlg, done) {
+      const mark = dlg.querySelector('#sbl-mark');
+      const note = () => { dlg.querySelector('#sbl-mark-note').textContent = t(sbMarkNote(mode, mark.checked)); };
+      mark.onchange = note;
       dlg.querySelectorAll('input[name=sbl-mode]').forEach(input => {
-        input.onchange = () => { mode = input.value; dlg.querySelector('#sbl-alt-n').textContent = t('setbuilder.export.alts', { n: sbAltCount(set, mode) }); dlg.querySelector('#sbl-mark').disabled = mode === 'main'; };
+        input.onchange = () => { mode = input.value; dlg.querySelector('#sbl-alt-n').textContent = t('setbuilder.export.alts', { n: sbAltCount(set, mode) }); mark.disabled = mode === 'main'; note(); };
       });
       const ok = dlg.querySelector('[data-a=ok]');
-      ok.onclick = () => done({ mode, mark: dlg.querySelector('#sbl-mark').checked });
+      ok.onclick = () => done({ mode, mark: mark.checked });
       ok.focus();
     },
   });

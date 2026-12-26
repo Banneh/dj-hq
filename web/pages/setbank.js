@@ -130,8 +130,8 @@ function sbRowHtml(tr, o) {
     ${cols ? facts : ''}<div class="sbl-acts">${o.acts || ''}</div>${wave}
   </div>`;
 }
-/** an icon button of a row */
-const sbIconBtn = (ico, label, onclick, key, more) => `<button class="btn btn-ghost btn-sm btn-icon" title="${esc(label)}" aria-label="${esc(label)}" data-sbk="${esc(key)}" onclick="${onclick}"${more || ''}>${icon(ico)}</button>`;
+/** an icon button of a row; `tip` is a tooltip that says more than the name */
+const sbIconBtn = (ico, label, onclick, key, more, tip) => `<button class="btn btn-ghost btn-sm btn-icon" title="${esc(tip || label)}" aria-label="${esc(label)}" data-sbk="${esc(key)}" onclick="${onclick}"${more || ''}>${icon(ico)}</button>`;
 
 /* ---------- the Bank column ---------- */
 function sbBankHtml() {

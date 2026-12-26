@@ -45,7 +45,7 @@ const GUIDES = {
   settings: guidePage('settings', 'settings', [['folder', 'inbox', 'refresh', 'sun', 'languages', 'history', 'copy', 'info', 'image'], 5]),
   keys: guidePage('keys', 'key', [['key', 'headphones', 'disc', 'sparkles'], 3]),
   rblib: guidePage('rblib', 'library', [['library', 'sliders', 'plus', 'undo'], 3]),
-  setbuilder: guidePage('setbuilder', 'sliders', [['music', 'listMusic', 'sparkles', 'headphones', 'upload'], 2]),
+  setbuilder: guidePage('setbuilder', 'sliders', [['music', 'listMusic', 'sparkles', 'headphones', 'upload'], 5]),
   proposals: guidePage('proposals', 'search', [['play', 'check', 'x'], 2]),
 };
 

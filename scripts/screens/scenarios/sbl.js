@@ -150,7 +150,7 @@ module.exports = {
     // From 1180 px up the Bank, the set and the hints are three columns; below it the left column holds Hints, Bank and Add tracks as tabs
     state("SBL-01b", "page", [...CORE, "palettes", "focus", "large"], { routes: D.routes(lib), enter: opens(slot("l3"), "document.querySelectorAll('#sbl-hints .sbl-row').length > 0"),
       assert: both(onPage("setbuilder"), barFits, count("#sbl-set .sbl-slot", 5), says("#sbl-set", "setbuilder.slots.alts"), says("#sbl-plan", "setbuilder.plan.none"),
-        holds("document.querySelector('.sbl-between button[title=\"Cut the bass at the break\"]')", "the saved transition is not marked"),
+        holds("document.querySelector('.sbl-between button[title^=\"Cut the bass at the break\"]')", "the saved transition is not marked"),
         holds("[...document.querySelectorAll('#sbl-set .sbl-row.alt .sbl-title .trunc')].every((e) => e.scrollWidth <= e.clientWidth || e.clientWidth >= 120)", "an alternative's title is cut under 120 px"),
         holds("(() => { const set = sbSet(), i = set.slots.findIndex((s) => s.id === SB.slot), near = [sbNeighbour(set, i, -1), sbNeighbour(set, i, 1)].map((p) => 'hint:' + p + ':main'); return ![...document.querySelectorAll('#sbl-hints [data-sbk]')].some((b) => near.includes(b.dataset.sbk)); })()", "a neighbour is among the hints"),
         holds("document.querySelectorAll('#sbl-hints .sbl-row .co-art').length > 0", "no cover among the hints"),
@@ -320,7 +320,7 @@ module.exports = {
 
     // ---- export ----
     state("SBL-05a", "dialog", CORE, { covers: ["sbExportAsk"], routes: D.routes(lib), enter: opens("void sbExport();", "!!document.querySelector('.dialog')"),
-      assert: both(says(".dialog", "setbuilder.export.title"), says(".dialog", "setbuilder.export.modeAlts"), says(".dialog", "setbuilder.export.safe"),
+      assert: both(says(".dialog", "setbuilder.export.title"), says(".dialog", "setbuilder.export.modeAlts"), says("#sbl-mark-note", "setbuilder.export.altsSafe"), says(".dialog", "setbuilder.export.staysHere"), says(".dialog", "setbuilder.export.safe"),
         holds("document.querySelector('.dialog input[name=sbl-mode]:checked').value === 'alts'", "alternatives are not the choice at first")) }),
     state("SBL-05b", "toast", CORE, { covers: ["sbExported#toast"], routes: D.routes(lib, { export: written() }), enter: exports_,
       assert: both(onPage("setbuilder"), says(".toast", "common.undo"), holds("document.querySelector('.toast').textContent.includes(tn('setbuilder.export.done', 4, { name: 'Friday warm up' }))", "no toast that the playlist is written")) }),
@@ -337,7 +337,17 @@ module.exports = {
         await win.click('.dialog input[value="main"]');
         await win.idle();
       },
-      assert: both(says(".dialog", "setbuilder.export.modeMain"), holds("document.getElementById('sbl-alt-n').textContent === t('setbuilder.export.alts', { n: 0 })", "alternatives are still counted")) }),
+      assert: both(says(".dialog", "setbuilder.export.modeMain"), says("#sbl-mark-note", "setbuilder.export.mainSafe"), holds("document.getElementById('sbl-alt-n').textContent === t('setbuilder.export.alts', { n: 0 })", "alternatives are still counted")) }),
+
+    // the ALT box ticked: the sentence under it says the comment changes
+    state("SBL-05h", "dialog", CORE, { covers: ["sbExportAsk"], routes: D.routes(lib),
+      enter: async (win) => {
+        await opens("void sbExport();", "!!document.querySelector('.dialog')")(win);
+        await win.click('#sbl-mark');
+        await win.idle();
+      },
+      assert: both(says("#sbl-mark-note", "setbuilder.export.altsMark"), says(".dialog", "setbuilder.export.staysHere"), says(".dialog", "setbuilder.export.safe"),
+        holds("document.getElementById('sbl-mark').checked", "the box is not ticked")) }),
 
     // a hint became the slot's main track: the toast says where it went, with Undo
     state("SBL-05g", "toast", CORE, { covers: ["sbPlace#toast"], routes: { ...D.routes(lib), "POST /api/sets": puts("l3") },

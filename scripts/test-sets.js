@@ -2864,7 +2864,7 @@ async function pageWorld({ hold = false, names = ["a", "b", "c"], mixes = {}, bp
     fmtSecs: (s) => String(s), emptyHtml: (o) => `<div class="empty">${o.title}${o.acts || ""}</div>`, errText: (e) => e.message, errHtml: (e) => e.message,
     kTrack: (f) => ({ title: f.disp, artist: "" }), kShown: (f) => ({ key: f.key }), kParse: (k) => ({ pc: k }), kCam: (k) => k, kShow: (k) => k,
     playBtn: () => '<button class="play"></button>', coArt: (f) => `<button class="play" data-pic="${f.pic}"></button>`,
-    artTile: (path, pic) => `<span class="art" data-pic="${pic}"></span>`, kpBars: () => {}, kbFind: (e) => e.code === "Space" ? "player.toggle" : "", rblDropIndex: () => 0,
+    artTile: (path, pic) => `<span class="art" data-pic="${pic}"></span>`, kpBars: () => {}, kbFind: (e) => e.code === "Space" ? "player.toggle" : "", kbText: (id) => "key:" + id, rblDropIndex: () => 0,
     toast: (msg, _err, _ms, action) => toasts.push({ msg, action }),
     dialog: async () => answers.shift() ?? null, showMenu: () => {},
     // what web/listkit.js takes from app.js
@@ -5398,6 +5398,55 @@ test("page: a slot's alternative says BPM, key and length; the change of tempo a
   const cells = (sel) => p.$(sel).children.length;
   assert.deepStrictEqual([cells("#sbl-set .sbl-row.alt .sbl-facts"), cells("#sbl-set .sbl-main .sbl-facts")], [3, 5]);
   assert.ok(!p.$("#sbl-set .sbl-row.alt .sbl-en") && !p.$("#sbl-set .sbl-row.alt .sbl-pct"));
+});
+
+test("page: the export says what it changes in the tracks, by the mode and the ALT box", async () => {
+  const p = await pageWorld();
+  let shown = null;
+  p.ctx.dialog = async (o) => { shown = o; return null; };
+  const says = async (mode, mark) => {
+    p.ctx.PREFS.setBuilderExport = mode;
+    p.ctx.PREFS.setBuilderMarkAlts = mark;
+    await act(p, "void sbExportAsk(sbSet(), 1)");
+    return shown.body.match(/id="sbl-mark-note" aria-live="polite">([^<]*)</)[1];
+  };
+  assert.deepStrictEqual([await says("alts", false), await says("alts", true), await says("end", true), await says("main", true)],
+    ["setbuilder.export.altsSafe", "setbuilder.export.altsMark", "setbuilder.export.altsMark", "setbuilder.export.mainSafe"]);
+  assert.ok(shown.body.indexOf("setbuilder.export.mainSafe") < shown.body.indexOf("setbuilder.export.staysHere") && shown.body.indexOf("setbuilder.export.staysHere") < shown.body.indexOf("setbuilder.export.safe<"));
+  // the box and the mode change the sentence at once
+  await says("alts", false);
+  const els = { "#sbl-mark": { checked: false }, "#sbl-mark-note": {}, "#sbl-alt-n": {}, "[data-a=ok]": { focus: () => {} } };
+  const radios = ["alts", "main"].map((value) => ({ value }));
+  shown.open({ querySelector: (sel) => els[sel], querySelectorAll: () => radios }, () => {});
+  const note = () => els["#sbl-mark-note"].textContent;
+  els["#sbl-mark"].checked = true;
+  els["#sbl-mark"].onchange();
+  assert.strictEqual(note(), "setbuilder.export.altsMark");
+  radios[1].onchange();
+  assert.strictEqual(note(), "setbuilder.export.mainSafe");
+  radios[0].onchange();
+  assert.strictEqual(note(), "setbuilder.export.altsMark");
+});
+
+test("page: every key of the Set builder is named in a tooltip and in the Guide", async () => {
+  const p = await pageWorld({ names: ["a", "b", "c", "d"] });
+  const ids = [...read("web/shortcuts.js").matchAll(/g: 'sb', id: '(sb\.\w+)'/g)].map((m) => m[1]);
+  assert.strictEqual(ids.length, 11);
+  op({ op: "put", id: p.id, slot: p.s2, path: p.b, as: "main" });
+  op({ op: "put", id: p.id, slot: p.s1, path: p.c, as: "alt" });
+  await p.run("sbReload()");
+  await act(p, `sbChoose(${JSON.stringify(p.s1)})`);
+  await settle();
+  const titles = p.ctx.document.querySelectorAll("#sbl-root [title]").map((e) => e.attrs.title);
+  let items = [];
+  p.ctx.showMenu = (anchor, list) => { items = list; };
+  await act(p, `sbSlotMenu(null, ${JSON.stringify(p.s1)})`);
+  titles.push(...items.map((i) => i.hint || ""));
+  for (const id of ids) assert.ok(titles.some((x) => x.includes("key:" + id)), "no tooltip names " + id);
+  for (const lang of ["en", "pl"]) {
+    const guide = read(`web/lang/${lang}/guide.js`);
+    for (const id of ids) assert.ok(guide.includes("{k_" + id.replace(".", "_") + "}"), lang + " guide lacks " + id);
+  }
 });
 
 test("page R2: the Bank and the hints fold to a rail, each kept as its own preference; both can be folded; the layout choice is gone", async () => {
