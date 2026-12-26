@@ -4868,6 +4868,55 @@ async function soundsLike(b: string, p: string): Promise<boolean> {
     return await soundsAlike([soundParts(b, y.sr, size), soundParts(p, y.sr, size)], [x.dur, y.dur], y.sr * y.ch * 2);
   } catch { return false; }
 }
+// Is a duplicate surely a copy of a file that stays, from its first sound to its last? Asked before "Delete
+// unmatched copies" deletes one, as a fingerprint looks at three parts only. Both are decoded whole at a low rate,
+// lined up (an encoder may shift the sound a little) and compared half a second at a time: what a re-encoding
+// leaves is far below the sound itself; another intro, a cut or an added voice is not.
+const COPY_SR = 11025, COPY_WIN = COPY_SR >> 1, COPY_LAG = Math.round(COPY_SR / 10);
+/** the most two half seconds may differ, as a part of the sound's energy: between two lossless files, and with a lossy one */
+const COPY_REST = { lossless: 1e-4, lossy: 0.02 };
+/** under this mean square (16 bit) a half second is silence */
+const COPY_SILENCE = 24 * 24;
+/** a file's whole sound, two channels at COPY_SR; throws when it can't be decoded to its end */
+async function wholeSound(p: string): Promise<Int16Array> {
+  const read = soundRead(spawn(FFMPEG, ["-v", "error", "-nostdin", "-i", p, "-map", "0:a:0", "-ac", "2", "-ar", String(COPY_SR), "-f", "s16le", "-"],
+    { stdio: ["ignore", "pipe", "ignore"], timeout: 600000, windowsHide: true }), 1 << 20);
+  try {
+    const got: Buffer[] = [];
+    for await (const part of read.parts) got.push(Buffer.from(part));
+    const all = Buffer.concat(got);
+    return new Int16Array(all.buffer.slice(all.byteOffset, all.byteOffset + (all.length & ~1)));
+  } finally { await read.stop(); }
+}
+function sameSound(a: Int16Array, b: Int16Array, rest: number): boolean {
+  const na = a.length >> 1, nb = b.length >> 1;
+  if (!na || !nb || Math.abs(na - nb) > COPY_SR) return false;
+  // where the second sound lies against the first: found on the loudest second of the first
+  let from = 0, loudest = -1;
+  for (let at = 0; at < na; at += COPY_WIN) {
+    let e = 0;
+    for (let i = 2 * at; i < Math.min(a.length, 2 * (at + COPY_SR)); i++) e += a[i] * a[i];
+    if (e > loudest) { loudest = e; from = at; }
+  }
+  let lag = 0, least = Infinity;
+  for (let l = -COPY_LAG; l <= COPY_LAG; l++) {
+    let e = 0;
+    for (let i = 2 * from, end = Math.min(a.length, 2 * (from + COPY_SR)); i < end && e < least; i++) { const d = a[i] - (b[i + 2 * l] || 0); e += d * d; }
+    if (e < least || (e === least && Math.abs(l) < Math.abs(lag))) { least = e; lag = l; }
+  }
+  // then all of both, what only one of them has too
+  const start = Math.min(0, -lag), end = Math.max(na, nb - lag);
+  for (let at = start; at < end; at += COPY_WIN) {
+    let sound = 0, diff = 0;
+    const stop = Math.min(end, at + COPY_WIN);
+    for (let i = 2 * at; i < 2 * stop; i++) {
+      const x = a[i] || 0, d = x - (b[i + 2 * lag] || 0);
+      sound += x * x; diff += d * d;
+    }
+    if (diff > Math.max(rest * sound, COPY_SILENCE * 2 * (stop - at))) return false;
+  }
+  return true;
+}
 /** how alike two fingerprints are: per window the best alignment (within 2 s) of the bands' mean correlation; the worst window counts */
 function fpSimilarity(A: Fingerprint, B: Fingerprint): number {
   let worst = 1;
@@ -8477,12 +8526,17 @@ export async function setNoSc(data: any): Promise<any> {
 
 /** The delete or the bulk move that goes now, for GET /api/run/progress: one at a time, claimed by the route before
  *  the request is queued, so a second click is told at once */
-export const FILE_RUN: { running: boolean; kind: "delete" | "move"; done: number; total: number; run: string } =
-  { running: false, kind: "delete", done: 0, total: 0, run: "" };
+export const FILE_RUN: { running: boolean; kind: "delete" | "move"; done: number; total: number; run: string; stop: boolean } =
+  { running: false, kind: "delete", done: 0, total: 0, run: "", stop: false };
+/** POST /api/collection/delete/stop: the delete going ends after the file it is on */
+export function stopFileRun(): { files: typeof FILE_RUN } {
+  if (FILE_RUN.running && FILE_RUN.kind === "delete") FILE_RUN.stop = true;
+  return { files: FILE_RUN };
+}
 export function claimFileRun(kind: "delete" | "move"): string {
   if (FILE_RUN.running) throw appError("files_running", "files are being moved or deleted; wait until that is done");
   const run = newRun(kind === "delete" ? "del" : "move");
-  Object.assign(FILE_RUN, { running: true, kind, done: 0, total: 0, run });
+  Object.assign(FILE_RUN, { running: true, kind, done: 0, total: 0, run, stop: false });
   return run;
 }
 export function releaseFileRun(): void { FILE_RUN.running = false; }
@@ -8507,26 +8561,51 @@ async function deleteRun(data: any, run: string): Promise<any> {
   const copies = new Map<number, any[]>();
   if (data.keep_copy) for (const r of byName.values()) if (r.dup) copies.set(r.dup.group, [...(copies.get(r.dup.group) || []), r]);
   const going = new Set(names.map((n) => byName.get(n)?.path));
-  /** another member of the group is on disk right now, is not this very file and is not in this request */
-  const copyStays = (r: any): boolean => {
+  /** the other members of the group that are on disk right now, are not this very file and are not in this request */
+  const staying = (r: any): any[] => {
     let own: fs.Stats;
-    try { own = fs.statSync(r.path); } catch { return false; }
-    return !!r.dup && (copies.get(r.dup.group) || []).some((m) => {
+    try { own = fs.statSync(r.path); } catch { return []; }
+    return !r.dup ? [] : (copies.get(r.dup.group) || []).filter((m) => {
       if (going.has(m.path)) return false;
       try { const st = fs.statSync(m.path); return st.isFile() && !(st.ino && st.ino === own.ino && st.dev === own.dev); }
       catch { return false; }
     });
   };
+  const sounds = new Map<string, Int16Array>();   // the files that stay, decoded once
+  /** throws unless one of the files that stay holds the whole recording of `r`; answers that it may go */
+  const checkCopy = async (r: any): Promise<void> => {
+    const others = staying(r);
+    if (!others.length) throw appError("delete_last_copy", `${r.disp}: no other copy is left, so it was not deleted`, { name: r.disp });
+    const was = exactStamp(r.path);
+    let mine: Int16Array | null = null;
+    for (const m of others) {
+      const before = exactStamp(m.path);
+      let same = false;
+      try {
+        if (sameBytes(r.path, m.path)) same = true;
+        else {
+          mine = mine || await wholeSound(r.path);
+          let theirs = sounds.get(m.path);
+          if (!theirs) { theirs = await wholeSound(m.path); sounds.clear(); sounds.set(m.path, theirs); }
+          same = sameSound(theirs, mine, r.lossy || m.lossy ? COPY_REST.lossy : COPY_REST.lossless);
+        }
+      } catch { /* one that can't be read whole proves nothing */ }
+      if (same && exactStamp(r.path) === was && exactStamp(m.path) === before) return;
+    }
+    throw appError("delete_not_copy", `${r.disp}: it differs from the copies that stay, so it was not deleted`, { name: r.disp });
+  };
   fileRunTotal(run, names.length);
   const lease = await fileLease(names.map((n) => byName.get(n)?.path), "delete");
+  let stopped = false;
   try { for (const n of names) {
     const r = byName.get(n);
     await new Promise<void>((next) => setImmediate(next));   // the count is polled while the run goes
+    if (FILE_RUN.run === run && FILE_RUN.stop) { stopped = true; break; }
     try {
       lease.check();
       if (!r || !fs.existsSync(r.path)) throw appError("delete_gone", `${path.basename(n)}: no longer in the collection`, { name: path.basename(n) });
       if (r.in.length) throw appError("delete_used", `${r.disp}: a playlist uses this file`, { name: r.disp });
-      if (data.keep_copy && !copyStays(r)) throw appError("delete_last_copy", `${r.disp}: no other copy is left, so it was not deleted`, { name: r.disp });
+      if (data.keep_copy) { await checkCopy(r); lease.check(); }
       const p: string = r.path, key = "x:" + p;
       const snap = snapOf([["found", key], ["edits", key], ["no_sc", key], ["sc_look", key], ["dl_origin", p]]);
       const at = replacedName(lib, path.basename(p));
@@ -8545,7 +8624,7 @@ async function deleteRun(data: any, run: string): Promise<any> {
   } } finally { lease.release(); }
   saveState();
   const view = await buildView();
-  view.delete_report = { done, undo, errors, error_items, run };
+  view.delete_report = { done, undo, errors, error_items, run, ...(stopped ? { stopped } : {}) };
   return view;
 }
 /** may a file that was put away go back to `to`? Its music folder is there, and `to` really lies in the collection */

@@ -835,7 +835,7 @@ None.
 
 ## Scan of web/
 
-16 pages, 112 openers, 178 branches, 4 wrappers with 12 entry points: 202 items; 180 named by a state, 0 excluded, 0 missing, 22 answered by a sheet, 0 not named yet.
+16 pages, 112 openers, 179 branches, 4 wrappers with 12 entry points: 203 items; 180 named by a state, 0 excluded, 0 missing, 23 answered by a sheet, 0 not named yet.
 
 | Item | Kind | File | Named by |
 | --- | --- | --- | --- |
@@ -910,7 +910,8 @@ None.
 | `openFind#dialog` | branch | `web/pages/extras.js` | state |
 | `openFind#matched` | toast | `web/pages/extras.js` | state |
 | `openFind#error` | toast | `web/pages/extras.js` | sheet |
-| `coDelete` | opener | `web/pages/extras.js` | state |
+| `coDelete#dialog` | branch | `web/pages/extras.js` | state |
+| `coDelete#error` | toast | `web/pages/extras.js` | sheet |
 | `findAll` | opener | `web/pages/extras.js` | state |
 | `coBulkTags#error` | toast | `web/pages/extras.js` | sheet |
 | `coBulkTags#none` | toast | `web/pages/extras.js` | sheet |

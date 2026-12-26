@@ -193,6 +193,48 @@ test("delete unmatched copies never takes the last copy", async () => {
   assert.ok(fs.existsSync(a) && fs.existsSync(b));
 });
 
+/** a track with a changing level and noise, the same on every call; `intro`: its first 10 seconds are another one */
+function beat(p, { intro = false, secs = 120, args = [] } = {}) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const body = "0.5*sin(2*PI*220*t)*abs(sin(1.3*t))+0.3*random(0)*abs(sin(4.1*t))*abs(sin(0.21*t))";
+  const other = "0.5*sin(2*PI*330*t)*abs(sin(5.7*t))";
+  execFileSync(FFMPEG, ["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `aevalsrc='${intro ? `if(lt(t,10),${other},${body})` : body}':s=44100:d=${secs}`, ...args, p]);
+  return p;
+}
+
+test("delete unmatched copies compares the whole recording, not only the parts duplicates are found by", async () => {
+  const w = await fresh();
+  const stays = beat(path.join(w.music, "a", "Velour Static - Ember.wav"));
+  const same = path.join(w.music, "b", "Velour Static - Ember copy.wav");
+  fs.mkdirSync(path.dirname(same), { recursive: true }); fs.copyFileSync(stays, same);
+  const mp3 = beat(path.join(w.music, "c", "Velour Static - Ember.mp3"), { args: ["-b:a", "192k"] });
+  const aiff = beat(path.join(w.music, "c", "Velour Static - Ember.aif"));
+  const other = beat(path.join(w.music, "d", "Velour Static - Ember (long intro).wav"), { intro: true });
+  const rows = await compared();
+  const group = (p) => rows.find((r) => r.path === p).dup;
+  assert.ok(group(other) && group(other).group === group(stays).group, "the premise: taken for copies by the sampled parts");
+  const v = await post("/api/collection/delete", { files: [same, mp3, aiff, other], keep_copy: true });
+  assert.deepStrictEqual([v.delete_report.done, v.delete_report.error_items.map((e) => e.code)], [3, ["delete_not_copy"]], JSON.stringify(v.delete_report));
+  assert.ok(fs.existsSync(other) && fs.existsSync(stays));
+  assert.deepStrictEqual([same, mp3, aiff].map((p) => fs.existsSync(p)), [false, false, false]);
+});
+
+test("a delete run stops after the file it is on, and says so", async () => {
+  const w = await fresh();
+  const a = audio(path.join(w.music, "Velour Static - One.wav")), b = audio(path.join(w.music, "Velour Static - Two.wav"));
+  const real = fs.linkSync;
+  fs.linkSync = (from, to) => { if (from === a) core.stopFileRun(); return real(from, to); };   // (/api/collection/delete/stop)
+  let v;
+  try {
+    const held = audio(path.join(w.music, "Velour Static - Three.wav"));
+    v = await post("/api/collection/delete", { files: [a, b, held] });
+  } finally { fs.linkSync = real; }
+  assert.strictEqual(v.delete_report.stopped, true, JSON.stringify(v.delete_report));
+  assert.ok(v.delete_report.done < 3 && fs.existsSync(path.join(w.music, "Velour Static - Three.wav")), JSON.stringify(v.delete_report));
+  assert.strictEqual(v.delete_report.undo.length, v.delete_report.done);
+  assert.strictEqual((await post("/api/collection/delete/stop")).files.running, false);
+});
+
 test("Undo of a delete leaves no record behind, and emptying the backups drops them", async () => {
   const w = await fresh();
   const a = audio(path.join(w.music, "Velour Static - One.wav")), b = audio(path.join(w.music, "Velour Static - Two.wav"));

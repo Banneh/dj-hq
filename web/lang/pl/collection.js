@@ -46,6 +46,7 @@ I18N.add('pl', 'coll', {
     run: 'Usuwanie plików',
     done: 'Usunięto: {done}.',
     partial: 'Usunięto: {done}. Błędy: {n}.',
+    stopped: 'Zatrzymano. Usunięto: {done}. Reszty nie ruszono.',
     failed: 'Nie udało się usunąć plików.',
     spares: 'Usuń niedopasowane kopie',
     sparesTip: 'Usuń kopie, których nie używa żadna playlista; z każdego nagrania zostaje jedna (ta z playlisty, a jeśli żadnej, najlepszy plik)',

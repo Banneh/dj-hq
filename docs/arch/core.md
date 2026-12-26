@@ -476,7 +476,9 @@ number prefixes, splits glued words), `extraQuery(f)`, `playlistCandidates` (act
 pin via setAssign), `setNoSc` (/api/no-sc: "Not on SoundCloud" mark `no_sc["x:"+path]`, drops `found`),
 `deleteFiles` (/api/collection/delete: refuses used files `delete_used`, moves to replaced/, records it
 (`notePutAway`), logs `delete` with undo `{type:"deleted", from, at, snap}`; with `keep_copy` a file goes only while
-another member of its duplicate group is on disk and not in the request, else `delete_last_copy`), `undoDelete`, `findAll` (/api/find-all, in a playlist or the whole collection (`workLib`); `files`: exactly the open ones of
+another member of its duplicate group is on disk and not in the request, else `delete_last_copy`, and the whole
+recording is in one of those, else `delete_not_copy`: the same bytes, or `sameSound`, both decoded to the end and
+compared half a second at a time, near exactly between lossless files and with room for a re-encoding), `undoDelete`, `findAll` (/api/find-all, in a playlist or the whole collection (`workLib`); `files`: exactly the open ones of
 them, in that order; else cap `FIND_ALL.cap` = 300 a run, skips found/no_sc; files with no valid record first, then
 the oldest `at`; candidates are judged best score first; every searched file's result is kept in `sc_look`,
 `putLook`). One run at a time (`FIND_RUN`, `find_running`); it is not queued: the plan and each result take a turn
