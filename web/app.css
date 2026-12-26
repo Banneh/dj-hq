@@ -560,7 +560,7 @@ html.mac-inset :is(.overlay, .menu, .tour, .guide-ov.show) { -webkit-app-region:
 .sb-update .row1 b, .sb-update .upd-line { flex: 1; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
 .sb-update .row1 b { font-weight: 600; }
 /* a label too long for one line wraps: the version is never cut off */
-.sb-update .row1 .btn-primary { flex: 1; min-width: 0; height: auto; min-height: var(--ctl-sm); gap: var(--sp-1); padding: var(--sp-1); white-space: normal; line-height: 1.25; text-align: center; text-wrap: balance; }
+.sb-update .row1 .btn-primary { flex: 1; min-width: 0; height: auto; min-height: var(--ctl-sm); gap: var(--sp-1); padding: var(--sp-1) 0; white-space: normal; line-height: 1.25; text-align: center; text-wrap: balance; }
 .sb-update .row1 .btn-icon { width: 22px; height: 22px; flex-shrink: 0; }
 .sb-update .btn-block { height: auto; min-height: var(--ctl-sm); padding: 6px 10px; white-space: normal; line-height: 1.25; text-align: center; }
 .sb-update .btn-block .ic { flex-shrink: 0; }
