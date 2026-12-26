@@ -892,7 +892,7 @@ PAGES.all = {
   sub: () => factsHtml([DATA.playlist ? tnh('playlist.all.sub', DATA.tracks.length, { playlist: DATA.playlist }) : tnh('playlist.all.subNoName', DATA.tracks.length),
     th('playlist.all.have', { n: I18N.num(DATA.have) }), th('playlist.all.missing', { n: I18N.num(DATA.missing) }),
     DATA.na_count ? th('playlist.all.na', { n: I18N.num(DATA.na_count) }) : '']),
-  tools: () => DATA.tracks.length ? AL_SORT.select() : '',
+  actions: () => DATA.tracks.length ? AL_SORT.select() : '',   // no Show menu: Sort stands in the head, not on a row of its own
   body: q => {
     const rows = AL_SORT.apply(DATA.tracks.filter(r => matchesQ(r, q)));
     LAST_ROWS = rows;
