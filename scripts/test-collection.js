@@ -1388,6 +1388,45 @@ test("add with drop_failed: a failed read adds neither folder nor playlist, and 
   }
 });
 
+test("later: folders, settings and the player are saved at once, and the rescan behind has the new folder", async () => {
+  const keep = { libraries: core.STATE.libraries.slice(), active: core.STATE.active };
+  const folder = path.join(tmp, "later");
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, "Glass Lantern - Held Scan.wav");
+  fs.copyFileSync(audioFile(), file);
+  // a playlist read that waits holds the file queue, as a long read of the folders does
+  HOSTS.length = 0;
+  const h = hold("soundcloud.com");
+  try {
+    const held = post("/api/library", { op: "add", url: "https://soundcloud.com/velourstatic/sets/set-held", drop_failed: true });
+    await h.until();
+    let read = false;
+    const rescan = post("/api/collection", { op: "rescan" }).then((v) => { read = true; return v; });
+    const saved = await post("/api/collection", { op: "add_root", dir: folder, subfolders: false, later: true });
+    assert.ok(saved.ok && !saved.tracks, JSON.stringify(saved).slice(0, 300));
+    const root = saved.roots.find((r) => r.path === folder);
+    assert.ok(root && root.subfolders === false);
+    const on = await post("/api/collection", { op: "subfolders", id: root.id, on: true, later: true });
+    assert.strictEqual(on.roots.find((r) => r.id === root.id).subfolders, true);
+    assert.deepStrictEqual(await post("/api/settings", { auto_move: false, later: true }), { ok: true });
+    assert.deepStrictEqual(await post("/api/device", { device: core.STATE.device, later: true }), { ok: true });
+    await refused("/api/collection", { op: "add_root", dir: path.join(tmp, "not there"), later: true }, "folder_not_found");
+    await refused("/api/collection", { op: "rescan", later: true }, "bad_request");
+    assert.strictEqual(read, false, "all of that answered before the queue moved");
+    h.release();
+    await held;
+    const view = await rescan;
+    assert.ok(view.collection.roots.some((r) => r.path === folder));
+    assert.ok(core.lastScan().some((f) => f.path === file), "the new folder's file is read");
+  } finally {
+    h.release();
+    await post("/api/collection", { op: "remove_root", dir: folder });
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    core.saveState();
+  }
+});
+
 // ---------------- run ----------------
 
 (async () => {

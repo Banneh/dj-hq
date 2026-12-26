@@ -837,6 +837,11 @@ export function typedPath(v: unknown): string {
  *  sc_open?: "discover" | "browser" (where SoundCloud links open; the desktop app defaults to Discover),
  *  aiff_auto?: boolean (WAV files moved into the library become AIFF files)} */
 export async function setSettings(data: any): Promise<any> {
+  saveSettings(data);
+  return buildView();
+}
+/** the saving half of setSettings: checked, changed and saved, with no view built (`later` of POST /api/settings) */
+export function saveSettings(data: any): void {
   const s = STATE.settings || (STATE.settings = {});
   if ("inbox_dir" in data) {
     const d = String(data.inbox_dir || "").trim();
@@ -938,7 +943,6 @@ export async function setSettings(data: any): Promise<any> {
     s.refresh_min = n;
   }
   saveState();
-  return buildView();
 }
 /** Folders the UI may stream audio from (preview): every collection root and the downloads folder. */
 export function allowedDirs(): string[] {
@@ -6949,8 +6953,8 @@ function addRoot(d: string, subfolders = true, uid?: unknown): CollectionRoot {
 export async function collectionOp(data: any): Promise<any> {
   const op = data.op;
   const coll = collection();
-  if (op === "add_root") {
-    addRoot(userDir(data.dir), data.subfolders !== false, data.uid);
+  if (op === "add_root" || op === "subfolders") {
+    changeRoots(data);
   } else if (op === "remove_root") {
     const root = coll.roots.find((r) => r.id === data.id || (data.dir && sameDir(r.path, String(data.dir))));
     if (!root) throw appError("root_not_found", "that folder is not part of the collection");
@@ -6980,11 +6984,6 @@ export async function collectionOp(data: any): Promise<any> {
     }
     view.remove_report = { dir: root.path, before: had.length, lost: lost.slice(0, 200), lost_count: lost.length };
     return view;
-  } else if (op === "subfolders") {
-    const root = coll.roots.find((r) => r.id === data.id);
-    if (!root) throw appError("root_not_found", "that folder is not part of the collection");
-    if (data.on) root.subfolders = true; else delete root.subfolders;
-    COLL_DIRTY = true;
   } else if (op === "set_move_target") {
     const d = String(data.dir || "").trim();
     if (!d) delete coll.move_target;
@@ -7001,6 +7000,22 @@ export async function collectionOp(data: any): Promise<any> {
   }
   saveState();
   return buildView();
+}
+/** add_root or subfolders in the state; the caller saves */
+function changeRoots(data: any): void {
+  if (data.op === "add_root") return void addRoot(userDir(data.dir), data.subfolders !== false, data.uid);
+  const root = collection().roots.find((r) => r.id === data.id);
+  if (!root) throw appError("root_not_found", "that folder is not part of the collection");
+  if (data.on) root.subfolders = true; else delete root.subfolders;
+  COLL_DIRTY = true;
+}
+/** `later` of POST /api/collection (add_root, subfolders): checked, changed and saved at once, with no view and no scan;
+ *  the caller's rescan reads the folders */
+export function saveRoots(data: any): { ok: true; roots: any[] } {
+  if (data.op !== "add_root" && data.op !== "subfolders") throw appError("bad_request", "unknown collection op");
+  changeRoots(data);
+  saveState();
+  return { ok: true, roots: collection().roots.map((r) => ({ id: r.id, uid: r.uid || null, path: r.path, subfolders: !!r.subfolders })) };
 }
 
 /** The folders a move can land in: every root and (one level at a time) the subfolders
@@ -7086,11 +7101,15 @@ export async function goneForget(data: any): Promise<any> {
 }
 
 export async function setDevice(device: string): Promise<any> {
+  saveDevice(device);
+  return buildView();
+}
+/** the player alone, with no view built (`later` of POST /api/device) */
+export function saveDevice(device: string): void {
   if (DEVICES[device]) {
     STATE.device = device;
     saveState();
   }
-  return buildView();
 }
 
 export async function setOverride(data: any): Promise<any> {

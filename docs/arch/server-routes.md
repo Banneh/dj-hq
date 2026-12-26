@@ -41,6 +41,10 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   `scope_playlist` (`/api/find-all` does not: it looks up the files in no playlist; `/api/export-xml` does not either: it writes every playlist). The inbox routes work: nothing is matched and a download moves to the collection's move target.
 - **`/api/scan/progress`** (`direct`): `{busy, found, probed}` of the scan running now, asked while the view
   that scans holds the queue.
+- **`later: true`** on `/api/collection` (`add_root`, `subfolders`), `/api/settings` and `/api/device`: the first-run
+  wizard's direct save while its folders are read. `core.saveRoots`, `saveSettings` and `saveDevice` check, change and
+  save at once; the answer is `{ok, roots}` or `{ok}`, with no view and no scan. The wizard queues `{op: "rescan"}`
+  behind the last folder. Every other caller takes the queued route and gets the full view.
 - **`/api/rename`**: the preview is `route`, the run `idle`.
 - **`/api/dl-dead`** marks a link dead, then starts the link search (`linksearch.start`).
 - **`/api/proposals`** (queued) answers a suggestion (`lookups.answer`): the view with `proposal_was` and,

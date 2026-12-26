@@ -249,6 +249,8 @@ function wzRbHtml() {
 }
 
 const wzScanText = () => WZ.scan ? t('welcome.fold.scanning', { probed: I18N.num(WZ.scan.probed), found: I18N.num(WZ.scan.found) }) : '';
+/** how far the folders are read: on the folders step and every one after it */
+const wzScanHtml = () => `<p class="wz-note" id="wz-scan" role="status" ${WZ.scan ? '' : 'hidden'}>${esc(wzScanText())}</p>`;
 function wzFoldersHtml() {
   WZ_ROWS = wzFolderRows();
   const rows = WZ_ROWS.map((r, i) => `<div class="wz-folder">
@@ -276,7 +278,7 @@ function wzFoldersHtml() {
   return {
     title: th('welcome.fold.title'), lead: th('welcome.fold.text'),
     body: `<div class="card su-card">${rows ? `<section class="su-sec">${rows}</section>` : ''}<section class="su-sec">${add}</section></div>
-      <p class="wz-note" id="wz-scan" role="status" ${WZ.scan ? '' : 'hidden'}>${esc(wzScanText())}</p>
+      ${wzScanHtml()}
       <p class="wz-note">${esc(t('welcome.fold.later'))}</p>`,
   };
 }
@@ -327,6 +329,7 @@ function wzStepHtml(steps) {
         <h2 id="wz-title" tabindex="-1">${page.title}</h2>
         ${page.lead ? `<p class="lead">${page.lead}</p>` : ''}
         ${page.body}
+        ${WZ.step > 2 ? wzScanHtml() : ''}
         <div class="wz-nav">
           ${WZ.step >= 2 ? `<button type="button" class="btn btn-lg" id="wz-back">${icon('arrowLeft')}${esc(t('welcome.wz.back'))}</button>` : ''}
           <span class="spacer"></span>
@@ -439,40 +442,97 @@ async function wzSaveRb(w) {
   return true;
 }
 /** while folders are read: the progress line, asked every 500 ms. Returns what stops it */
-function wzWatchScan(w) {
-  let on = true, asking = false;
-  const paint = () => { const el = $('#wz-scan'); if (el) { el.hidden = !w.scan; el.textContent = wzScanText(); } };
-  const timer = setInterval(async () => {
-    if (asking) return;
-    asking = true;
-    try { const p = await api('/api/scan/progress', {}); if (on) { w.scan = p && p.busy ? p : null; paint(); } }
-    catch { /* no progress line */ }
-    asking = false;
-  }, 500);
-  return () => { on = false; clearInterval(timer); w.scan = null; };
+/* The folders are read in the background: Next saves them at once (`later`) and a task reads them, so no later step
+   waits. WZ_READ outlives the wizard: Finish does not stop a read, nor the link waiting behind it. */
+const WZ_READ = { tasks: new Set(), timer: null, links: new Set() };
+/** `task` follows the read: GET-like progress every 500 ms to it (the oldest task is the one that reads) and to
+ *  #wz-scan; returns its stop */
+function wzWatchScan(task) {
+  const paint = () => { const el = $('#wz-scan'); if (el) { el.hidden = !WZ.scan; el.textContent = wzScanText(); } };
+  WZ_READ.tasks.add(task);
+  if (!WZ_READ.timer) {
+    let asking = false;
+    WZ_READ.timer = setInterval(async () => {
+      if (asking) return;
+      asking = true;
+      try {
+        const p = await api('/api/scan/progress', {});
+        const [first] = WZ_READ.tasks;
+        if (first) {
+          WZ.scan = p && p.busy ? p : null; paint();
+          if (WZ.scan) { first.done = p.probed; first.total = p.found; qRender(); }
+        }
+      } catch { /* no progress line */ }
+      asking = false;
+    }, 500);
+  }
+  return () => {
+    WZ_READ.tasks.delete(task);
+    if (WZ_READ.tasks.size) return;
+    clearInterval(WZ_READ.timer); WZ_READ.timer = null; WZ.scan = null; paint();
+  };
+}
+/** one read of the folders, as a task; its answer is the view, drawn once it is there */
+function wzReadFolders() {
+  qTask(t('app.lib.readingFolders'), async task => {
+    const stop = wzWatchScan(task);
+    try { DATA = await api('/api/collection', { op: 'rescan' }); }
+    finally { stop(); }
+    render();
+  }).catch(e => toast(errText(e), true));
+}
+/** a link typed while the folders are read is added behind them, as a task; a failure offers the link again */
+function wzAddLater(url) {
+  if (WZ_READ.links.has(url)) return;
+  WZ_READ.links.add(url);
+  qTask(t('app.lib.adding'), async () => {
+    DATA = await api('/api/library', { op: 'add', url, drop_failed: true });
+    if (!DATA.library_known) freshDone(DATA.active, DATA);
+    render();
+    const unread = unreadableNote(DATA.fetch_report);
+    if (unread) toast(t('app.lib.connected') + unread);
+    if (!wzActive()) {
+      if (typeof maybeStartTour === 'function') setTimeout(maybeStartTour, 400);
+      if (typeof loadInbox === 'function') loadInbox({ quiet: true });
+    }
+  }).catch(async e => {
+    try { DATA = await api('/api/state'); render(); } catch {}
+    toast(t('app.lib.notAdded', { msg: errText(e) }), true, 0,
+      { label: t('app.lib.fixLink'), icon: 'pencil', onclick: () => uiAddLibrary({ url, error: e }) });
+  }).finally(() => WZ_READ.links.delete(url));
+}
+/** a setting saved by a later step, put into DATA here: its answer is no view */
+function wzTake(patch) {
+  DATA = { ...DATA, settings: { ...DATA.settings, ...patch } };
 }
 async function wzSaveFolders(w) {
   if (w.typed.trim()) { wzAddFolder(w.typed.trim()); w.typed = ''; }
   w.errs = {};
   const rows = wzFolderRows();
-  for (const r of rows) {
-    if (r.root && r.sub !== !!r.root.subfolders) DATA = await api('/api/collection', { op: 'subfolders', id: r.root.id, on: r.sub });
-  }
-  // the deepest first: a folder inside another ticked one is added before its parent covers it
-  const add = rows.filter(r => !r.root && r.checked).sort((a, b) => b.key.length - a.key.length);
-  if (!add.length) return true;
-  const stop = wzWatchScan(w);
+  let changed = false;
+  const save = async body => {
+    const r = await api('/api/collection', { ...body, later: true });
+    DATA = { ...DATA, collection: { ...DATA.collection, roots: r.roots } };
+    changed = true;
+  };
   try {
+    for (const r of rows) {
+      if (r.root && r.sub !== !!r.root.subfolders) await save({ op: 'subfolders', id: r.root.id, on: r.sub });
+    }
+    // the deepest first: a folder inside another ticked one is added before its parent covers it
+    const add = rows.filter(r => !r.root && r.checked).sort((a, b) => b.key.length - a.key.length);
     for (const r of add) {
       try {
-        DATA = await api('/api/collection', { op: 'add_root', dir: r.path, subfolders: r.sub });
+        await save({ op: 'add_root', dir: r.path, subfolders: r.sub });
         w.done[r.key] = true;
       } catch (e) {
         if (r.rb && e.code === 'folder_inside') w.done[r.key] = true;   // a proposal covered by a folder added already
         else w.errs[r.key] = e;
       }
     }
-  } finally { stop(); }
+  } finally {
+    if (changed) wzReadFolders();   // after the last folder, so that one added while another read goes is not missed
+  }
   return !Object.keys(w.errs).length;
 }
 /** The link goes in as a new playlist the server keeps only after a good first read (`drop_failed`): a link
@@ -485,9 +545,12 @@ async function wzSaveSc(w) {
   const url = w.sc ? w.url.trim() : '';
   w.urlErr = null;
   if (url && !wlLooksLikeSoundCloud(url)) { w.urlErr = { key: 'welcome.field.errNotSc' }; w.want = 'wz-url'; return false; }
-  DATA = await api('/api/settings', { sc_enabled: w.sc });
+  await api('/api/settings', { sc_enabled: w.sc, later: true });
+  wzTake({ sc_enabled: w.sc, sc_choice: true });
   w.scOwn = true;
   if (!url) return true;
+  // while the folders are read the link does not hold the wizard
+  if (WZ_READ.tasks.size) { wzAddLater(url); return true; }
   try {
     DATA = await api('/api/library', { op: 'add', url, drop_failed: true });
     if (!DATA.library_known) freshDone(DATA.active, DATA);

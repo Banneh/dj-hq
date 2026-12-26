@@ -607,14 +607,22 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             if (!p) return json(errBody(core.appError("rb_xml_not_found", "no file given")), 500);
             return go(p);
           }
-          case "/api/device":   return route(() => core.setDevice(data.device));
-          case "/api/settings": return route(async () => core.setSettings(data));
+          // `later` on the next two and on /api/collection (the first-run wizard, while its folders are read): saved at
+          // once, outside the queue, and answered without a view
+          case "/api/device":
+            if (data.later === true) return direct(async () => { core.saveDevice(data.device); return { ok: true }; });
+            return route(() => core.setDevice(data.device));
+          case "/api/settings":
+            if (data.later === true) return direct(async () => { core.saveSettings(data); return { ok: true }; });
+            return route(async () => core.setSettings(data));
           case "/api/update/check": {
             const up = opts.updater;
             return up ? direct(() => up.check()) : json({ supported: false, state: "idle" });
           }
           case "/api/update/install": return json({ ok: !!opts.updater?.install() });
-          case "/api/collection":      return route(async () => { const v = await core.collectionOp(data); watch.sync(); return v; });
+          case "/api/collection":
+            if (data.later === true) return direct(async () => { const r = core.saveRoots(data); watch.sync(); return r; });
+            return route(async () => { const v = await core.collectionOp(data); watch.sync(); return v; });
           case "/api/collection/view": return route(() => core.collectionView());
           // the notification list (notices.ts): not queued, it never waits behind a run over the files
           case "/api/notices":         return direct(async () => notices.op(data));

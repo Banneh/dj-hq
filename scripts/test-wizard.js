@@ -69,9 +69,9 @@ function page({ sync = false, guide = false } = {}) {
   const docListeners = [];   // what the scripts registered on the document: [type, fn]
   const document = {
     documentElement: fakeEl(), body: fakeEl(), hidden: false, activeElement: null,
-    addEventListener(type, fn) { docListeners.push([type, fn]); }, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], createElement: () => fakeEl(), getElementById: () => null,
+    addEventListener(type, fn) { docListeners.push([type, fn]); }, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [], createElement: () => fakeEl(), getElementById: () => null, hasFocus: () => true,
   };
-  const P = { calls: [], toasts: [], state: view(), library: null };
+  const P = { calls: [], toasts: [], acts: [], state: view(), library: null, collection: null };
   const ctx = {
     document, localStorage: storage, sessionStorage: storage, console, URL,
     navigator: { language: 'en', languages: ['en'], platform: 'MacIntel', userAgent: 'node' },
@@ -92,7 +92,9 @@ function page({ sync = false, guide = false } = {}) {
     else if (method === 'POST' && p === '/api/settings') {
       P.state = { ...P.state, settings: { ...P.state.settings, ...body, sc_choice: true } };
       r = { status: 200, json: P.state };
-    } else if (method === 'POST' && p === '/api/library') r = P.library ? P.library(body) : { status: 200, json: P.state };
+    } else if (method === 'POST' && p === '/api/library') r = P.library ? await P.library(body) : { status: 200, json: P.state };
+    else if (method === 'POST' && p === '/api/collection' && P.collection) r = await P.collection(body);
+    else if (method === 'POST' && p === '/api/scan/progress') r = { status: 200, json: { busy: true, found: 4000, probed: 10 } };
     else if (method === 'POST' && p === '/api/prefs') r = { status: 200, json: {} };
     else if (method === 'GET' && p === '/api/sync/status' && P.syncStatus) r = P.syncStatus();
     else r = { status: 404, json: { error: 'not found' } };
@@ -109,7 +111,7 @@ function page({ sync = false, guide = false } = {}) {
   ctx.__P = P;
   vm.runInContext(`
     I18N.init('en');
-    toast = (msg, isErr) => { __P.toasts.push([String(msg), !!isErr]); };
+    toast = (msg, isErr, ms, action) => { __P.toasts.push([String(msg), !!isErr]); if (action) __P.acts.push(action.label); };
     render = () => {};
     APP = Object.assign(APP, { platform: 'darwin', sc: true });`, ctx);
   P.run = code => vm.runInContext(code, ctx);
@@ -563,6 +565,52 @@ test('Add a playlist asks for the link first and takes an empty folder', () => {
   const got = P.run(`(() => { const field = value => ({ value });
     return wlValidate({ querySelector: s => field(s.endsWith('-dir') ? '' : '${SC_URL}') }, 'al', { other: true }); })()`);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(got)), { dir: '', url: SC_URL });
+});
+
+// ---------------- U114: the folders are read in the background ----------------
+test('U114: Next leaves the folders step while they are read; later steps save at once and the link waits behind', async () => {
+  const P = page();
+  P.sync();
+  let readDone, addDone;
+  const read = new Promise(r => { readDone = r; }), add = new Promise(r => { addDone = r; });
+  const roots = [];
+  P.collection = async body => {
+    if (body.op === 'rescan') { await read; return { status: 200, json: view({ collection: { roots } }) }; }
+    if (body.dir === '/Music/Gone') return { status: 400, json: { error: 'folder not found', code: 'folder_not_found', vars: { dir: body.dir } } };
+    roots.push({ id: 'r' + (roots.length + 1), path: body.dir, subfolders: body.subfolders });
+    return { status: 200, json: { ok: true, roots: [...roots] } };
+  };
+  P.library = async () => { await add; return { status: 400, json: { error: 'private', code: 'sc_playlist_private' } }; };
+  const ops = () => P.calls.filter(c => c.path === '/api/collection').map(c => c.body);
+  P.run(`WZ = { ...wzFresh(), step: 2, det: { supported: true, folders: [] }, added: ['/Music/A', '/Music/Gone'] }`);
+
+  await P.run('wzNext()');
+  assert.strictEqual(P.run('WZ.step'), 2, 'a refused folder keeps the step');
+  assert.strictEqual(P.run(`WZ.errs['/Music/Gone'].code`), 'folder_not_found', 'its row has the reason');
+  assert.strictEqual(P.run('DATA.collection.roots.length'), 1);
+  P.run(`WZ.picks['/Music/Gone'] = false`);
+  await P.run('wzNext()');
+  assert.strictEqual(P.run('WZ.step'), 3, 'Next does not wait for the read');
+  assert.strictEqual(ops().filter(b => b.op === 'rescan').length, 1, 'one read for one folder');
+  assert.ok(ops().filter(b => b.op !== 'rescan').every(b => b.later === true), 'folders are saved at once');
+  await tick(700);
+  assert.strictEqual(P.run('WZ.scan && WZ.scan.probed'), 10);
+  assert.deepStrictEqual(P.run('[QUEUE[0].label, QUEUE[0].done, QUEUE[0].total].join()'), 'Reading music folders,10,4000');
+
+  P.run(`WZ.sc = true; WZ.url = '${SC_URL}'`);
+  await P.run('wzNext()');
+  assert.strictEqual(P.run('WZ.step'), 4, 'the link does not hold the wizard');
+  assert.ok(P.calls.filter(c => c.path === '/api/settings').every(c => c.body.later === true), 'settings are saved at once');
+  assert.strictEqual(P.run('DATA.settings.sc_enabled && DATA.settings.sc_choice'), true);
+  assert.strictEqual(P.sent('add').length, 1);
+  assert.strictEqual(P.sent('add')[0].body.drop_failed, true);
+  await P.run('wzNext()');   // Finish
+  assert.strictEqual(P.run('WZ.step'), 0, 'the wizard can be finished');
+
+  readDone(); addDone(); await tick(30);
+  assert.strictEqual(P.run('WZ_READ.timer'), null, 'the progress poll stopped');
+  assert.ok(P.toasts.some(([m, err]) => err && m.startsWith('The playlist was not added: ')), JSON.stringify(P.toasts));
+  assert.deepStrictEqual(P.acts, ['Fix the link']);
 });
 
 (async () => {

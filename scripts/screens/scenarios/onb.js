@@ -229,6 +229,9 @@ module.exports = {
       { layers: ["core", "min", "large", "focus"] }),
     soundcloud("ONB-12b", { sc: true }, [shows("#wz-url"), holds("#wz-form .su-controls", "welcome.sc.signIn")]),
     soundcloud("ONB-12c", { sc: false }, [holds("#wz-form .su-controls", "welcome.sc.noHint")]),
+    // the folders are still read on a later step
+    soundcloud("ONB-12f", { sc: true, scan: { busy: true, found: 1240, probed: 312 } },
+      [shows("#wz-url"), holds("#wz-scan", "welcome.fold.scanning", "{ probed: I18N.num(312), found: I18N.num(1240) }")]),
     step("ONB-12d", 3, async (win) => {
       await wizard(3, { det: detect(), sc: true, url: "https://example.com/trance-selection" }, { settings: { sc_choice: false } })(win);
       await win.js(`await wzNext(); return true;`);
