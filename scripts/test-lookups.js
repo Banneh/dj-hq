@@ -879,6 +879,20 @@ test("a button drawn before the list was read again moves the file it showed, or
   assert.deepStrictEqual(out(web, "sent").map((b) => b.file), ["Loose.wav"]);
 });
 
+test("of two waiting files of a track, its row and Work through take the best one", async () => {
+  const web = movePage(["pages/workthrough.js"]);
+  const mp3 = waiting({ name: "Velour - Tidewater.mp3", best: false, lossy: true }), wav = waiting({ best: true });
+  web(`INBOX = { items: ${JSON.stringify([mp3, wav])} }; sent = []; HAS = ''; PAGE = 'missing'; 0`);
+  await pressIn(web, web(`waitingBtn(${JSON.stringify(rowOf({}))})`), "inboxMove");
+  assert.deepStrictEqual(out(web, "sent").map((b) => b.file), [wav.name]);
+  assert.strictEqual(web(`waitingFile({ id: '7' }).name`), wav.name);
+  assert.strictEqual(web(`ibFirstOf(${JSON.stringify([mp3])}, '7').name`), mp3.name, "the only one, best or not");
+  assert.strictEqual(web(`ibFirstOf(${JSON.stringify([mp3, wav])}, '7').name`), wav.name);
+  web(`api = async () => ({ items: ${JSON.stringify([mp3, wav])} }); const track = { id: '7' }; wtCurrent = () => track; wtStatus = () => {}; WT = { busy: false, found: null, pick: null }; 0`);
+  await web("wtPoll()");
+  assert.strictEqual(web("WT.found.name"), wav.name);
+});
+
 test("moves from Work through: a found file and an offered one ask before they replace, and a no is not a failure", async () => {
   const web = movePage(["pages/workthrough.js"]);
   const press = async (item, which, { has = "", answer = true, fail = "" } = {}) => {

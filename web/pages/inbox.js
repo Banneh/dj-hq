@@ -44,6 +44,8 @@ function ibBestRows() {
   const q = Q.trim().toLowerCase();
   return INBOX && !INBOX.error ? ibSorted(INBOX.items.filter(it => it.best && ibMatches(it, q))) : [];
 }
+/** of listed downloads, the one for track `id`: the best where several wait, else the first */
+const ibFirstOf = (items, id) => items.find(it => it.id === id && it.best) || items.find(it => it.id === id) || null;
 /** a run of several moves is going */
 const ibMoving = () => !!(IB_REP.state && IB_REP.state.busy);
 const ibUnmatched = () => (INBOX && INBOX.unmatched) || [];

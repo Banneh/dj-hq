@@ -12,7 +12,7 @@ const isDirect = l => !!l.direct && (l.direct !== 'soundcloud' || scOn());
 
 /* ---------- the track row ---------- */
 /** this track's file that waits in the downloads folder (the Downloads page moves it in), or null */
-const waitingFile = r => ((typeof INBOX !== 'undefined' && INBOX && INBOX.items) || []).find(it => it.id === r.id) || null;
+const waitingFile = r => typeof INBOX !== 'undefined' && INBOX && INBOX.items ? ibFirstOf(INBOX.items, r.id) : null;
 /** in place of the links while the file is there: getting it again makes no sense. The button
  *  moves it in right here, as the Downloads page does (inboxMove); a lossless file for a track
  *  you have already is an Upgrade, with its own word and arrow */

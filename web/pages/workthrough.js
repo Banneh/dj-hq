@@ -128,7 +128,7 @@ async function wtPoll() {
     const now = wtTrack(tr.id);
     if (now && now.have) { WT.moved++; wtAdvanceAfter(t('tags.movedIn')); return; }
   }
-  const hit = (r.items || []).find(it => it.id === tr.id) || null;
+  const hit = ibFirstOf(r.items || [], tr.id);
   const unmatched = r.unmatched || [];
   if (!WT.base) WT.base = new Set(unmatched.map(wtKey));
   if (!WT.here) WT.here = new Set(unmatched.map(wtKey));
