@@ -2212,6 +2212,45 @@ const CUE_COLS = ["ID", "ContentID", "InMsec", "InFrame", "InMpegFrame", "InMpeg
   "Color", "ColorTableIndex", "ActiveLoop", "Comment", "BeatLoopSize", "CueMicrosec", "InPointSeekInfo", "OutPointSeekInfo", "ContentUUID", "UUID",
   "rb_data_status", "rb_local_data_status", "rb_local_deleted", "rb_local_synced", "usn", "rb_local_usn", "created_at", "updated_at"];
 
+rbTest("Undo of a cue write takes out or brings back only what still is as written, else nothing at all", async () => {
+  const w = await world("rb-undo-rows");
+  await rb.op({ op: "set", on: true });
+  const a = w.file("a.wav");
+  tone(a);
+  masterDb([a]);
+  withDb((db) => db.exec(`ALTER TABLE djmdContent ADD COLUMN AnalysisDataPath; CREATE TABLE djmdCue (${CUE_COLS.map((c) => `"${c}"`).join(", ")})`));
+  const table = () => withDb((db) => db.prepare("SELECT * FROM djmdCue ORDER BY InMsec, ID").all());
+  const write = async (cues) => JSON.parse(JSON.stringify((await rb.writeCues(a, cues, [])).undo));   // as the history keeps it
+  const refusedUndo = async (undo, why) => {
+    const before = table();
+    await assert.rejects(rb.undoCues(a, undo), code("undo_cues_changed"), why);
+    assert.deepStrictEqual(table(), before, why + ": nothing changed");
+  };
+  const memory = { kind: "memory", ms: 1000, comment: "one" }, hot = { kind: "hot", slot: 0, ms: 2000, comment: "A" };
+  closed();
+  try {
+    const added = await write([memory, hot]);
+    const theirs = async (set, back, why) => { sql(`UPDATE djmdCue SET ${set} WHERE Comment = 'one'`); await refusedUndo(added, why); sql(`UPDATE djmdCue SET ${back} WHERE InMsec IN (1000, 1500)`); };
+    await theirs("InMsec = 1500", "InMsec = 1000", "a cue moved in rekordbox");
+    await theirs("Comment = 'mine'", "Comment = 'one'", "a cue renamed there");
+    await theirs("OutMsec = 4000", "OutMsec = -1", "a cue made a loop there");
+    await theirs("ColorTableIndex = 7", "ColorTableIndex = 0", "a cue coloured there");
+    // a later write of ours, taken back again, leaves the first one as it was written
+    const later = await write([{ ...memory, color: "#ff0000" }, hot]);
+    await rb.undoCues(a, later);
+    await rb.undoCues(a, added);
+    assert.deepStrictEqual(table(), []);
+
+    await write([hot]);
+    const gone = await write([]);
+    sql("INSERT INTO djmdCue (ID, ContentID, InMsec, OutMsec, Kind, Color, ColorTableIndex, Comment, rb_local_deleted) VALUES ('rb-new', '1000', 9000, -1, 1, -1, 0, '', 0)");
+    await refusedUndo(gone, "rekordbox has another cue on that pad");
+    sql("DELETE FROM djmdCue WHERE ID = 'rb-new'");
+    await rb.undoCues(a, gone);
+    assert.deepStrictEqual(table().map((r) => [r.Kind, r.InMsec, r.Comment]), [[1, 2000, "A"]]);
+  } finally { opened(); }
+});
+
 /** an analysis file (.EXT) with only its phrases (PSSI): where each starts and of which kind, the track ending at beat 65 */
 function anlzExt(starts) {
   const s = Buffer.alloc(32 + 24 * starts.length);

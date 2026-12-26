@@ -1907,7 +1907,13 @@ function replaceFile(file: string, bytes: Buffer): void {
 /** what a write changed, for an exact Undo: the rows it deleted (every column, as they were),
  *  the IDs it inserted, and the colours it changed in place */
 export interface CueUndo { content: string; deleted: any[]; inserted: string[]; recolored: { id: string; from: [any, any]; to: [number, number] }[];
-  /** memory loops whose "turns on by itself" (ActiveLoop) was changed in place */ reactive?: { id: string; from: any; to: number }[] }
+  /** memory loops whose "turns on by itself" (ActiveLoop) was changed in place */ reactive?: { id: string; from: any; to: number }[];
+  /** what Undo must still find: the inserted rows as written, and the track's cues right after the write (records
+   *  made before these were kept lack both) */
+  written?: Record<string, string>[]; after?: Cue[] }
+/** what a cue row says to the user, for comparing it later (rekordbox's own bookkeeping columns left out) */
+const cueSaid = (r: any): Record<string, string> => Object.fromEntries(["ID", "Kind", "InMsec", "OutMsec", "Color", "ColorTableIndex", "ActiveLoop", "Comment"]
+  .map((k) => [k, String(r[k] ?? "")]));
 
 /** a cue as rekordbox stores it, for matching a row: kind, in, out (-1: no loop), comment */
 const rowKey = (kind: number, ms: number, out: number | null, comment: string) => `${kind}|${ms}|${out && out > ms ? out : -1}|${comment}`;
@@ -2010,6 +2016,8 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: 
           beatLoopSize(x.ms, x.out, grid), String(c.UUID || ""), uuid4(), usn, now, now);
       }
       touch(db, cid, usn, now);
+      undo.written = undo.inserted.map((id) => cueSaid(db.prepare("SELECT * FROM djmdCue WHERE ID = ?").get(id)));
+      undo.after = cueRows(db, cid).map(toCue).filter(Boolean) as Cue[];
       return { before, backup, undo };
     });
   } finally { try { db.close(); } catch { /* ignore */ } afterWrite(); }
@@ -2019,8 +2027,6 @@ function touch(db: any, cid: string, usn: number | null, now: string) {
   db.prepare("UPDATE djmdContent SET updated_at = ?, rb_local_usn = COALESCE(?, rb_local_usn) WHERE ID = ?").run(now, usn, cid);
   if (usn !== null) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
 }
-/** Undo a write exactly: the inserted rows go, the deleted rows come back with every column, the
- *  colours go back. Refused when the cues were changed in rekordbox since (a row missing or altered). */
 /** the record of a comment write, for Undo: each row's comment before and after */
 export interface CommentUndo { rows: { id: string; before: string | null; after: string }[] }
 /** `mark` put in front of the comment of each file (rekordbox closed, master.db backed up once a session); a file
@@ -2074,6 +2080,8 @@ export async function undoComments(u: CommentUndo): Promise<void> {
     });
   } finally { try { db.close(); } catch { /* ignore */ } }
 }
+/** Undo a write exactly: the inserted rows go, the deleted rows come back with every column, the
+ *  colours go back. Refused, all of it, when the track's cues were changed in rekordbox since. */
 export async function undoCues(p: string, u: CueUndo): Promise<void> {
   await assertWritable();
   const changed = () => core.appError("undo_cues_changed", "the cues of {name} were changed in rekordbox since, so they stay", { name: path.basename(p) });
@@ -2090,6 +2098,9 @@ export async function undoCues(p: string, u: CueUndo): Promise<void> {
       const one = (id: string) => db.prepare("SELECT * FROM djmdCue WHERE ID = ?").get(String(id)) as any;
       const mine = (r: any) => r && String(r.ContentID) === String(u.content);
       for (const id of u.inserted) { const r = one(id); if (!mine(r) || Number(r.rb_local_deleted)) throw changed(); }
+      // asked of the database itself, under the lock: nothing rekordbox changed since is taken out or written over
+      for (const w of u.written || []) if (JSON.stringify(cueSaid(one(w.ID) || {})) !== JSON.stringify(w)) throw changed();
+      if (u.after && !core.sameCues(cueRows(db, String(u.content)).map(toCue).filter(Boolean) as Cue[], u.after)) throw changed();
       for (const r of u.deleted) if (one(String(r.ID))) throw changed();
       for (const x of u.recolored) { const r = one(x.id); if (!mine(r) || Number(r.ColorTableIndex) !== x.to[1]) throw changed(); }
       const reactive = Array.isArray(u.reactive) ? u.reactive : [];
