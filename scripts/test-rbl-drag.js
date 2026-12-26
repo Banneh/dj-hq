@@ -45,12 +45,17 @@ function world(over = {}) {
     fetch: () => Promise.resolve({}), fmtDate: () => "", fmtTime: () => "",
     api: async (url, body) => {
       calls.push({ url, body: clone(body) });
-      if (url === "/api/rekordbox") return { running: !!state.running };
+      if (url === "/api/rekordbox") {
+        if (!body || body.op !== "set") return { running: !!state.running };
+        if (state.failSet) throw state.failSet;
+        state.on = true;
+        return { on: true, running: false };
+      }
       if (url === "/api/rblib/edit") {
         if (state.fail) throw state.fail;
         return state.answer ? clone(state.answer(body)) : { nodes: clone(NODES), ver: "tv2", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, undo: ["u1"], list: { id: body.id, ver: "lv1", rows: body.id === "p1" ? TGT().rows : [] }, added: (body.content_ids || []).length };
       }
-      if (body && body.op === "tree") return { nodes: clone(NODES), ver: "tv3", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: true, cloud: false, schema: true }, source: "live" };
+      if (body && body.op === "tree") return { nodes: clone(NODES), ver: "tv3", missing: [], tags: [], collection: { n: 6, orphans: 2 }, edit: { on: state.on !== false, cloud: false, schema: true }, source: "live" };
       if (body && body.op === "list") return { id: body.id, ver: "pv", rows: [] };
       if (body && body.op === "collection") return { id: "*all", rows: SRC().rows };
       return {};
@@ -60,11 +65,12 @@ function world(over = {}) {
     showMenu: (anchor, items) => { menus.push(items); return {}; },
     uiConfirm: async (o) => { confirms.push(o); return state.yes !== false; },
     artTile: () => "",   // the row's cover (pages/extras.js): not under test
+    DATA: null,   // rbsave.js keeps the header's box from it: not under test
     setPref: (k, v) => { sandbox.PREFS[k] = v; },
     ...over,
   };
   const ctx = vm.createContext(sandbox);
-  const files = ["web/i18n.js", "web/lang/en/rblib.js", "web/lang/pl/rblib.js", "web/lang/en/keysrb.js", "web/lang/en/common.js", "web/lang/pl/common.js", "web/lang/en/shortcuts.js", ...(real ? ["web/shortcuts.js", "web/player.js"] : []), "web/listkit.js", "web/pages/rbldrag.js", "web/pages/rblib.js"];
+  const files = ["web/i18n.js", "web/lang/en/rblib.js", "web/lang/pl/rblib.js", "web/lang/en/keysrb.js", "web/lang/en/common.js", "web/lang/pl/common.js", "web/lang/en/rekordbox.js", "web/lang/pl/rekordbox.js", "web/lang/en/shortcuts.js", ...(real ? ["web/shortcuts.js", "web/player.js"] : []), "web/listkit.js", "web/pages/rbldrag.js", "web/pages/rblib.js", "web/rbsave.js"];
   for (const f of files) vm.runInContext(read(f), ctx, { filename: f });
   const run = (code) => vm.runInContext(code, ctx);
   run("I18N.init('en')");
@@ -378,7 +384,7 @@ test("while editing is off, running, cloud, schema-less or busy: no drag starts 
   }
   // the hint says why (not while it is only busy)
   const w = world();
-  w.run("RBL.edit.on = false"); assert.ok(/Switch on the rekordbox connection/.test(w.run("rblHint()")));
+  w.run("RBL.edit.on = false"); assert.ok(/because the rekordbox connection is off/.test(w.run("rblHint()")));
   w.set(); w.run("RBL_RUN = true"); assert.ok(/rekordbox is open/.test(w.run("rblHint()")));
   w.set(); w.run("RBL.edit.cloud = true"); assert.strictEqual(w.run("rblHint()"), "", "Cloud Library Sync has its own note");
   w.set(); w.run("RBL.edit.schema = false"); assert.ok(w.run("rblHint()").length > 5);
@@ -1002,15 +1008,80 @@ test("what could not be read is named in the page's words", () => {
   assert.ok(!w.run("rblHtml()").includes("rbl-tags"), "no My Tag section when it was not read");
 });
 
-test("an empty library has New playlist and New folder; a connection that is off offers Settings", () => {
+test("an empty library has New playlist and New folder; a connection that is off offers Turn on", () => {
   const w = world({ emptyHtml: (o) => o.title + " " + (o.text || ""), noteHtml: (text, acts) => text + (acts || "") }), html = () => w.run("rblHtml()");
   w.run("RBL.nodes = []; RBL.collection = { n: 0, orphans: 0 }");
   assert.ok(html().includes("rblCreate(false)") && html().includes("Make the first one here or in rekordbox."));
   assert.ok(!w.run("PAGES.rblib.actions()").includes("rblSetSplit"), "no layout switch with nothing to lay out");
   w.run("RBL.edit.on = false");
-  assert.ok(html().includes("Playlists you make in rekordbox show up here.") && html().includes("kSyncSettings()"));
+  assert.ok(html().includes("Playlists you make in rekordbox show up here.") && html().includes("rbTurnOn()"));
   w.run("RBL.edit.on = true; RBL_RUN = true");
-  assert.ok(!html().includes("kSyncSettings()"), "rekordbox open: nothing to change in Settings");
+  assert.ok(!html().includes("rbTurnOn()"), "rekordbox open: the connection is on, nothing to turn on");
+});
+
+/* ---------- the connection switched off ---------- */
+const noteWorld = () => world({ noteHtml: (text, acts, tone) => `[note ${tone || ""}|${text}|${acts || ""}]` });
+
+test("switched off: the note above the lists has the primary button Turn on, and no other reason does", () => {
+  const w = noteWorld(), html = () => w.run("rblHtml()");
+  assert.ok(!html().includes("rbTurnOn"), "on: no button");
+  w.run("RBL.edit.on = false");
+  assert.ok(/\[note plain\|You can look at everything here[^|]*\|<button class="btn btn-sm btn-primary" type="button" onclick="rbTurnOn\(\)">Turn on<\/button>\]/.test(html()), html().slice(0, 400));
+  assert.ok(html().indexOf("rbTurnOn") < html().indexOf("rbl-split"), "above the lists");
+  assert.ok(html().includes("Title c4"), "the lists are still read");
+  w.run("RBL.edit.on = true; RBL.edit.schema = false");
+  assert.ok(!html().includes("rbTurnOn"), "another reason: nothing to turn on");
+  w.run("RBL.edit = { on: false, cloud: true, schema: true }");
+  assert.ok(!html().includes("rbTurnOn"), "Cloud Library Sync: the switch would not help");
+});
+
+test("Turn on, yes: the confirm says what DJ HQ may change, the switch goes on, the tree is read again and the buttons work on the same page", async () => {
+  const w = noteWorld();
+  w.run("RBL.edit.on = false; RBL_BUSY = true");   // a read that may still answer "off" is on its way
+  assert.strictEqual(w.run("rblCan()"), false);
+  w.ctx.__ran = 0;
+  assert.strictEqual(await w.run("rbTurnOn(() => { __ran++; })"), true);
+  await settle();
+  assert.strictEqual(w.confirms.length, 1);
+  assert.strictEqual(w.confirms[0].title, "Turn on the rekordbox connection?");
+  assert.strictEqual(w.confirms[0].ok, "Turn on");
+  assert.ok(/only while rekordbox is closed and makes a copy of the database first\. You can turn it off in Settings\./.test(w.confirms[0].body), w.confirms[0].body);
+  assert.deepStrictEqual(w.calls.filter((c) => c.url === "/api/rekordbox" && c.body.op === "set").map((c) => c.body), [{ op: "set", on: true }]);
+  assert.ok(w.calls.some((c) => c.url === "/api/rblib" && c.body.op === "tree"), "the tree is read again");
+  assert.strictEqual(w.run("RBL.edit.on && rblCan()"), true);
+  assert.ok(!w.run("rblHtml()").includes("rbTurnOn"), "the note is gone");
+  assert.strictEqual(w.ctx.__ran, 1, "then() ran once");
+  assert.deepStrictEqual(w.edits(), [], "turning on writes nothing by itself");
+});
+
+test("Turn on, cancel: nothing is sent, nothing changes; a failure is said and resolves false", async () => {
+  const w = noteWorld();
+  w.run("RBL.edit.on = false");
+  w.state.yes = false; w.ctx.__ran = 0;
+  assert.strictEqual(await w.run("rbTurnOn(() => { __ran++; })"), false);
+  assert.deepStrictEqual(w.calls, []);
+  assert.deepStrictEqual(w.toasts, []);
+  assert.strictEqual(w.run("RBL.edit.on"), false);
+  w.state.yes = true; w.state.failSet = new Error("disk is full");
+  assert.strictEqual(await w.run("rbTurnOn(() => { __ran++; })"), false);
+  assert.strictEqual(w.ctx.__ran, 0);
+  assert.strictEqual(w.toasts.length, 1);
+  assert.ok(w.toasts[0].isErr && /disk is full/.test(w.toasts[0].msg), w.toasts[0].msg);
+  assert.strictEqual(w.run("rblCan()"), false);
+});
+
+test("rbOffAct: the toast's action is Turn on and it asks the same question; the texts are in both languages", async () => {
+  const w = world();
+  const a = w.run("rbOffAct()");
+  assert.strictEqual(a.label, "Turn on");
+  assert.strictEqual(a.icon, "disc");
+  w.state.yes = false;
+  a.onclick(); await settle();
+  assert.strictEqual(w.confirms.length, 1);
+  for (const k of ["turnOn", "title", "body"]) assert.ok(w.run(`I18N.has('rekordbox.off.${k}')`), k);
+  w.run("I18N.set('pl')");
+  assert.strictEqual(w.run("t('rekordbox.off.turnOn')"), "Włącz");
+  assert.ok(/^DJ HQ będzie mógł zmieniać bazę rekordboxa/.test(w.run("t('rekordbox.off.body')")));
 });
 
 /* ---------- the strings ---------- */

@@ -183,8 +183,18 @@ module.exports = {
         holds("document.getElementById('show-rblib').classList.contains('on') && document.querySelector('#rbl-c-src .list-n b').textContent === '6'", "the button is not marked, or the count does not follow")) }),
     // the connection switch is off: nothing can be dragged, the buttons are off, one line says why
     state("RBL-03d", CORE, { routes: R3({ edit: { on: false, cloud: false, schema: true } }), enter: split("p-warm"),
-      assert: both(onPage("rblib"), says(".note", "rblib.edit.off"), says(".note .btn", "rblib.edit.settings"), holds("document.querySelectorAll('[draggable=\"true\"]').length === 0", "something can be dragged"),
+      assert: both(onPage("rblib"), says(".note", "rblib.edit.off"), says(".note .btn-primary", "rekordbox.off.turnOn"), holds("document.querySelectorAll('[draggable=\"true\"]').length === 0", "something can be dragged"),
         holds("[...document.querySelectorAll('#rbl-t-tgt button, .rbl-bar button')].every(b => b.disabled)", "a button is on")) }),
+    // Turn on, from the note above the lists: what DJ HQ may change once the connection is on, asked before it is
+    state("RBL-03p", CORE, { kind: "dialog", covers: ["page:rblib", "rbTurnOn"], routes: R3({ edit: { on: false, cloud: false, schema: true } }),
+      async enter(win) {
+        await split("p-warm")(win);
+        await win.click(".note .btn-primary");
+        await until(win, "!!document.querySelector('.dialog')");
+        await win.idle();
+      },
+      async leave(win) { await closeAll(win); await leave(win); },
+      assert: both(onPage("rblib"), says(".dialog", "rekordbox.off.title"), says(".dialog", "rekordbox.off.body"), says(".dialog .btn-primary", "rekordbox.off.turnOn"), says(".dialog", "common.cancel")) }),
     // rekordbox is open: the same, with the other reason
     state("RBL-03e", CORE, { routes: R3({}, { "POST /api/rekordbox": D.status(true) }), enter: split("p-warm", "", "RBL_RUN"),
       assert: both(onPage("rblib"), says(".note", "rblib.edit.running"), holds("document.querySelectorAll('[draggable=\"true\"]').length === 0", "something can be dragged")) }),

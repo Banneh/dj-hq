@@ -1125,7 +1125,7 @@ async function sbExport() {
   sbPaint(['head']);
   try { sbExported(await api('/api/sets/export', { id: set.id, mode, mark_alts: mark && mode !== 'main' })); }
   catch (e) {
-    toast(errText(e, 'rblib'), true, 0, e.code === 'rb_off' ? { label: t('setbuilder.export.settings'), icon: 'settings', onclick: kSyncSettings } : null);
+    toast(errText(e, 'rblib'), true, 0, e.code === 'rb_off' ? rbOffAct() : null);
   } finally {
     SB.exporting = false;
     sbPaint(['head']);

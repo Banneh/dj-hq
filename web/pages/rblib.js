@@ -144,6 +144,8 @@ async function rblRead() {
   if (RBL) rblReadAll();
 }
 function rblReload() { rblRead(); rblStatus(); }
+/** the connection was just turned on (rbTurnOn): read again, also over a read on its way, which may still say off */
+function rblSwitchedOn() { RBL_BUSY = false; rblReload(); }
 /** the lists on show, read again */
 function rblReadAll() {
   if (RBL_SEL === RBL_ALL || rblHasList(rblNode(RBL_SEL))) rblReadList(RBL_SEL, true);
@@ -907,10 +909,10 @@ const rblHasLibrary = () => !!RBL && (RBL.nodes.length > 0 || !!(RBL.collection 
 function rblHtml() {
   // the connection switch is the one reason the user can change from here
   const off = RBL.edit && !RBL.edit.on && !RBL.edit.cloud;
-  const settings = off ? `<button class="btn btn-sm" type="button" onclick="kSyncSettings()">${esc(t('rblib.edit.settings'))}</button>` : '';
+  const turnOn = off ? `<button class="btn btn-sm btn-primary" type="button" onclick="rbTurnOn()">${esc(t('rekordbox.off.turnOn'))}</button>` : '';
   const notes = (RBL.cloud ? noteHtml(esc(t('rblib.note.cloud')), '', 'plain') : '')
     + (RBL.missing.length ? noteHtml(esc(t('rblib.note.partial', { list: rblParts(RBL.missing) })), '', 'amber', 'alert') : '')
-    + (rblHint() ? noteHtml(esc(rblHint()), settings, 'plain') : '');
+    + (rblHint() ? noteHtml(esc(rblHint()), turnOn, 'plain') : '');
   // My Tag that could not be read is named in the note above: no section that would say there are none
   const tags = RBL.missing.some(m => m === 'djmdMyTag' || m.startsWith('djmdMyTag.')) ? '' : rblTags(RBL.tags);
   if (!rblHasLibrary()) return notes + rblTreeBar() + emptyHtml({ title: esc(t('rblib.state.none')), text: esc(t(rblOn() ? 'rblib.state.noneEdit' : 'rblib.state.noneText')) }) + (RBL.tags.length ? tags : '');

@@ -92,8 +92,7 @@ I18N.add('en', 'rblib', {
     text: 'The tracks stay in rekordbox’s collection. You can undo this.',
   },
   edit: {
-    settings: 'Open Settings',
-    off: 'Changing playlists is off. Switch on the rekordbox connection in Settings to change them here.',
+    off: 'You can look at everything here, but changing playlists is off, because the rekordbox connection is off.',
     running: 'rekordbox is open. Close it to change playlists here. DJ HQ checks again by itself.',
     smart: 'Intelligent playlists can’t be changed here yet.',
     special: 'rekordbox keeps this list itself, so DJ HQ leaves it alone.',

@@ -6,6 +6,7 @@
  * the real function. rekordbox counts as closed, so only the switch stands between a row and a write. After
  * each row master.db, masterPlaylists6.xml and the .EXT analysis file hold the same bytes, the database's
  * folder holds the same files and no backup was made. Then the switch goes on and the same Undos work.
+ * Last, the pages' own functions, with a stub for the rest: what was refused says so and offers Turn on.
  *
  * Everything runs in temp folders: a made-up encrypted master.db at DJHQ_RB_DB, its made-up analysis files,
  * and the test's own sine waves. No real data folder, music folder or rekordbox database is read or written. */
@@ -15,6 +16,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const vm = require("vm");
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "djhq-rb-off-"));
 const DATA = path.join(TMP, "data"), MUSIC = path.join(TMP, "music"), RB = path.join(TMP, "rekordbox");
@@ -384,6 +386,58 @@ test("discard drops what waits and leaves rekordbox's files alone", async () => 
   const after = await rbx({ op: "discard", stamp: plan.stamp });
   assert.strictEqual(after.waiting, 0);
   assert.deepStrictEqual(state(), before);
+});
+
+// ---------------- what the pages say ----------------
+
+const web = (f) => fs.readFileSync(path.join(__dirname, "..", "web", f), "utf8");
+/** one function of a page script, as it is in the file */
+function pageFn(f, name) {
+  const m = web(f).match(new RegExp("^(async )?function " + name + "\\([\\s\\S]*?^}", "m"));
+  assert.ok(m, f + ": " + name);
+  return m[0];
+}
+/** rbsave.js (rbOffAct) and the functions `sources`, in a sandbox whose strings are their keys */
+function page(sources, globals) {
+  const toasts = [];
+  const ctx = vm.createContext({ toast: (msg, isErr, ms, action) => toasts.push([msg, !!isErr, action ? action.label : null]),
+    t: (key) => key, tn: (key, n) => key + ":" + n, errText: (e) => e.code, ...globals });
+  for (const s of [web("rbsave.js"), ...sources]) vm.runInContext(s, ctx);
+  return { ctx, toasts };
+}
+const TURN_ON = "rekordbox.off.turnOn";
+
+test("an Undo refused with rb_off, in a toast or in the history, offers Turn on; another refusal does not", async () => {
+  let answer = null;
+  const p = page([pageFn("app.js", "undoRefs"), pageFn("app.js", "undoFailed")],
+    { DATA: null, render: () => {}, inboxChanged: () => {}, api: async () => { if (answer.throws) throw answer.throws; return answer; } });
+  answer = { undo_report: { done: 0, error_items: [{ code: "rb_off" }] } };
+  await p.ctx.undoRefs([1]);
+  answer = { throws: { code: "rb_off" } };
+  await p.ctx.undoRefs([1]);
+  answer = { undo_report: { done: 0, error_items: [{ code: "undo_pl_changed" }] } };
+  await p.ctx.undoRefs([1]);
+  assert.deepStrictEqual(p.toasts, [["common.undoFailed", true, TURN_ON], ["common.undoFailed", true, TURN_ON], ["common.undoFailed", true, null]]);
+});
+
+test("the Set builder's export refused with rb_off offers Turn on", async () => {
+  let code = "rb_off";
+  const p = page([pageFn("pages/setbuilder.js", "sbExport")], { SB: {}, sbSet: () => ({ id: "s" }), sbMains: () => 2, sbExportAsk: async () => "main",
+    setPref: () => {}, sbPaint: () => {}, sbExported: () => {}, api: async () => { throw { code }; } });
+  await p.ctx.sbExport();
+  code = "rb_running";
+  await p.ctx.sbExport();
+  assert.deepStrictEqual(p.toasts, [["rb_off", true, TURN_ON], ["rb_running", true, null]]);
+});
+
+test("memory cues of a transition with the switch off: kept in Track analysis, said so, with Turn on", async () => {
+  let answer = { written: 0, drafts: 2, had: 0, undo: [], off: true };
+  const p = page([pageFn("pages/setdeck.js", "sbDeckCues")], { SB: { deck: { a: { path: "a" }, b: { path: "b" }, out: 1, inn: 2 } },
+    sbDeckReady: () => true, sbDeckStretch: () => ({}), undoAction: () => null, api: async () => answer });
+  await p.ctx.sbDeckCues();
+  answer = { written: 0, drafts: 1, had: 1, undo: [] };
+  await p.ctx.sbDeckCues();
+  assert.deepStrictEqual(p.toasts, [["setbuilder.mix.cuesOff", false, TURN_ON], ["setbuilder.mix.cuesDraft:1 setbuilder.mix.cuesHad:1", false, null]]);
 });
 
 (async () => {

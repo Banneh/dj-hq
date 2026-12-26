@@ -51,3 +51,10 @@ I18N.add('pl', 'rb', {
     rb_plan_changed: 'lista zmieniła się w międzyczasie, sprawdź ją ponownie',
   },
 });
+I18N.add('pl', 'rekordbox', {
+  off: {
+    turnOn: 'Włącz',
+    title: 'Włączyć połączenie z rekordboxem?',
+    body: 'DJ HQ będzie mógł zmieniać bazę rekordboxa: cue, frazy, playlisty i komentarze, które zapisujesz, oraz pliki, które dodajesz, konwertujesz albo którym zmieniasz nazwę. Robi to tylko wtedy, gdy rekordbox jest zamknięty, i najpierw tworzy kopię bazy. Wyłączysz to w Ustawieniach.',
+  },
+});

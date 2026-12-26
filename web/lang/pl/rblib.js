@@ -92,8 +92,7 @@ I18N.add('pl', 'rblib', {
     text: 'Utwory zostają w kolekcji rekordboxa. Możesz to cofnąć.',
   },
   edit: {
-    settings: 'Otwórz Ustawienia',
-    off: 'Zmiany playlist są wyłączone. Włącz połączenie z rekordboxem w Ustawieniach, żeby zmieniać je tutaj.',
+    off: 'Możesz tu wszystko przeglądać, ale zmiany playlist są wyłączone, bo połączenie z rekordboxem jest wyłączone.',
     running: 'rekordbox jest otwarty. Zamknij go, żeby zmieniać tu playlisty. DJ HQ sprawdzi to sam.',
     smart: 'Inteligentnych playlist nie da się tu jeszcze zmieniać.',
     special: 'Tę listę prowadzi sam rekordbox, więc DJ HQ jej nie zmienia.',

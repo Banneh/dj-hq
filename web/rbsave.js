@@ -90,6 +90,27 @@ function rbStatus(s) {
   rbAnnounce();
   if (closedNow && !document.hasFocus() && rbNotice()) rbDesktop(DATA.rb.waiting);
 }
+/* ---------- the connection switched off ---------- */
+/** ask, then switch the rekordbox connection on: for every place where something is off or was refused because of it.
+ *  `then` runs once it is on. Resolves true when it is on now, false after Cancel or a failure (which a toast says) */
+async function rbTurnOn(then) {
+  const ok = await uiConfirm({ title: t('rekordbox.off.title'), body: `<p>${esc(t('rekordbox.off.body'))}</p>`, ok: t('rekordbox.off.turnOn'), icon: 'disc' });
+  if (!ok) return false;
+  let s;
+  try { s = await api('/api/rekordbox', { op: 'set', on: true }); }
+  catch (e) { toast(t('common.error', { msg: errText(e, 'rb') }), true); return false; }
+  if (typeof ST_RBX !== 'undefined') ST_RBX = s;   // the card in Settings shows what is true now
+  rbStatus(s);
+  render();
+  if (typeof rblPaged === 'function' && rblPaged()) rblSwitchedOn();   // that page reads the switch with its tree
+  if (then) await then();
+  return true;
+}
+/** the action of a toast that says something was refused because the connection is off */
+function rbOffAct(then) {
+  return { label: t('rekordbox.off.turnOn'), icon: 'disc', onclick: () => rbTurnOn(then) };
+}
+
 function rbDesktop(n) {
   if (typeof Notification === 'undefined') return;
   try { new Notification(t('rb.note.desk'), { body: t('rb.note.deskBody', { n: I18N.num(n) }), silent: false }); }

@@ -293,7 +293,7 @@ module.exports = {
       routes: D.routes(lib, { export: written({ added: 3, missing: ["Nova Pulse - Daybreak.wav", "Mara Vale - Night Drive.wav"], repeated: ["The Quiet Engine - Low Tide.wav"], empty: 1 }) }),
       assert: both(says(".dialog", "setbuilder.export.partTitle"), says(".dialog", "setbuilder.export.missing"), says(".dialog", "setbuilder.export.repeated"), count(".dialog .sbl-names li", 3)) }),
     state("SBL-05d", "toast", CORE, { routes: D.routes(lib, { export: failed("rb_off", "the rekordbox connection is off in Settings") }), enter: exports_,
-      assert: both(onPage("setbuilder"), says(".toast", "setbuilder.export.settings"), says(".toast", "rblib.code.rb_off")) }),
+      assert: both(onPage("setbuilder"), says(".toast", "rekordbox.off.turnOn"), says(".toast", "rblib.code.rb_off")) }),
     state("SBL-05e", "toast", CORE, { routes: D.routes(lib, { export: failed("set_export_none", "none of the main tracks is in rekordbox's collection") }), enter: exports_,
       assert: both(onPage("setbuilder"), says(".toast", "err.set_export_none")) }),
     state("SBL-05f", "dialog", CORE, { covers: ["sbExportAsk"], routes: D.routes(lib),
