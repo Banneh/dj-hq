@@ -404,6 +404,22 @@ test("rekordbox started during a write, after the first look at the process list
   delete core.STATE.settings.rekordbox.held;
 });
 
+test("switched off and on again during a write's first look: nothing is written", async () => {
+  const { sweep, addOne, ...run } = writers();   // these two start with a look of their own
+  run.restoreBackup = () => rb.restoreBackup({ backup: made.status.backup, dbPath: made.status.db_path });
+  const before = kept(), wrong = [], waiting = core.STATE.rb_wait;
+  const ver = await treeVer();
+  run.editPlaylists = () => rb.editPlaylists({ op: "create", parent: "root", name: "New", ver });
+  for (const [name, write] of Object.entries(run)) {
+    const p = write().then(() => "written", (e) => e.code || e.message);
+    setOn(false); core.rbWaitClear(); setOn(true);
+    const r = await p;
+    if (r !== "rb_off") wrong.push(name + ": " + r);
+  }
+  core.STATE.rb_wait = waiting;
+  assert.deepStrictEqual(wrong, []);
+  assert.deepStrictEqual(kept(), before);
+});
 test("a database that is being written is left alone: each writer takes the write lock before it changes anything", async () => {
   const theirs = new Driver(dbFile);
   const before = kept(), waiting = queue(), wrong = [];

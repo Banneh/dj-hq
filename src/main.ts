@@ -845,7 +845,7 @@ app.whenReady().then(async () => {
       sc,
       prefsChanged: buildMenu,
       menuKeys: freeMenuKeys,
-      updater: createUpdater() || undefined,
+      updater: createUpdater(flushForUpdate) || undefined,
     });
   } catch (e: any) {
     if (e?.code !== "db_in_use") throw e;
@@ -906,6 +906,8 @@ async function flushPage(): Promise<void> {
   const late = new Promise((r) => setTimeout(r, 3000).unref());
   await Promise.race([win.webContents.executeJavaScript("typeof flushEdits === 'function' && flushEdits()"), late]).catch(() => {});
 }
+// an update closes the windows itself, so the edits go before it; one that did not start leaves the app as it was
+const flushForUpdate = (): Promise<void> => flushPage().finally(() => { setTimeout(() => { pageFlushed = false; }, 10000).unref(); });
 // those edits first, then the last changes (and "last seen") to the sync folder, a few seconds at most
 let quitFlushed = false;
 app.on("before-quit", (e) => {

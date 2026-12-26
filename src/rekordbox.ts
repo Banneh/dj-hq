@@ -283,12 +283,15 @@ function underLock<T>(db: any, fn: () => T): T {
     throw e;
   }
 }
-/** a write goes ahead only with the connection on and rekordbox known to be closed */
-async function assertWritable(msg = RB_OPEN): Promise<void> {
+/** a write goes ahead only with the connection on and rekordbox known to be closed. `offs`: core.rbOffs() as it was when
+ *  a write that had to wait its turn was asked for */
+async function assertWritable(msg = RB_OPEN, offs = core.rbOffs()): Promise<void> {
   mustBeOn();
   const why = notClosed(await runningState(), msg);
+  // the switch can change while the process list is read; off and on again, the write asked for before it is still off
+  if (offs !== core.rbOffs()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
+  mustBeOn();
   if (why) throw why;
-  mustBeOn();   // the switch can change while the process list is read
 }
 export function isRunning(): Promise<boolean> {
   const test = testRunning();
@@ -2606,7 +2609,8 @@ let PL_CHAIN: Promise<unknown> = Promise.resolve();
 /** Edit rekordbox's playlists (see PlEdit ops in rblibrary.edit): serialised, waits for a running queue sweep, refused while rekordbox runs.
  *  Answers the line to log (kind, vars, undo), or `unchanged` when the edit changes nothing. */
 export function editPlaylists(e: any): Promise<PlResult> {
-  const run = PL_CHAIN.then(async () => { if (SWEEPING) await SWEEPING.catch(() => {}); return editNow(e); });
+  const offs = core.rbOffs();
+  const run = PL_CHAIN.then(async () => { if (SWEEPING) await SWEEPING.catch(() => {}); return editNow(e, offs); });
   PL_CHAIN = run.catch(() => {});
   return run;
 }
@@ -2614,10 +2618,10 @@ export function editPlaylists(e: any): Promise<PlResult> {
 const plVer = (rd: PlReader, e: any): string => ["add", "remove", "reorder"].includes(String(e.op))
   ? listVer(rd.songs(String(e.id ?? "")).map(idOf)) : nodesVer(rd.nodes());
 const plMoved = () => core.appError("rb_pl_changed", "the playlists changed in rekordbox meanwhile, so nothing was changed; DJ HQ read them again");
-async function editNow(e: any): Promise<PlResult> {
+async function editNow(e: any, offs: number): Promise<PlResult> {
   const op = String(e?.op || "");
   if (!OPS.includes(op)) throw core.appError("bad_request", "unknown playlist edit");
-  await assertWritable();
+  await assertWritable(RB_OPEN, offs);
   // from here on nothing is awaited until the write is over: rekordbox can't start in between that matters to a sync step
   const probe = openDb(true);
   let plan: PlPlan;

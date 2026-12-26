@@ -40,7 +40,7 @@ function fakeUpdater(answers, current = "3.8.0") {
 }
 
 /** src/updater.ts createUpdater with stand-in electron + electron-updater */
-function loadUpdater(au, env = {}) {
+function loadUpdater(au, env = {}, beforeInstall = async () => {}) {
   const orig = Module._load;
   Module._load = function (req, parent, isMain) {
     if (req === "electron") return { app: { isPackaged: true } };
@@ -51,7 +51,7 @@ function loadUpdater(au, env = {}) {
   Object.assign(process.env, env);
   const file = require.resolve("../dist/updater");
   delete require.cache[file];
-  try { return require(file).createUpdater(); }
+  try { return require(file).createUpdater(beforeInstall); }
   finally {
     Module._load = orig;
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
@@ -191,6 +191,19 @@ test("updater: install only when ready", async () => {
   await captured(() => up.check());
   au.emit("update-downloaded", { version: "3.9.0" });
   assert.strictEqual(up.install(), true);
+});
+test("updater: what the page holds back is saved before the windows close, and an update goes on without it", async () => {
+  for (const fail of [false, true]) {
+    const au = fakeUpdater({ [DJHQ]: "3.9.0" }), log = [];
+    au.quitAndInstall = () => log.push("install");
+    const save = async () => { await new Promise((r) => setTimeout(r, 20)); log.push("saved"); if (fail) throw new Error("no page"); };
+    const { out: up } = await captured(() => loadUpdater(au, {}, save));
+    await captured(() => up.check());
+    au.emit("update-downloaded", { version: "3.9.0" });
+    up.install();
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepStrictEqual(log, ["saved", "install"]);
+  }
 });
 
 (async () => {

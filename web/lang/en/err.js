@@ -174,8 +174,8 @@ I18N.add('en', 'err', {
   // history and Undo
   undo_gone: 'this change can no longer be undone',
   undo_comments_left: {
-    one: 'the comment of {names} was changed in rekordbox since, so it stays as it is; the other comments are as before the export',
-    other: 'the comments of {names} were changed in rekordbox since, so they stay as they are; the other comments are as before the export',
+    one: 'the comment of {names} was changed in rekordbox since, so it stays as it is; the other comments are as before the export. Undo it once more to close this change',
+    other: 'the comments of {names} were changed in rekordbox since, so they stay as they are; the other comments are as before the export. Undo it once more to close this change',
   },
   undo_done: 'this change was undone already',
   undo_newer: 'undo the later change of this item first',

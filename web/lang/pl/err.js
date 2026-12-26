@@ -173,9 +173,9 @@ I18N.add('pl', 'err', {
   // historia i cofanie
   undo_gone: 'tej zmiany nie da się już cofnąć',
   undo_comments_left: {
-    one: 'komentarz utworu {names} zmienił się od tego czasu w rekordboxie, więc zostaje; pozostałe komentarze są jak przed eksportem',
-    few: 'komentarze utworów {names} zmieniły się od tego czasu w rekordboxie, więc zostają; pozostałe komentarze są jak przed eksportem',
-    many: 'komentarze utworów {names} zmieniły się od tego czasu w rekordboxie, więc zostają; pozostałe komentarze są jak przed eksportem',
+    one: 'komentarz utworu {names} zmienił się od tego czasu w rekordboxie, więc zostaje; pozostałe komentarze są jak przed eksportem. Cofnij jeszcze raz, żeby zamknąć tę zmianę',
+    few: 'komentarze utworów {names} zmieniły się od tego czasu w rekordboxie, więc zostają; pozostałe komentarze są jak przed eksportem. Cofnij jeszcze raz, żeby zamknąć tę zmianę',
+    many: 'komentarze utworów {names} zmieniły się od tego czasu w rekordboxie, więc zostają; pozostałe komentarze są jak przed eksportem. Cofnij jeszcze raz, żeby zamknąć tę zmianę',
   },
   undo_done: 'ta zmiana jest już cofnięta',
   undo_newer: 'najpierw cofnij późniejszą zmianę tej pozycji',

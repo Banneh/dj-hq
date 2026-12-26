@@ -9,7 +9,8 @@ import { app } from "electron";
 import type { UpdState, Updater } from "./server";
 import { checkFeeds, feedsFor } from "./updatefeed";
 
-export function createUpdater(): Updater | null {
+/** `beforeInstall`: what the page still holds back, saved before the windows are closed */
+export function createUpdater(beforeInstall: () => Promise<unknown>): Updater | null {
   const feed = process.env.DJHQ_UPDATE_FEED || "";
   if (!app.isPackaged) return null;
   let au: import("electron-updater").AppUpdater;
@@ -52,7 +53,7 @@ export function createUpdater(): Updater | null {
     install() {
       if (st.state !== "ready") return false;
       // after the answer has gone out: quitAndInstall closes the windows and quits
-      setTimeout(() => au.quitAndInstall(false, true), 300);
+      setTimeout(() => void beforeInstall().catch(() => {}).then(() => au.quitAndInstall(false, true)), 300);
       return true;
     },
   };
