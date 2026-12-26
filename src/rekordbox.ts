@@ -21,7 +21,7 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { execFile } from "child_process";
+import { execFile, execFileSync } from "child_process";
 import * as core from "./core";
 import { readAnlz } from "./cuefix";
 import * as phrases from "./phrases";
@@ -243,14 +243,25 @@ export function runningState(): Promise<boolean | null> {
   const test = testRunning();
   if (test !== undefined) return Promise.resolve(test);
   return new Promise((resolve) => {
-    if (process.platform === "win32") {
-      execFile("tasklist", ["/FI", "IMAGENAME eq rekordbox.exe", "/NH"], { timeout: 10000 }, (e, out) =>
-        resolve(e ? null : /rekordbox\.exe/i.test(String(out))));
-    } else {
-      execFile("pgrep", ["-x", "rekordbox"], { timeout: 10000 }, (e: any, out) =>
-        resolve(!e ? !!String(out).trim() : e.code === 1 ? false : null));
-    }
+    const [cmd, args] = processQuery();
+    execFile(cmd, args, { timeout: 10000, windowsHide: true }, (e: any, out) => resolve(processAnswer(e?.code, e ? "" : String(out))));
   });
+}
+const processQuery = (): [string, string[]] => process.platform === "win32"
+  ? ["tasklist", ["/FI", "IMAGENAME eq rekordbox.exe", "/NH"]] : ["pgrep", ["-x", "rekordbox"]];
+/** `failed`: the exit code (or why it didn't run), undefined on success */
+function processAnswer(failed: unknown, out: string): boolean | null {
+  if (process.platform === "win32") return failed === undefined ? /rekordbox\.exe/i.test(out) : null;
+  return failed === undefined ? !!out.trim() : failed === 1 ? false : null;
+}
+/** runningState without letting anything else run in between: for a write's second look, when it is about to lock or
+ *  replace a file (a backup takes time, and rekordbox may have been started meanwhile) */
+function runningStateNow(): boolean | null {
+  const test = testRunning();
+  if (test !== undefined) return test;
+  const [cmd, args] = processQuery();
+  try { return processAnswer(undefined, String(execFileSync(cmd, args, { timeout: 10000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }))); }
+  catch (e: any) { return processAnswer(e?.status ?? e?.code ?? "failed", ""); }
 }
 /** why a write can't go ahead (`st`: runningState), or null when rekordbox is known to be closed */
 function notClosed(st: boolean | null, msg: string): Error | null {
@@ -258,8 +269,22 @@ function notClosed(st: boolean | null, msg: string): Error | null {
   if (st === null) return core.appError("rb_check_failed", "DJ HQ couldn't check whether rekordbox is open, so it changed nothing; try again");
   return null;
 }
+const RB_OPEN = "close rekordbox first: it keeps its database open";
+function stillClosed(): void {
+  const why = notClosed(runningStateNow(), RB_OPEN);
+  if (why) throw why;
+}
+/** `fn` as one transaction that holds the database's write lock from before its first read, so what it checks still
+ *  holds when it writes. A database someone else is writing (a rekordbox started meanwhile) is left alone. */
+function underLock<T>(db: any, fn: () => T): T {
+  try { return db.transaction(fn).immediate() as T; }
+  catch (e: any) {
+    if (String(e?.code || "").startsWith("SQLITE_BUSY")) throw core.appError("rb_running", RB_OPEN);
+    throw e;
+  }
+}
 /** a write goes ahead only with the connection on and rekordbox known to be closed */
-async function assertWritable(msg = "close rekordbox first: it keeps its database open"): Promise<void> {
+async function assertWritable(msg = RB_OPEN): Promise<void> {
   mustBeOn();
   const why = notClosed(await runningState(), msg);
   if (why) throw why;
@@ -386,6 +411,7 @@ export async function restoreBackup(shown: { backup: unknown; dbPath: unknown })
     if (e && e.code === "ENOSPC") throw core.appError("rb_restore_no_space", "not enough free space on the database's drive, so nothing was restored");
     throw e;
   }
+  try { stillClosed(); } catch (e) { dropStaged(); throw e; }   // copying a large database takes a while
   try {
     for (const x of pairs) {
       fs.renameSync(x.to + TMP, x.to);
@@ -417,7 +443,7 @@ export function applyKey(db: any): void {
 /** open master.db; throws rb_db_missing / rb_driver_missing / rb_db_unreadable. While the connection is off a writable
  *  open of the database in use throws rb_off, and a read of it opens DJ HQ's copy instead (ownCopy): even a read-only
  *  open makes or changes master.db-wal and -shm next to the file it opens. */
-function openDb(readonly: boolean, file?: string): any {
+function openDb(readonly: boolean, file?: string, putBack = false): any {
   let p = file || masterDbPath();
   const theirs = samePath(p, masterDbPath());
   if (!readonly && theirs) mustBeOn();
@@ -431,7 +457,13 @@ function openDb(readonly: boolean, file?: string): any {
     db.prepare("SELECT count(*) FROM djmdContent").get();
   } catch (e: any) {
     try { db.close(); } catch { /* ignore */ }
+    if (String(e?.code || "").startsWith("SQLITE_BUSY")) throw core.appError("rb_running", RB_OPEN);
     throw core.appError("rb_db_unreadable", "the rekordbox database could not be read (an unsupported rekordbox version?)", { error: String(e?.message || e) });
+  }
+  // a writer's next step is to lock the database, so it looks for rekordbox once more (`putBack`: a write that failed
+  // its own check is being taken back, which goes ahead regardless)
+  if (!readonly && theirs && !putBack) {
+    try { stillClosed(); } catch (e) { try { db.close(); } catch { /* ignore */ } throw e; }
   }
   return db;
 }
@@ -599,7 +631,7 @@ export function renamePaths(list: Rename[]): RenameResult {
   const db = openDb(false);
   try {
     checkSchema(db);
-    const tx = db.transaction((x: Rename): boolean => {
+    const tx = (x: Rename): boolean => {
       const found = renameRow(db, x), to = x.to;
       if (found === null) return false;
       const toForm = found.includes("/") && !found.includes("\\") && process.platform === "win32" ? to.replace(/\\/g, "/") : to;
@@ -611,10 +643,10 @@ export function renamePaths(list: Rename[]): RenameResult {
         .run(toForm, path.basename(to), rbNow(), usn, found);
       if (usn !== null) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
       return true;
-    });
+    };
     for (const r of list) {
-      try { if (!fs.existsSync(r.to)) missing(out, r.to); else if (tx(r)) { out.renamed.push(r.to); out.moved.push(r); } else out.skipped.push(r.to); }
-      catch (e: any) { out.errors.push({ path: r.to, error: String(e?.message || e) }); }
+      try { if (!fs.existsSync(r.to)) missing(out, r.to); else if (underLock(db, () => tx(r))) { out.renamed.push(r.to); out.moved.push(r); } else out.skipped.push(r.to); }
+      catch (e: any) { if (e?.code === "rb_running") throw e; out.errors.push({ path: r.to, error: String(e?.message || e) }); }
     }
   } finally { try { db.close(); } catch { /* ignore */ } }
   return out;
@@ -631,7 +663,8 @@ export function addPaths(paths: string[]): AddResult {
     const device = db.prepare("SELECT ID, MasterDBID FROM djmdDevice LIMIT 1").get() as any;
     if (!device) throw core.appError("rb_db_unreadable", "the rekordbox database holds no device row");
     const link = db.prepare("SELECT rb_local_usn FROM djmdMenuItems WHERE Name = 'TRACK' LIMIT 1").get() as any;
-    const tx = db.transaction((p: string) => {
+    const tx = (p: string): boolean => {
+      if (rowPath(db, p) !== null) return false;
       const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
       const usn = usnRow ? Number(usnRow.int_1) + 1 : null;
       const id = unusedId(db, "ID"), fileId = unusedId(db, "rb_file_id");
@@ -643,15 +676,15 @@ export function addPaths(paths: string[]): AddResult {
           path.basename(p), fs.statSync(p).size, FILE_TYPE[path.extname(p).toLowerCase()], p,
           "on", String(device.MasterDBID), String(id), rbToday(), String(fileId), usn, rbNow(), rbNow());
       if (usn !== null) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
-    });
+      return true;
+    };
     for (const p of paths) {
       try {
         if (!FILE_TYPE[path.extname(p).toLowerCase()]) { out.skipped.push(p); continue; }   // a format rekordbox has no type for (OGG)
         if (!fs.existsSync(p)) { out.skipped.push(p); continue; }
-        if (rowPath(db, p) !== null) { out.skipped.push(p); continue; }
-        tx(p);
-        out.added.push(p);
+        if (underLock(db, () => tx(p))) out.added.push(p); else out.skipped.push(p);
       } catch (e: any) {
+        if (e?.code === "rb_running") throw e;
         out.errors.push({ path: p, error: String(e?.message || e) });
       }
     }
@@ -688,7 +721,7 @@ export function refreshRows(paths: string[]): RefreshResult {
   try {
     checkSchema(db);
     const cols = columns(db);
-    const tx = db.transaction((p: string): boolean => {
+    const tx = (p: string): boolean => {
       const found = rowPath(db, p);
       if (found === null) return false;
       const set = fileFields(cols, p);
@@ -699,10 +732,10 @@ export function refreshRows(paths: string[]): RefreshResult {
         .run(...Object.values(set), rbNow(), usn, found);
       if (usn !== null) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
       return true;
-    });
+    };
     for (const p of paths) {
-      try { if (!fs.existsSync(p)) missing(out, p); else if (tx(p)) out.refreshed.push(p); else out.skipped.push(p); }
-      catch (e: any) { out.errors.push({ path: p, error: String(e?.message || e) }); }
+      try { if (!fs.existsSync(p)) missing(out, p); else if (underLock(db, () => tx(p))) out.refreshed.push(p); else out.skipped.push(p); }
+      catch (e: any) { if (e?.code === "rb_running") throw e; out.errors.push({ path: p, error: String(e?.message || e) }); }
     }
   } finally { try { db.close(); } catch { /* ignore */ } }
   return out;
@@ -1849,6 +1882,7 @@ function backupAnlz(file: string, bytes: Buffer): string {
 /** write next to the file, then rename over it (keeps its mode); the rename is the only change */
 function replaceFile(file: string, bytes: Buffer): void {
   mustBeOn();
+  stillClosed();
   const tmp = file + ".djhq-tmp";
   let mode: number | undefined;
   try { mode = fs.statSync(file).mode & 0o777; } catch { /* new */ }
@@ -1884,56 +1918,58 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: 
   if (!sessionBackedUp()) { backup = backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
   const db = openDb(false);
   try {
-    const c = contentOf(db, p), cid = String(c.ID);
-    const rows = cueRows(db, cid);
-    const before = rows.map(toCue).filter(Boolean) as Cue[];
-    // asked on the very rows this write changes: cues added or moved in rekordbox since the page showed them stay
-    if (seen && !core.sameCues(before, seen) && !core.sameCues(before, cues))
-      throw core.appError("rb_cues_changed", "the cues of {name} changed in rekordbox, so nothing was overwritten", { name: path.basename(p) });
-    const crypto = require("crypto") as typeof import("crypto");
-    const freeId = () => {
-      for (;;) {
-        const id = String(crypto.randomBytes(4).readUInt32BE(0) >>> 1);
-        if (!db.prepare("SELECT 1 FROM djmdCue WHERE ID = ?").get(id)) return id;
+    return underLock(db, () => {
+      const c = contentOf(db, p);
+      if (!c) throw core.appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
+      const cid = String(c.ID);
+      const rows = cueRows(db, cid);
+      const before = rows.map(toCue).filter(Boolean) as Cue[];
+      // asked on the very rows this write changes: cues added or moved in rekordbox since the page showed them stay
+      if (seen && !core.sameCues(before, seen) && !core.sameCues(before, cues))
+        throw core.appError("rb_cues_changed", "the cues of {name} changed in rekordbox, so nothing was overwritten", { name: path.basename(p) });
+      const crypto = require("crypto") as typeof import("crypto");
+      const freeId = () => {
+        for (;;) {
+          const id = String(crypto.randomBytes(4).readUInt32BE(0) >>> 1);
+          if (!db.prepare("SELECT 1 FROM djmdCue WHERE ID = ?").get(id)) return id;
+        }
+      };
+      const undo: CueUndo = { content: cid, deleted: [], inserted: [], recolored: [], reactive: [] };
+      const activeOf = (q: Cue) => (q.kind === "memory" && q.active && q.out ? 1 : 0);
+      // pair each wanted cue with a row that already holds it
+      const free = rows.filter((r) => Number(r.Kind) === 0 || HOT_KIND.includes(Number(r.Kind)));
+      const keep = new Set<any>(), plan: { q: Cue; kind: number; ms: number; out: number | null; row: any }[] = [];
+      for (const q of cues) {
+        const ms = Math.max(0, Math.round(q.ms)), out = q.out && q.out > ms ? Math.round(q.out) : null;
+        const kind = q.kind === "hot" ? HOT_KIND[q.slot ?? 0] : 0;
+        const k = rowKey(kind, ms, out, q.comment || "");
+        const row = free.find((r) => !keep.has(r) && rowKey(Number(r.Kind), Number(r.InMsec), Number(r.OutMsec) > 0 ? Number(r.OutMsec) : null, r.Comment || "") === k) || null;
+        if (row) keep.add(row);
+        plan.push({ q, kind, ms, out, row });
       }
-    };
-    const undo: CueUndo = { content: cid, deleted: [], inserted: [], recolored: [], reactive: [] };
-    const activeOf = (q: Cue) => (q.kind === "memory" && q.active && q.out ? 1 : 0);
-    // pair each wanted cue with a row that already holds it
-    const free = rows.filter((r) => Number(r.Kind) === 0 || HOT_KIND.includes(Number(r.Kind)));
-    const keep = new Set<any>(), plan: { q: Cue; kind: number; ms: number; out: number | null; row: any }[] = [];
-    for (const q of cues) {
-      const ms = Math.max(0, Math.round(q.ms)), out = q.out && q.out > ms ? Math.round(q.out) : null;
-      const kind = q.kind === "hot" ? HOT_KIND[q.slot ?? 0] : 0;
-      const k = rowKey(kind, ms, out, q.comment || "");
-      const row = free.find((r) => !keep.has(r) && rowKey(Number(r.Kind), Number(r.InMsec), Number(r.OutMsec) > 0 ? Number(r.OutMsec) : null, r.Comment || "") === k) || null;
-      if (row) keep.add(row);
-      plan.push({ q, kind, ms, out, row });
-    }
-    const gone = free.filter((r) => !keep.has(r));
-    // a deleted row is kept for Undo as JSON: only plain values survive that
-    if (gone.some((r) => Object.values(r).some((v) => v !== null && typeof v === "object")))
-      throw core.appError("rb_cue_unknown", "a cue of {name} holds data DJ HQ can't keep, so it is left as it is", { name: path.basename(p) });
-    const colors = new Map<number, [number, number]>();
-    // the colour a kept row should have: the cue's, a hot cue's pad colour without one, none for such a memory cue
-    const keptColour = (q: Cue, kind: number): [number, number] => q.color || q.rb_color || q.kind === "hot" ? colourOf(q, kind) : [-1, 0];
-    const colourOf = (q: Cue, kind: number): [number, number] => {
-      if (q.color) {
-        const idx = core.rbColorIndex(q.color);
-        return q.rb_color && q.rb_color[1] === idx ? q.rb_color : [255, idx];
-      }
-      if (q.rb_color) return q.rb_color;
-      // a new hot cue: its pad's colour in DJ HQ, so rekordbox shows what DJ HQ showed
-      const pad = q.kind === "hot" && pads ? pads[q.slot ?? 0] : null;
-      if (pad && /^#[0-9a-f]{6}$/i.test(pad)) return [255, core.rbColorIndex(pad)];
-      if (!colors.has(kind)) colors.set(kind, slotColor(db, kind));
-      return colors.get(kind)!;
-    };
-    const work = plan.filter((x) => !x.row).length + gone.length
-      + plan.filter((x) => x.row && keptColour(x.q, x.kind)[1] !== Number(x.row.ColorTableIndex ?? 0)).length
-      + plan.filter((x) => x.row && x.kind === 0 && activeOf(x.q) !== (Number(x.row.ActiveLoop) === 1 ? 1 : 0)).length;
-    if (!work) return { before, backup, undo: null };
-    db.transaction(() => {
+      const gone = free.filter((r) => !keep.has(r));
+      // a deleted row is kept for Undo as JSON: only plain values survive that
+      if (gone.some((r) => Object.values(r).some((v) => v !== null && typeof v === "object")))
+        throw core.appError("rb_cue_unknown", "a cue of {name} holds data DJ HQ can't keep, so it is left as it is", { name: path.basename(p) });
+      const colors = new Map<number, [number, number]>();
+      // the colour a kept row should have: the cue's, a hot cue's pad colour without one, none for such a memory cue
+      const keptColour = (q: Cue, kind: number): [number, number] => q.color || q.rb_color || q.kind === "hot" ? colourOf(q, kind) : [-1, 0];
+      const colourOf = (q: Cue, kind: number): [number, number] => {
+        if (q.color) {
+          const idx = core.rbColorIndex(q.color);
+          return q.rb_color && q.rb_color[1] === idx ? q.rb_color : [255, idx];
+        }
+        if (q.rb_color) return q.rb_color;
+        // a new hot cue: its pad's colour in DJ HQ, so rekordbox shows what DJ HQ showed
+        const pad = q.kind === "hot" && pads ? pads[q.slot ?? 0] : null;
+        if (pad && /^#[0-9a-f]{6}$/i.test(pad)) return [255, core.rbColorIndex(pad)];
+        if (!colors.has(kind)) colors.set(kind, slotColor(db, kind));
+        return colors.get(kind)!;
+      };
+      const work = plan.filter((x) => !x.row).length + gone.length
+        + plan.filter((x) => x.row && keptColour(x.q, x.kind)[1] !== Number(x.row.ColorTableIndex ?? 0)).length
+        + plan.filter((x) => x.row && x.kind === 0 && activeOf(x.q) !== (Number(x.row.ActiveLoop) === 1 ? 1 : 0)).length;
+      if (!work) return { before, backup, undo: null };
       const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
       const usn = usnRow ? Number(usnRow.int_1) + 1 : null;
       const now = rbNow();
@@ -1965,8 +2001,8 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: 
           beatLoopSize(x.ms, x.out, grid), String(c.UUID || ""), uuid4(), usn, now, now);
       }
       touch(db, cid, usn, now);
-    })();
-    return { before, backup, undo };
+      return { before, backup, undo };
+    });
   } finally { try { db.close(); } catch { /* ignore */ } afterWrite(); }
 }
 /** the track and the update counter, after a change to its cues */
@@ -1990,7 +2026,7 @@ export async function markComments(paths: string[], mark: string): Promise<Comme
   if (!sessionBackedUp()) { backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
   const db = openDb(false);
   try {
-    db.transaction(() => {
+    underLock(db, () => {
       const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
       const usn = usnRow ? Number(usnRow.int_1) + 1 : null, now = rbNow(), seen = new Set<string>();
       for (const p of paths) {
@@ -2006,7 +2042,7 @@ export async function markComments(paths: string[], mark: string): Promise<Comme
         out.rows.push({ id: String(c.ID), before, after });
       }
       if (usn !== null && out.rows.length) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
-    })();
+    });
   } finally { try { db.close(); } catch { /* ignore */ } }
   return out;
 }
@@ -2017,7 +2053,7 @@ export async function undoComments(u: CommentUndo): Promise<void> {
   if (!sessionBackedUp()) { backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
   const db = openDb(false);
   try {
-    db.transaction(() => {
+    underLock(db, () => {
       const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
       const usn = usnRow ? Number(usnRow.int_1) + 1 : null, now = rbNow();
       for (const x of u.rows) {
@@ -2026,7 +2062,7 @@ export async function undoComments(u: CommentUndo): Promise<void> {
         db.prepare("UPDATE djmdContent SET Commnt = ?, updated_at = ?, rb_local_usn = COALESCE(?, rb_local_usn) WHERE ID = ?").run(x.before, now, usn, String(x.id));
       }
       if (usn !== null) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
-    })();
+    });
   } finally { try { db.close(); } catch { /* ignore */ } }
 }
 export async function undoCues(p: string, u: CueUndo): Promise<void> {
@@ -2041,16 +2077,16 @@ export async function undoCues(p: string, u: CueUndo): Promise<void> {
   if (!sessionBackedUp()) { backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
   const db = openDb(false);
   try {
-    const one = (id: string) => db.prepare("SELECT * FROM djmdCue WHERE ID = ?").get(String(id)) as any;
-    const mine = (r: any) => r && String(r.ContentID) === String(u.content);
-    for (const id of u.inserted) { const r = one(id); if (!mine(r) || Number(r.rb_local_deleted)) throw changed(); }
-    for (const r of u.deleted) if (one(String(r.ID))) throw changed();
-    for (const x of u.recolored) { const r = one(x.id); if (!mine(r) || Number(r.ColorTableIndex) !== x.to[1]) throw changed(); }
-    const reactive = Array.isArray(u.reactive) ? u.reactive : [];
-    for (const x of reactive) { const r = one(x.id); if (!mine(r) || (Number(r.ActiveLoop) === 1 ? 1 : 0) !== x.to) throw changed(); }
-    // only columns the table has now (a later rekordbox may have dropped one)
-    const cols0 = new Set((db.prepare("SELECT name FROM pragma_table_info('djmdCue')").all() as any[]).map((c) => c.name));
-    db.transaction(() => {
+    underLock(db, () => {
+      const one = (id: string) => db.prepare("SELECT * FROM djmdCue WHERE ID = ?").get(String(id)) as any;
+      const mine = (r: any) => r && String(r.ContentID) === String(u.content);
+      for (const id of u.inserted) { const r = one(id); if (!mine(r) || Number(r.rb_local_deleted)) throw changed(); }
+      for (const r of u.deleted) if (one(String(r.ID))) throw changed();
+      for (const x of u.recolored) { const r = one(x.id); if (!mine(r) || Number(r.ColorTableIndex) !== x.to[1]) throw changed(); }
+      const reactive = Array.isArray(u.reactive) ? u.reactive : [];
+      for (const x of reactive) { const r = one(x.id); if (!mine(r) || (Number(r.ActiveLoop) === 1 ? 1 : 0) !== x.to) throw changed(); }
+      // only columns the table has now (a later rekordbox may have dropped one)
+      const cols0 = new Set((db.prepare("SELECT name FROM pragma_table_info('djmdCue')").all() as any[]).map((c) => c.name));
       const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
       const usn = usnRow ? Number(usnRow.int_1) + 1 : null;
       const now = rbNow();
@@ -2067,7 +2103,7 @@ export async function undoCues(p: string, u: CueUndo): Promise<void> {
         db.prepare("UPDATE djmdCue SET ActiveLoop = ?, rb_local_usn = COALESCE(?, rb_local_usn), updated_at = ? WHERE ID = ?")
           .run(x.from, usn, now, x.id);
       touch(db, u.content, usn, now);
-    })();
+    });
   } finally { try { db.close(); } catch { /* ignore */ } afterWrite(); }
 }
 
@@ -2542,6 +2578,10 @@ export function editPlaylists(e: any): Promise<PlResult> {
   PL_CHAIN = run.catch(() => {});
   return run;
 }
+/** the version of what an edit was made on: the list's rows, or the tree's nodes */
+const plVer = (rd: PlReader, e: any): string => ["add", "remove", "reorder"].includes(String(e.op))
+  ? listVer(rd.songs(String(e.id ?? "")).map(idOf)) : nodesVer(rd.nodes());
+const plMoved = () => core.appError("rb_pl_changed", "the playlists changed in rekordbox meanwhile, so nothing was changed; DJ HQ read them again");
 async function editNow(e: any): Promise<PlResult> {
   const op = String(e?.op || "");
   if (!OPS.includes(op)) throw core.appError("bad_request", "unknown playlist edit");
@@ -2553,9 +2593,7 @@ async function editNow(e: any): Promise<PlResult> {
     checkPlWritable(probe);
     const rd = plReader(probe);
     if (typeof e.ver !== "string" || !e.ver) throw core.appError("bad_request", "the view the edit was made on is needed");
-    const forList = op === "add" || op === "remove" || op === "reorder";
-    const now = forList ? listVer(rd.songs(String(e.id ?? "")).map(idOf)) : nodesVer(rd.nodes());
-    if (now !== e.ver) { syncNow(true); throw core.appError("rb_pl_changed", "the playlists changed in rekordbox meanwhile, so nothing was changed; DJ HQ read them again"); }
+    if (plVer(rd, e) !== e.ver) { syncNow(true); throw plMoved(); }
     plan = planEdit(e, rd);
     if (!plan.muts.length) return { unchanged: true, ...(plan.skipped ? { skipped: plan.skipped } : {}) };
   } finally { try { probe.close(); } catch { /* ignore */ } }
@@ -2565,7 +2603,11 @@ async function editNow(e: any): Promise<PlResult> {
   let undo: PlUndo;
   const db = openDb(false);
   try {
-    undo = db.transaction(() => { const usn = plUsn(db); return plApply(db, plan, usn, rbNow()); })();
+    undo = underLock(db, () => {
+      // asked again under the lock: the plan was made from a read before the backup
+      if (plVer(plReader(db), e) !== e.ver) throw plMoved();
+      return plApply(db, plan, plUsn(db), rbNow());
+    });
   } finally { try { db.close(); } catch { /* ignore */ } }
   try {
     plVerify(plan);
@@ -2580,8 +2622,8 @@ async function editNow(e: any): Promise<PlResult> {
   } catch (err) {
     // put everything back at once: the rows through the record, the file as it was
     try {
-      const w = openDb(false);
-      try { w.transaction(() => plRevert(w, undo, plUsn(w), rbNow()))(); } finally { try { w.close(); } catch { /* ignore */ } }
+      const w = openDb(false, undefined, true);
+      try { underLock(w, () => plRevert(w, undo, plUsn(w), rbNow())); } finally { try { w.close(); } catch { /* ignore */ } }
     } catch { /* the first error is the one to tell */ }
     if (xmlBefore != null) { try { xmlSave(xmlBefore); } catch { /* ignore */ } }
     afterWrite();
@@ -2611,23 +2653,24 @@ function plOrphans(db: any, u: PlUndo): boolean {
   return u.deleted.some((x) => x.table === "djmdSongPlaylist" && !there(String(x.row.PlaylistID), false));
 }
 
+/** every row the write touched still says what it said right after it */
+function plUntouched(db: any, u: PlUndo, changed: () => Error): void {
+  const one = (table: PlTable, id: string): Row | undefined => db.prepare(`SELECT * FROM ${table} WHERE ID = ?`).get(id) as Row | undefined;
+  const same = (row: Row | undefined, want: Row): boolean => !!row && Object.keys(want).every((k) => PL_TECH.has(k) || sameCell(row[k], want[k]));
+  for (const x of u.inserted) { const r = one(x.table, x.id); if (!same(r, x.row) || Number(r!.rb_local_deleted)) throw changed(); }
+  for (const x of u.deleted) if (one(x.table, String(x.row.ID))) throw changed();
+  for (const x of u.changed) if (!same(one(x.table, x.id), x.after)) throw changed();
+  for (const l of u.lists) { const now = plSongs(db, l.id).map(idOf); if (now.length !== l.sids.length || now.some((s, i) => s !== l.sids[i])) throw changed(); }
+  for (const l of u.levels) { const now = plLevel(db, l.parent).map(idOf); if (now.length !== l.ids.length || now.some((s, i) => s !== l.ids[i])) throw changed(); }
+  if (plOrphans(db, u)) throw changed();
+}
 /** Undo one playlist edit exactly. Refused (undo_pl_changed) when anything it touched was changed in rekordbox since. */
 export async function undoPlaylists(u: PlUndo): Promise<void> {
   await assertWritable("close rekordbox first, then try again");
   const changed = () => core.appError("undo_pl_changed", "the playlists were changed in rekordbox since, so they stay");
   if (!u || !Array.isArray(u.inserted) || !Array.isArray(u.deleted) || !Array.isArray(u.changed) || !Array.isArray(u.lists) || !Array.isArray(u.levels)) throw changed();
   const probe = openDb(true);
-  try {
-    checkPlWritable(probe);
-    const one = (table: PlTable, id: string): Row | undefined => probe.prepare(`SELECT * FROM ${table} WHERE ID = ?`).get(id) as Row | undefined;
-    const same = (row: Row | undefined, want: Row): boolean => !!row && Object.keys(want).every((k) => PL_TECH.has(k) || sameCell(row[k], want[k]));
-    for (const x of u.inserted) { const r = one(x.table, x.id); if (!same(r, x.row) || Number(r!.rb_local_deleted)) throw changed(); }
-    for (const x of u.deleted) if (one(x.table, String(x.row.ID))) throw changed();
-    for (const x of u.changed) if (!same(one(x.table, x.id), x.after)) throw changed();
-    for (const l of u.lists) { const now = plSongs(probe, l.id).map(idOf); if (now.length !== l.sids.length || now.some((s, i) => s !== l.sids[i])) throw changed(); }
-    for (const l of u.levels) { const now = plLevel(probe, l.parent).map(idOf); if (now.length !== l.ids.length || now.some((s, i) => s !== l.ids[i])) throw changed(); }
-    if (plOrphans(probe, u)) throw changed();
-  } finally { try { probe.close(); } catch { /* ignore */ } }
+  try { checkPlWritable(probe); plUntouched(probe, u, changed); } finally { try { probe.close(); } catch { /* ignore */ } }
   const xmlBefore = xmlLoad();
   let xmlNext: string | null = null;
   if (u.xml && xmlBefore != null) {
@@ -2639,19 +2682,21 @@ export async function undoPlaylists(u: PlUndo): Promise<void> {
   // the playlist file first (checked by reading it back); the rows after it, and a failure there puts the file back
   const putFile = xmlNext != null && xmlBefore != null && xmlNext !== xmlBefore;
   if (putFile) {
+    stillClosed();
     try { xmlSave(xmlNext!); if (fs.readFileSync(plXmlPath(), "utf8") !== xmlNext) throw bad(); }
     catch (err) { try { xmlSave(xmlBefore!); } catch { /* ignore */ } throw err; }
   }
   const db = openDb(false);
   try {
     // checked inside the transaction: a result that doesn't check out is rolled back, as if nothing happened
-    db.transaction(() => {
+    underLock(db, () => {
+      plUntouched(db, u, changed);
       plRevert(db, u, plUsn(db), rbNow());
       for (const x of u.inserted) if (db.prepare(`SELECT 1 FROM ${x.table} WHERE ID = ?`).get(x.id)) throw bad();
       for (const x of u.deleted) if (!db.prepare(`SELECT 1 FROM ${x.table} WHERE ID = ?`).get(String(x.row.ID))) throw bad();
       const q = db.prepare("PRAGMA quick_check").all() as Row[];
       if (q.length !== 1 || Object.values(q[0])[0] !== "ok" || testVerifyFails()) throw bad();
-    })();
+    });
   } catch (err) {
     if (putFile) { try { xmlSave(xmlBefore!); } catch { /* ignore */ } }
     throw err;

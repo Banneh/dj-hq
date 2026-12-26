@@ -8,6 +8,9 @@
  * folder holds the same files and no backup was made. Then the switch goes on and the same Undos work.
  * Last, the pages' own functions, with a stub for the rest: what was refused says so and offers Turn on.
  *
+ * With the switch on, the same writers also stop for a rekordbox that was started after their first look at the process
+ * list, or that is writing its database.
+ *
  * Everything runs in temp folders: a made-up encrypted master.db at DJHQ_RB_DB, its made-up analysis files,
  * and the test's own sine waves. No real data folder, music folder or rekordbox database is read or written. */
 const assert = require("assert");
@@ -349,6 +352,69 @@ row("the switch goes off while another writer asks whether rekordbox runs", asyn
     const r = await offWhileAsked(run);
     assert.ok(r.error && isOff(r.error), name + ": " + (r.error ? r.error.stack : JSON.stringify(r.value)));
   }
+});
+
+// ---------------- a rekordbox that starts, or writes, while a write is on its way ----------------
+
+/** runs `run` with the switch on and a rekordbox that starts meanwhile: the first look finds none, every later one does */
+async function startedMeanwhile(run) {
+  const real = childProcess.execFile, realSync = childProcess.execFileSync;
+  delete process.env.DJHQ_TEST_RB_RUNNING;
+  childProcess.execFile = (cmd, args, opts, done) => setImmediate(() => done(cmd === "tasklist" ? null : Object.assign(new Error("no match"), { code: 1 }), ""));
+  childProcess.execFileSync = (cmd, ...rest) => cmd === "pgrep" ? Buffer.from("4711\n") : cmd === "tasklist" ? Buffer.from("rekordbox.exe 4711\n") : realSync(cmd, ...rest);
+  try {
+    setOn(true);
+    return await Promise.resolve().then(run).then((value) => ({ value }), (error) => ({ error }));
+  } finally { childProcess.execFile = real; childProcess.execFileSync = realSync; closed(); setOn(false); }
+}
+/** every writer with an input that would change something */
+const writers = () => {
+  const u = (name) => lineOf(made.refs[name]).undo;
+  return {
+    sweep: () => rb.sweep(true),
+    addOne: () => rb.op({ op: "add", path: file("new.wav") }),
+    writeCues: () => rb.writeCues(made.a, [{ kind: "memory", ms: 4000, comment: "new" }], []),
+    undoCues: () => rb.undoCues(made.a, u("rbcues").rows),
+    writePhrases: () => rb.writePhrases(made.a, [{ beat: 1, from: 1 }, { beat: 41, from: 2 }], hashOf("sha1", extFile)),
+    undoPhrases: () => rb.undoPhrases(u("rbphrases")),
+    markComments: () => rb.markComments([made.a], "NEW"),
+    undoComments: () => rb.undoComments(u("rbcomment")),
+    editPlaylists: async () => rb.editPlaylists({ op: "create", parent: "root", name: "New", ver: await treeVer() }),
+    undoPlaylists: () => rb.undoPlaylists(u("add")),
+  };
+};
+/** what rekordbox would find changed: the files' bytes, not the -wal and -shm a connection comes and goes with */
+const kept = () => { const s = state(); return { db: s.db, xml: s.xml, ext: s.ext }; };
+
+test("rekordbox started during a write, after the first look at the process list: nothing is written", async () => {
+  const run = { ...writers(), restoreBackup: () => rb.restoreBackup({ backup: made.status.backup, dbPath: made.status.db_path }) };
+  const before = kept(), waiting = queue(), wrong = [];
+  for (const [name, write] of Object.entries(run)) {
+    const r = await startedMeanwhile(write);
+    if (r.error?.code !== "rb_running") wrong.push(name + ": " + (r.error ? r.error.code || r.error.message : "written"));
+  }
+  assert.deepStrictEqual(wrong, []);
+  assert.deepStrictEqual(kept(), before);
+  assert.strictEqual(queue(), waiting, "what waits still waits");
+  assert.ok(!fs.readdirSync(RB).some((n) => /djhq/.test(n)), "no temp file is left");
+});
+
+test("a database that is being written is left alone: each writer takes the write lock before it changes anything", async () => {
+  const theirs = new Driver(dbFile);
+  const before = kept(), waiting = queue(), wrong = [];
+  try {
+    rb.applyKey(theirs);
+    theirs.exec("BEGIN IMMEDIATE");
+    closed();
+    setOn(true);
+    for (const name of ["sweep", "writeCues", "undoCues", "markComments", "undoComments", "editPlaylists", "undoPlaylists"]) {
+      const r = await Promise.resolve().then(writers()[name]).then((value) => ({ value }), (error) => ({ error }));
+      if (r.error?.code !== "rb_running") wrong.push(name + ": " + (r.error ? r.error.code || r.error.message : JSON.stringify(r.value).slice(0, 200)));
+    }
+  } finally { setOn(false); try { theirs.exec("ROLLBACK"); } finally { theirs.close(); } }
+  assert.deepStrictEqual(wrong, []);
+  assert.deepStrictEqual(kept(), before);
+  assert.strictEqual(queue(), waiting, "what waits still waits");
 });
 
 // ---------------- reading goes on, and on again it all works ----------------
