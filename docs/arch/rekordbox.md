@@ -213,4 +213,10 @@ tree's or the list's `ver` the page drew (a mismatch refreshes the sync copy and
   without what holds it (`plOrphans`: a folder or playlist the edit made holds something put there since, or the folder or
   playlist a row goes back into is gone); else one transaction under a new
   number (restored rows get it and a new `updated_at`), checked inside it (a failed check rolls it back), then the file.
+- **The page's Undo.** Only the rekordbox page's own edits carry `page: 1` in their undo record (`rblibrary.edit(data, {page: true})`,
+  set by the route of `/api/rblib/edit`; a Set builder export goes without it). Every tree answer (`tree` and an edit's) has
+  `last_undo`: `{key: "rb:lib", at, kind, vars}` of the newest line of `rb:lib` that has an Undo, when the page made it, else
+  `null` (`lastUndo` in `src/rblibrary.ts`). It is cleared by undoing it, by a newer line of another writer (an export, marked
+  comments), and by a refusal `undo_pl_changed`, which marks the line `stale`; the next edit of the page takes its place. An
+  edit that changes nothing logs no line, so the offer stays.
 

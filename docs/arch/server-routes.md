@@ -120,12 +120,13 @@ error's own `status`, else 423 for `sync_locked`, else 500.
   one more on A where B comes in, and with `out_loop_ms` / `in_loop_ms` the out or in cue as a loop memory cue ending
   there (an end not after its start is `bad_request`): added to the file's cues and written into rekordbox as
   `rbWriteCues` does (one Undo per file), or kept as DJ HQ's draft of a file rekordbox does not have; a memory cue
-  within 50 ms already there is kept. `{written, drafts, had, undo, failed?}`: `written` counts cues, `drafts` and
-  `had` files.
+  within 50 ms already there is kept. `{written, drafts, had, undo, failed?, off?}`: `written` counts cues, `drafts` and
+  `had` files; `off` when a draft was kept because the connection is off.
 - **`/api/sets/export`** `{id, mode}` (`idle`) makes a rekordbox playlist of a set (`setbuilder.exportSet`; rekordbox
   closed): `mode` `"alts"` (each main track with its alternatives under it), `"end"` (all main tracks, then the
   alternatives slot by slot), else the main tracks only (`exportOrder`). `{name, added, missing, repeated, empty,
-  undo}`, not a view.
+  undo}`, not a view. With the connection off it is refused (`rb_off`), as every write to rekordbox is
+  ([rekordbox.md](rekordbox.md)).
 - **`/api/prefs`** is not queued: it must not wait behind a long run.
 - **`/api/menu/keys`** `{taken}` is not queued and not a SoundCloud route (no SoundCloud switch applies): the app menu stops
   registering the accelerators of these keys (`ServerOpts.menuKeys`, `src/main.ts` `freeMenuKeys`, `src/shortcuts.ts`
