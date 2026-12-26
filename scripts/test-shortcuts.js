@@ -1829,6 +1829,73 @@ testAsync("Suggest cues by itself asks once per file on Grid & cues; the key ask
   assert.strictEqual(pg.run("!!SUG.cur && !!SUG.cur.err"), true);
 });
 
+test("Save and Add all have keys of their own on every system, free of every other action, and a key you saved stays yours", () => {
+  for (const p of OSES) {
+    const pg = page(p);
+    for (const [id, c] of [["cue.save", "Mod+KeyS"], ["cue.addAll", "Alt+Shift+KeyS"]]) {
+      assert.strictEqual(pg.call("kbGet", id), c, p);
+      assert.deepStrictEqual(pg.call("kbWarnings", id), [], p);
+    }
+    assert.strictEqual(pg.run("kbConflict(KB_DEF.reduce((m, d) => (m[d.id] = kbGet(d.id), m), {}))"), null, p + ": no clash");
+    const mine = page(p, { format: 2, "cue.loop": "Mod+KeyS" });
+    assert.strictEqual(mine.call("kbGet", "cue.save"), "", p + ": your key stays yours");
+    assert.strictEqual(mine.call("kbAria", "cue.save"), "");
+    assert.strictEqual(mine.call("kbKbd", "cue.save"), "");
+  }
+  assert.strictEqual(page("win32").call("kbAria", "cue.save"), ' aria-keyshortcuts="Control+S"');
+  assert.strictEqual(page("darwin").call("kbAria", "cue.save"), ' aria-keyshortcuts="Meta+S"');
+  assert.strictEqual(page("win32", undefined, "pl").run("kbLabel('cue.save')"), "Zapisz cue, frazy albo klucz");
+  assert.strictEqual(page("win32", undefined, "en").run("kbLabel('cue.addAll')"), "Add all suggested cues");
+});
+
+test("Cmd/Ctrl+S saves what the open tab shows and Alt+Shift+S adds all suggestions; neither in a field or under a dialog", () => {
+  for (const p of OSES) {
+    const { pg, heard } = kaSetup(p, undefined, "keys", "cue"), clicks = [];
+    pg.ctx.clicks = clicks;
+    pg.run(`var BTN = { '.kc-save [data-save]': 'cues or phrases', '#kp-compare [data-save]': 'key' };
+      const find = (s) => BTN[s] ? { disabled: false, click: () => clicks.push(BTN[s]) } : null;
+      KP.deckEl = null; KP.el = { querySelector: find }; KP.cueEl = { querySelector: find }; ksugAddAll = () => clicks.push('all'); 0`);
+    let dialog = false;
+    const player = pg.ctx.document.querySelector;
+    pg.ctx.document.querySelector = (s) => s === ".overlay" ? (dialog ? {} : null) : player(s);
+    const press = (combo, at = null) => {
+      let prevented = false;
+      pg.ctx.document.activeElement = at;
+      const e = Object.assign(key(combo), { preventDefault: () => { prevented = true; }, stopPropagation: () => {}, stopImmediatePropagation: () => {} });
+      for (const l of heard) l.fn(e);
+      return prevented;
+    };
+    const save = PRIM[p] + "+KeyS";
+    assert.ok(press(save), p);
+    press("Alt+Shift+KeyS");
+    pg.run("KP.tab = 'key'; 0");
+    press(save);
+    assert.deepStrictEqual(clicks.splice(0), ["cues or phrases", "all", "key"], p);
+    pg.run("KP.tab = 'cue'; 0");
+    assert.ok(press(save, { tagName: "INPUT", type: "text" }), "no browser save from a field: " + p);
+    dialog = true;
+    assert.ok(press(save), "nor under a dialog: " + p);
+    dialog = false;
+    pg.run("KSEL = ''; 0");
+    assert.ok(press(save), "nor with no track: " + p);
+    assert.deepStrictEqual(clicks, [], p);
+  }
+});
+
+test("the Save buttons show their key and follow a changed one; Save my cues, Add to rekordbox and Turn on have none", () => {
+  const { pg } = kaSetup("win32", undefined, "keys", "cue");
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "web/lang/en/keys.js"), "utf8"), pg.ctx, { filename: "web/lang/en/keys.js" });
+  pg.ctx.spin = (s) => s;
+  const act = (a) => pg.run(`kcActHtml(${JSON.stringify(a)}, 0)`);
+  for (const a of ["rb", "retry", "phrSave", "phrRetry"]) {
+    assert.ok(/data-save aria-keyshortcuts="Control\+S"/.test(act(a)) && /<kbd>S<\/kbd>/.test(act(a)), a);
+  }
+  assert.ok(act("rbclear").includes("data-save") && !act("rbclear").includes("<kbd>"), "removing all cues asks, and shows no key");
+  for (const a of ["mine", "rbadd", "turnon", "busy", "cancel", "xml"]) assert.ok(!act(a).includes("data-save"), a);
+  pg.run("kbSet('cue.save', 'Alt+KeyW'); 0");
+  assert.ok(act("rb").includes('aria-keyshortcuts="Alt+W"') && act("rb").includes("<kbd>W</kbd>"), act("rb"));
+});
+
 test("Suggest cues has a free Alt key of its own on every system and a name in both languages", () => {
   for (const p of OSES) for (const lang of ["en", "pl"]) {
     const pg = page(p, undefined, lang);

@@ -1049,11 +1049,11 @@ function kcSaveState() {
 function kcActHtml(a, i) {
   const lit = i === 0 && ['rb', 'retry', 'rbadd', 'draft', 'turnon', 'phrSave', 'phrRetry', 'phrDraft'].includes(a) ? ' btn-primary' : '';
   switch (a) {
-    case 'rb': return `<button class="btn btn-sm${lit}" id="kc-rb" data-act="rb" title="${esc(t('keys.cue.rbTip'))}">${icon('check')}${esc(t('keys.save.save'))}</button>`;
+    case 'rb': return `<button class="btn btn-sm${lit}" id="kc-rb" data-act="rb" data-save${kbAria('cue.save')} title="${esc(t('keys.cue.rbTip'))}">${icon('check')}${esc(t('keys.save.save'))}${kbKbd('cue.save')}</button>`;
     case 'mine': return `<button class="btn btn-sm" id="kc-rb" data-act="mine" title="${esc(t('keys.cue.rbTip'))}">${icon('check')}${esc(t('keys.save.mine'))}</button>`;
-    case 'retry': return `<button class="btn btn-sm${lit}" id="kc-rb" data-act="retry" title="${esc(t('keys.cue.rbTip'))}">${icon('refresh')}${esc(t('keys.save.retry'))}</button>`;
+    case 'retry': return `<button class="btn btn-sm${lit}" id="kc-rb" data-act="retry" data-save${kbAria('cue.save')} title="${esc(t('keys.cue.rbTip'))}">${icon('refresh')}${esc(t('keys.save.retry'))}${kbKbd('cue.save')}</button>`;
     case 'busy': return `<button class="btn btn-sm" id="kc-rb" data-act="busy" aria-disabled="true">${spin(t('keys.save.save'))}</button>`;
-    case 'rbclear': return `<button class="btn btn-sm btn-danger" id="kc-rb" data-act="rbclear" title="${esc(t('keys.cue.rbTip'))}">${icon('trash')}${esc(t('keys.save.remove'))}</button>`;
+    case 'rbclear': return `<button class="btn btn-sm btn-danger" id="kc-rb" data-act="rbclear" data-save title="${esc(t('keys.cue.rbTip'))}">${icon('trash')}${esc(t('keys.save.remove'))}</button>`;
     case 'rbadd': return `<button class="btn btn-sm${lit}" id="kc-rbadd" title="${esc(t('keys.cue.rbAddTip'))}">${icon('plus')}${esc(t('keys.cue.rbAdd'))}</button>`;
     case 'turnon': return `<button class="btn btn-sm${lit}" id="kc-turnon">${icon('disc')}${esc(t('keys.save.turnOn'))}</button>`;
     case 'cancel': return `<button class="btn btn-sm" id="kc-cancel">${esc(t('keys.save.cancel'))}</button>`;
@@ -1064,8 +1064,8 @@ function kcActHtml(a, i) {
     case 'fromRb': return `<button class="btn btn-sm btn-ghost kc-fromrb" id="kc-fromrb" title="${esc(t('keys.cue.fromRbTip'))}">${esc(t('keys.cue.fromRb'))}</button>`;
     case 'xml': return `<button class="btn btn-sm" id="kc-xml" title="${esc(t('keys.cue.xmlTip'))}">${icon('download')}${esc(t('keys.cue.xml'))}</button>`;
     // the Phrases part (phrases.js kphSaveState)
-    case 'phrSave': return `<button class="btn btn-sm${lit}" id="kph-save" title="${esc(t('keys.phr.saveTip'))}">${icon('check')}${esc(t('keys.phr.save'))}</button>`;
-    case 'phrRetry': return `<button class="btn btn-sm${lit}" id="kph-save" title="${esc(t('keys.phr.saveTip'))}">${icon('refresh')}${esc(t('keys.save.retry'))}</button>`;
+    case 'phrSave': return `<button class="btn btn-sm${lit}" id="kph-save" data-save${kbAria('cue.save')} title="${esc(t('keys.phr.saveTip'))}">${icon('check')}${esc(t('keys.phr.save'))}${kbKbd('cue.save')}</button>`;
+    case 'phrRetry': return `<button class="btn btn-sm${lit}" id="kph-save" data-save${kbAria('cue.save')} title="${esc(t('keys.phr.saveTip'))}">${icon('refresh')}${esc(t('keys.save.retry'))}${kbKbd('cue.save')}</button>`;
     case 'phrBusy': return `<button class="btn btn-sm" id="kph-save" aria-disabled="true">${spin(t('keys.phr.save'))}</button>`;
     case 'phrDraft': return `<button class="btn btn-sm${lit}" id="kph-draft">${icon('refresh')}${esc(t('common.tryAgain'))}</button>`;
     case 'phrCancel': return `<button class="btn btn-sm" id="kph-cancel">${esc(t('keys.save.cancel'))}</button>`;
@@ -1619,9 +1619,19 @@ document.addEventListener('keyup', e => {
 }, true);
 window.addEventListener('blur', () => kcCueUp());
 
+/** `cue.save`: what the Save button of the open part does (on the Key tab the key, else the phrases or the cues of the
+ *  save bar), the buttons marked `data-save`. "Save my cues" is not one: it stays a click. Removing every cue asks, as
+ *  the button does */
+function kcSaveByKey() {
+  const b = kq(kpTabNow() !== 'cue' ? '#kp-compare [data-save]' : '.kc-save [data-save]');
+  if (b && !b.disabled) b.click();
+}
+
 /* ---------- keys (shortcuts.js, cue.*; by default with Shift / Alt (Option), so the piano keeps the letters) ---------- */
 document.addEventListener('keydown', e => {
-  if (PAGE !== 'keys' || !KSEL || e.isComposing) return;
+  if (PAGE !== 'keys' || e.isComposing) return;
+  if ((e.metaKey || e.ctrlKey) && kbIs(e, 'cue.save')) e.preventDefault();   // the key is ours here: never the browser's own save
+  if (!KSEL) return;
   const el = document.activeElement, tg = (el && el.tagName) || '';
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(tg) && el.type !== 'range' || (el && el.isContentEditable)) return;
   if (document.querySelector('.overlay') || (typeof TOUR !== 'undefined' && TOUR)) return;
@@ -1655,6 +1665,8 @@ document.addEventListener('keydown', e => {
     case 'cue.tap': if (!e.repeat) kcTap(); break;
     case 'cue.metro': KC.metro = !KC.metro; kcRender(); break;
     case 'cue.suggest': if (!e.repeat && typeof ksugKey === 'function') ksugKey(); break;
+    case 'cue.save': if (!e.repeat) kcSaveByKey(); break;
+    case 'cue.addAll': if (!e.repeat && typeof ksugAddAll === 'function') ksugAddAll(); break;
     case 'cue.zoomOut': kpZoom(1); break;
     case 'cue.zoomIn': kpZoom(-1); break;
     default: if (!e.repeat && /^cue\.mem\d+$/.test(id)) kcCallN(+id.slice(7));

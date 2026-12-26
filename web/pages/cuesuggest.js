@@ -231,6 +231,11 @@ function ksugAdd(ids, all) {
   ksugRefocus(was);
   if (all) kcUndoToast(t('keys.cue.added', { n: I18N.num(KC.cues.length - before.length) }), before);
 }
+/** `cue.addAll`: Add all, while the suggestions of the open file show */
+function ksugAddAll() {
+  if (typeof kpTabNow === 'function' && kpTabNow() !== 'cue') return;
+  if (kcPart() === 'cue' && ksugShown()) ksugAdd(ksugPlan().map(r => r.s.id), true);
+}
 /** Listen: the file plays from the suggestion (a loop plays round). A file the player does not hold, or whose length it
  *  has not read yet, is loaded first and goes there once it has: nothing then if another file was opened meanwhile or
  *  the suggestion is gone */
@@ -316,7 +321,7 @@ function ksugCard() {
   const say = cur.busy ? spin(t('keys.sug.busy')) : cur.err ? esc(errText(cur.err)) : !cur.list.length ? esc(t('keys.sug.none')) : !rows.length ? esc(t('keys.sug.have')) : '';
   return `<section class="card kc-card kc-p-cue ksug">
     <div class="kc-h"><b>${esc(t('keys.sug.title'))}</b><span class="faint kc-hint">${esc(t('keys.sug.hint'))}${ksugTplNote(cur) ? ' ' + esc(ksugTplNote(cur)) : ''}</span><span class="spacer"></span>
-      ${rows.filter(ksugCan).length > 1 ? `<button class="btn btn-sm" data-sa="all" data-sid="">${icon('plus')}${esc(t('keys.sug.all'))}</button>` : ''}
+      ${rows.filter(ksugCan).length > 1 ? `<button class="btn btn-sm" data-sa="all" data-sid=""${kbAria('cue.addAll')}>${icon('plus')}${esc(t('keys.sug.all'))}${kbKbd('cue.addAll')}</button>` : ''}
       <button class="btn btn-sm btn-icon btn-ghost" data-sa="close" data-sid="" title="${esc(t('keys.sug.close'))}" aria-label="${esc(t('keys.sug.close'))}">${icon('x')}</button></div>
     ${say ? `<div class="ksug-state${cur.err ? ' err' : ''}" role="status">${say}</div>` : ksugRules(cur).map(rule => {
       const r = rows.find(x => x.s.id === rule.id);

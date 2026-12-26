@@ -98,6 +98,8 @@ const KB_DEF = [
   { g: 'cue', id: 'cue.tap', k: 'Alt+KeyT', ctx: 'cue' },
   { g: 'cue', id: 'cue.metro', k: 'Alt+KeyK', ctx: 'cue' },
   { g: 'cue', id: 'cue.suggest', k: 'Alt+KeyS', ctx: 'cue' },
+  { g: 'cue', id: 'cue.save', k: 'Mod+KeyS', ctx: 'cue', late: true },
+  { g: 'cue', id: 'cue.addAll', k: 'Alt+Shift+KeyS', ctx: 'cue', late: true },
   { g: 'cue', id: 'cue.zoomOut', k: 'Alt+Minus', ctx: 'cue' },
   { g: 'cue', id: 'cue.zoomIn', k: 'Alt+Equal', ctx: 'cue' },
   // the rekordbox page's playlist tracks (pages/rblib.js): the selection into the chosen playlist, and up and down in it
@@ -351,6 +353,12 @@ const kbComboKbd = c => c ? `<span class="kb-combo">${kbParts(c).map(x => `<kbd>
 /** a delete modifier's caps: <kbd>Shift</kbd> */
 const kbModKbd = mods => kbParts(mods).map(m => `<kbd>${esc(m)}</kbd>`).join(KB_PLUS);
 const kbKbd = id => kbComboKbd(kbGet(id));
+/** ` aria-keyshortcuts="…"` for the button of an action, with the key it has on this computer; '' when it has none */
+function kbAria(id) {
+  const c = kbKey(id); if (!c) return '';
+  const { mods, code } = kbParse(c);
+  return ` aria-keyshortcuts="${esc([...mods.map(m => m === 'Ctrl' ? 'Control' : m), kbKeyName(code)].join('+'))}"`;
+}
 
 /* ---------- changing a key ---------- */
 const kbOverlap = (a, b) => a === 'all' || b === 'all' || a === b;
