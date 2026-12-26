@@ -213,7 +213,7 @@ const states = [
   // ---- SET-06: file conversion ----
   card("SET-06a", { has: "#st-originals" }, { has: "#st-aiff-count", text: "t('settings.conv.todoNone')", prep: "DATA.aiff = { on: false, wav: 0, todo: 0 }; render(); return true;" }),
   card("SET-06b", { has: "#st-originals" }, { has: "#st-aiff-convert:not(:disabled)", text: "tn('settings.conv.todo', 7)", prep: "DATA.aiff = { on: false, wav: 12, todo: 7 }; render(); return true;" }),
-  card("SET-06c", { has: "#st-originals" }, { has: "#st-aiff-convert:disabled", text: "stAiffText()", prep: "DATA.aiff = { on: false, wav: 12, todo: 7 }; ST_AIFF = { done: 3, total: 7 }; render(); return true;" }),
+  card("SET-06c", { has: "#st-originals" }, { has: "#st-aiff-convert:disabled", text: "stAiffText()", prep: "DATA.aiff = { on: false, wav: 12, todo: 7 }; ST_AIFF = { done: 3, total: 7, run: 'run-held' }; render(); return true;" }),
 
   card("SET-06d", { has: "[onclick='openBackups()']" }, { has: "[onclick='openBackups()']", text: "t('backups.open')", prep: "DATA.backup_bytes = 1.8e9; render(); return true;" }),
 

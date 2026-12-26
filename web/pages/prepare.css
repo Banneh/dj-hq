@@ -91,6 +91,10 @@
 .pp-conv-sec + .pp-conv-sec { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .pp-conv-sec h4 { margin: 0 0 4px; font-size: var(--fs-control); font-weight: 600; color: var(--text); }
 .dlg-body .pp-conv-sec p { margin: 0; }
+/* a warning of a conversion's question (this dialog and the rules' one in Settings) */
+.pp-conv-note { margin-top: var(--sp-3); }
+.pp-conv-sec h4 + .pp-conv-note { margin-top: 0; }
+.pp-conv-link { font-weight: 600; white-space: nowrap; }
 .dlg-body .pp-conv-sec .path + p { margin-top: var(--sp-2); }
 .dlg-body .pp-conv-sec .path { margin-top: 8px; }
 .pp-conv-lbl { flex: none; color: var(--text-2); font-family: var(--font); }

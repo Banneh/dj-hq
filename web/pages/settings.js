@@ -72,7 +72,8 @@ PAGES.settings = {
        <div class="st-path-row st-wide"><span class="faint">${esc(t('settings.conv.origHint'))}</span></div>
        ${scopeAll() && !ST_AIFF ? `<div class="st-path-row st-wide"><span class="faint">${esc(t('settings.aiff.pickOnPrepare'))}</span></div>`
          : `<div class="st-path-row st-wide"><span class="faint" id="st-aiff-count">${esc(A.todo ? tn('settings.conv.todo', A.todo) : t('settings.conv.todoNone'))}</span></div>
-       <button class="btn btn-sm" id="st-aiff-convert" onclick="stAiffConvert()" ${A.todo && !ST_AIFF && !ST_AIFF_ASKING ? '' : 'disabled'}>${ST_AIFF ? spin(stAiffText()) : icon('swap') + esc(t('settings.conv.apply'))}</button>`}
+       <button class="btn btn-sm" id="st-aiff-convert" onclick="stAiffConvert()" ${A.todo && !ST_AIFF && !ST_AIFF_ASKING ? '' : 'disabled'}>${ST_AIFF ? spin(stAiffText()) : icon('swap') + esc(t('settings.conv.apply'))}</button>${
+         ST_AIFF ? `<button class="btn btn-sm" id="st-aiff-stop" onclick="ppStop()" ${stAiffStopping() || !ST_AIFF.run ? 'disabled' : ''}>${esc(t('prepare.ops.stop'))}</button>` : ''}`}
        <button class="btn btn-sm" id="st-aiff-rb" onclick="stAiffRekordbox()" title="${esc(t('settings.aiff.rekordboxHint'))}" ${ST_RB_BUSY ? 'disabled' : ''}>${ST_RB_BUSY === 'working' ? spin(t('settings.aiff.rb.working')) : icon('upload') + esc(t('settings.aiff.rekordbox'))}</button>`);
 
     const keys = stCard('key', '', esc(t('settings.keys.title')),
@@ -933,12 +934,16 @@ function stTypePath({ title, ph, next, value = '' }) {
 let ST_AIFF = null, ST_AIFF_LOOKED = false, ST_AIFF_ASKING = false;
 /** Update a rekordbox export is going: true while its dialogs are open, 'working' while the file is written */
 let ST_RB_BUSY = false;
-const stAiffText = () => ST_AIFF && ST_AIFF.total ? t('settings.aiff.progress', { done: I18N.num(ST_AIFF.done), total: I18N.num(ST_AIFF.total) }) : t('settings.aiff.converting');
+const stAiffStopping = () => typeof ppStopping === 'function' && ppStopping(ST_AIFF);
+const stAiffText = () => stAiffStopping() ? t('prepare.st.stopping')
+  : ST_AIFF && ST_AIFF.total ? t('settings.aiff.progress', { done: I18N.num(ST_AIFF.done), total: I18N.num(ST_AIFF.total) }) : t('settings.aiff.converting');
 const stAiffShow = p => {
   ST_AIFF = p;
   const b = $('#st-aiff-convert'); if (b) { b.disabled = true; b.innerHTML = spin(stAiffText()); }
   const c = $('#st-aiff'); if (c) { c.disabled = true; c.title = t('settings.aiff.busy'); }
   const a = $('#pp-aiff'); if (a) { a.disabled = true; a.innerHTML = spin(stAiffText()); }   // Prepare's button of the same run
+  const s = $('#st-aiff-stop'); if (s) s.disabled = stAiffStopping() || !p.run;
+  if (typeof ppJobPaint === 'function') ppJobPaint();
 };
 /* ---------- file conversion rules ---------- */
 /** the options of each format's rule: [value, label key] */
@@ -998,13 +1003,18 @@ function stAiffToast(r) {
   const items = r.error_items && r.error_items.length ? r.error_items : (r.errors || []);
   const kept = r.kept || [], changed = r.changed || [];
   const more = typeof fileReportMore === 'function' ? fileReportMore(r) : '';   // files only in the cloud left out; a stop (pages/playlist.js)
-  if (!items.length && !kept.length && !changed.length && !r.stopped) return toast(tn('settings.conv.done', r.done || 0) + (more ? '. ' + more : ''));
+  const cancelled = r.cancelled ? ppCancelled(r) : '';
+  const undo = !!r.run && !!r.done && ((DATA.settings || {}).originals || 'keep') === 'keep';   // the originals are there to put back
+  if (!items.length && !kept.length && !changed.length && !r.stopped && !(cancelled && undo)) return toast(cancelled || tn('settings.conv.done', r.done || 0) + (more ? '. ' + more : ''));
   const part = (key, arr) => arr.length ? `<p class="art-left-head">${tnh(key, arr.length)}</p>${stFileList(arr)}` : '';
   return dialog({
     title: esc(t('settings.aiff.report.title')), wide: true,
-    body: `<p>${tnh('settings.conv.done', r.done || 0)}.${more ? ' ' + esc(more) : ''}</p>${part('settings.conv.report.failedHead', items)}${part('settings.conv.report.keptHead', kept)}${part('settings.aiff.report.changedHead', changed)}`,
-    foot: `<span class="spacer"></span><button class="btn btn-primary" data-close>${esc(t('common.close'))}</button>`,
-    open(dlg) { dlg.querySelector('[data-close]').focus(); },
+    body: `<p>${cancelled ? esc(cancelled) : tnh('settings.conv.done', r.done || 0) + '.'}${more ? ' ' + esc(more) : ''}</p>${part('settings.conv.report.failedHead', items)}${part('settings.conv.report.keptHead', kept)}${part('settings.aiff.report.changedHead', changed)}`,
+    foot: `${undo ? `<button class="btn" data-a="undo">${icon('history')}${esc(t('backups.undoRun'))}</button>` : ''}<span class="spacer"></span><button class="btn btn-primary" data-close>${esc(t('common.close'))}</button>`,
+    open(dlg, done) {
+      const u = dlg.querySelector('[data-a=undo]'); if (u) u.onclick = () => { done(); openBackups(r.run); };
+      dlg.querySelector('[data-close]').focus();
+    },
   });
 }
 /** The WAV to AIFF run. `files` (absolute paths): only these, as in the whole collection where nothing is
@@ -1019,6 +1029,7 @@ async function stAiffConvert(files) {
   finally { ST_AIFF_ASKING = false; if (!ok) render(); }
   if (!ok) return;
   stAiffShow({ done: 0, total: 0 });
+  render();   // the Stop button, and Prepare's bar over the list
   if (typeof ppTrying === 'function') ppTrying(files);
   stAiffFollow(true);
   const stop = followRun(p => stAiffShow(p));   // pages/playlist.js: GET /api/tag/progress
@@ -1053,16 +1064,22 @@ async function stAiffAsk(files) {
     return false;
   }
   const skip = (pv.skip && (pv.skip.format + pv.skip.exists)) || 0;
-  return !!(await uiConfirm({
+  const keep = !pv.originals || pv.originals === 'keep', del = pv.originals === 'delete';
+  const short = keep && pv.free_bytes != null && pv.bytes > pv.free_bytes;
+  const asked = uiConfirm({
     title: tn('settings.conv.ask.title', pv.convert),
     body: `<p>${th('settings.conv.ask.p1')}</p>
-           ${pv.originals && pv.originals !== 'keep' ? `<p>${th('settings.conv.ask.' + pv.originals)}</p>` : `<p>${th('settings.conv.ask.keep', { size: stBytes(pv.bytes || 0) })}${pv.free_bytes != null ? ' ' + th('settings.aiff.ask.free', { size: stBytes(pv.free_bytes) }) : ''}</p>
+           ${!keep ? `<p>${th('settings.conv.ask.' + pv.originals)}</p>` : `<p>${th('settings.conv.ask.keep', { size: stBytes(pv.bytes || 0) })}${pv.free_bytes != null ? ' ' + th('settings.aiff.ask.free', { size: stBytes(pv.free_bytes) }) : ''}</p>
            <div class="path">${icon('folder')}<span title="${esc(pv.backup_dir || '')}">${esc(shortPath(pv.backup_dir || ''))}</span></div>`}
            ${skip ? `<p>${tnh('settings.conv.ask.skip', skip)}</p>${keptList}` : ''}
+           ${short ? ppConvNoSpace() : ''}
            ${pv.cloud_only ? `<p>${tnh('common.cloud.leaves', pv.cloud_only)}</p>` : ''}
-           <p>${th(DATA.rb && DATA.rb.on ? 'prepare.conv.rbOn' : 'settings.conv.ask.p3')}</p>`,
-    ok: t('settings.conv.ask.ok'), icon: 'swap', safe: pv.originals !== 'delete',
-  }));
+           ${ppConvRbHtml(pv.convert, pv.rb_lost)}`,
+    ok: t(del ? 'settings.conv.ask.okDelete' : 'settings.conv.ask.ok'), icon: 'swap', safe: true, danger: del && 'solid',
+  });
+  // no room for the originals: the dialog is there to say so
+  if (short) { const top = topOverlay(), ok = top && top.querySelector('[data-a=ok]'); if (ok) ok.disabled = true; }
+  return !!(await asked);
 }
 /** the page was reloaded while a conversion goes on the server (called by app.js on every page,
     once per page load): follow it, and when it ends refresh the view and show its report */
@@ -1082,6 +1099,7 @@ function stAiffResume() {
     stAiffFollow(true);
     if (PAGE !== 'settings') toast(t('settings.aiff.resumed'));
     stAiffShow(p);
+    render();
     while (p.running) { await new Promise(r => setTimeout(r, 700)); p = await get().catch(() => p); if (p.running) stAiffShow(p); }
     ST_AIFF = null;
     stAiffFollow(false);

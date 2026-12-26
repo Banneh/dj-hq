@@ -385,8 +385,8 @@ I18N.add('en', 'settings', {
       trash: 'The originals go to the trash.',
       delete: 'The originals are <b>deleted</b>: no Undo and no Restore originals.',
       skip: { one: '{n} file stays as it is (its format can’t be converted, or a file with the new name is there):', other: '{n} files stay as they are (their format can’t be converted, or a file with the new name is there):' },
-      p3: 'rekordbox sees converted files as new tracks. Afterwards, use Update a rekordbox export… to keep cue points and playlists.',
       ok: 'Convert',
+      okDelete: 'Convert and delete originals',
     },
     report: {
       keptHead: { one: '{n} file stays as it is:', other: '{n} files stay as they are:' },

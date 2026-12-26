@@ -129,6 +129,11 @@ const earlierRun = () => ({ running: false, kind: "convert", done: 4, total: 4, 
   report: { done: 4, aiff: 4, wav: 0, skipped: 0, errors: [], error_items: [], backup_dir: BACKUP_DIR } });
 /** B, refused before it starts: another run works on the files (as src/server.ts answers it) */
 const REFUSED = { status: 500, json: { error: "tag_other_run" } };
+/** the preview a conversion's question is drawn from: two files get new AIFF names, one keeps its own */
+const PV = (over = {}) => ({ total: 3, same: 1, renamed: [{ from: "FLAC", to: "AIFF", n: 2 }], blocked: 0, kept_rules: 0, cloud_only: 0, loose: 0,
+  bytes: 1.4e9, loose_bytes: 0, free_bytes: 44.7e9, backup_dir: BACKUP_DIR, loose_backup_dir: path.join(BACKUP_DIR, "_loose"), rb_lost: 0, ...over });
+/** POST /api/convert: the preview (`over` on top of PV), then `run` for the run itself */
+const convRoute = (run = () => ({ status: 500, json: { error: "unexpected conversion call" } }), over) => (req) => (req.body && req.body.preview ? { json: PV(over) } : run(req));
 /** what each window's states saw of the page's requests (a WeakMap: windows run at once) */
 const SEEN = new WeakMap();
 /** A's numbers, in the language of the frame: not one of them may stand in B's report */
@@ -138,7 +143,7 @@ async function convertRefused(win) {
   await win.js(`go('prepare'); ${SAVE} return true;`);
   const S = { bodies: [] };
   SEEN.set(win, S);
-  win.route("POST /api/convert", (req) => { S.bodies.push(req.body); return REFUSED; });
+  win.route("POST /api/convert", convRoute((req) => { S.bodies.push(req.body); return REFUSED; }));
   await win.js(`ppConvert(); return true;`);
   await confirmDialog(win);
   await win.waitFor("!PP_CONV && !!PP_CONV_OUT && !!document.getElementById('pp-conv-out')");
@@ -249,12 +254,12 @@ const wholeStates = [
   { id: "PRE-08e", kind: "toast", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) {
       await whole(win); await win.js(pickRange);
-      await capture(win, "POST /api/convert", {}, { convert_report: { done: 1, errors: [], aiff: 0, wav: 0, skipped: 0 } });
+      await capture(win, "POST /api/convert", PV(), { convert_report: { done: 1, errors: [], aiff: 0, wav: 0, skipped: 0 } });
       await win.js(`document.getElementById('pp-convert').click(); return true;`);
       await confirmDialog(win);
       await win.waitFor("#toast.show");
     },
-    assert: sentPicked("files", "ppStepRows('format').map(r => r.path)", 1), leave: leaveWhole },
+    assert: sentPicked("files", "ppStepRows('format').map(r => r.path)", 2), leave: leaveWhole },
   { id: "PRE-08f", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
     async enter(win) {
       await whole(win); await win.js(pickRange);
@@ -367,7 +372,7 @@ module.exports = {
       leave: leaveView },
     // a conversion runs: the bar over the list counts the files, Convert files and the others wait
     { id: "PRE-01e", kind: "page", profile: "typical", layers: ["core", "min", "stress-min"], covers: [],
-      async enter(win) { await win.js(`go('prepare'); ${SAVE} PP_CONV = { done: 3, total: 9 }; render(); return true;`); },
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} PP_CONV = { done: 3, total: 9, run: 'conv-held' }; render(); return true;`); },
       assert: both(onPage("prepare"), FIRST_ROW_SHOWN, async (win) => (await win.js(`const e = document.getElementById('pp-run'); return !!e && e.textContent.includes(t('prepare.st.progress', { i: I18N.num(3), n: I18N.num(9) })) && document.getElementById('pp-convert').disabled`)) || "the bar does not count the files of the conversion"),
       leave: leaveView },
     // a conversion runs and its count moves on while Details has the focus: the count changes where it is, the focus stays
@@ -379,6 +384,8 @@ module.exports = {
         win.route("GET /api/tag/progress", () => ({ json: S.run ? { running: true, kind: "convert", done: S.n, total: 9, run: S.run, started: CLOCK.typical, report: null }
           : { running: false, kind: "tags", done: 0, total: 0, run: "", started: 0, report: null } }));
         await win.js(`ppConvert(); return true;`);
+        await h.waitFor(1);
+        h.release({ json: PV({ total: 9, same: 7 }) });   // the preview
         await confirmDialog(win);
         await h.waitFor(1);
         S.run = h.pending[0].r.body.run;
@@ -457,15 +464,44 @@ module.exports = {
     // ---- PRE-04 the confirmations, and the toast each leads to
     // the conversion's confirmation: a player's conversion keeps the originals, whatever the rules' setting says
     { id: "PRE-04a", kind: "dialog", profile: "typical", layers: ["core", "min", "stress", "stress-min"], covers: ["ppConvertAsk"],
+      routes: { "POST /api/convert": convRoute() },
       async enter(win) { await win.js(`go('prepare'); ${ORIGINALS("delete")}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
-      assert: both(shows(".dialog [data-a=ok].btn-primary"), shows(".dialog .path"), CANCEL_FOCUSED, convHas("prepare.conv.keep")), leave: leaveView },
+      assert: both(shows(".dialog [data-a=ok].btn-primary"), shows(".dialog .path"), CANCEL_FOCUSED,
+        async (win) => (await win.js(`return ${TOP}.textContent.includes(t('prepare.conv.orig', { size: I18N.bytes(1.4e9), free: I18N.bytes(44.7e9) }))`)) || "the confirmation does not say what happens to the originals"), leave: leaveView },
     // the same confirmation with files in no playlist among them: it says where their originals go
     { id: "PRE-04o", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "POST /api/convert": convRoute(undefined, { loose: 2 }) },
       async enter(win) { await win.js(`go('prepare'); ${LOOSE_CONVERT}`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
       assert: both(CANCEL_FOCUSED, async (win) => (await win.js(`return ${TOP}.textContent.includes(t('prepare.conv.loose', { n: I18N.num(2) }))`)) || "the confirmation does not name the files in no playlist"), leave: leaveView },
     { id: "PRE-04n", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "POST /api/convert": convRoute() },
       async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: true, waiting: 0 }; render(); return true;`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
       assert: both(CANCEL_FOCUSED, convHas("prepare.conv.rbOn")), leave: leaveView },
+    // writing to rekordbox off and rekordbox has files that get new names: the question warns and leads to the switch
+    { id: "PRE-09d", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "POST /api/convert": convRoute(undefined, { total: 12, same: 9, renamed: [{ from: "FLAC", to: "AIFF", n: 3 }], rb_lost: 3 }) },
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} DATA.rb = { on: false, waiting: 0 }; render(); return true;`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
+      assert: both(CANCEL_FOCUSED, shows(".dialog .note-amber .pp-conv-link")), leave: leaveView },
+    // no room for the originals: Convert is off and the question says why
+    { id: "PRE-09e", kind: "dialog", profile: "typical", layers: ["core", "min"], covers: [],
+      routes: { "POST /api/convert": convRoute(undefined, { bytes: 9.2e9, free_bytes: 2.1e9, blocked: 1 }) },
+      async enter(win) { await win.js(`go('prepare'); ${SAVE} return true;`); await win.js(`ppConvert(); return true;`); await win.waitFor(".dialog [data-a=ok]"); },
+      assert: both(CANCEL_FOCUSED, shows(".dialog .note-red"), async (win) => (await win.js(`return ${TOP}.querySelector('[data-a=ok]').disabled`)) || "Convert is not disabled"), leave: leaveView },
+    // a run Stop ended: the report says how many were done and how many never started
+    { id: "PRE-09f", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
+      async enter(win) {
+        await win.js(`go('prepare'); ${SAVE} return true;`);
+        const view = await viewOf(win);
+        win.route("POST /api/convert", convRoute(answer(view, { convert_report: { done: 1, aiff: 1, wav: 0, skipped: 0, errors: [], error_items: [], cancelled: true, left: 3, backup_dir: BACKUP_DIR, run: "run-1" } })));
+        await win.js(`ppConvert(); return true;`);
+        await confirmDialog(win);
+        await win.waitFor("#pp-conv-out");
+        await win.tick(8000);
+      },
+      assert: async (win) => (await win.js(`const x = document.getElementById('pp-conv-out').textContent;
+        return [t('prepare.rep.cancelled', { done: I18N.num(1), left: I18N.num(3) }), t('backups.undoRun')].every(w => x.includes(w)) || 'the report misses a part: ' + x`)),
+      leave: leaveView },
+
     // Restore originals: the list, nothing kept, and the question before a whole conversion is undone
     { id: "PRE-04b", kind: "dialog", profile: "typical", layers: ["core", "min", "stress-min", "palettes"], covers: ["openBackups"],
       async enter(win) { await panel(win); },
@@ -493,7 +529,7 @@ module.exports = {
       async enter(win) {
         await win.js(`go('prepare'); ${SAVE} return true;`);
         const view = await viewOf(win);
-        win.route("POST /api/convert", answer(view, { incompatible: 0, backups: (view.backups || 0) + 1, convert_report: { done: 1, errors: [], aiff: 1, wav: 0, skipped: 0, run: "run-1" } }));
+        win.route("POST /api/convert", convRoute(answer(view, { incompatible: 0, tracks: view.tracks.map((x) => ({ ...x, incompat: null, can_convert: false })), backups: (view.backups || 0) + 1, convert_report: { done: 1, errors: [], aiff: 1, wav: 0, skipped: 0, run: "run-1" } })));
         await win.js(`ppConvert(); return true;`);
         await confirmDialog(win);
         await win.waitFor("#toast.show");
@@ -517,7 +553,7 @@ module.exports = {
         await win.js(`go('prepare'); ${SAVE} return true;`);
         const view = await viewOf(win);
         const [file] = await fileNames(win, "x.incompat");
-        win.route("POST /api/convert", answer(view, { convert_report: { done: 0, errors: [{ name: file, code: "aiff_backup_failed" }] } }));
+        win.route("POST /api/convert", convRoute(answer(view, { convert_report: { done: 0, errors: [{ name: file, code: "aiff_backup_failed" }] } })));
         await win.js(`ppConvert(); return true;`);
         await confirmDialog(win);
         await win.waitFor("#toast.show");
@@ -530,11 +566,10 @@ module.exports = {
         await win.js(`go('prepare'); ${SAVE} return true;`);
         const view = await viewOf(win);
         const [file] = await fileNames(win, "x.incompat");
-        win.route("POST /api/convert", answer(view, { incompatible: 0, convert_report: { done: 2, aiff: 1, wav: 0, skipped: 1, errors: [], error_items: [{ name: file, code: "ffmpeg_failed", vars: { error: "x" } }], backup_dir: view.backup_dir, run: "run-1" } }));
+        win.route("POST /api/convert", convRoute(answer(view, { incompatible: 0, convert_report: { done: 2, aiff: 1, wav: 0, skipped: 1, errors: [], error_items: [{ name: file, code: "ffmpeg_failed", vars: { error: "x" } }], backup_dir: view.backup_dir, run: "run-1" } })));
         await win.js(`ppConvert(); return true;`);
         await confirmDialog(win);
         await win.waitFor("#pp-conv-out");
-        await win.js(`ppConvDetails(); return true;`);
         await win.tick(8000);
       },
       assert: async (win) => (await win.js(`const e = document.getElementById('pp-conv-out'); if (!e) return 'no report';
@@ -570,7 +605,7 @@ module.exports = {
           && document.activeElement === document.getElementById('pp-rep-lastb') || 'the last report is not labelled as an earlier run, or misses A: ' + x`))),
       leave: leaveView },
     { id: "PRE-04k", kind: "page", profile: "typical", layers: ["core", "min"], covers: [],
-      routes: { "GET /api/tag/progress": () => ({ json: earlierRun() }), "POST /api/convert": () => REFUSED },
+      routes: { "GET /api/tag/progress": () => ({ json: earlierRun() }), "POST /api/convert": convRoute(() => REFUSED) },
       // the window refreshed after B's refusal: the page reads the server's run again and shows no report as B's or as a new one
       async enter(win) {
         await convertRefused(win);
@@ -592,6 +627,8 @@ module.exports = {
           : S.done ? { running: false, kind: "convert", done: 3, total: 3, run: S.run, started: CLOCK.typical, report: { done: 3, aiff: 1, wav: 0, skipped: 0, errors: [], error_items: [], backup_dir: BACKUP_DIR } }
           : { running: true, kind: "convert", done: S.n, total: 3, run: S.run, started: CLOCK.typical, report: null } }));
         await win.js(`ppConvert(); return true;`);
+        await h.waitFor(1);
+        h.release({ json: PV() });   // the preview
         await confirmDialog(win);
         await h.waitFor(1);
         S.run = h.pending[0].r.body.run;

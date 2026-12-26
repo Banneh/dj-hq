@@ -395,8 +395,8 @@ I18N.add('pl', 'settings', {
       trash: 'Oryginały trafiają do Kosza.',
       delete: 'Oryginały są <b>usuwane</b>: bez Cofnij i bez Przywróć oryginały.',
       skip: { one: '{n} plik zostaje bez zmian (jego formatu nie da się skonwertować albo jest już plik o nowej nazwie):', few: '{n} pliki zostają bez zmian (ich formatu nie da się skonwertować albo są już pliki o nowych nazwach):', many: '{n} plików zostaje bez zmian (ich formatu nie da się skonwertować albo są już pliki o nowych nazwach):', other: '{n} pliku zostaje bez zmian:' },
-      p3: 'rekordbox widzi przekonwertowane pliki jako nowe utwory. Potem użyj Zaktualizuj eksport z rekordbox…, aby zachować punkty cue i playlisty.',
       ok: 'Konwertuj',
+      okDelete: 'Konwertuj i usuń oryginały',
     },
     report: {
       keptHead: { one: '{n} plik zostaje bez zmian:', few: '{n} pliki zostają bez zmian:', many: '{n} plików zostaje bez zmian:', other: '{n} pliku zostaje bez zmian:' },

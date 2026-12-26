@@ -684,6 +684,7 @@ async function tagOne(key) {
 /** Convert one file for the target player (Collection's row menu, Prepare's rows for files in no playlist): the
  *  original is kept, the toast offers Undo. The server decides what happens by the conversion rules. */
 async function convertOne(key) {
+  if (typeof ppConvertOneAsk === 'function' && !(await ppConvertOneAsk(key))) return;   // pages/prepare.js
   if (typeof ppTrying === 'function') ppTrying([key]);   // Prepare marks a failed file until the next attempt
   try {
     DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', oneFile(key)));

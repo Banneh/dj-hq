@@ -207,19 +207,25 @@ function ppSearchKey(e) {
   e.target.value = '';
   ppSearch('');
 }
-/** what the running task says and how far its bar is filled, or null when nothing runs */
+/** what the running task says and how far its bar is filled, or null when nothing runs. A conversion, for the
+ *  player or by the rules (Settings' run, ST_AIFF), can be stopped: `stop` */
 function ppJobNow() {
-  if (!PP_CONV && !PP_ALL) return null;
-  const p = PP_CONV || PP_ALL;
-  const text = PP_CONV ? (PP_CONV.total ? t('prepare.st.progress', { i: I18N.num(Math.max(1, PP_CONV.done)), n: I18N.num(PP_CONV.total) }) : t('prepare.converting')) : ppAllText();
-  const pct = p.total ? Math.min(100, Math.round(100 * (PP_CONV ? Math.max(0, p.done - 1) : p.done) / p.total)) : 0;
-  return { text, pct };
+  const rules = !PP_CONV && !PP_ALL && typeof ST_AIFF !== 'undefined' ? ST_AIFF : null;
+  const p = PP_CONV || PP_ALL || rules;
+  if (!p) return null;
+  const conv = PP_CONV || rules, stopping = ppStopping(conv);
+  const text = stopping ? t('prepare.st.stopping')
+    : PP_CONV ? (PP_CONV.total ? t('prepare.st.progress', { i: I18N.num(Math.max(1, PP_CONV.done)), n: I18N.num(PP_CONV.total) }) : t('prepare.converting'))
+    : PP_ALL ? ppAllText() : stAiffText();
+  const pct = p.total ? Math.min(100, Math.round(100 * (conv ? Math.max(0, p.done - 1) : p.done) / p.total)) : 0;
+  return { text, pct, stop: conv ? { off: stopping || !conv.run } : null };
 }
 function ppJobHtml() {
   const s = ppJobNow(); if (!s) return '';
   const det = typeof qToggle === 'function' ? `<button class="btn btn-sm btn-ghost" id="pp-run-det" onclick="qToggle(this)">${esc(t('prepare.ops.details'))}</button>` : '';
+  const stop = s.stop ? `<button class="btn btn-sm" id="pp-run-stop" onclick="ppStop()"${s.stop.off ? ' disabled' : ''}>${esc(t('prepare.ops.stop'))}</button>` : '';
   return `<div class="pp-job" id="pp-run" role="status"><span class="pp-job-tx"><span class="spin"></span> <span class="pp-job-t">${esc(s.text)}</span></span>
-    <span class="pp-job-bar" aria-hidden="true"><i style="width:${s.pct}%"></i></span>${det}</div>`;
+    <span class="pp-job-bar" aria-hidden="true"><i style="width:${s.pct}%"></i></span>${stop}${det}</div>`;
 }
 /** the task's count changed: its sentence and its bar change where they are, nothing else is drawn again,
  *  so Details (or whatever has the focus) keeps it */
@@ -228,17 +234,35 @@ function ppJobPaint() {
   const tx = b.querySelector('.pp-job-t'), bar = b.querySelector('.pp-job-bar i');
   if (tx && tx.textContent !== s.text) tx.textContent = s.text;
   if (bar) bar.style.width = s.pct + '%';
+  const stop = $('#pp-run-stop'); if (stop && s.stop) stop.disabled = s.stop.off;
+}
+/** the run Stop was pressed for, until the server's answer is in its progress */
+let PP_STOP = '';
+const ppStopping = job => !!job && (!!job.stopping || (!!job.run && PP_STOP === job.run));
+/** Stop, on the job bar and beside Apply now in Settings: the conversion ends before its next file */
+async function ppStop() {
+  const job = PP_CONV || (typeof ST_AIFF !== 'undefined' ? ST_AIFF : null);
+  if (!job || !job.run || ppStopping(job)) return;
+  const show = () => { ppJobPaint(); if (typeof ST_AIFF !== 'undefined' && ST_AIFF) stAiffShow(ST_AIFF); };
+  PP_STOP = job.run;
+  show();
+  try { if (!(await api('/api/tag/stop', { run: job.run })).stopping) PP_STOP = ''; }
+  catch (e) { PP_STOP = ''; toast(t('common.error', { msg: errText(e) }), true); }
+  show();
 }
 
+/** the sentence of a run Stop ended */
+const ppCancelled = r => t('prepare.rep.cancelled', { done: I18N.num(r.done || 0), left: I18N.num(r.left || 0) });
 /** what one conversion report says: its sentences, tone, failed files, confirmed new extensions and backup folder */
 function ppRepSay(r) {
   const items = r.error_items && r.error_items.length ? r.error_items : (r.errors || []);
   const parts = [];
   let kind = 'green', ico = 'checkCircle';
   if (r.stopped) { parts.push(esc(t('prepare.rep.stopped')) + ' ' + esc(t('common.runStopped', { msg: errText(r.stopped) }))); kind = 'amber'; ico = 'alert'; }
-  if (!items.length && !r.skipped) parts.push(esc(t('prepare.rep.done', { done: I18N.num(r.done || 0) })));
+  if (r.cancelled) { parts.push(esc(ppCancelled(r))); kind = 'amber'; ico = 'alert'; }
+  if (!items.length && !r.skipped) { if (!r.cancelled) parts.push(esc(t('prepare.rep.done', { done: I18N.num(r.done || 0) }))); }
   else {
-    parts.push(esc(t('prepare.rep.converted', { done: I18N.num(r.done || 0) })));
+    if (!r.cancelled) parts.push(esc(t('prepare.rep.converted', { done: I18N.num(r.done || 0) })));
     if (r.skipped) parts.push(esc(t('prepare.rep.skipped', { skipped: I18N.num(r.skipped) })));
     if (items.length) { parts.push(esc(t('prepare.rep.errors', { errors: I18N.num(items.length) }))); kind = 'amber'; ico = 'alert'; }
   }
@@ -572,12 +596,12 @@ function ppAllResume() {
   get().then(async p => {
     if (!p.running || p.kind === 'aiff' || PP_ALL || PP_ALL_ASKING || PP_CONV) return;   // a WAV to AIFF run is followed in Settings
     const conv = p.kind === 'convert', run = p.run;
-    if (conv) PP_CONV = { done: p.done, total: p.total, run }; else PP_ALL = p;
+    if (conv) PP_CONV = { done: p.done, total: p.total, run, stopping: p.stopping }; else PP_ALL = p;
     render();
     while (p.running) {
       await new Promise(r => setTimeout(r, 700)); p = await get().catch(() => p);
       if (!p.running) break;
-      if (conv) { PP_CONV = { done: p.done, total: p.total, run }; ppJobPaint(); } else ppAllShow(p);
+      if (conv) { PP_CONV = { done: p.done, total: p.total, run, stopping: p.stopping }; ppJobPaint(); } else ppAllShow(p);
     }
     PP_ALL = null; PP_CONV = null;
     try { DATA = await api('/api/rescan', {}); } catch {}   // POST: queued behind the run, so the counts are fresh
@@ -588,23 +612,53 @@ function ppAllResume() {
 }
 
 /* ---------- Convert files: one confirmation that names what happens to the originals, then the run and its report ---------- */
-/** the confirmation: the files, the originals (always kept for a player), rekordbox */
-function ppConvertAsk(n, loose = 0) {
+/** the files part of the confirmation: a line for each thing the run does, those at 0 left out */
+function ppConvFilesHtml(pv) {
+  const lines = [
+    ...(pv.same ? [tnh('prepare.conv.same', pv.same)] : []),
+    ...(pv.renamed || []).map(r => tnh('prepare.conv.renamed', r.n, { from: r.from, to: r.to })),
+    ...(pv.blocked ? [th('prepare.conv.blocked', { n: I18N.num(pv.blocked) })] : []),
+  ];
+  return lines.map(l => `<p>${l}</p>`).join('');
+}
+/** the rekordbox part of a conversion's question (also Settings' rules run): only when a file gets a new name
+ *  (`renames` files). `lost`: how many of those rekordbox has, null when its database can't be read */
+function ppConvRbHtml(renames, lost) {
+  if (!renames) return '';
+  if (DATA.rb && DATA.rb.on) return `<p>${esc(t('prepare.conv.rbOn'))}</p>`;
+  if (lost === 0 || lost === undefined) return '';
+  const text = lost === null ? esc(t('prepare.conv.rbUnread')) : tnh('prepare.conv.rbLost', lost);
+  return ppConvNote(`<p>${text} <a href="#" class="pp-conv-link" onclick="event.preventDefault();ppConvRbGo(this)">${esc(t('prepare.conv.rbTurnOn'))}</a></p>`, 'amber');
+}
+const ppConvNote = (html, kind) => `<div class="pp-conv-note">${noteHtml(html, '', kind, 'alert')}</div>`;
+/** the originals do not fit into the free space */
+const ppConvNoSpace = () => ppConvNote(`<p>${esc(t('prepare.conv.noSpace'))}</p>`, 'red');
+/** the warning's link: the dialog closes as Cancel does, then Settings at rekordbox */
+function ppConvRbGo(el) {
+  const no = el.closest('.dialog').querySelector('[data-close]');
+  if (no) no.click();
+  ppRbSettings();
+}
+/** the confirmation of a conversion for the player, from its preview (POST /api/convert {preview}): the files,
+ *  the originals (always kept), rekordbox. True when the user said Convert */
+function ppConvertAsk(pv) {
   const dev = ppDevice().label;
-  const bdir = (scopeAll() && DATA.loose_backup_dir) || DATA.backup_dir || '';
-  const orig = `<p>${esc(t('prepare.conv.keep'))}</p>${bdir ? `<div class="path">${icon('folder')}<span class="pp-conv-lbl">${esc(t('prepare.conv.backupDir'))}</span> <bdi title="${esc(bdir)}">${esc(shortPath(bdir))}</bdi></div>` : ''}`;
-  const rb = t(DATA.rb && DATA.rb.on ? 'prepare.conv.rbOn' : 'prepare.conv.rb');
-  const ldir = DATA.loose_backup_dir || '';
-  const lo = loose ? `<p>${esc(t('prepare.conv.loose', { n: I18N.num(loose) }))}</p>${ldir ? `<div class="path">${icon('folder')}<span class="pp-conv-lbl">${esc(t('prepare.conv.backupDir'))}</span> <bdi title="${esc(ldir)}">${esc(shortPath(ldir))}</bdi></div>` : ''}` : '';
+  const short = pv.free_bytes != null && pv.bytes > pv.free_bytes;
+  const dir = d => d ? `<div class="path">${icon('folder')}<span class="pp-conv-lbl">${esc(t('prepare.conv.backupDir'))}</span> <bdi title="${esc(d)}">${esc(shortPath(d))}</bdi></div>` : '';
+  const orig = `<p>${esc(t(pv.free_bytes == null ? 'prepare.conv.origNoFree' : 'prepare.conv.orig', { size: I18N.bytes(pv.bytes || 0), free: I18N.bytes(pv.free_bytes || 0) }))}</p>`
+    + (pv.total > pv.loose ? dir(pv.backup_dir) : '')
+    // files in no playlist keep their originals apart; in the whole collection every file is one of them
+    + (pv.loose ? (scopeAll() ? '' : `<p>${esc(t('prepare.conv.loose', { n: I18N.num(pv.loose) }))}</p>`) + dir(pv.loose_backup_dir) : '')
+    + (short ? ppConvNoSpace() : '');
+  const rb = ppConvRbHtml((pv.renamed || []).reduce((a, r) => a + r.n, 0), pv.rb_lost);
+  const part = (n, head, body) => `<section class="pp-conv-sec" aria-labelledby="pp-conv-h${n}"><h4 id="pp-conv-h${n}">${esc(t(head))}</h4>${body}</section>`;
   return dialog({
     wide: true,
-    title: `${esc(t('prepare.conv.title'))} <span class="pp-conv-n">· ${esc(t('prepare.conv.count', { n: I18N.num(n) }))}</span>`,
+    title: `${esc(t('prepare.conv.title'))} <span class="pp-conv-n">· ${esc(t('prepare.conv.count', { n: I18N.num(pv.total) }))}</span>`,
     sub: dev ? esc(dev) : '',
-    body: `<section class="pp-conv-sec" aria-labelledby="pp-conv-h1"><h4 id="pp-conv-h1">${esc(t('prepare.conv.filesH'))}</h4><p>${esc(t('prepare.conv.files'))}</p></section>
-      <section class="pp-conv-sec" aria-labelledby="pp-conv-h2"><h4 id="pp-conv-h2">${esc(t('prepare.conv.origH'))}</h4>${orig}${lo}</section>
-      <section class="pp-conv-sec" aria-labelledby="pp-conv-h3"><h4 id="pp-conv-h3">${esc(t('prepare.conv.rbH'))}</h4><p>${esc(rb)}</p></section>`,
+    body: part(1, 'prepare.conv.filesH', ppConvFilesHtml(pv)) + part(2, 'prepare.conv.origH', orig) + (rb ? part(3, 'prepare.conv.rbH', rb) : ''),
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>
-           <button class="btn btn-primary" data-a="ok">${icon('sliders')}${esc(t('prepare.conv.ok'))}</button>`,
+           <button class="btn btn-primary" data-a="ok"${short ? ' disabled' : ''}>${icon('sliders')}${esc(tn('prepare.conv.ok', pv.total))}</button>`,
     open(dlg, done) {
       dlg.classList.add('pp-conv');
       dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true');
@@ -613,10 +667,27 @@ function ppConvertAsk(n, loose = 0) {
     },
   }).then(v => !!v);
 }
+/** Convert one file (a row's button, Collection's menu; app.js convertOne): it goes at once, as before, unless
+ *  rekordbox would lose it with writing off or its original has no room. Then this dialog asks first */
+async function ppConvertOneAsk(key) {
+  if (PP_CONV_ASKING) return false;
+  PP_CONV_ASKING = true;
+  try {
+    const pv = await api('/api/convert', { ...oneFile(key), preview: true });
+    if (!pv.total) {
+      toast(pv.blocked ? t('prepare.conv.blocked', { n: I18N.num(pv.blocked) }) : t(pv.kept_rules ? 'common.convertOne.skipped' : 'common.convertOne.nothing'));
+      return false;
+    }
+    const lost = !(DATA.rb && DATA.rb.on) && pv.rb_lost !== 0, short = pv.free_bytes != null && pv.bytes > pv.free_bytes;
+    return lost || short ? await ppConvertAsk(pv) : true;
+  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); return false; }
+  finally { PP_CONV_ASKING = false; }
+}
 /** the report's first sentence, for the toast */
 function ppConvSummary(o) {
   const r = o && o.report, items = r ? (r.error_items && r.error_items.length ? r.error_items : (r.errors || [])) : [];
   if (!r) return [t('prepare.rep.failed') + (o && o.error ? ' ' + errText(o.error) : ''), true];
+  if (r.cancelled) return [[ppCancelled(r), items.length ? t('prepare.rep.errors', { errors: I18N.num(items.length) }) : ''].filter(Boolean).join(' '), !!items.length];
   if (!items.length && !r.skipped && !r.stopped && !(o && o.error)) return [t('prepare.rep.done', { done: I18N.num(r.done || 0) }), false];
   return [[t('prepare.rep.converted', { done: I18N.num(r.done || 0) }), r.skipped ? t('prepare.rep.skipped', { skipped: I18N.num(r.skipped) }) : '',
     items.length ? t('prepare.rep.errors', { errors: I18N.num(items.length) }) : ''].filter(Boolean).join(' '), !!items.length || !!r.stopped || !!(o && o.error)];
@@ -627,7 +698,7 @@ async function ppConvAfter(run) {
   const get = () => fetch('/api/tag/progress').then(r => r.json()).catch(() => null);
   let p = await get();
   while (p && p.run === run && p.running) {
-    if (p.total) { PP_CONV = { done: p.done, total: p.total, run }; ppJobPaint(); }
+    if (p.total) { PP_CONV = { done: p.done, total: p.total, run, stopping: p.stopping }; ppJobPaint(); }
     await new Promise(r => setTimeout(r, 700));
     p = await get();
   }
@@ -637,19 +708,26 @@ async function ppConvert() {
   if (PP_CONV || PP_CONV_ASKING || PP_ALL || PP_ALL_ASKING) return;   // a second click starts no second run
   // the whole collection: the picked files are sent; a narrowed playlist: those on screen
   const rows = scopeAll() || ppNarrowed() ? ppStepRows('format') : null, files = rows && rows.map(ppFileKey);
-  const cl = rows ? (scopeAll() ? 0 : rows.filter(r => r.loose).length) : DATA.incompatible_loose || 0;
-  const c = rows ? rows.length : (DATA.incompatible || 0) + cl;
-  if (!c) return void (rows && toast(t('prepare.step.done')));
+  if (rows && !rows.length) return void toast(t('prepare.step.done'));
+  if (!rows && !((DATA.incompatible || 0) + (DATA.incompatible_loose || 0))) return;
   PP_CONV_ASKING = true;
-  let ok = false;
-  try { ok = await ppConvertAsk(c, cl); } finally { PP_CONV_ASKING = false; }
-  if (!ok) { const b = $('#pp-convert'); if (b) b.focus(); return; }
+  ppBusy('#pp-convert', t('prepare.ops.convert'));
+  const back = () => { render(); const b = $('#pp-convert'); if (b && (!document.activeElement || document.activeElement === document.body)) b.focus(); };
+  let pv = null, ok = false;
+  try {
+    pv = await api('/api/convert', files ? { preview: true, files } : { preview: true });
+    back();
+    if (pv.total) ok = await ppConvertAsk(pv);
+    else toast([t('prepare.step.done'), pv.blocked ? t('prepare.conv.blocked', { n: I18N.num(pv.blocked) }) : ''].filter(Boolean).join(' '));
+  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); back(); }
+  finally { PP_CONV_ASKING = false; }
+  if (!ok) return;
   const run = ppConvRunId();
-  PP_CONV = { done: 0, total: c, run }; PP_CONV_OUT = null;
+  PP_CONV = { done: 0, total: pv.total, run }; PP_CONV_OUT = null;
   ppTrying(files);
   render();
   // the count of this attempt's run only (also the Tasks ring)
-  const stop = followRun(p => { if (PP_CONV && p.total && p.run === run) { PP_CONV = { done: p.done, total: p.total, run }; ppJobPaint(); } });
+  const stop = followRun(p => { if (PP_CONV && p.total && p.run === run) { PP_CONV = { done: p.done, total: p.total, run, stopping: p.stopping }; ppJobPaint(); } });
   try {
     DATA = await qTask(t('app.queue.convert'), () => api('/api/convert', files ? { run, files } : { run }), { run: true });
     PP_CONV_OUT = { run, report: DATA.convert_report || { done: 0 }, open: true };

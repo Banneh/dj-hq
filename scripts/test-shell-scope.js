@@ -9,7 +9,8 @@
  * - the whole collection and a playlist each come back to the page they were left on;
  * - a page's key opens it where the sidebar would, a failed task turns the dot red, a closed toast is out of reach;
  * - Prepare in the whole collection lists the WAV files the AIFF rule covers with check boxes, and sends exactly
- *   the picked ones to /api/aiff with `files`.
+ *   the picked ones to /api/aiff with `files`;
+ * - the question before a conversion (files, originals, rekordbox), Stop, and the rules' question.
  *
  * Nothing is read but the web folder: no server, no data folder, no music file. */
 const assert = require('assert');
@@ -553,6 +554,106 @@ test('U34: every new string exists in both languages', () => {
     P.run(`I18N.init('${lang}')`);
     for (const k of keys) assert.ok(P.run(`t(${JSON.stringify(k)}, { n: 1 })`) !== k, `${lang}: ${k}`);
   }
+});
+
+// ---------------- the conversion's question, Stop, and the rules' question ----------------
+
+/** dialogs recorded instead of drawn: what was asked and which button had the focus */
+const DIALOGS = `dialog = o => { const el = n => ({ focus() { __P.focused = n; } });
+  const els = { '[data-a=ok]': el('ok'), '[data-close]': el('cancel'), '[data-a=undo]': el('undo') };
+  __P.dlg = o; __P.focused = '';
+  if (o.open) o.open({ querySelector: s => els[s] || null, classList: { add() {} }, setAttribute() {}, addEventListener() {} }, () => {});
+  return Promise.resolve(null); };`;
+const PREVIEW = (over = {}) => ({ total: 5, same: 2, renamed: [{ from: 'FLAC', to: 'AIFF', n: 3 }], blocked: 0, kept_rules: 0, cloud_only: 0, loose: 0,
+  bytes: 1.4e9, loose_bytes: 0, free_bytes: 44.7e9, backup_dir: HOME + '/b', loose_backup_dir: HOME + '/l', rb_lost: 3, ...over });
+/** the whole text of the question a preview gets */
+const convAsk = (P, over) => { P.run(`ppConvertAsk(${JSON.stringify(PREVIEW(over))})`); return { ...P.dlg, text: P.dlg.title + P.dlg.body + P.dlg.foot }; };
+const convPage = (rbOn = false) => { const P = page(VIEW_PL()); P.run(DIALOGS); P.run(`DATA.rb = { on: ${rbOn}, waiting: 0 }`); return P; };
+
+test('conversion dialog: a line for what stays and for each pair of formats, the originals, and the warning with writing off', () => {
+  const P = convPage(false);
+  const d = convAsk(P);
+  assert.ok(/<b>2 files<\/b> change in the same place/.test(d.body), d.body);
+  assert.ok(/<b>3 FLAC files<\/b> get new AIFF files with new names/.test(d.body), d.body);
+  assert.ok(!/Left as they are/.test(d.body), 'nothing blocked: no line');
+  assert.ok(/keeps the originals: .*free space: /.test(d.body), d.body);
+  assert.ok(/Writing to rekordbox is off\.<\/b> rekordbox will lose 3 files with new names/.test(d.body) && /Turn on writing in Settings/.test(d.body) && /note-amber/.test(d.body), d.body);
+  assert.ok(/Convert 5 files</.test(d.foot) && !/disabled/.test(d.foot), d.foot);
+  assert.strictEqual(P.focused, 'cancel');
+  assert.ok(/Left as they are, because the new name is taken or the format can’t be read: 2\./.test(convAsk(P, { blocked: 2 }).body));
+});
+
+test('conversion dialog: the rekordbox part with writing on, with nothing rekordbox has, unreadable, and with no new names', () => {
+  const on = convAsk(convPage(true), {});
+  assert.ok(/follows the new files/.test(on.body) && !/note-amber/.test(on.body), on.body);
+  const P = convPage(false);
+  assert.ok(!/pp-conv-h3/.test(convAsk(P, { rb_lost: 0 }).body), 'rekordbox has none of them: no section');
+  assert.ok(/can’t read the rekordbox database/.test(convAsk(P, { rb_lost: null }).body));
+  assert.ok(!/pp-conv-h3/.test(convAsk(P, { renamed: [], same: 5 }).body), 'no new name: no section');
+});
+
+test('conversion dialog: no room for the originals disables Convert and says so', () => {
+  const d = convAsk(convPage(true), { free_bytes: 1e9 });
+  assert.ok(/note-red/.test(d.body) && /Not enough free space/.test(d.body), d.body);
+  assert.ok(/data-a="ok" disabled/.test(d.foot), d.foot);
+});
+
+test('Convert files: a preview of nothing is a toast, no dialog and no run', async () => {
+  const P = convPage(false);
+  P.answers['/api/convert'] = () => PREVIEW({ total: 0, same: 0, renamed: [], blocked: 2 });
+  P.run('DATA.incompatible = 2; render = () => {}');
+  await P.run('ppConvert()');
+  assert.deepStrictEqual(plain(P.sent('/api/convert').map(c => c.body)), [{ preview: true }]);
+  assert.ok(!P.dlg && P.toasts.length === 1 && /can’t be read: 2/.test(P.toasts[0]), P.toasts.join());
+});
+
+test('convertOne: converts at once unless rekordbox would lose the file or the original has no room', async () => {
+  for (const [rbOn, over, asks] of [[false, { rb_lost: 0 }, false], [true, { rb_lost: 1 }, false], [false, { rb_lost: 1 }, true], [false, { rb_lost: null }, true], [true, { free_bytes: 1 }, true]]) {
+    const P = convPage(rbOn);
+    P.answers['/api/convert'] = b => b.preview ? PREVIEW({ total: 1, ...over }) : { ...JSON.parse(JSON.stringify(VIEW_PL())), convert_report: { done: 1 } };
+    P.run(`qTask = (l, fn) => fn(); undoAction = () => null;`);
+    await P.run(`convertOne('one.wav')`);
+    assert.strictEqual(!!P.dlg, asks, JSON.stringify([rbOn, over]));
+    assert.strictEqual(P.sent('/api/convert').length, asks ? 1 : 2, 'the dialog was cancelled, or the file went at once');
+  }
+});
+
+test('the rules question: Cancel has the focus whatever happens to the originals; delete names it on a red button', async () => {
+  for (const originals of ['keep', 'trash', 'delete']) {
+    const P = convPage(false);
+    P.answers['/api/aiff'] = () => ({ convert: 3, wav: 3, originals, bytes: 10, free_bytes: 1e9, backup_dir: HOME + '/b', rb_lost: 3 });
+    await P.run('stAiffAsk()');
+    assert.strictEqual(P.focused, 'cancel', originals);
+    assert.ok(/rekordbox will lose 3 files/.test(P.dlg.body), P.dlg.body);
+    assert.strictEqual(/btn-danger-solid/.test(P.dlg.foot), originals === 'delete', originals);
+    assert.strictEqual(/Convert and delete originals/.test(P.dlg.foot), originals === 'delete', originals);
+  }
+});
+
+test('Stop sends the id of the run that goes, once, and the bar says it is stopping', async () => {
+  const P = convPage(false);
+  P.answers['/api/tag/stop'] = () => ({ stopping: true });
+  P.run(`PP_CONV = { done: 2, total: 5, run: 'conv-1' }`);
+  assert.ok(/id="pp-run-stop" onclick="ppStop\(\)">Stop</.test(P.run('ppJobHtml()')));
+  await P.run('ppStop()');
+  await P.run('ppStop()');
+  assert.deepStrictEqual(plain(P.sent('/api/tag/stop').map(c => c.body)), [{ run: 'conv-1' }]);
+  const html = P.run('ppJobHtml()');
+  assert.ok(/Stopping after the current file…/.test(html) && /id="pp-run-stop"[^>]* disabled/.test(html), html);
+  // a rules run has the same bar and button
+  P.run(`PP_CONV = null; ST_AIFF = { done: 1, total: 3, run: 'run-2' }`);
+  assert.ok(/id="pp-run-stop"/.test(P.run('ppJobHtml()')));
+});
+
+test('a stopped run says how many were not started, in both reports', () => {
+  const P = convPage(false);
+  const s = 'Stopped. Converted: 1, not started: 3.';
+  assert.ok(P.run(`ppRepSay({ done: 1, cancelled: true, left: 3 }).parts.join(' ')`).includes(s));
+  assert.strictEqual(P.run(`ppConvSummary({ report: { done: 1, cancelled: true, left: 3 } })[0]`), s);
+  P.run(`stAiffToast({ done: 1, cancelled: true, left: 3, run: 'run-2' })`);
+  assert.ok(P.dlg.body.includes(s) && /data-a="undo"/.test(P.dlg.foot), 'the originals are kept: Undo conversion');
+  P.run(`__P.dlg = null; DATA.settings.originals = 'delete'; stAiffToast({ done: 1, cancelled: true, left: 3, run: 'run-2' })`);
+  assert.ok(!P.dlg && P.toasts.includes(s), 'nothing to put back: a toast');
 });
 
 // ---------------- Find all and the SoundCloud switch on the Collection page ----------------
