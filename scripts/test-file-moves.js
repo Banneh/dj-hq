@@ -399,6 +399,62 @@ test("Undo of such a move made before the backup was written down finds it by th
   assert.deepStrictEqual(world(), before);
 });
 
+/** the app killed while `op` runs, as a file is about to get its new name (`when(from)`): disk and database are left
+ *  as they were then, and the app starts again. `after`: the files moved on, only the database was not saved */
+async function killedAt(op, when, { after = false, then = () => {} } = {}) {
+  const snap = path.join(tmp, "killed-" + (tone += 1)), dirs = () => [world.music, world.inbox, path.join(world.data, "originals")];
+  const real = fs.linkSync;
+  let taken = false;
+  fs.linkSync = (from, to) => {
+    if (!taken && when(from)) {
+      taken = true;
+      fs.mkdirSync(snap);
+      core.backupDb(path.join(snap, "db"));
+      if (!after) {
+        dirs().forEach((d, i) => fs.cpSync(d, path.join(snap, String(i)), { recursive: true, preserveTimestamps: true }));
+        throw Object.assign(new Error("killed"), { code: "ENOENT" });
+      }
+    }
+    return real(from, to);
+  };
+  try { await op(); } finally { fs.linkSync = real; }
+  assert.ok(taken, "the premise: the move the app is killed at happens");
+  await close();
+  if (!after) dirs().forEach((d, i) => { fs.rmSync(d, { recursive: true, force: true }); fs.cpSync(path.join(snap, String(i)), d, { recursive: true, preserveTimestamps: true }); });
+  for (const f of fs.readdirSync(world.data)) if (/\.(db|sqlite)($|-)/.test(f)) fs.rmSync(path.join(world.data, f));
+  fs.copyFileSync(path.join(snap, "db"), path.join(world.data, "djhq.db"));
+  then();
+  await open();
+  await post("/api/undo", { refs: [] });   // behind what the start does
+}
+
+test("an Undo of a replacement that the app was killed in is finished at the next start", async () => {
+  for (const [cut, after] of [["the file that came", false], ["the file that was replaced", false], ["the file that was replaced", true]]) {
+    const { world: files, before, ref, undone, w } = await replacedByAiff();
+    const u = core.STATE.history[ref.key].find((e) => e.at === ref.at).undo;
+    const from = cut === "the file that came" ? path.join(w.data, "originals", ...u.wav.split("/")) : u.kept[1];
+    await killedAt(() => post("/api/undo", { refs: [ref] }), (p) => p === from, { after });
+    const where = `cut at ${cut}${after ? ", after it" : ""}`;
+    assert.deepStrictEqual(files(), before, where);
+    assert.ok(undone(), where);
+    assert.deepStrictEqual(await kept("replaced"), [], where);
+  }
+});
+
+test("an Undo cut off that can't be finished at start is finished by the next Undo", async () => {
+  const { world: files, before, ref, undone, old } = await replacedByAiff();
+  const u = core.STATE.history[ref.key].find((e) => e.at === ref.at).undo;
+  const backup = u.kept[1];
+  await killedAt(() => post("/api/undo", { refs: [ref] }), (p) => p === backup, { then: () => audio(old) });
+  assert.strictEqual(undone(), undefined, "another file is at the old one's place: nothing is written over it");
+  let r = (await post("/api/undo", { refs: [ref] })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items.map((e) => e.code)], [0, ["undo_old_taken"]], JSON.stringify(r));
+  fs.rmSync(old);
+  r = (await post("/api/undo", { refs: [ref] })).undo_report;
+  assert.deepStrictEqual([r.done, r.error_items], [1, []]);
+  assert.deepStrictEqual(files(), before);
+});
+
 test("Undo makes the replaced file's folder again", async () => {
   const { before, world, ref, old } = await replacedByAiff("Old/Velour Static - Tide.mp3");
   fs.rmdirSync(path.dirname(old));

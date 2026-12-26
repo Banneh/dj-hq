@@ -7806,7 +7806,7 @@ async function undoOne(r: HistRef, confirmChanged = false): Promise<string | voi
   const u = e.undo;
   // a file in a cloud folder that changed since (another computer may have written it): asked first
   const watch = undoWatch(u);
-  if (watch && !confirmChanged && SYNC.shared?.(watch)) {
+  if (watch && !confirmChanged && !u.doing && SYNC.shared?.(watch)) {
     const now = fileStamp(watch);
     if (now && now !== u.stamp)
       throw appError("undo_file_changed", `${path.basename(watch)} was changed since (maybe on another computer); undo it anyway?`, { name: path.basename(watch) });
@@ -7942,69 +7942,114 @@ function zipStillHolds(zip: string, p: string): boolean {
   } catch { return false; } finally { fs.rmSync(tmp, { force: true }); }
 }
 
+/** what an Undo of a move does, saved on its line (`doing`) before the first file moves, so one the app was killed
+ *  in is finished. The new file leaves for `aside` (replaced/) and / or `from` goes to `to` in the downloads folder;
+ *  the stamps tell those files from others that have their names later */
+interface UndoPlan { aside?: string; atStamp?: string; changed?: boolean; input?: string; to: string | null; from?: string; stamp?: string; }
+/** `p`, or "p (2)" …: the first name nothing has */
+function freeAs(p: string): string {
+  const ext = path.extname(p), stem = p.slice(0, p.length - ext.length);
+  let to = p;
+  for (let i = 2; fs.existsSync(to); i++) to = `${stem} (${i})${ext}`;
+  return to;
+}
+/** a move of an Undo that was cut off: is it still to be made? Not when its file (`stamp`) is no longer at `from`.
+ *  A second or half copy of it at `to` is settled first */
+function stillDue(from: string, stamp: string, to: string): boolean {
+  if (fileStamp(from) !== stamp) return false;
+  if (!fs.existsSync(to)) return true;
+  if (sameBytes(from, to)) { fs.unlinkSync(from); return false; }
+  if (beginsWith(from, to)) fs.unlinkSync(to);
+  return true;
+}
 /** Undo of a move out of the downloads folder: the file goes back there (a file taken out of a
  *  zip goes to the backups' replaced/ while the zip still holds it, else into the folder as a file of its own),
  *  a file it replaced comes back, and
  *  the records are as before. A file converted on the way in (`wav`: the backup of what came) goes back as it came,
  *  the converted one to replaced/. All of it or nothing: everything is looked at before anything moves, and what
- *  moved goes back when a later step fails. */
+ *  moved goes back when a later step fails. One the app was killed in (`doing`) goes on from where it was. */
 function undoMove(u: any): void {
   const lib = STATE.libraries.find((l) => l.id === u.lib) || (u.lib === LOOSE_ID ? looseLib() : workLib());
-  const at = String(u.at), name = path.basename(at);
-  if (!fs.existsSync(at)) throw appError("undo_file_gone", `${name}: no longer in the collection`, { name });
+  const at = String(u.at), name = path.basename(at), src = String(u.src);
   const kept: [old: string, backup: string] | null = Array.isArray(u.kept) ? [String(u.kept[0]), String(u.kept[1])] : null;
   const noOld = (n: string) => appError("undo_no_old", `${n}: the file that was replaced is no longer in the backups, so nothing was moved`, { name: n });
-  if (u.lost) throw noOld(name);
-  if (kept) {
-    const [old, backup] = kept, n = path.basename(old);
-    if (!fs.existsSync(backup)) throw noOld(n);
-    // (the new file may have the old one's very name: it moves out first)
-    if (fs.existsSync(old) && path.resolve(old) !== path.resolve(at) && !sameFileOtherCase(at, old))
-      throw appError("undo_old_taken", `${n}: another file is at its place now, so nothing was moved`, { name: n });
-    checkGoesBack(old);
+  const oldTaken = (n: string) => appError("undo_old_taken", `${n}: another file is at its place now, so nothing was moved`, { name: n });
+  const resume = !!u.doing;
+  let plan: UndoPlan = u.doing;
+  if (!resume) {
+    if (!fs.existsSync(at)) throw appError("undo_file_gone", `${name}: no longer in the collection`, { name });
+    if (u.lost) throw noOld(name);
+    if (kept) {
+      const [old, backup] = kept, n = path.basename(old);
+      if (!fs.existsSync(backup)) throw noOld(n);
+      // (the new file may have the old one's very name: it moves out first)
+      if (fs.existsSync(old) && path.resolve(old) !== path.resolve(at) && !sameFileOtherCase(at, old)) throw oldTaken(n);
+      checkGoesBack(old);
+    }
+    // what came, when the move converted it: by the line, for one from before that was written down by the record
+    // of the conversion that made this file out of a download of another type (a zip's line says no type)
+    const input = typeof u.wav === "string" ? u.wav
+      : u.wav === undefined && (u.zip || path.extname(src).toLowerCase() !== path.extname(at).toLowerCase())
+        ? Object.entries(STATE.conversions || {}).filter(([, c]) => c.to === at && c.from !== c.to).sort((a, b) => b[1].at - a[1].at)[0]?.[0] : undefined;
+    if (input && !fs.existsSync(backupPath(input))) throw appError("undo_no_backup", `${path.basename(src)}: there is no backup of it`, { name: path.basename(u.zip ? at : src) });
+    // out of a zip that still holds it: nothing to put into the downloads folder
+    const zipped = !!u.zip && zipStillHolds(src, input ? backupPath(input) : at);
+    let to: string | null = null;   // where the file is in the downloads folder again
+    if (!zipped) {
+      const dir = path.dirname(src);
+      if (!fs.existsSync(dir)) throw appError("download_gone", `${dir}: the downloads folder is not there`, { name: dir });
+      // a zip's file that is its own file now: its name in the collection, with the type it came as
+      to = freeAs(path.join(dir, !input ? name : u.zip ? name.slice(0, name.length - path.extname(name).length) + path.extname(backupPath(input)) : path.basename(src)));
+    }
+    const from = input ? backupPath(input) : at, atStamp = fileStamp(at);
+    plan = { ...(zipped || input ? { aside: replacedName(lib, name), atStamp, changed: typeof u.stamp === "string" && atStamp !== u.stamp } : {}),
+             ...(input ? { input } : {}), to, ...(to ? { from, stamp: fileStamp(from) } : {}) };
+    recordFirst(() => { u.doing = plan; }, () => { delete u.doing; });
   }
-  const src = String(u.src);
-  // what came, when the move converted it: by the line, for one from before that was written down by the record
-  // of the conversion that made this file out of a download of another type (a zip's line says no type)
-  const input = typeof u.wav === "string" ? u.wav
-    : u.wav === undefined && (u.zip || path.extname(src).toLowerCase() !== path.extname(at).toLowerCase())
-      ? Object.entries(STATE.conversions || {}).filter(([, c]) => c.to === at && c.from !== c.to).sort((a, b) => b[1].at - a[1].at)[0]?.[0] : undefined;
-  if (input && !fs.existsSync(backupPath(input))) throw appError("undo_no_backup", `${path.basename(src)}: there is no backup of it`, { name: path.basename(u.zip ? at : src) });
-  // out of a zip that still holds it: nothing to put into the downloads folder
-  const zipped = !!u.zip && zipStillHolds(src, input ? backupPath(input) : at);
-  let to: string | null = null;   // where the file is in the downloads folder again
-  if (!zipped) {
-    const dir = path.dirname(src);
-    if (!fs.existsSync(dir)) throw appError("download_gone", `${dir}: the downloads folder is not there`, { name: dir });
-    // a zip's file that is its own file now: its name in the collection, with the type it came as
-    to = path.join(dir, !input ? name : u.zip ? name.slice(0, name.length - path.extname(name).length) + path.extname(backupPath(input)) : path.basename(src));
-    const ext = path.extname(to), stem = to.slice(0, to.length - ext.length);
-    for (let i = 2; fs.existsSync(to); i++) to = `${stem} (${i})${ext}`;
-  }
+  const { aside, input } = plan;
+  let { to } = plan;
   const undone: (() => void)[] = [];
   try {
-    if (zipped || input) {
-      // the file itself leaves the collection for replaced/: listed there when it was changed since the move
-      const aside = replacedName(lib, name);
-      if (typeof u.stamp === "string" && fileStamp(at) !== u.stamp) putAway(at, aside, { kind: "replaced", run: newRun("move"), from: at });
+    // the file itself leaves the collection for replaced/: listed there when it was changed since the move
+    if (aside && (!resume || stillDue(at, plan.atStamp!, aside))) {
+      if (plan.changed) putAway(at, aside, { kind: "replaced", run: newRun("move"), from: at });
       else backupMove(at, aside);
       undone.push(() => { moveNew(aside, at); dropPutAway((id) => id === backupId(aside)); });
     }
     if (to) {
-      const from = input ? backupPath(input) : at, back = to;
-      moveFile(from, back);
-      undone.push(() => moveFile(back, from));
+      const from = plan.from!;
+      // (another file has taken the name in the downloads folder since it was chosen)
+      if (resume && fileStamp(from) === plan.stamp && fs.existsSync(to) && !beginsWith(from, to)) {
+        to = plan.to = freeAs(to);
+        saveState();
+      }
+      if (!resume || stillDue(from, plan.stamp!, to)) {
+        const back = to;
+        moveFile(from, back);
+        undone.push(() => moveFile(back, from));
+      }
     }
     if (kept) {
       const [old, backup] = kept;
-      fs.mkdirSync(path.dirname(old), { recursive: true });
-      checkWritable(old);
-      takeOut(backup, old, () => moveFile(backup, old));
+      if (resume && fs.existsSync(backup) && fs.existsSync(old)) {
+        if (sameBytes(backup, old)) { fs.unlinkSync(backup); dropPutAway((id) => id === backupId(backup)); }
+        else if (beginsWith(backup, old)) fs.unlinkSync(old);
+        else throw oldTaken(path.basename(old));
+      }
+      if (fs.existsSync(backup)) {
+        fs.mkdirSync(path.dirname(old), { recursive: true });
+        checkWritable(old);
+        takeOut(backup, old, () => moveFile(backup, old));
+      } else if (!fs.existsSync(old)) throw noOld(path.basename(old));
     }
   } catch (e) {
-    for (const back of undone.reverse()) try { back(); } catch { /* what stays in the backups is listed there */ }
+    let whole = !resume;
+    for (const back of undone.reverse()) try { back(); } catch { whole = false; }   // what stays in the backups is listed there
+    if (whole) delete u.doing;   // else the next Undo goes on
+    saveState();
     throw e;
   }
+  delete u.doing;
   if (to && input) {   // the original is out of the backups again: nothing says it was converted
     dropConversions((id) => id === input);
     const was = lib.aiff_from;
@@ -8018,6 +8063,12 @@ function undoMove(u: any): void {
   putSnap((u.snap as Snap).filter(([m, k]) => !(m === "dl_origin" && !u.zip && k === src)));
   COLL_DIRTY = true;
   if (RB_BACK_HOOK) try { RB_BACK_HOOK(at, to, restored ? src : null); } catch { /* never the undo's problem */ }
+}
+/** At start: the Undos of moves the app was killed in are finished (a line that can't be stays for the next Undo) */
+export async function finishUndos(): Promise<void> {
+  const refs = Object.entries(STATE.history || {})
+    .flatMap(([key, list]) => list.filter((e) => e.undo?.doing && !e.undone).map((e) => ({ key, at: e.at })));
+  if (refs.length && canSave()) await historyUndo({ refs, confirm_changed: true });
 }
 
 /** of a playlist's `restorable` originals, the one a file's history means by the file's own place */

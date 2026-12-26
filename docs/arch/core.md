@@ -447,6 +447,8 @@ puts back what it moved when a later step fails. A file converted on the way in 
 `wav` names that backup (for a line from before, the conversion record does), the converted file goes to
 `replaced/`. A file out of a zip goes to `replaced/` only while the zip holds its very bytes (`zipStillHolds`); else
 it goes into the downloads folder as a file of its own. Emptying the backups marks a line `lost`, which refuses.
+What it is about to do is saved on the line first (`doing`, `UndoPlan`), so one the app was killed in goes on where it
+was (`stillDue` settles a half or second copy): at start (`finishUndos`, queued by the server) or by the next Undo.
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern, `renameTo`; the playlist's files,

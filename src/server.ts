@@ -168,6 +168,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
               rekordbox: { here: () => fs.existsSync(rekordbox.masterDbPath()), set: (on) => rekordbox.op({ op: "set", on }) } });
   // music folders in a cloud drive: leases, remote moves, files only in the cloud (syncmusic.ts)
   sync.setMusicHooks(syncmusic, syncfiles);
+  // the Undo of a move the app was killed in goes on, before anything else touches the files
+  enqueue(() => core.finishUndos()).catch((e) => console.error("DJ HQ could not finish an Undo it was stopped in: " + String(e?.message || e)));
 
   // UI preferences (theme, "tour seen", dismissed update) are kept in the database with the
   // rest: the window's origin changes with the port, so browser storage would forget them.
