@@ -234,6 +234,10 @@ I18N.add('en', 'settings', {
       one: 'Folder removed from the collection. {n} track has no file now.',
       other: 'Folder removed from the collection. {n} tracks have no file now.',
     },
+    subfoldersLost: {
+      one: 'Only the folder itself is scanned. {n} track has no file now.',
+      other: 'Only the folder itself is scanned. {n} tracks have no file now.',
+    },
     subfoldersOn: 'Subfolders are scanned too',
     subfoldersOff: 'Only the folder itself is scanned',
     inboxReset: 'Watching the default downloads folder again',
@@ -258,13 +262,13 @@ I18N.add('en', 'settings', {
     title: 'Delete the originals of files in no playlist?',
     body1: 'This frees <b>{size}</b> by deleting the originals kept when files in no playlist were converted for a player.',
     body2: 'Afterwards <b>Restore originals</b> won’t be able to bring those files back. The files in your music folder are not touched.',
-    ok: 'Delete originals',
+    ok: 'Delete for good',
   },
   cleanBackups: {
-    title: 'Delete the backups?',
+    title: 'Delete the backups of the playlist {name}?',
     body1: 'This frees <b>{size}</b> by deleting the backed-up originals of converted files, the MP3s that lossless downloads replaced and the copies kept from before tags were written into files in no playlist, or into playlist files after <b>Keep names from files</b>.',
     body2: 'Afterwards <b>Restore originals</b> won’t be able to bring those files back, and you won’t be able to undo the tags written into files in no playlist, or into playlist files after <b>Keep names from files</b>. The files in your music folder are not touched.',
-    ok: 'Delete backups',
+    ok: 'Delete for good',
   },
 
   // Change link…

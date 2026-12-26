@@ -1427,6 +1427,69 @@ test("later: folders, settings and the player are saved at once, and the rescan 
   }
 });
 
+// ---------------- subfolders off, and one playlist's Clean up ----------------
+
+test("subfolders off says how many tracks lost their file, and on again brings them back with their pins", async () => {
+  const keep = { libraries: core.STATE.libraries.slice(), active: core.STATE.active };
+  const folder = path.join(tmp, "nested"), deep = path.join(folder, "deep");
+  fs.mkdirSync(deep, { recursive: true });
+  const names = ["Harbour Glass", "Violet Ledger", "Northern Tide", "Copper Atlas"];
+  const source = audioFile();
+  // two files found by their names, two pinned by hand
+  const files = names.map((n, i) => path.join(deep, i < 2 ? `Glass Lantern - ${n}.wav` : `take ${i}.wav`));
+  for (const f of files) fs.copyFileSync(source, f);
+  const tracks = names.map((n, i) => ({ id: String(9001 + i), title: `Glass Lantern - ${n}`, user: "Glass Lantern", pub_artist: "Glass Lantern",
+    dur: 30000, url: songUrl(9001 + i), art: "", added: 0 }));
+  const url = "https://soundcloud.com/velourstatic/sets/nested";
+  try {
+    core.STATE.libraries = [{ id: "libN9", uid: "e1e1e1e1e1e10001", dir: "", url, playlist: { title: "Nested", url, tracks }, seen_mark: 1000, acq_init: true }];
+    core.STATE.active = "libN9";
+    for (const i of [2, 3]) core.STATE.assigned[tracks[i].id] = files[i];
+    let v = await post("/api/collection", { op: "add_root", dir: folder, subfolders: true });
+    const have = (view) => view.tracks.filter((t) => t.file && t.file.startsWith(deep)).length;
+    assert.strictEqual(have(v), 4, JSON.stringify(v.tracks).slice(0, 400));
+    const root = v.collection.roots.find((r) => r.path === folder);
+    v = await post("/api/collection", { op: "subfolders", id: root.id, on: false });
+    assert.strictEqual(v.subfolders_report.lost_count, 4);
+    assert.strictEqual(have(v), 0);
+    v = await post("/api/collection", { op: "subfolders", id: root.id, on: true });
+    assert.ok(!v.subfolders_report, "only the switch off reports");
+    assert.strictEqual(have(v), 4);
+    assert.deepStrictEqual([2, 3].map((i) => core.STATE.assigned[tracks[i].id]), [files[2], files[3]], "the pins are kept");
+  } finally {
+    await post("/api/collection", { op: "remove_root", dir: folder });
+    for (const t of tracks) delete core.STATE.assigned[t.id];
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    core.saveState();
+  }
+});
+
+test("Clean up of one playlist leaves another's backups", async () => {
+  const keep = { libraries: core.STATE.libraries.slice(), active: core.STATE.active };
+  const mk = (id) => {
+    const url = "https://soundcloud.com/velourstatic/sets/" + id;
+    return { id, uid: id.padEnd(16, "0"), dir: "", url, playlist: { title: id, url, tracks: [] } };
+  };
+  const backup = (id) => path.join(DATA, "originals", id, "@r1", "old.wav");
+  try {
+    core.STATE.libraries = [mk("cleanone"), mk("cleantwo")];
+    core.STATE.active = "cleanone";
+    for (const id of ["cleanone", "cleantwo"]) {
+      fs.mkdirSync(path.dirname(backup(id)), { recursive: true });
+      fs.writeFileSync(backup(id), "synthetic");
+    }
+    await post("/api/clean-backups", {});
+    assert.ok(!fs.existsSync(backup("cleanone")), "the open playlist's copies are gone");
+    assert.ok(fs.existsSync(backup("cleantwo")), "the other's stay");
+  } finally {
+    fs.rmSync(path.join(DATA, "originals", "cleantwo"), { recursive: true, force: true });
+    core.STATE.libraries = keep.libraries;
+    core.STATE.active = keep.active;
+    core.saveState();
+  }
+});
+
 // ---------------- run ----------------
 
 (async () => {

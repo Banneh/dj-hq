@@ -118,7 +118,7 @@ I18N.add('en', 'config', {
   imDoneLib: '<b>{name}</b>: {pins} in the collection.',
   imDonePins: { one: '{n} match', other: '{n} matches' },
   imDoneWaiting: '<b>{name}</b> waits for its music. Copy the files into the collection folders; the matches follow them.',
-  imDoneBackup: 'The data from before is saved in {file}.',
+  imDoneBackup: 'Your previous data is here:',
   imDoneLink: 'A playlist has no SoundCloud link yet: open Settings and use Change link… to paste it.',
   imFailed: 'Couldn’t import: {error}',
   // after "on" / "On" in imFrom and imWasPlatform

@@ -273,7 +273,7 @@ const states = [
   card("SET-09f", { has: "#st-cueview" }, { has: "#st-cueview", text: "t('settings.keys.cuesTitle')" }),
   // SET-09o: the built-in template (read only, "Copy to change"); SET-09p: a template of the user's with a phrase rule, given
   // to the first playlist; SET-09q: an edit with a pad used twice and a rule with nothing to add, Save off; SET-09r: Delete asks first
-  card("SET-09o", CUE_CARD, { has: "#ctpl [data-f='r0-loop']:disabled", text: "t('keys.tpl.readOnly')", prep: `${cueTemplates([], "default")} render(); return true;`, leave: CUE_LEAVE }),
+  card("SET-09o", CUE_CARD, { has: "#ctpl .ctpl-list li", text: "t('keys.tpl.readOnly')", prep: `${cueTemplates([], "default")} render(); return true;`, leave: CUE_LEAVE }),
   card("SET-09p", CUE_CARD, { has: ".ctpl-rule [data-f='r0-nth']", text: "ctplPreview(DATA.settings.cue_templates[0].rules[0])", layers: ["core", "min", "palettes"],
     prep: `${cueTemplates(CUE_OWN, "mine", "{ [DATA.libraries[0].uid]: 'mine' }")} render(); return true;`, leave: CUE_LEAVE }),
   {

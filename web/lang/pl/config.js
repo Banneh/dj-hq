@@ -171,7 +171,7 @@ I18N.add('pl', 'config', {
     many: '{n} dopasowań',
   },
   imDoneWaiting: '<b>{name}</b> czeka na muzykę. Skopiuj pliki do folderów kolekcji, a dopasowania pójdą za nimi.',
-  imDoneBackup: 'Dane sprzed importu są zapisane w {file}.',
+  imDoneBackup: 'Poprzednie dane są tutaj:',
   imDoneLink: 'Jedna z playlist nie ma jeszcze linku SoundCloud: otwórz Ustawienia i wklej go przez „Zmień link…”.',
   imFailed: 'Nie udało się zaimportować: {error}',
   // after "na" / "Na" in imFrom and imWasPlatform (locative)

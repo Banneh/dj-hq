@@ -2034,7 +2034,7 @@ async function removeLibrary(id = DATA.active) {
   const ok = await uiConfirm({
     title: lib ? t('app.lib.removeTitle', { name: lib.name }) : t('app.lib.removeTitleAnon'),
     body: body.filter(Boolean).map(p => `<p>${p}</p>`).join(''),
-    ok: t('common.remove'), danger: true, icon: 'trash',
+    ok: t('common.remove'), danger: true, icon: 'trash', safe: true,
   });
   if (!ok) return;
   try {

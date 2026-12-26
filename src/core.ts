@@ -6949,40 +6949,34 @@ function addRoot(d: string, subfolders = true, uid?: unknown): CollectionRoot {
  *  · {op: "subfolders", id, on} · {op: "set_move_target", dir} ("" or null: back to the
  *  first root) · {op: "rescan"}. add_root's `uid`: the identity of a synced root that this
  *  computer gets a folder for (see addRoot). remove_root answers with view.remove_report: the
- *  tracks (of any playlist) whose file was under that root and that have none now. */
+ *  tracks (of any playlist) whose file was under that root and that have none now; subfolders turned
+ *  off the same way with view.subfolders_report. */
 export async function collectionOp(data: any): Promise<any> {
   const op = data.op;
   const coll = collection();
   if (op === "add_root" || op === "subfolders") {
+    const off = op === "subfolders" && !data.on && coll.roots.find((r) => r.id === data.id && r.subfolders);
+    if (off) {
+      // the records of a track whose file is out of the scan stay: the switch on again brings them back
+      const { view, lost } = await lostUnder(off.path, () => { changeRoots(data); MATCH_CACHE.clear(); });
+      view.subfolders_report = { lost: lost.slice(0, 200), lost_count: lost.length };
+      return view;
+    }
     changeRoots(data);
   } else if (op === "remove_root") {
     const root = coll.roots.find((r) => r.id === data.id || (data.dir && sameDir(r.path, String(data.dir))));
     if (!root) throw appError("root_not_found", "that folder is not part of the collection");
-    // what every playlist holds under this root right now, for the report
-    const had: { lib: string; id: TrackId; artist: string; title: string; file: string }[] = [];
-    for (const l of STATE.libraries) {
-      if (!l.playlist) continue;
-      for (const r of ((await buildView(l)).tracks || []))
-        if (r.file && (r.file as string).startsWith(root.path + path.sep)) had.push({ lib: l.id, id: r.id, artist: r.artist, title: r.title, file: r.file });
-    }
-    coll.roots = coll.roots.filter((r) => r !== root);
-    if (coll.move_target && insideUnder(coll.move_target)) delete coll.move_target;
-    if (coll.last_target && insideUnder(coll.last_target)) delete coll.last_target;
-    for (const l of STATE.libraries) if (l.target && insideUnder(l.target)) delete l.target;
+    const { view, before, lost } = await lostUnder(root.path, () => {
+      coll.roots = coll.roots.filter((r) => r !== root);
+      if (coll.move_target && insideUnder(coll.move_target)) delete coll.move_target;
+      if (coll.last_target && insideUnder(coll.last_target)) delete coll.last_target;
+      for (const l of STATE.libraries) if (l.target && insideUnder(l.target)) delete l.target;
+      for (const k of Object.keys(STATE.dur_cache)) if (k.startsWith(root.path + path.sep)) delete STATE.dur_cache[k];
+      COLL_DIRTY = true;
+      MATCH_CACHE.clear();
+    });
     function insideUnder(p: string) { return sameDir(p, root!.path) || insideDir(p, root!.path); }
-    for (const k of Object.keys(STATE.dur_cache)) if (k.startsWith(root.path + path.sep)) delete STATE.dur_cache[k];
-    COLL_DIRTY = true;
-    MATCH_CACHE.clear();
-    saveState();
-    const view = await buildView();
-    // rule E may have carried a record to a same-named file elsewhere; report what is left without one
-    const lost: typeof had = [];
-    for (const l of STATE.libraries) {
-      if (!l.playlist) continue;
-      const now = new Set(((l === activeLib() ? view : await buildView(l)).tracks || []).filter((r: any) => r.file).map((r: any) => r.id));
-      for (const h of had) if (h.lib === l.id && !now.has(h.id)) lost.push(h);
-    }
-    view.remove_report = { dir: root.path, before: had.length, lost: lost.slice(0, 200), lost_count: lost.length };
+    view.remove_report = { dir: root.path, before, lost: lost.slice(0, 200), lost_count: lost.length };
     return view;
   } else if (op === "set_move_target") {
     const d = String(data.dir || "").trim();
@@ -7000,6 +6994,27 @@ export async function collectionOp(data: any): Promise<any> {
   }
   saveState();
   return buildView();
+}
+/** `change` takes files under `dir` out of the collection: the new view, saved; `before`: the tracks of every playlist
+ *  that had a file there; `lost`: those of them that have no file now (rule E may have carried a record to a same-named
+ *  file elsewhere) */
+async function lostUnder(dir: string, change: () => void) {
+  const had: { lib: string; id: TrackId; artist: string; title: string; file: string }[] = [];
+  for (const l of STATE.libraries) {
+    if (!l.playlist) continue;
+    for (const r of ((await buildView(l)).tracks || []))
+      if (r.file && (r.file as string).startsWith(dir + path.sep)) had.push({ lib: l.id, id: r.id, artist: r.artist, title: r.title, file: r.file });
+  }
+  change();
+  saveState();
+  const view = await buildView();
+  const lost: typeof had = [];
+  for (const l of STATE.libraries) {
+    if (!l.playlist) continue;
+    const now = new Set(((l === activeLib() ? view : await buildView(l)).tracks || []).filter((r: any) => r.file).map((r: any) => r.id));
+    for (const h of had) if (h.lib === l.id && !now.has(h.id)) lost.push(h);
+  }
+  return { view, before: had.length, lost };
 }
 /** add_root or subfolders in the state; the caller saves */
 function changeRoots(data: any): void {

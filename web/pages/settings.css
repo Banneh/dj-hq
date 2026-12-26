@@ -252,6 +252,7 @@
 .ctpl-n { align-self: center; font-size: var(--fs-control); }
 .ctpl-acts { display: flex; gap: var(--sp-1); margin-left: auto; }
 .ctpl-prev { font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.ctpl-list { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding-left: var(--sp-5); font-size: var(--fs-control); line-height: var(--lh-control); }
 .ctpl-problems { display: flex; flex-direction: column; gap: var(--sp-1); color: var(--red); font-size: var(--fs-control); }
 .ctpl-problems:empty { display: none; }
 .ctpl-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); }

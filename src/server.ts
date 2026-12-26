@@ -174,6 +174,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
   const readPrefs = (): Record<string, unknown> => core.getPrefs();
   // the configuration file saved last (Show in folder may reveal it, nothing else the request names)
   let savedConfig = "";
+  // and the copies of the data that the last import saved
+  let importBackups: string[] = [];
   // the export can carry a private playlist link: only this computer's own pages may download it
   // this server's own address, with its port (opts.port may be 0: the port is known once it listens)
   let ownPort = 0;
@@ -782,13 +784,15 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/config/import/probe": return direct(async () => config.probe(data));
           case "/api/config/import/apply": return route(async () => {
             const v = await config.apply(data);
+            importBackups = (v.import_report?.backups || []).map((p: string) => path.resolve(p));
             watch.sync();
             return v;
           });
           case "/api/reveal": {
             if (!opts.reveal) return json({ unsupported: true });
             const p = path.resolve(String(data.path || ""));
-            const exported = p === core.rekordboxXmlPath() || p === core.cuesXmlPath() || !!(savedConfig && p === savedConfig);
+            const exported = p === core.rekordboxXmlPath() || p === core.cuesXmlPath() || !!(savedConfig && p === savedConfig)
+              || (importBackups.includes(p) && fs.existsSync(p));
             // Show in folder on a row: a file that is there, inside one of the collection's folders; nothing else
             let inCollection = false;
             try { inCollection = !!core.rootOf(p) && fs.statSync(p).isFile(); } catch { /* gone: refused below */ }

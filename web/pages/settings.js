@@ -573,7 +573,7 @@ async function stRemoveRoot(id, dir) {
   const ok = await uiConfirm({
     title: t('settings.removeFolder.title', { dir: shortPath(dir) }),
     body: `<p>${th('settings.removeFolder.body')}</p>`,
-    ok: t('settings.removeFolder.ok'), danger: true, icon: 'x',
+    ok: t('settings.removeFolder.ok'), danger: true, icon: 'x', safe: true,
   });
   if (!ok) return;
   if (!await stCollection({ op: 'remove_root', id })) return;
@@ -582,8 +582,13 @@ async function stRemoveRoot(id, dir) {
 }
 async function stRootSub(id, el) {
   const on = !!el.checked;
-  const ok = await stCollection({ op: 'subfolders', id, on }, t(on ? 'settings.toast.subfoldersOn' : 'settings.toast.subfoldersOff'));
-  if (!ok) { el.checked = !on; render(); }
+  const ok = await stCollection({ op: 'subfolders', id, on }, on ? t('settings.toast.subfoldersOn') : '');
+  if (!ok) { el.checked = !on; return render(); }
+  if (on) return;
+  // the tracks that lost their file are said, and Undo brings the subfolders back with them
+  const n = (DATA.subfolders_report || {}).lost_count || 0;
+  toast(n ? tn('settings.toast.subfoldersLost', n) : t('settings.toast.subfoldersOff'), false, 0,
+    { label: t('common.undo'), icon: 'undo', onclick: () => stCollection({ op: 'subfolders', id, on: true }, t('settings.toast.subfoldersOn')) });
 }
 async function stPickMoveTarget() {
   const dest = await ibPickDest({ title: 'inbox.dest.setTitle', pick: 'inbox.dest.setPick' });
@@ -648,7 +653,7 @@ async function stSetLink(url, confirm, id = DATA.active) {
         body: `<p>${tnh('settings.link.confirm.shows', c.of, { same: I18N.num(c.same) })}`
           + `${c.unreadable ? ' ' + tnh('settings.link.confirm.unreadable', c.unreadable) : ''}`
           + ` ${c.same < c.had / 2 ? th('settings.link.confirm.different') + ' ' : ''}${tnh('settings.link.confirm.leave', gone)}</p>`,
-        ok: t('settings.link.confirm.ok'), danger: true, icon: 'link',
+        ok: t('settings.link.confirm.ok'), danger: true, icon: 'link', safe: true,
       });
       return ok ? stSetLink(url, true, id) : toast(t('settings.link.notChanged'));
     }
@@ -898,13 +903,15 @@ function stBackupNag() {
 async function stCleanBackups(loose) {
   const bytes = (loose ? DATA.loose_backup_bytes : DATA.backup_bytes) || 0;
   const k = loose ? 'settings.cleanLoose' : 'settings.cleanBackups';
+  // the playlist the question names; another one opened meanwhile is not cleaned up
+  const id = DATA.active, lib = (DATA.libraries || []).find(l => l.id === id);
   const ok = await uiConfirm({
-    title: t(k + '.title'),
+    title: t(k + '.title', loose ? {} : { name: lib ? lib.name : '' }),
     body: `<p>${th(k + '.body1', { size: stBytes(bytes) })}</p>
            <p>${th(k + '.body2')}</p>`,
-    ok: t(k + '.ok'), danger: true, icon: 'trash',
+    ok: t(k + '.ok'), danger: 'solid', icon: 'trash', safe: true,
   });
-  if (!ok) return;
+  if (!ok || (!loose && DATA.active !== id)) return;
   try {
     DATA = await api('/api/clean-backups', loose ? { loose: true } : {});
     const r = DATA.clean_report || {};

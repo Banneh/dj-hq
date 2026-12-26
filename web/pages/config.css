@@ -12,6 +12,8 @@
 
 .cf-body .cf-p { font-size: var(--fs-control); color: var(--text-2); line-height: 1.5; }
 .cf-body .cf-p + .cf-p, .cf-body .cf-p + .cf-pick, .cf-body .cf-pick + .cf-p { margin-top: 10px; }
+.cf-body .note + .cf-p, .cf-body .st-path-row + .note { margin-top: 10px; }
+.cf-body .cf-p + .st-path-row { margin-top: var(--sp-2); }
 .cf-notes:not(:empty) { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: 12px; }
 .cf-check .cf-hint { display: block; margin-top: 2px; font-size: var(--fs-meta); font-weight: 400; }
 .cf-pick { display: flex; }

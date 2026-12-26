@@ -6,6 +6,8 @@
 const L = require("./lib");
 
 const LINK = "https://soundcloud.com/you/sets/other-playlist";
+/** a question that must not be answered by Enter: Cancel has the focus */
+const CANCEL = `return !!(document.activeElement && document.activeElement.matches('.dialog [data-close]')) || 'Cancel does not have the focus';`;
 
 /** a dialog state: `call` is page code that opens it (not awaited, it waits on the dialog) */
 const dialog = (id, covers, call, { routes, prep = "", text, layers = ["core", "min"], after, check } = {}) => ({
@@ -57,11 +59,12 @@ const states = [
   dialog("SET-10a", ["plSettingsDialog"], "plSettingsDialog();", { text: "t('common.removeThisLibrary')", layers: ["core", "min", "stress", "stress-min"] }),
   dialog("SET-10b", ["stChangeLink"], "stChangeLink();", { text: "t('settings.link.use')" }),
   dialog("SET-10c", ["stSetLink#uiConfirm"], `stSetLink(${JSON.stringify(LINK)});`, {
-    routes: { "POST /api/library": () => ({ json: CONFIRM }) }, text: "tn('settings.link.confirm.title', 8, { had: 14 })",
+    routes: { "POST /api/library": () => ({ json: CONFIRM }) }, text: "tn('settings.link.confirm.title', 8, { had: 14 })", check: CANCEL,
     after: (win) => win.tick(2700),   // the "fetching" toast has gone
   }),
-  dialog("SET-10d", ["stRemoveRoot#uiConfirm"], `${ROOT} stRemoveRoot(r.id, r.path);`, { text: "t('settings.removeFolder.ok')", layers: ["core", "min", "stress", "stress-min"] }),
-  dialog("SET-10e", ["stCleanBackups#uiConfirm"], "stCleanBackups();", { prep: "DATA.backup_bytes = 1.8e9; render(); return true;", text: "t('settings.cleanBackups.ok')" }),
+  dialog("SET-10d", ["stRemoveRoot#uiConfirm"], `${ROOT} stRemoveRoot(r.id, r.path);`, { text: "t('settings.removeFolder.ok')", check: CANCEL, layers: ["core", "min", "stress", "stress-min"] }),
+  dialog("SET-10e", ["stCleanBackups#uiConfirm"], "stCleanBackups();", { prep: "DATA.backup_bytes = 1.8e9; render(); return true;",
+    text: "t('settings.cleanBackups.title', { name: DATA.libraries.find(l => l.id === DATA.active).name })", check: CANCEL }),
   dialog("SET-10h", ["stOriginals"], "const s = document.getElementById('st-originals'); s.value = 'delete'; stOriginals(s);", { text: "t('settings.conv.delAsk.ok')",
     // a rule nothing can undo later: filled red (not the accent), Cancel has the focus
     check: `const ok = document.querySelector('.dialog [data-a=ok]');
@@ -72,6 +75,10 @@ const states = [
   dialog("SET-10k", ["stPickPlTarget"], "stPickPlTarget();", { text: "t('inbox.dest.sub')", layers: ["core", "min", "stress", "stress-min"], after: (win) => win.waitFor("#dest-list .dest-row") }),
 
   // the toasts of those flows
+  // subfolders off: how many tracks lost their file, with Undo
+  toast("SET-10w", ["stRootSub#subfoldersLost"], `${ROOT} stRootSub(r.id, { checked: false });`, "tn('settings.toast.subfoldersLost', 4)", {
+    routes: { "POST /api/collection": async () => ({ json: await L.view({ subfolders_report: { lost: [], lost_count: 4 } }) }) },
+  }),
   toast("SET-10l", ["stRemoveRoot#folderRemovedLost"], `${ROOT} stRemoveRoot(r.id, r.path);`, "tn('settings.toast.folderRemovedLost', 3)", {
     routes: { "POST /api/collection": async () => ({ json: await L.view({ remove_report: { lost_count: 3 } }) }) }, clicks: [".dialog [data-a=ok]"] }),
   {

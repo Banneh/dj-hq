@@ -236,6 +236,12 @@ I18N.add('pl', 'settings', {
       few: 'Usunięto folder z kolekcji. {n} utwory nie mają teraz pliku.',
       many: 'Usunięto folder z kolekcji. {n} utworów nie ma teraz pliku.',
     },
+    subfoldersLost: {
+      one: 'Skanowany jest tylko sam folder. {n} utwór nie ma teraz pliku.',
+      few: 'Skanowany jest tylko sam folder. {n} utwory nie mają teraz pliku.',
+      many: 'Skanowany jest tylko sam folder. {n} utworów nie ma teraz pliku.',
+      other: 'Skanowany jest tylko sam folder. {n} utworu nie ma teraz pliku.',
+    },
     subfoldersOn: 'Podfoldery też są skanowane',
     subfoldersOff: 'Skanowany jest tylko sam folder',
     inboxReset: 'Znów obserwowany jest domyślny folder pobranych',
@@ -260,13 +266,13 @@ I18N.add('pl', 'settings', {
     title: 'Usunąć oryginały plików bez playlisty?',
     body1: 'Zwolni to <b>{size}</b>: usunięte zostaną oryginały zachowane przy konwersji plików bez playlisty dla odtwarzacza.',
     body2: 'Potem <b>Przywróć oryginały</b> nie odzyska już tych plików. Pliki w twoim folderze z muzyką pozostaną nietknięte.',
-    ok: 'Usuń oryginały',
+    ok: 'Usuń na zawsze',
   },
   cleanBackups: {
-    title: 'Usunąć kopie zapasowe?',
+    title: 'Usunąć kopie zapasowe playlisty {name}?',
     body1: 'Zwolni to <b>{size}</b>: usunięte zostaną zachowane oryginały przekonwertowanych plików, pliki MP3 zastąpione przez bezstratne pobrane pliki i kopie sprzed zapisu tagów w plikach bez playlisty oraz w plikach z playlisty po wyborze <b>Zachowaj nazwy z plików</b>.',
     body2: 'Potem <b>Przywróć oryginały</b> nie odzyska już tych plików. Nie da się też cofnąć zapisu tagów w plikach bez playlisty ani w plikach z playlisty po wyborze <b>Zachowaj nazwy z plików</b>. Pliki w twoim folderze z muzyką pozostaną nietknięte.',
-    ok: 'Usuń kopie zapasowe',
+    ok: 'Usuń na zawsze',
   },
 
   // Change link…

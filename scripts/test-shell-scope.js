@@ -631,6 +631,31 @@ test('the rules question: Cancel has the focus whatever happens to the originals
   }
 });
 
+test('dangerous questions of Settings: Cancel has the focus, so Enter changes nothing', async () => {
+  const P = convPage(false);
+  P.run(`render = () => {}; DATA.backup_bytes = 10; kbGet('');`);
+  const asks = [
+    ['backups', `stCleanBackups()`, 'btn-danger-solid'],
+    ['loose backups', `stCleanBackups(true)`, 'btn-danger-solid'],
+    ['folder', `stRemoveRoot('r1', '/Music/A')`],
+    ['cue template', `DATA.settings = { ...DATA.settings, cue_templates: [{ id: 'x', name: 'X', rules: [] }] }; CTPL.draft = null; CTPL.shown = 'x'; ctplDelete()`],
+    ['playlist', `removeLibrary(DATA.active)`],
+    ['shortcuts', `KB.map = { ...KB.map, 'app.search': 'KeyK' }; KBE = { wait: '' }; kbRender = () => {}; kbSay = () => {}; kbAskResetAll()`],
+  ];
+  for (const [name, call, cls] of asks) {
+    P.run(`__P.dlg = null`);
+    await P.run(call);
+    assert.ok(P.dlg, name + ': no question');
+    assert.strictEqual(P.focused, 'cancel', name);
+    if (cls) assert.ok(P.dlg.foot.includes(cls) && P.dlg.foot.includes('Delete for good'), name + ': ' + P.dlg.foot);
+  }
+  P.answers['/api/library'] = () => ({ confirm: { had: 14, same: 6, of: 9, unreadable: 1 } });
+  P.run(`__P.dlg = null`);
+  await P.run(`stSetLink('https://soundcloud.com/you/sets/other', false, DATA.active)`);
+  assert.ok(P.dlg && P.focused === 'cancel', 'the link question');
+  assert.deepStrictEqual(P.sent('/api/clean-backups'), [], 'cancelled: nothing was cleaned');
+});
+
 test('Stop sends the id of the run that goes, once, and the bar says it is stopping', async () => {
   const P = convPage(false);
   P.answers['/api/tag/stop'] = () => ({ stopping: true });

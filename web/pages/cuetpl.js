@@ -126,8 +126,13 @@ function ctplHtml(S) {
     ${!ro && CTPL.rename ? `<div class="ctpl-bar"><label class="ctpl-f ctpl-grow"><span>${esc(t('keys.tpl.name'))}</span><input class="input" type="text" id="ctpl-name" data-f="name" maxlength="40" value="${esc(tp.name)}" oninput="ctplNameText(this)" onkeydown="if(event.key==='Enter'||event.key==='Escape'){event.preventDefault();ctplRenameDone();}"></label>
       <button class="btn" type="button" data-f="namedone" onclick="ctplRenameDone()">${icon('check')}${esc(t('keys.tpl.done'))}</button></div>` : ''}
     ${ro ? `<p class="faint ctpl-note">${esc(t('keys.tpl.readOnly'))}</p>` : CTPL.fresh.has(tp.id) ? `<p class="faint ctpl-note">${esc(t('keys.tpl.fresh'))}</p>` : ''}`;
-  const rules = tp.rules.map((r, i) => ctplRuleHtml(tp, r, i, ro)).join('')
-    + (ro ? '' : `<div class="ctpl-bar"><button class="btn btn-sm" type="button" data-f="add" onclick="ctplAdd()">${icon('plus')}${esc(t('keys.tpl.add'))}</button></div>`);
+  // the built-in template is read, not filled in: its rules as sentences
+  const rules = ro ? `<ol class="ctpl-list">${tp.rules.map(r => `<li>${esc(ctplPreview(r))}</li>`).join('')}</ol>`
+    : tp.rules.map((r, i) => ctplRuleHtml(tp, r, i, ro)).join('')
+      + `<div class="ctpl-bar"><button class="btn btn-sm" type="button" data-f="add" onclick="ctplAdd()">${icon('plus')}${esc(t('keys.tpl.add'))}</button></div>`;
+  // no save row under it, unless another template has changes that wait to be saved
+  const end = ro && !ctplDirty(S) ? '' : `<div class="ctpl-problems" id="ctpl-problems" role="alert">${ctplProblemsHtml(S)}</div>
+    <div class="ctpl-foot" id="ctpl-foot">${ctplFootHtml(S)}</div>`;
   const libs = (DATA.libraries || []).filter(l => l.uid);
   const libRows = libs.length ? `<div class="ctpl-libs"><b>${esc(t('keys.tpl.libsTitle'))}</b><span class="faint">${esc(t('keys.tpl.libsHint'))}</span>
       ${libs.map(l => { const own = (S.cue_template_libs || {})[l.uid] || '';
@@ -137,8 +142,7 @@ function ctplHtml(S) {
   return `<div class="ctpl" id="ctpl" role="group" aria-label="${esc(t('keys.tpl.title'))}">
     <div class="ctpl-title"><b>${esc(t('keys.tpl.title'))}</b><span class="faint">${esc(t('keys.tpl.hint'))}</span></div>
     ${head}${rules}
-    <div class="ctpl-problems" id="ctpl-problems" role="alert">${ctplProblemsHtml(S)}</div>
-    <div class="ctpl-foot" id="ctpl-foot">${ctplFootHtml(S)}</div>
+    ${end}
     ${libRows}
   </div>`;
 }
@@ -195,7 +199,7 @@ function ctplNameText(el) { ctplEdit(DATA.settings || {}).name = el.value; ctplS
 async function ctplDelete() {
   const S = DATA.settings || {}, tp = ctplTpl(S);
   if (tp.id === 'default') return;
-  const ok = await uiConfirm({ title: t('keys.tpl.deleteTitle'), body: `<p>${esc(t('keys.tpl.deleteAsk', { name: tp.name }))}</p>`, ok: t('keys.tpl.deleteOk'), danger: true, icon: 'trash' });
+  const ok = await uiConfirm({ title: t('keys.tpl.deleteTitle'), body: `<p>${esc(t('keys.tpl.deleteAsk', { name: tp.name }))}</p>`, ok: t('keys.tpl.deleteOk'), danger: true, icon: 'trash', safe: true });
   if (!ok) return;
   ctplEdit(S);
   CTPL.draft = CTPL.draft.filter(x => x.id !== tp.id);
