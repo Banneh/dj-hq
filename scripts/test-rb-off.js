@@ -429,12 +429,14 @@ test("an Undo refused with rb_off, in a toast or in the history, offers Turn on;
 
 test("the Set builder's export refused with rb_off offers Turn on", async () => {
   let code = "rb_off";
-  const p = page([pageFn("pages/setbuilder.js", "sbExport")], { SB: {}, sbSet: () => ({ id: "s" }), sbMains: () => 2, sbExportAsk: async () => "main",
-    setPref: () => {}, sbPaint: () => {}, sbExported: () => {}, api: async () => { throw { code }; } });
+  const steps = [];
+  const p = page([pageFn("pages/setbuilder.js", "sbExport")], { sbTransFlush: async () => { steps.push("flush"); }, SB: {}, sbSet: () => ({ id: "s" }), sbMains: () => 2, sbExportAsk: async () => "main",
+    setPref: () => {}, sbPaint: () => {}, sbExported: () => {}, api: async () => { steps.push("export"); throw { code }; } });
   await p.ctx.sbExport();
   code = "rb_running";
   await p.ctx.sbExport();
   assert.deepStrictEqual(p.toasts, [["rb_off", true, TURN_ON], ["rb_running", true, null]]);
+  assert.deepStrictEqual(steps, ["flush", "export", "flush", "export"], "waiting transitions are saved before the export");
 });
 
 test("memory cues of a transition with the switch off: kept in Track analysis, said so, with Turn on", async () => {
