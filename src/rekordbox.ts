@@ -149,10 +149,13 @@ const rbSettings = () => {
   return (s as any).rekordbox || ((s as any).rekordbox = {});
 };
 export const isOn = (): boolean => !!rbSettings().on;
-/** The connection switch, asked by every way of writing rekordbox's files: while it is off nothing is written. It is
- *  synchronous, so a write that asks and then writes without an await can't have it switched off in between. */
+/** the switch is on, and has not been off since what runs now was asked for (core.rbAsked) */
+const stillOn = (): boolean => isOn() && core.rbAskedOffs() === core.rbOffs();
+/** The connection switch, asked by every way of writing rekordbox's files: while it is off nothing is written, and what
+ *  was asked for before it went off is not written after it is on again either. It is synchronous, so a write that asks
+ *  and then writes without an await can't have it switched off in between. */
 function mustBeOn(): void {
-  if (!isOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
+  if (!stillOn()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
 }
 const pendingList = (): string[] => {
   const r = rbSettings();
@@ -283,15 +286,14 @@ function underLock<T>(db: any, fn: () => T): T {
     throw e;
   }
 }
-/** a write goes ahead only with the connection on and rekordbox known to be closed. `offs`: core.rbOffs() as it was when
- *  a write that had to wait its turn was asked for */
-async function assertWritable(msg = RB_OPEN, offs = core.rbOffs()): Promise<void> {
-  mustBeOn();
-  const why = notClosed(await runningState(), msg);
-  // the switch can change while the process list is read; off and on again, the write asked for before it is still off
-  if (offs !== core.rbOffs()) throw core.appError("rb_off", "the rekordbox connection is off in Settings");
-  mustBeOn();
-  if (why) throw why;
+/** a write goes ahead only with the connection on and rekordbox known to be closed */
+function assertWritable(msg = RB_OPEN): Promise<void> {
+  return core.rbAsked(async () => {
+    mustBeOn();
+    const why = notClosed(await runningState(), msg);
+    mustBeOn();   // the switch can change while the process list is read
+    if (why) throw why;
+  });
 }
 export function isRunning(): Promise<boolean> {
   const test = testRunning();
@@ -542,6 +544,22 @@ function renameRow(db: any, x: Rename): string | null {
   }
   return null;
 }
+/** rekordbox's row (its ID) for the file DJ HQ has at `p`: under an earlier name while a rename of it waits (a row at
+ *  `p` is then another track's: "" when rekordbox has nothing under the earlier names), else at `p`. Null: none, or it
+ *  can't be read. */
+export function rowId(p: string): string | null {
+  let db: any;
+  try { db = openDb(true, readPath()); } catch { return null; }
+  try {
+    const at = (q: string): string | null => { const c = contentOf(db, q); return c ? String(c.ID) : null; };
+    const waits = renameList().filter((x) => x.to === p && !x.settled);
+    if (!waits.length) return at(p);
+    for (const x of waits) { const found = renameRow(db, x); if (found !== null) return at(found); }
+    return at(p) === null ? null : "";
+  } catch { return null; } finally { try { db.close(); } catch { /* ignore */ } }
+}
+/** a write that waited goes to the row it was confirmed for, never to another one that has the file's name by now */
+const otherTrack = (p: string) => core.appError("rb_other_track", "rekordbox has another track at the name {name} now, so nothing was saved to it", { name: path.basename(p) });
 /** What rekordbox's rows say about their files, read from where reads go (readPath), once for each
  *  state of that database. Null when it can't be read. */
 let ROWS: { stamp: string; rows: Map<string, Record<string, unknown>> } | null = null;
@@ -892,7 +910,7 @@ export function queueBack(at: string, to: string | null, restored: string | null
 }
 function scheduleSweep(): void {
   if (SWEEP_TIMER) return;
-  SWEEP_TIMER = setTimeout(() => { SWEEP_TIMER = null; sweep().catch(() => { /* reported in LAST */ }); }, 2000);
+  SWEEP_TIMER = setTimeout(() => { SWEEP_TIMER = null; core.rbAskedNow(() => sweep()).catch(() => { /* reported in LAST */ }); }, 2000);
   SWEEP_TIMER.unref?.();
 }
 
@@ -909,7 +927,10 @@ export interface Confirm { stamp?: string; adds?: boolean; remember?: boolean; }
  *  rekordbox closed). By itself (not `manual`) it never writes what was held because rekordbox was
  *  open, and adds new tracks only when the user chose "add". `manual` writes everything the user
  *  confirmed and also throws the reason it can't. */
-export async function sweep(manual = false, confirm: Confirm = {}): Promise<SweepResult | null> {
+export function sweep(manual = false, confirm: Confirm = {}): Promise<SweepResult | null> {
+  return core.rbAsked(() => sweepTurn(manual, confirm));
+}
+async function sweepTurn(manual: boolean, confirm: Confirm): Promise<SweepResult | null> {
   while (SWEEPING) {
     if (!manual) return null;
     await SWEEPING.catch(() => { /* its own caller hears of it */ });
@@ -936,7 +957,7 @@ async function sweepNow(manual: boolean, confirm: Confirm): Promise<SweepResult 
   const stale = () => manual && confirm.stamp !== undefined && confirm.stamp !== queueStamp();
   /** off: nothing is written, and a confirmed write is told why */
   const off = (): null => { if (manual) throw core.appError("rb_off", "switch the rekordbox connection on first (Settings > Integrations)"); return null; };
-  if (!isOn()) return off();
+  if (!stillOn()) return off();
   if (!queued()) {
     if (stale()) throw planChanged();
     if (rbSettings().held) saveQueue();
@@ -944,7 +965,7 @@ async function sweepNow(manual: boolean, confirm: Confirm): Promise<SweepResult 
   }
   if (!manual && rbSettings().held) return null;
   const running = await runningState();
-  if (!isOn()) return off();   // the switch can change while the process list is read
+  if (!stillOn()) return off();   // the switch can change while the process list is read
   if (running !== false) {
     if (manual) throw notClosed(running, "close rekordbox first, then try again")!;
     if (running === true && queued()) { rbSettings().held = true; core.saveState(); }
@@ -1288,7 +1309,7 @@ function viewState(): { on: boolean; waiting: number; held: boolean; ask: boolea
 }
 /** Wire the module in: core calls the hooks for every file a move, a conversion or their undo changed. */
 export function init(): void {
-  core.setRbTrack({ info: trackInfo, write: writeCues, undo: undoCues, phrases: writePhrases, phrasesUndo: undoPhrases,
+  core.setRbTrack({ info: trackInfo, row: rowId, write: writeCues, undo: undoCues, phrases: writePhrases, phrasesUndo: undoPhrases,
     cuesOf, running: runningState, fresh: () => syncNow(false) });
   core.setRbLib({ undo: undoPlaylists });
   core.setRbHook((p, from, replaced) => queueAdd(p, from, replaced));
@@ -1846,7 +1867,7 @@ export function cuesOf(paths: string[], phrasesFor: Set<string> = new Set()): { 
  *  phrase starts and which of the file's phrases it continues (phrases left out are merged into the
  *  one before). `sha` is the file as the page read it: a file changed since is not touched. The old
  *  file goes to <data>/rekordbox-backups/anlz/ first; the new one is written next to it and renamed. */
-export async function writePhrases(p: string, edits: phrases.PhraseEdit[], sha: string): Promise<{ unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string }> {
+export async function writePhrases(p: string, edits: phrases.PhraseEdit[], sha: string, row?: string): Promise<{ unchanged?: true; ext?: string; backup?: string; sha_before?: string; sha_after?: string }> {
   await assertWritable();
   /** the row for the file in one database, and its analysis file */
   const analysisRow = (file: string): { id: string; ext: string | null } | null => {
@@ -1859,6 +1880,7 @@ export async function writePhrases(p: string, edits: phrases.PhraseEdit[], sha: 
   // copy: a track moved since, with another one at its path, must not send the edit to either file
   const src = readPath(), now = analysisRow(masterDbPath());
   if (!now) throw core.appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
+  if (row !== undefined && now.id !== row) throw otherTrack(p);
   const read = src === masterDbPath() ? now : analysisRow(src);
   if (!read || read.id !== now.id || read.ext !== now.ext) {
     syncNow(true);
@@ -1931,7 +1953,7 @@ const rowKey = (kind: number, ms: number, out: number | null, comment: string) =
  *  and every column DJ HQ doesn't know; only its colour changes when DJ HQ's differs. Cues no longer
  *  wanted are deleted (as rekordbox deletes them), new ones inserted the way rekordbox writes its own.
  *  Rows of kinds DJ HQ doesn't model are left alone. Returns the cues before and what to undo. */
-export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: Cue[]): Promise<{ before: Cue[]; backup: string | null; undo: CueUndo | null }> {
+export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: Cue[], row?: string): Promise<{ before: Cue[]; backup: string | null; undo: CueUndo | null }> {
   await assertWritable();
   const probe = openDb(true);
   let found: any;
@@ -1945,6 +1967,7 @@ export async function writeCues(p: string, cues: Cue[], pads?: string[], seen?: 
       const c = contentOf(db, p);
       if (!c) throw core.appError("rb_not_in_collection", "{name} is not in the rekordbox collection yet", { name: path.basename(p) });
       const cid = String(c.ID);
+      if (row !== undefined && cid !== row) throw otherTrack(p);
       const rows = cueRows(db, cid);
       const before = rows.map(toCue).filter(Boolean) as Cue[];
       // asked on the very rows this write changes: cues added or moved in rekordbox since the page showed them stay
@@ -2070,14 +2093,15 @@ export async function markComments(paths: string[], mark: string): Promise<Comme
   return out;
 }
 /** The comments back as they were. A comment changed in rekordbox since stays; the rest go back, and the Undo then
- *  answers `undo_comments_left` with the files named, so its line is not marked undone. Done again, a comment that is
- *  already as before counts as put back. A track no longer in the collection has nothing to put back. */
+ *  answers `undo_comments_left` with the files named, so its line is not marked undone. What is back leaves the record
+ *  (the caller saves it), so done again it is not touched, whatever was typed there meanwhile; a comment that is already
+ *  as before counts as put back. A track no longer in the collection has nothing to put back. */
 export async function undoComments(u: CommentUndo): Promise<void> {
   await assertWritable();
   if (!u || !Array.isArray(u.rows)) throw core.appError("undo_gone", "this change can no longer be undone");
   if (!sessionBackedUp()) { backupMaster(); BACKED_UP_SESSION = masterDbPath(); }
   const db = openDb(false);
-  const left: string[] = [];
+  const left: string[] = [], waits: CommentUndo["rows"] = [];
   try {
     underLock(db, () => {
       const usnRow = db.prepare("SELECT int_1 FROM agentRegistry WHERE registry_id = 'localUpdateCount'").get() as any;
@@ -2086,13 +2110,14 @@ export async function undoComments(u: CommentUndo): Promise<void> {
       for (const x of u.rows) {
         const row = db.prepare("SELECT Commnt, FolderPath, rb_local_deleted FROM djmdContent WHERE ID = ?").get(String(x.id)) as any;
         if (!row || Number(row.rb_local_deleted) || String(row.Commnt ?? "") === String(x.before ?? "")) continue;
-        if (String(row.Commnt ?? "") !== x.after) { left.push(path.basename(String(row.FolderPath))); continue; }
+        if (String(row.Commnt ?? "") !== x.after) { left.push(path.basename(String(row.FolderPath))); waits.push(x); continue; }
         db.prepare("UPDATE djmdContent SET Commnt = ?, updated_at = ?, rb_local_usn = COALESCE(?, rb_local_usn) WHERE ID = ?").run(x.before, now, usn, String(x.id));
         wrote++;
       }
       if (usn !== null && wrote) db.prepare("UPDATE agentRegistry SET int_1 = ? WHERE registry_id = 'localUpdateCount'").run(usn);
     });
   } finally { try { db.close(); } catch { /* ignore */ } }
+  u.rows = waits;   // once the change is in: only what was left
   if (left.length) throw core.appError("undo_comments_left", "comments changed in rekordbox since stay as they are: {names}", { n: left.length, names: left.join(", ") });
 }
 /** Undo a write exactly: the inserted rows go, the deleted rows come back with every column, the
@@ -2609,19 +2634,20 @@ let PL_CHAIN: Promise<unknown> = Promise.resolve();
 /** Edit rekordbox's playlists (see PlEdit ops in rblibrary.edit): serialised, waits for a running queue sweep, refused while rekordbox runs.
  *  Answers the line to log (kind, vars, undo), or `unchanged` when the edit changes nothing. */
 export function editPlaylists(e: any): Promise<PlResult> {
-  const offs = core.rbOffs();
-  const run = PL_CHAIN.then(async () => { if (SWEEPING) await SWEEPING.catch(() => {}); return editNow(e, offs); });
-  PL_CHAIN = run.catch(() => {});
-  return run;
+  return core.rbAsked(() => {
+    const run = PL_CHAIN.then(async () => { if (SWEEPING) await SWEEPING.catch(() => {}); return editNow(e); });
+    PL_CHAIN = run.catch(() => {});
+    return run;
+  });
 }
 /** the version of what an edit was made on: the list's rows, or the tree's nodes */
 const plVer = (rd: PlReader, e: any): string => ["add", "remove", "reorder"].includes(String(e.op))
   ? listVer(rd.songs(String(e.id ?? "")).map(idOf)) : nodesVer(rd.nodes());
 const plMoved = () => core.appError("rb_pl_changed", "the playlists changed in rekordbox meanwhile, so nothing was changed; DJ HQ read them again");
-async function editNow(e: any, offs: number): Promise<PlResult> {
+async function editNow(e: any): Promise<PlResult> {
   const op = String(e?.op || "");
   if (!OPS.includes(op)) throw core.appError("bad_request", "unknown playlist edit");
-  await assertWritable(RB_OPEN, offs);
+  await assertWritable();
   // from here on nothing is awaited until the write is over: rekordbox can't start in between that matters to a sync step
   const probe = openDb(true);
   let plan: PlPlan;

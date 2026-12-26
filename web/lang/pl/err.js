@@ -125,6 +125,7 @@ I18N.add('pl', 'err', {
   aiff_backup_failed: 'nie udało się przenieść oryginału do kopii zapasowych, więc został, a kopia AIFF została usunięta',
   rb_off: 'zapis do rekordboxa jest wyłączony; najpierw włącz połączenie z rekordboxem',
   rb_cues_changed: 'cue utworu {name} zmieniły się w rekordboxie, więc nic nie nadpisano',
+  rb_other_track: 'rekordbox ma teraz pod nazwą {name} inny utwór, więc nic do niego nie zapisano',
   rb_export_not_rekordbox: 'ten plik nie jest kolekcją wyeksportowaną z rekordbox',
   rb_export_taken: 'w międzyczasie pojawił się plik o nowej nazwie; spróbuj ponownie',
   rb_write_denied: 'DJ HQ nie może zapisywać w folderze eksportu; przenieś eksport do folderu, w którym można zapisywać',

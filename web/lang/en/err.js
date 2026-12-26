@@ -126,6 +126,7 @@ I18N.add('en', 'err', {
   aiff_backup_failed: 'the original could not be moved to the backups, so it was kept and the AIFF copy was removed',
   rb_off: 'saving to rekordbox is off; turn on the rekordbox connection first',
   rb_cues_changed: 'the cues of {name} changed in rekordbox, so nothing was overwritten',
+  rb_other_track: 'rekordbox has another track at the name {name} now, so nothing was saved to it',
   rb_export_not_rekordbox: 'this file is not a collection exported from rekordbox',
   rb_export_taken: 'a file with the new name turned up meanwhile; try again',
   rb_write_denied: 'DJ HQ may not write in the folder of the export; move the export to a folder you can write to',

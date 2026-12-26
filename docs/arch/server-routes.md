@@ -19,7 +19,7 @@ kill flushes the sync (at most 3 s), then closes the database.
 | --- | --- | --- |
 | `route(fn)` | queued | anything that changes state or files |
 | `idle(fn)` | refused while an every-file run goes (`core.tagIdle`), then queued | file operations that must not race a run (restore, delete, key writes, rekordbox writes, `/api/rblib/edit`) |
-| `direct(fn)` | not queued | polls, long waits, work that queues its own steps (the link search, downloads) |
+| `direct(fn)` | not queued | polls, long waits, work that queues its own steps (the link search, downloads), Track analysis' edits (one synchronous change each, on disk at once: track-analysis.md) |
 | `syncRoute(fn)` | direct, sync error body (`syncErrBody`) | `/api/sync/*`: a round queues its own apply step |
 
 Errors: `errBody` gives `{error, code?, vars?}` (plus an error's own `body` fields); `errStatus` gives the

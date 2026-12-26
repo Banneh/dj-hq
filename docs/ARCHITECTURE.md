@@ -45,6 +45,7 @@ flowchart LR
 | HTTP server | `src/server.ts` `startServer` | inits `core`, `syncmusic`, `watch`, `rekordbox`, `sync`; serves `web/` and the JSON API. Only its own `Host`; a POST must be `application/json` with no foreign `Origin`. Mutating calls go through one promise queue (`enqueue`). |
 | Headless | `node dist/server.js` (`npm run headless`) | the same server without Electron, port `DJHQ_PORT` or 8765: pickers, reveal, save, Discover and updater answer `{unsupported: true}`; no extension is loaded. Every integration test uses it. |
 | Renderer | `web/index.html` → `web/app.js` `boot` | plain JS globals, inline `onclick`. `boot`: prefs → i18n → `/api/app` → shortcuts → extension UI → `/api/state` → `render()` → pollers (sync, inbox, Discover, updates, playlist refresh). |
+| Page flush | `src/pageflush.ts` `createPageFlush` | holds a window close, a quit and an update until the page has saved its pending edits (3 s at most) |
 | Updater | `src/updater.ts` `createUpdater`, `src/updatefeed.ts` | electron-updater, packaged only; feed order in `checkFeeds`. `GET /api/update`, `POST /api/update/check`, `POST /api/update/install`. |
 
 **Request wrappers** (POST handler in `startServer`): `route` = queued; `idle` = refused during an every-file

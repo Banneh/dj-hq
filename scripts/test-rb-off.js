@@ -405,7 +405,7 @@ test("rekordbox started during a write, after the first look at the process list
 });
 
 test("switched off and on again during a write's first look: nothing is written", async () => {
-  const { sweep, addOne, ...run } = writers();   // these two start with a look of their own
+  const run = writers();
   run.restoreBackup = () => rb.restoreBackup({ backup: made.status.backup, dbPath: made.status.db_path });
   const before = kept(), wrong = [], waiting = core.STATE.rb_wait;
   const ver = await treeVer();
@@ -420,6 +420,58 @@ test("switched off and on again during a write's first look: nothing is written"
   assert.deepStrictEqual(wrong, []);
   assert.deepStrictEqual(kept(), before);
 });
+test("switched off and on again while a request waits its turn: what it asked for is not written", async () => {
+  closed();
+  setOn(true);
+  core.STATE.settings.rekordbox.held = true;   // the round that switching on starts leaves what waits for this test
+  const before = kept(), waiting = queue();
+  const u = (name) => made.refs[name];
+  const asked = [
+    ["playlist edit", "/api/rblib/edit", { op: "create", parent: "root", name: "Waited", ver: await treeVer() }],
+    ["set export", "/api/sets/export", { id: made.set, mode: "alts", mark_alts: true }],
+    ["cue write", "/api/track/rb-write", { path: made.a, cues: [{ kind: "memory", ms: 4000, comment: "new" }] }],
+    ["undo of a playlist edit", "/api/undo", { refs: [u("add")] }],
+    ["undo of a comment", "/api/undo", { refs: [u("rbcomment")] }],
+  ];
+  const wrong = [];
+  for (const [name, url, body] of asked) await (name === "undo of a playlist edit" ? (fn) => asNewest(u("add"), fn) : (fn) => fn())(async () => {
+    // a job ahead of it in the queue, until the switch has gone off and on
+    let release;
+    const real = core.historyOf;
+    core.historyOf = () => new Promise((r) => { release = r; });
+    const ahead = post("/api/history", {});
+    while (!release) await sleep(10);
+    core.historyOf = real;
+    const p = post(url, body);
+    await sleep(100);
+    await rbx({ op: "set", on: false });
+    await rbx({ op: "set", on: true });
+    release({ entries: [] });
+    await ahead;
+    const r = await p;
+    const code = r.body.code || r.body.undo_report?.error_items?.[0]?.code;
+    if (code !== "rb_off") wrong.push(name + ": " + (code || JSON.stringify(r.body).slice(0, 80)));
+  });
+  setOn(false);
+  delete core.STATE.settings.rekordbox.held;
+  assert.deepStrictEqual(wrong, []);
+  assert.deepStrictEqual(kept(), before);
+  assert.strictEqual(queue(), waiting, "what waits still waits");
+});
+
+test("switched off and on again during the background round's look: it writes nothing", async () => {
+  closed();
+  setOn(true);
+  const before = kept(), waiting = queue();
+  const p = rb.sweep();
+  setOn(false); core.rbWaitClear(); setOn(true);
+  const got = await p;
+  setOn(false);
+  assert.strictEqual(got, null);
+  assert.deepStrictEqual(kept(), before);
+  assert.strictEqual(queue(), waiting);
+});
+
 test("a database that is being written is left alone: each writer takes the write lock before it changes anything", async () => {
   const theirs = new Driver(dbFile);
   const before = kept(), waiting = queue(), wrong = [];

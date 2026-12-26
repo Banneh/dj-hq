@@ -487,7 +487,8 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
       if (!/^application\/json\b/i.test(String(req.headers["content-type"] || ""))) return send(415, "text/plain", "unsupported media type");
       const chunks: Buffer[] = [];
       req.on("data", (c) => chunks.push(c));
-      req.on("end", () => {
+      // as asked for now: a rekordbox write of this request, whenever its turn comes, is refused after a switch-off
+      req.on("end", () => core.rbAskedNow(() => {
         let data: any = {};
         try { data = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); } catch {}
         const route = (fn: () => Promise<any>) =>
@@ -508,7 +509,6 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           try { core.tagIdle(); run = core.claimFileRun(kind); } catch (e) { return json(errBody(e), errStatus(e)); }
           return route(async () => { try { return await fn(run); } finally { core.releaseFileRun(); } });
         };
-        const offs = core.rbOffs();   // a save queued before the rekordbox switch went off does not run after it
         if (req.url === "/api/prefs") {   // not queued: must not wait behind a long tag/convert run
           let saved: any;
           try { saved = core.setPrefs(data && typeof data === "object" && !Array.isArray(data) ? data : {}); }
@@ -661,7 +661,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           case "/api/sets/mix": return direct(() => setbuilder.mix(data));
           // a set's main tracks as a new rekordbox playlist (closed rekordbox only; the answer carries its Undo)
           case "/api/sets/export": return idle(() => setbuilder.exportSet(data));
-          case "/api/sets/cues": return idle(() => core.setMemoryCues(data, offs));
+          case "/api/sets/cues": return idle(() => core.setMemoryCues(data));
           case "/api/sets/txt": {   // {id, text}: the set as a text file the page wrote (its rows), through a save dialog; headless answers {unsupported}
             if (!opts.saveFile) return json({ unsupported: true });
             const save = opts.saveFile;
@@ -677,16 +677,18 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           // Track analysis: one file's cues and grids (DJ HQ's and rekordbox's), keep cues / grid,
           // write the cues into rekordbox's database (closed rekordbox, backup first), export xml
           case "/api/track": return direct(async () => core.trackOf(data));
-          case "/api/track/cues": return route(async () => core.setTrackCues(data));
-          case "/api/track/phrase-draft": return route(async () => core.setPhraseDraft(data));
+          // edits are not queued: they are on disk at once, also while a long job holds the queue (a quit waits for them
+          // only a few seconds). A write that waits its turn leaves one that came after it was asked for (core.ts)
+          case "/api/track/cues": return direct(async () => core.setTrackCues(data));
+          case "/api/track/phrase-draft": return direct(async () => core.setPhraseDraft(data));
           case "/api/track/pending":   // {op: "state" | "save" | "cancel"}; the state is not queued: the page asks it while other work runs
-            return data.op === "save" ? idle(() => core.rbSaveAll(offs))
+            return data.op === "save" ? idle(() => core.rbSaveAll())
               : data.op === "cancel" ? route(async () => core.rbCancelWait(data)) : direct(() => core.rbPending());
-          case "/api/track/grid": return route(async () => core.setTrackGrid(data));
-          case "/api/track/phrase-bar": return route(async () => core.setTrackPhraseBar(data));
+          case "/api/track/grid": return direct(async () => core.setTrackGrid(data));
+          case "/api/track/phrase-bar": return direct(async () => core.setTrackPhraseBar(data));
           case "/api/track/suggest": return direct(async () => core.suggestCues(data));
-          case "/api/track/rb-write": return idle(() => core.rbWriteCues(data, undefined, offs));
-          case "/api/track/phrases": return idle(() => core.rbWritePhrases(data, offs));
+          case "/api/track/rb-write": return idle(() => core.rbWriteCues(data));
+          case "/api/track/phrases": return idle(() => core.rbWritePhrases(data));
           case "/api/track/xml": return route(() => core.exportCuesXml(data));
           // the waveform (whole file), its close-zoom version (1 ms), the grid detected from a place
           case "/api/peaks": case "/api/peaks/fine": case "/api/track/grid-detect": return direct(async () => {
@@ -827,7 +829,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
           default:
             return send(404, "text/plain", "not found");
         }
-      });
+      }));
       return;
     }
     send(405, "text/plain", "method not allowed");

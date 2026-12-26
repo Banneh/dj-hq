@@ -133,6 +133,9 @@ async function refused(url, body, code) {
 }
 async function start() {
   server = await startServer({ dataDir: DATA, port: 0 });
+  // the test makes its files synchronously, in the server's own process: after more than the usual 5 s of it (a loaded
+  // computer), the server would close an idle connection just as fetch takes it again (ECONNRESET)
+  server.keepAliveTimeout = 600_000;
   base = "http://127.0.0.1:" + server.address().port;
 }
 async function stop() {
@@ -141,6 +144,33 @@ async function stop() {
   core.shutdown();
 }
 const restart = async () => { await stop(); await start(); };
+/** runs the write of `run` with a look at the process list that takes a moment, and `meanwhile` during that look */
+async function duringLook(run, meanwhile) {
+  const real = childProcess.execFile, realSync = childProcess.execFileSync;
+  delete process.env.DJHQ_TEST_RB_RUNNING;
+  childProcess.execFile = (cmd, args, opts, done) => setTimeout(() => done(cmd === "tasklist" ? null : Object.assign(new Error("no match"), { code: 1 }), ""), 50);
+  childProcess.execFileSync = (cmd, ...rest) => {
+    if (cmd !== "pgrep" && cmd !== "tasklist") return realSync(cmd, ...rest);
+    if (cmd === "tasklist") return Buffer.from("INFO: No tasks");
+    throw Object.assign(new Error("no match"), { status: 1 });
+  };
+  try {
+    const p = run();
+    await sleep(10);
+    meanwhile();
+    return await p;
+  } finally { childProcess.execFile = real; childProcess.execFileSync = realSync; closed(); }
+}
+/** the server's queue held by a job ahead (a history read that does not end), until the function answered is called */
+async function hold() {
+  let release;
+  const real = core.historyOf;
+  core.historyOf = () => new Promise((r) => { release = r; });
+  const ahead = post("/api/history", {});
+  while (!release) await sleep(10);
+  core.historyOf = real;
+  return async () => { release({ entries: [] }); await ahead; };
+}
 
 let n = 0;
 /** a new tagged file in the collection, and in rekordbox unless `inRb` is false */
@@ -644,21 +674,14 @@ test("a save still in the queue when the switch goes off is not run after it is 
   core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
   const a = track(), b = track();
   await draft(b, [hot(0, 2000)]);
-  const kept = core.setTrackCues;
-  let release;
-  core.setTrackCues = () => new Promise((r) => { release = () => r({}); });   // holds the server's write queue
-  try {
-    const hold = post("/api/track/cues", { path: a, cues: null });
-    await until("the queue is held", () => !!release, 5000);
-    const one = post("/api/track/rb-write", { path: a, cues: [hot(0, 1000)], seen: [], wait: true });
-    const all = post("/api/track/pending", { op: "save" });
-    await sleep(300);
-    await ok("/api/rekordbox", { op: "set", on: false });
-    await ok("/api/rekordbox", { op: "set", on: true });
-    release();
-    await hold;
-    assert.deepStrictEqual([(await one).body.code, (await all).body.code], ["rb_off", "rb_off"]);
-  } finally { core.setTrackCues = kept; }
+  const release = await hold();
+  const one = post("/api/track/rb-write", { path: a, cues: [hot(0, 1000)], seen: [], wait: true });
+  const all = post("/api/track/pending", { op: "save" });
+  await sleep(300);
+  await ok("/api/rekordbox", { op: "set", on: false });
+  await ok("/api/rekordbox", { op: "set", on: true });
+  await release();
+  assert.deepStrictEqual([(await one).body.code, (await all).body.code], ["rb_off", "rb_off"]);
   assert.deepStrictEqual([rows(a), rows(b), flags(a), flags(b)], [[], [], null, null]);
 });
 
@@ -709,6 +732,25 @@ test("Undo of an export's cues brings back the draft the file had, also for a re
   }
 });
 
+test("Undo of a record from an earlier version keeps a draft that is not exactly what that write left", async () => {
+  const [A, B, C] = [mem(100), mem(300), mem(500)];
+  for (const [then, kept] of [[[A, B], true], [[A, B, C], true], [[], false], [[A], false]]) {
+    const a = track(), b = track();
+    await save(a, [A, B, C]);
+    await draft(a, [A]);
+    const r = await core.setMemoryCues({ a, b, out_ms: 900, in_ms: 100 });
+    const ref = r.undo.find((x) => x.key === "f:" + a);
+    delete core.STATE.history[ref.key].find((e) => e.at === ref.at).undo.draft_after;   // as 4.1.0 wrote it
+    // `then`: what the draft became since, on top of what the write left (A and its own cue); none: left as it is
+    const M = (await view(a)).cues.find((c) => c.ms === 900);
+    if (then.length) await ok("/api/track/cues", { path: a, cues: then.length === 1 ? then : [...then, M], base: (await view(a)).rb.cues });
+    const before = (await view(a)).cues.map((c) => c.ms);
+    const got = await undo([ref]);
+    assert.deepStrictEqual([got.done, got.kept || [], (await view(a)).cues.map((c) => c.ms), times(a)],
+      [1, kept ? [path.basename(a)] : [], kept ? before : [100], "100,300,500"], JSON.stringify(before));
+  }
+});
+
 test("Undo of an old record reads rekordbox as it is now, not the copy of the periodic sync", async () => {
   const a = track(), b = track();
   await ok("/api/rekordbox", { op: "sync_set", min: 30 });
@@ -726,6 +768,70 @@ test("Undo of an old record reads rekordbox as it is now, not the copy of the pe
       assert.deepStrictEqual([got.done, got.error_items[0]?.code, times(f)], [0, "undo_cues_changed", "1500"], record);
     }
   } finally { await ok("/api/rekordbox", { op: "sync_set", min: 0 }); }
+});
+
+test("a draft, phrase edits and a grid are on disk at once while a long job holds the queue", async () => {
+  const a = track(true, true), sha = (await view(a)).rb.phrases.sha;
+  const release = await hold();
+  const sent = Promise.all([
+    post("/api/track/cues", { path: a, cues: [hot(0, 1000)], base: [] }),
+    post("/api/track/phrase-draft", { path: a, sha, edits: [{ beat: 1, from: 1 }, { beat: 37, from: 2 }] }),
+    post("/api/track/grid", { path: a, grid: { bpm: 120, ms: 0 } }),
+    post("/api/track/phrase-bar", { path: a, bar: 2 }),
+  ]).then(() => "there");
+  const got = await Promise.race([sent, sleep(1500).then(() => "waiting")]);
+  await release();
+  await sent;
+  assert.strictEqual(got, "there");
+  assert.deepStrictEqual([core.STATE.cues[a].length, core.STATE.phr_draft[a].edits.length, core.STATE.grids[a].bpm], [1, 2, 120]);
+});
+
+test("an edit made while a save waits behind a long job is flushed at a quit, and the save keeps it", async () => {
+  const a = track(), page = await cuePage();
+  await page.open(a);
+  page.run(`KC.cues.push({ kind: "hot", slot: 0, ms: 1000, out: null }); kcKeep(100000)`);
+  await page.run("kcFlush(KC.path)");
+  const release = await hold();
+  const write = page.run(`kcWrite(kcF(), { path: KC.path, cues: KC.cues.map(c => ({ ...c })), seen: kcF().seen, wait: true })`);
+  await sleep(100);   // the save is in the queue, and the switch of the next edit's base is on the page
+  page.run(`KC.cues.push({ kind: "hot", slot: 1, ms: 2000, out: null }); kcKeep(100000)`);
+  await Promise.race([page.run("flushEdits()"), sleep(1500)]);
+  const atQuit = core.STATE.cues[a].length;
+  await release();
+  await write;
+  assert.deepStrictEqual([atQuit, times(a), core.STATE.cues[a].length, (await view(a)).state], [2, "1000", 2, "unsaved"]);
+});
+
+test("a draft that comes while a write is on its way is not replaced by what was written", async () => {
+  const a = track(true, true);
+  await draft(a, [hot(0, 1000)]);
+  const t = await view(a);
+  await duringLook(() => core.rbWriteCues({ path: a, cues: [hot(0, 1000)], seen: t.rb.cues }),
+    () => core.setTrackCues({ path: a, cues: [hot(0, 1000), mem(2000)], base: [hot(0, 1000)] }));
+  assert.deepStrictEqual([times(a), core.STATE.cues[a].length, (await view(a)).state], ["1000", 2, "unsaved"]);
+  const sha = (await view(a)).rb.phrases.sha;
+  await duringLook(() => core.rbWritePhrases({ path: a, sha, phrases: [{ beat: 1, from: 1 }, { beat: 37, from: 2 }] }),
+    () => core.setPhraseDraft({ path: a, sha, edits: [{ beat: 1, from: 1 }, { beat: 41, from: 2 }] }));
+  assert.deepStrictEqual(core.STATE.phr_draft?.[a]?.edits.map((e) => e.beat), [1, 41]);
+});
+
+test("a draft that comes while an Undo of a cue write is on its way stays", async () => {
+  const a = track();
+  const r = await save(a, [hot(0, 1000)]);
+  const rep = (await duringLook(() => core.historyUndo({ refs: r.undo }),
+    () => core.setTrackCues({ path: a, cues: [hot(0, 1000), mem(2000)], base: [hot(0, 1000)] }))).undo_report;
+  assert.deepStrictEqual([rep.done, core.STATE.cues[a]?.length, times(a)], [1, 2, ""]);
+});
+
+test("Save all decides from the drafts as they are once it has looked for rekordbox", async () => {
+  core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
+  const a = track();
+  await draft(a, [hot(0, 1000)]);
+  const all = core.rbSaveAll();
+  core.setTrackCues({ path: a, cues: null });
+  core.setTrackCues({ path: a, cues: [hot(0, 1000)], base: [mem(500)] });   // another one, made on a list rekordbox no longer has
+  const got = await all;
+  assert.deepStrictEqual([got.saved, got.ask, inDb(a)], [0, 1, []]);
 });
 
 // ---------------- the list on the page ----------------
@@ -948,6 +1054,31 @@ test("a renamed and a converted file that wait keep waiting until rekordbox know
   assert.deepStrictEqual([inDb(renamed), inDb(aiff), flags(renamed), flags(aiff)], [[[1, 1000]], [[1, 1000]], null, null]);
 });
 
+test("a waiting save goes only to the track it was confirmed for, not to another row under the file's new name", async () => {
+  core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
+  const a = track(), b = track();
+  const named = (f) => path.join(MUSIC, "Artist - Title " + path.basename(f, ".wav") + ".wav");
+  addToRekordbox([named(a), named(b)]);   // rows of other tracks under those names, their files gone
+  opened();
+  await save(a, [hot(0, 1000)]);           // confirmed before the rename
+  await draft(b, [hot(0, 2000)]);
+  await ok("/api/rename", { pattern: "at", keys: [a, b] });
+  await sleep(2500);                       // the renames are held: rekordbox is open
+  await saveAll();                         // `b` is confirmed while its rename waits
+  assert.deepStrictEqual([a, b].map((f) => !!flags(named(f))?.cues), [true, true]);
+  closed();
+  await ok("/api/rekordbox", { op: "flush" });   // the names are taken: both renames are left out
+  await core.rbWaitRun();
+  for (const f of [named(a), named(b)]) {
+    assert.deepStrictEqual([inDb(f), flags(f)?.cues, flags(f)?.error], [[], undefined, "rb_other_track"]);
+    assert.strictEqual((await view(f)).state, "ask", "nothing writes it by itself");
+  }
+  assert.strictEqual((await saveAll()).saved, 0);
+  // the write itself asks too, on the row it is about to change
+  await assert.rejects(require("../dist/rekordbox").writeCues(named(a), [mem(100)], [], [], "1"), (e) => e.code === "rb_other_track");
+  assert.deepStrictEqual([inDb(named(a)), inDb(named(b))], [[], []]);
+});
+
 test("a moved folder (import) and a moved file (sync) take the four maps with them", async () => {
   const a = track(false);
   fill(a);
@@ -979,9 +1110,6 @@ test("2000 drafts in a library of 20,000: /api/keys takes under 1 s longer", asy
     const ins = db.prepare(`INSERT INTO djmdCue (ID, ContentID, InMsec, OutMsec, Kind, Color, ColorTableIndex, ActiveLoop, Comment, rb_local_deleted) VALUES (?, ?, ?, -1, 0, -1, 0, 0, '', 0)`);
     for (const { ID } of ids) for (let k = 0; k < 5; k++) ins.run(ID + "-" + k, ID, 1000 * k);
   })());
-  // the files were written without a break, longer than the server keeps an idle connection: it closes them now, and a
-  // fetch before this process has read that would reuse one (ECONNRESET)
-  await sleep(200);
   core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
   const timed = async () => { await ok("/api/keys"); const at = Date.now(); const v = await ok("/api/keys"); return [Date.now() - at, v]; };
   const [without] = await timed();

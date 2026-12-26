@@ -21,6 +21,7 @@ import { IN_USE_TEXT, PickKind, ScRect, ScView, startServer } from "./server";
 import { Lang, mainLang, mt } from "./lang";
 import { menuRolesFreed, freeMenuItems, MenuTplItem } from "./shortcuts";
 import { createUpdater } from "./updater";
+import { createPageFlush } from "./pageflush";
 import { fitBounds, windowSize } from "./winsize";
 
 // Packaged app keeps its data (djhq.db) in the OS user-data dir; running from source uses
@@ -845,7 +846,7 @@ app.whenReady().then(async () => {
       sc,
       prefsChanged: buildMenu,
       menuKeys: freeMenuKeys,
-      updater: createUpdater(flushForUpdate) || undefined,
+      updater: createUpdater(flushForUpdate, pageSaved.again) || undefined,
     });
   } catch (e: any) {
     if (e?.code !== "db_in_use") throw e;
@@ -883,11 +884,7 @@ app.whenReady().then(async () => {
   const q = new URLSearchParams({ ...(mac ? { titlebar: "inset" } : {}), syslang: sysLocale() });
   win.loadURL(`http://127.0.0.1:${port}/?${q}`);
   const unfit = keepOnDisplay(win);
-  win.on("close", (e) => {
-    if (pageFlushed) return;
-    e.preventDefault();
-    void flushPage().finally(() => win?.close());
-  });
+  win.on("close", (e) => pageSaved.close(e, () => win?.close()));
   win.on("closed", () => { unfit(); win = null; scShown = false; scView = null; });
   // back to DJ HQ: what another computer changed meanwhile comes in
   win.on("focus", () => sync.pull("focus"));
@@ -897,24 +894,17 @@ app.on("window-all-closed", () => {
   // work the addon has in flight keeps the app up for a while, then the addon is let go and the app quits
   void addons.whenIdle(120000).then(() => { addons.dispose(); app.quit(); });
 });
-// what the page still holds back (an edit waiting its moment, web/pages/cues.js flushEdits) goes before the window does,
-// a few seconds at most
-let pageFlushed = false;
-async function flushPage(): Promise<void> {
-  if (pageFlushed || !win || win.isDestroyed()) return;
-  pageFlushed = true;
-  const late = new Promise((r) => setTimeout(r, 3000).unref());
-  await Promise.race([win.webContents.executeJavaScript("typeof flushEdits === 'function' && flushEdits()"), late]).catch(() => {});
-}
-// an update closes the windows itself, so the edits go before it; one that did not start leaves the app as it was
-const flushForUpdate = (): Promise<void> => flushPage().finally(() => { setTimeout(() => { pageFlushed = false; }, 10000).unref(); });
-// those edits first, then the last changes (and "last seen") to the sync folder, a few seconds at most
-let quitFlushed = false;
+// what the page still holds back goes before the window does: a close waits 3 s for it at most (pageflush.ts)
+const pageSaved = createPageFlush(async () => {
+  if (win && !win.isDestroyed()) await win.webContents.executeJavaScript("typeof flushEdits === 'function' && flushEdits()");
+});
+// an update closes the windows itself, so the edits go before it; one that did not install leaves the app as it was
+// (the updater says so; the timer covers an install that ends without a word)
+const flushForUpdate = (): Promise<void> => pageSaved.flush().finally(() => { setTimeout(pageSaved.again, 10000).unref(); });
+// those edits first, then the last changes (and "last seen") to the sync folder, 3 s more at most: a quit takes 6 s
 app.on("before-quit", (e) => {
-  if (quitFlushed || (!win && !sync.syncFolder())) return;
-  quitFlushed = true;
-  e.preventDefault();
-  void flushPage().then(() => sync.syncFolder() ? sync.flush(3000) : undefined).finally(() => app.quit());
+  if (!win && !sync.syncFolder()) return;
+  pageSaved.quit(e, () => sync.syncFolder() ? sync.flush(3000) : undefined, () => app.quit());
 });
 // every save is on disk already; closing releases the database's lock and journal file
 app.on("will-quit", () => core.shutdown());

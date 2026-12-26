@@ -73,8 +73,11 @@ to letter case and the casing of the group's first track is shown.
 points, so a writer added later is covered too: `openDb` for a writable open of the database in use (DJ HQ's sync
 copy is another file and stays writable), `replaceFile` (the .EXT analysis files), `xmlSave`
 (masterPlaylists6.xml), and `assertWritable`, which every writer passes before a backup or a file copy and which
-asks again after the process list, since the switch can change meanwhile (`sweepNow` asks `isOn` again the same
-way). The ways in, all of them: the waiting files (op `flush`, the background `sweep`, what op `set` on and op
+asks again after the process list, since the switch can change meanwhile (`sweepNow` asks `stillOn` again the same
+way). Off and on again is still off for what was asked before: `mustBeOn` also refuses once `core.rbOffs()` differs
+from the count the work was asked at (`core.rbAsked`, an AsyncLocalStorage the server sets as a POST comes in, so it
+holds through the wait in the queue; a write function called without one, and each timer's round, takes the count as
+it starts). No writer takes the count as a parameter. The ways in, all of them: the waiting files (op `flush`, the background `sweep`, what op `set` on and op
 `analysis` schedule), op `add`, op `restore`, /api/track/rb-write and /api/sets/cues (`writeCues`; `setMemoryCues`
 keeps a draft instead and answers `off: true`), /api/track/phrases (`writePhrases`), /api/rblib/edit and
 /api/sets/export (`editPlaylists`, `markComments`) and /api/undo of `rbcues`, `rbphrases`, `rbcomment` and `rbpl`
@@ -160,7 +163,7 @@ off); `queue_new {paths}` (`rb_off` when off) puts exactly those into the queue,
 for them), and sweeps nothing: the Save window writes. Cues: `writeCues` / `undoCues` (a loop: whole-ms InMsec / OutMsec, frames floor(ms*150/1000), CueMicrosec 0, `BeatLoopSize` N*65536+1 for 8, 16, 32 or 64 beats of the PQTZ grid, else 0: `beatLoopSize`, `gridOf`; the Undo record keeps the inserted rows as written and the track's cues after the write, and `undoCues` refuses the whole Undo with `undo_cues_changed` unless the database itself still says both); phrases: `writePhrases` / `undoPhrases` (ANLZ .EXT via
 phrases.ts; `writePhrases` takes the .EXT from the database itself at the moment of writing, never from the sync copy, and answers `rb_phrases_changed` when the copy the page read has another row or analysis path for the file). Tables touched: djmdContent, djmdDevice, djmdMenuItems, djmdCue. Comments: `markComments` / `undoComments` (a set's export with marked alternatives): Undo puts back every comment
 still as written, leaves the others and then throws `undo_comments_left` with their file names, so the history line
-stays to be undone (the next Undo of that line, `HistEntry.named`, closes it with the changed ones left as they are, so
+stays to be undone; what went back leaves the record, so it is not touched again (the next Undo of that line, `HistEntry.named`, closes it with the changed ones left as they are, so
 older lines can be undone); a comment already as before counts as back. `analysis()` reads
 djmdContent ⨝ djmdKey for the Keys page (key ScaleName, BPM/100 and `cues`, the number of djmdCue rows of kinds DJ HQ models (memory 0, hot cues A-H) that are not deleted, counted in one grouped query, by `core.rbPathKey(FolderPath)`; on macOS paths are compared in NFC), cached by
 master.db size+mtime. Periodic sync (`settings.rekordbox.sync_min` 1|5|15|30): `syncNow` copies master.db

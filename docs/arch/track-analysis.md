@@ -109,8 +109,11 @@ waits for rekordbox to close, `seen` = rekordbox's cues as the page showed them 
 confirmed (changes made here go with it). A draft that is no longer `list`, such as one sync brought, waits no more
 (`checkWait`, before every read and write of the entry).
 Nothing held back is lost with the window: a reload posts the edits DJ HQ has not confirmed (`kcPagehide`, a
-`keepalive` request), and a close or quit waits up to 3 s for `flushEdits` (src/main.ts), which also runs a scheduled
-autosave. A version 1 configuration import keeps every record kept by path but the waiting list
+`keepalive` request), and a close, a quit and an update's install wait up to 3 s for `flushEdits` (`src/pageflush.ts`;
+a quit then up to 3 s more for the sync folder), which also runs a scheduled autosave and sends an edit held back by a
+save on its way. The edit routes (`/api/track/cues`, `phrase-draft`, `grid`, `phrase-bar`) are not queued, so a long
+job does not hold them; a write that waits its turn, or is on its way, leaves a draft that came after it was asked for
+(`core.EDITED`), with the base that draft came with. A version 1 configuration import keeps every record kept by path but the waiting list
 (`core.keepPathRecords`).
 `core.cueState(draft, base, rb)` says where a draft stands, lists compared by what rekordbox would hold (`cueSig`:
 kind, pad, time, loop end, comment, palette colour, auto loop):
@@ -144,11 +147,14 @@ state, or `wait`) to the rows that have them, with one read of rekordbox (`rekor
 start and every 15 s while something waits and the switch is on (not during a long run). Each file is saved with the
 draft as it is at that moment and `seen` as the check, with one history line and Undo of its own. A renamed or converted
 file whose new path rekordbox has not taken over yet (`rekordbox.renames`, held until confirmed if rekordbox was open)
-is passed over and keeps waiting. `rb_running` leaves
+is passed over and keeps waiting. The entry keeps rekordbox's row ID (`row`, `rekordbox.rowId`, which follows a queued
+rename) of the confirmation, and the write goes to that row only: a path that is another row's by then (the rename was
+left out) answers `rb_other_track`, and the draft loses its base, so it asks. `rb_running` leaves
 the rest waiting; `rb_cues_changed` or `rb_phrases_changed` takes the entry off (the file then asks); another error
 stays in `error` and the file waits no longer. An edit of a waiting file goes with it, an emptied draft cancels the
 wait, and switching the connection off empties the list (`core.rbWaitClear`). Undo of a cue write keeps a draft that holds
-changes made since (`newerDraft`): rekordbox goes back, the draft stays and asks, and the answer's
+changes made since (`newerDraft`: the draft is neither exactly what that write left nor what Undo would put there; a
+record without `draft_after` tells the former for the usual case only, and anything else counts as changed): rekordbox goes back, the draft stays and asks, and the answer's
 `undo_report.kept` names the file. It reads rekordbox as it is now
 (`fresh`, not the periodic sync's copy) and has the write ask the database for the cues it left, also for records made
 before they were kept in `rows`. A save asked for before that (in flight,
