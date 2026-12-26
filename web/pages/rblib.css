@@ -64,7 +64,11 @@
 .rbl-tbl .art { width: 28px; height: 28px; vertical-align: middle; }
 .rbl-tbl th.rbl-num, .rbl-tbl td.rbl-num { text-align: right; }
 .rbl-no { color: var(--text-3); }
-.rbl-warn { color: var(--amber); }
+/* the title with the mark of a gone file beside it (the title gives way first), and in the panes the artist under it */
+.rbl-tl { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; height: var(--lh-label); }
+.rbl-ti { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: var(--lh-control); }
+.rbl-tl .tag { flex: none; }
+.rbl-ar { display: block; height: var(--lh-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
 
 /* the tree: its buttons, a node's "More" and its inline name field */
 .rbl-treebox-w { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
@@ -85,7 +89,7 @@
 .rbl-sel-w { flex: 1 1 200px; min-width: 0; }
 .rbl-sel-w select { width: 100%; }
 .rbl-pq { display: flex; align-items: center; gap: var(--sp-2); }
-.rbl-pq .input { flex: 1 1 auto; min-width: 0; }
+.rbl-pq .input { flex: 1 1 auto; min-width: 0; text-overflow: ellipsis; }   /* beside a long Show label the placeholder ends in dots */
 .rbl-pc { flex: none; font-size: var(--fs-meta); }
 /* the source's Show button shares the search's line; its count has a line of its own */
 .rbl-pq .show-btn { flex: 0 0 auto; max-width: 65%; }
@@ -93,6 +97,7 @@
 .rbl-pn .list-n, .rbl-head .list-n { margin: 0; }
 .rbl-tools { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .rbl-tools .btn { max-width: 100%; min-width: 0; }
+.rbl-tools .rbl-nomove:disabled { pointer-events: auto; }   /* off while the list is sorted: pointed at, it says so */
 .rbl-bt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; line-height: var(--lh-control); }
 .rbl-rows { position: relative; min-width: 0; min-height: 160px; max-height: calc(100vh - 340px); overflow: auto; border: 1px solid var(--line); border-radius: var(--r-sm);
   scroll-padding-top: calc(var(--lh-meta) + var(--sp-4)); }   /* a row scrolled into view clears the sticky header */
@@ -100,9 +105,9 @@
 .rbl-p:focus-within { border-color: var(--focus); }   /* the pane the keys of the rows act on */
 .rbl-rows .rbl-tbl { border: 0; border-radius: 0; overflow: visible; }
 .rbl-rows .rbl-tbl table { min-width: 360px; }
-.rbl-rows .rbl-tbl .c-title, .rbl-rows .rbl-tbl .c-artist { width: 34%; }   /* what the fixed columns leave, in halves */
-/* narrow number columns in the two panes, so that the cover's column takes nothing from the title and the artist */
-.rbl-rows .rbl-tbl .c-no { width: 36px; } .rbl-rows .rbl-tbl .c-bpm { width: 48px; } .rbl-rows .rbl-tbl .c-key { width: 56px; }
+.rbl-rows .rbl-tbl .c-title { width: auto; }   /* what the fixed columns leave */
+/* narrow number columns in the two panes (with room for the header's sort arrow), so that they take little from the title */
+.rbl-rows .rbl-tbl .c-no { width: 36px; } .rbl-rows .rbl-tbl .c-bpm { width: 56px; } .rbl-rows .rbl-tbl .c-key { width: 72px; }
 /* two lists side by side are narrow: less room around the cells leaves it to the names */
 .rbl-rows .rbl-tbl :is(th, td) { padding-inline: var(--sp-1); }
 .rbl-rows .rbl-tbl .rbl-art, .rbl-rows .rbl-tbl .rbl-have { padding-inline: 0; }

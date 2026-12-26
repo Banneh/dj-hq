@@ -57,7 +57,6 @@ I18N.add('en', 'rblib', {
     allCued: 'Every track here has cues.',
     reading: 'Reading the playlist…',
     empty: 'This playlist has no tracks',
-    more: 'Showing the first {n} tracks',
     tracks: { one: '{n} track', other: '{n} tracks' },
   },
   col: { no: '#', title: 'Title', artist: 'Artist', bpm: 'BPM', key: 'Key', file: 'DJ HQ file' },
@@ -75,7 +74,8 @@ I18N.add('en', 'rblib', {
   },
   tgt: { pick: 'Choose a playlist in the tree to put tracks in.', title: 'Playlist to change' },
   split: { on: 'Side by side', off: 'One list', label: 'Layout' },
-  search: 'Search this list',
+  search2: 'Title, artist, BPM or key',
+  sort: { base: 'Playlist order', noMove: 'The list is sorted. Click # to go back to the playlist order and move tracks.' },
   already: 'Already in {name}',
   new: { playlist: 'New playlist', folder: 'New folder' },
   act: {

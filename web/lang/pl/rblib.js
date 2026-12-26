@@ -57,7 +57,6 @@ I18N.add('pl', 'rblib', {
     allCued: 'Każdy utwór tutaj ma cue.',
     reading: 'Wczytuję playlistę…',
     empty: 'Ta playlista nie ma utworów',
-    more: 'Pokazuję pierwsze {n} utworów',
     tracks: { one: '{n} utwór', few: '{n} utwory', many: '{n} utworów', other: '{n} utworu' },
   },
   col: { no: '#', title: 'Tytuł', artist: 'Artysta', bpm: 'BPM', key: 'Tonacja', file: 'Plik w DJ HQ' },
@@ -75,7 +74,8 @@ I18N.add('pl', 'rblib', {
   },
   tgt: { pick: 'Wybierz w drzewie playlistę, do której chcesz dodać utwory.', title: 'Playlista do zmiany' },
   split: { on: 'Obok siebie', off: 'Jedna lista', label: 'Układ' },
-  search: 'Szukaj na tej liście',
+  search2: 'Tytuł, artysta, BPM albo tonacja',
+  sort: { base: 'Kolejność playlisty', noMove: 'Lista jest posortowana. Kliknij #, żeby wrócić do kolejności playlisty i przesuwać utwory.' },
   already: 'Już jest w {name}',
   new: { playlist: 'Nowa playlista', folder: 'Nowy folder' },
   act: {

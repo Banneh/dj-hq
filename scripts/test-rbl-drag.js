@@ -72,6 +72,9 @@ function world(over = {}) {
   const ctx = vm.createContext(sandbox);
   const files = ["web/i18n.js", "web/lang/en/rblib.js", "web/lang/pl/rblib.js", "web/lang/en/keysrb.js", "web/lang/en/common.js", "web/lang/pl/common.js", "web/lang/en/rekordbox.js", "web/lang/pl/rekordbox.js", "web/lang/en/shortcuts.js", ...(real ? ["web/shortcuts.js", "web/player.js"] : []), "web/listkit.js", "web/pages/rbldrag.js", "web/pages/rblib.js", "web/rbsave.js"];
   for (const f of files) vm.runInContext(read(f), ctx, { filename: f });
+  // the key reader of pages/keys.js (the search by key and the sort by it), without the rest of that page
+  const keysPage = read("web/pages/keys.js");
+  vm.runInContext(keysPage.match(/^const kCam = .*$/m)[0] + "\n" + keysPage.match(/^function kParse\(s\) \{[\s\S]*?^\}/m)[0], ctx, { filename: "web/pages/keys.js" });
   const run = (code) => vm.runInContext(code, ctx);
   run("I18N.init('en')");
   const w = { ctx, run, calls, toasts, menus, confirms, state,
@@ -1420,6 +1423,108 @@ test("another playlist or another source starts with an empty search; what the S
   w.run("rblSetSrc('p1')"); await settle();
   assert.strictEqual(w.run("RBL_Q.src"), "");
   assert.deepStrictEqual(clone(w.run("RBL_SHOW.ids()")), ["nocue"]);
+});
+
+/* ---------- columns, sorting, search by BPM and key, the limit ---------- */
+/** a source of rows made from [title, bpm, key] */
+const srcOf = (list) => ({ id: "*all", ver: "", rows: list.map(([title, bpm, key], i) => ({ ...track(i + 1, "s" + i), title, artist: "A", bpm, key, key_show: key })) });
+const titles = (w, pane) => clone(w.run(`rblShown('${pane}').rows.map(r => r.title)`));
+const search = (w, q) => { w.run("rblSearch")("src", q); return titles(w, "src"); };
+const bodyOf = (w, pane) => w.run(`rblPaneBody('${pane}')`);
+
+test("the search takes a BPM (whole: rounded; with decimals: to those places) and a key in any notation, besides the text", () => {
+  const w = world().set({ src: srcOf([["low", 127.6, "8A"], ["high", 128.4, "Am"], ["Room 128", 90, "9A"], ["half", 122.5, "8B"], ["near", 122.46, "A#m"], ["none", 0, ""], ["am I", 100, "3B"]]) });
+  assert.deepStrictEqual(search(w, "128"), ["low", "high", "Room 128"]);
+  assert.deepStrictEqual(search(w, "122,5"), ["half", "near"], "122.46 is 122.5 to one place");
+  assert.deepStrictEqual(search(w, "122.5"), ["half", "near"]);
+  assert.deepStrictEqual(search(w, "122.46"), ["near"]);
+  assert.deepStrictEqual(search(w, "8a"), ["low", "high"]);
+  assert.deepStrictEqual(search(w, "Am"), ["low", "high", "am I"], "the same tracks as 8A, and the titles with the letters");
+  assert.deepStrictEqual(search(w, "a"), ["low", "high", "Room 128", "half", "near", "none", "am I"], "one letter is text only (the artist)");
+  assert.deepStrictEqual(search(w, "9"), [], "one digit is no BPM");
+});
+
+test("a column header sorts its pane: BPM and key with none last, # goes back; the order is the screen's, the queue's and the selection's", () => {
+  const queued = [];
+  const w = world({ PLAYER: { path: "", queue: null }, plSetQueue: (q) => { queued.push(q.paths.join()); w.ctx.PLAYER.queue = q; } })
+    .set({ src: srcOf([["d", 130, "9A"], ["b", 0, ""], ["c", 120, "8B"], ["a", 125, "Am"]]) });
+  const order = () => titles(w, "src").join("");
+  assert.strictEqual(order(), "dbca");
+  w.run("RBL_SORT.src.click('bpm')");
+  assert.strictEqual(order(), "cadb", "rising, the track without a BPM last");
+  w.run("RBL_SORT.src.click('bpm')");
+  assert.strictEqual(order(), "dacb");
+  w.run("RBL_SORT.src.click('key')");
+  assert.strictEqual(order(), "acdb", "8A before 8B before 9A, none last");
+  w.run("RBL_SORT.src.click('title')");
+  assert.strictEqual(order(), "abcd");
+  w.run("RBL_SLIST.rows.forEach(r => r.file = { path: '/m/' + r.title, disp: r.title }); rblSetQueue('src')");
+  assert.strictEqual(queued[0], "/m/a,/m/b,/m/c,/m/d");
+  w.run("['s0', 's1'].forEach(k => RBL_PICK.src.add(k))");
+  assert.deepStrictEqual(clone(w.run("rblPicked('src')")), ["s1", "s0"], "b then d, as on screen");
+  w.run("RBL_SORT.src.click('title')");
+  assert.strictEqual(queued[queued.length - 1], "/m/d,/m/c,/m/b,/m/a", "the queue handed over follows the new order");
+  w.run("rblSortBase('src')");
+  assert.strictEqual(order(), "dbca");
+  const head = bodyOf(w, "src");
+  assert.ok(/<th scope="col" class="rbl-no"><button type="button" class="sort-b" id="sort-rblib-src-no" title="Playlist order"/.test(head), head.slice(0, 400));
+  for (const col of ["title", "bpm", "key"]) assert.ok(head.includes(`id="sort-rblib-src-${col}"`), col);
+  assert.ok(!head.includes("sort-rblib-src-artist"), "no artist column in a pane");
+});
+
+test("while the playlist is sorted its order can't be changed: Up, Down and a drop between rows are off and say why; adding goes to the end", async () => {
+  const w = world();
+  w.run("RBL_PICK.tgt.add('x2'); RBL_PICK.src.add('c4'); RBL_SORT.tgt.click('title')");
+  const tools = w.run("rblTools()");
+  for (const fn of ["rblNudgeSel(-1)", "rblNudgeSel(1)"]) assert.ok(tools.includes(`onclick="${fn}" disabled title="The list is sorted. Click # to go back to the playlist order and move tracks."`), tools);
+  await w.run("rblNudgeSel(-1)"); await w.run("rblDropTracks(['x3'], 'tgt', 0)"); await settle();
+  assert.deepStrictEqual(w.edits(), []);
+  const box = { dataset: { pane: "tgt" }, classList: { add() {}, remove() {} }, querySelectorAll: () => { throw new Error("no place between rows is read"); }, getBoundingClientRect: () => ({ top: 0, height: 100 }) };
+  const ev = () => ({ currentTarget: box, clientY: 1, prevented: false, preventDefault() { this.prevented = true; }, dataTransfer: {} });
+  w.run("RBL_DRAG = { kind: 'tracks', pane: 'tgt', keys: ['x3'], n: 1 }");
+  let e = ev(); w.run("rblDragOver")(e);
+  assert.strictEqual(e.prevented, false, "its own tracks are no drop");
+  w.run("RBL_DRAG = { kind: 'tracks', pane: 'src', keys: ['c4'], n: 1 }");
+  e = ev(); w.run("rblDragOver")(e);
+  assert.strictEqual(e.prevented, true, "tracks of the source are dropped on the list");
+  w.run("rblDragDrop")(ev()); await settle();
+  assert.deepStrictEqual(w.edits(), [{ op: "add", id: "p1", ver: "lv1", content_ids: ["c4"] }], "no place: the end");
+  w.run("rblSortBase('tgt')");
+  w.run("RBL_PICK.tgt.add('x2')");
+  assert.ok(!/rbl-nomove/.test(w.run("rblTools()")));
+});
+
+test("5000 tracks: the line above says the first 1000, no line under the list; sorted by BPM the slowest 1000 are shown", () => {
+  const rows = Array.from({ length: 5000 }, (_, i) => ["t" + i, 200 - (i % 100) / 2 - i / 100000, "8A"]);
+  const w = world().set({ src: srcOf(rows) });
+  assert.ok(/first <b>1,000<\/b> of 5,000 tracks/.test(w.run("rblPaneCount('src')")), w.run("rblPaneCount('src')"));
+  assert.strictEqual(w.run("rblShown('src').rows.length"), 1000);
+  assert.ok(!/rbl-foot/.test(bodyOf(w, "src")));
+  w.run("RBL_SORT.src.click('bpm')");
+  const shown = clone(w.run("rblShown('src').rows.map(r => r.bpm)"));
+  const all = rows.map((r) => r[1]).sort((a, b) => a - b);
+  assert.deepStrictEqual(shown, all.slice(0, 1000));
+});
+
+test("a track whose file is gone has the amber mark after its title, the artist under it; a track that is only not in the collection has none", () => {
+  const w = world().set({ tgt: { id: "p1", ver: "v", rows: [{ ...track(1, "c1", "x1"), exists: false }, track(2, "c2", "x2")] } });
+  w.ctx.tag = (text, kind, ico) => `<span class="tag tag-${kind}" data-ico="${ico}">${text}</span>`;
+  const [, gone, there] = bodyOf(w, "tgt").split("<tr ");
+  assert.ok(gone.includes('<span class="rbl-ti" title="Title c1">Title c1</span><span class="tag tag-warn" data-ico="alert">File missing</span></span><span class="rbl-ar" title="Artist">Artist</span>'), gone);
+  assert.ok(!/tag-warn/.test(there) && /rbl-ar/.test(there), there);
+  w.run("I18N.init('pl')");
+  assert.ok(bodyOf(w, "tgt").includes(">Brak pliku</span>"));
+});
+
+test("an intelligent playlist is no source: the picker leaves it out and a chosen one falls back to the collection", async () => {
+  const w = world();
+  const pane = w.run("rblPaneHtml('src')");
+  assert.ok(pane.includes('<option value="p1"') && !pane.includes('<option value="s1"'), pane);
+  assert.ok(pane.includes('placeholder="Title, artist, BPM or key"'));
+  assert.ok(w.run("rblTree(RBL.nodes)").includes("Fast"), "the tree keeps it");
+  w.run("RBL_SRC = 's1'");
+  await w.run("rblRead()"); await settle();
+  assert.strictEqual(w.run("RBL_SRC"), "*all");
 });
 
 (async () => {

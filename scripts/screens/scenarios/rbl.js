@@ -34,7 +34,7 @@ async function leave(win) {
   await win.js(`if (RBL_DRAG) rblDragEnd(); clearTimeout(RBL_TIMER);
     RBL = null; RBL_ERR = null; RBL_BUSY = false; RBL_SEL = ''; RBL_LIST = null; RBL_SHUT.clear(); RBL_SPLIT = true; RBL_SRC = '*all'; RBL_SLIST = null;
     RBL_RUN = false; RBL_EDIT = false; RBL_REN = null; RBL_Q.src = RBL_Q.tgt = ''; RBL_PICK.src.clear(); RBL_PICK.tgt.clear(); RBL_ANCHOR.src = RBL_ANCHOR.tgt = null; RBL_CUR.src = RBL_CUR.tgt = null; RBL_ACT = 'src';
-    RBL_SHOW.set([]); return true;`);
+    RBL_SHOW.set([]); setPref('sort.rblib.src', null); setPref('sort.rblib.tgt', null); setPref('sort.rblib.one', null); return true;`);
 }
 /** open the page in the One list layout, wait for the tree (or the failure), then `pick` a node and wait for its tracks */
 const opens = (pick, code) => async (win) => {
@@ -80,7 +80,7 @@ module.exports = {
   states: [
     // a playlist chosen: matched, not in the collection, file missing, no BPM, no key
     state("RBL-01a", CORE, { routes: { "POST /api/rblib": D.route(D.tree(), LISTS) }, enter: opens("p-warm"),
-      assert: both(onPage("rblib"), tableOf(12), says(".rbl-tbl td.rbl-file", "rblib.file.none"), says(".rbl-tbl td.rbl-file", "rblib.file.gone"),
+      assert: both(onPage("rblib"), tableOf(12), says(".rbl-tbl td.rbl-file", "rblib.file.none"), says(".rbl-tbl td.rbl-tc .tag-warn", "rblib.file.gone"),
         holds("document.querySelector('.rbl-node[aria-current=\"true\"]') && document.querySelectorAll('.rbl-tog[aria-expanded=\"true\"]').length === 2", "the chosen playlist or the open folders are not there")) }),
     // a big library: three levels of folders, long names, 400 tracks
     state("RBL-01b", ["stress", "stress-min"], { routes: { "POST /api/rblib": D.route(D.tree({ nodes: D.deepNodes() }), { big: D.rows(400, { long: true }) }) }, enter: opens("big"),
@@ -185,6 +185,17 @@ module.exports = {
     state("RBL-03c", CORE, { routes: R3(), enter: split("p-warm", `RBL_SHOW.toggle('orphans');`, "RBL_SHOW.has('orphans')"),
       assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 6", "the source does not hold the 6 tracks in no playlist"),
         holds("document.getElementById('show-rblib').classList.contains('on') && document.querySelector('#rbl-c-src .list-n b').textContent === '6'", "the button is not marked, or the count does not follow")) }),
+    // the collection sorted by BPM (slowest first, the track without one last); the playlist in its own order, with the mark of a gone file
+    state("RBL-03s", CORE, { routes: R3({ lastUndo: D.UNDO }), enter: split("p-warm", `RBL_SHOW.toggle('notin'); RBL_SORT.src.click('bpm'); RBL_PICK.src.add('1013'); RBL_PICK.src.add('1014'); RBL_PICK.tgt.add('s-p-warm-2'); rblPaint();`),
+      assert: both(onPage("rblib"), holds("document.querySelector('#rbl-b-src th[aria-sort=\"ascending\"] #sort-rblib-src-bpm') && !document.querySelector('#rbl-b-tgt th[aria-sort]')", "the source is not sorted by BPM, or the playlist is sorted"),
+        holds("(() => { const b = RBL_SLIST && rblShown('src').rows.map(r => r.bpm); return b.length === 28 && b.every((x, i, a) => !i || a[i - 1] <= x); })()", "the source is not in BPM order"),
+        says("#rbl-b-tgt .rbl-tc .tag-warn", "rblib.file.gone"),
+        holds("new Set([...document.querySelectorAll('#rbl-b-tgt tbody tr')].map(r => r.offsetHeight)).size === 1", "the rows are not all the same height"), listsSeen, oneStop) }),
+    // more tracks than a list draws: the line above says how many of how many, nothing under the list
+    state("RBL-03t", CORE, { routes: R3({}, {}, { ...LISTS, "*all": D.rows(1200) }), enter: split("p-warm"),
+      assert: both(onPage("rblib"), holds("document.querySelectorAll('#rbl-b-src tbody tr').length === 1000", "the source does not draw 1000 rows"),
+        holds("document.querySelector('#rbl-c-src .list-n').textContent.trim() === t('common.count.firstTracks', { cap: I18N.num(1000), n: I18N.num(1200) }).replace(/<[^>]+>/g, '')", "the count does not say the first 1000 of 1200"),
+        holds("!document.querySelector('#rbl-b-src .rbl-foot')", "a line is left under the list")) }),
     // the connection switch is off: nothing can be dragged, the buttons are off, one line says why
     state("RBL-03d", CORE, { routes: R3({ edit: { on: false, cloud: false, schema: true } }), enter: split("p-warm"),
       assert: both(onPage("rblib"), says(".note", "rblib.edit.off"), says(".note .btn-primary", "rekordbox.off.turnOn"), holds("document.querySelectorAll('[draggable=\"true\"]').length === 0", "something can be dragged"),
