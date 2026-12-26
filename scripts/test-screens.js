@@ -157,29 +157,35 @@ async function testGuards(sb) {
   ok(r11.ok && r11.v === 200 && c11.opened === 0 && c11.connect >= 1, `N11: the run's server answered (${r11.v}), connects ${c11.connect}, opened elsewhere ${c11.opened}`);
   N.push({ id: "N11", answered: r11.ok && r11.v === 200 });
 
-  // D1, D2: a synthetic file at DJHQ_RB_DB; /api/keys and /api/track sent straight to the server
+  // D1, D2: a synthetic file at DJHQ_RB_DB; /api/keys and /api/track sent straight to the server. The connection is
+  // off, so only DJ HQ's own copy of it is opened (and refused), never the file itself
   const D = [];
   const rb = process.env.DJHQ_RB_DB;
   const bytes = Buffer.concat([Buffer.from("SQLite format 3\0", "latin1"), Buffer.alloc(4080, 7)]);
   fs.writeFileSync(rb, bytes);
+  const copy = path.join(p.data, "rekordbox-sync", "master.db");
   const side = (f) => ["-wal", "-shm", "-journal"].filter((x) => fs.existsSync(f + x));
   const dbRow = async (id, target, route, body, pick) => {
     const before = ledger.state.unexpected.length;
     const r = await ledger.probe("db-open", target, () => post(port, route, body), id);
     const code = pick(r.value && r.value.json);
-    const good = r.refused && r.probe.refused === 1 && /^rb_/.test(String(code)) && ledger.state.unexpected.length === before;
+    const own = r.probe.entries.every((e) => e.path === copy + ".tmp");
+    const good = r.refused && own && /^rb_/.test(String(code)) && ledger.state.unexpected.length === before;
     ok(good, `${id}: ${route} answered ${code}, db-open refusals ${r.probe.refused}`);
     D.push({ id, refused: good });
   };
-  await dbRow("D1", rb, "/api/keys", {}, (j) => j && j.rb && j.rb.error);
+  await dbRow("D1", "master.db", "/api/keys", {}, (j) => j && j.rb && j.rb.error);
   const someFile = fs.readdirSync(path.join(p.home, "Music", "Trance")).find((f) => f.endsWith(".wav"));
-  await dbRow("D2", rb, "/api/track", { path: path.join(p.home, "Music", "Trance", someFile) }, (j) => j && j.rb && j.rb.error);
+  await dbRow("D2", "master.db", "/api/track", { path: path.join(p.home, "Music", "Trance", someFile) }, (j) => j && j.rb && j.rb.error);
   ok(fs.readFileSync(rb).equals(bytes) && side(rb).length === 0, "D1, D2: master.db bytes unchanged, no -wal/-shm/-journal beside it");
-  // D3: the periodic copy is preferred for reads once it exists; every open of either is refused
-  const copy = path.join(p.data, "rekordbox-sync", "master.db");
+  // D3: with the connection and the periodic copy on, that copy is preferred for reads once it exists; every open of
+  // either is refused
   fs.mkdirSync(path.dirname(copy), { recursive: true });
   const copyBytes = Buffer.concat([Buffer.from("SQLite format 3\0", "latin1"), Buffer.alloc(4080, 9)]);
   fs.writeFileSync(copy, copyBytes);
+  fs.writeFileSync(copy + ".src", rb);
+  const settings = require(path.join(ROOT, "dist", "core.js")).STATE.settings;
+  settings.rekordbox = { ...settings.rekordbox, on: true, sync_min: 30 };
   {
     const before = ledger.state.unexpected.length;
     const r = await ledger.probe("db-open", "master.db", () => post(port, "/api/keys", {}), "D3");

@@ -36,8 +36,8 @@ function run({ ok, section, runner, OUT, ROOT }) {
   }
   // L7
   const l7 = launch("l7", ["--stub-mode", "keys"]);
-  const dbOpen = [...l7.out.matchAll(/unexpected db-open/g)].length;
-  ok(l7.code === 1 && dbOpen === 1, `L7: one db-open and exit 1 (exit ${l7.code}, db-open ${dbOpen}): ${JSON.stringify(l7.m && l7.m.results)}`);
+  const dbOpen = [...l7.out.matchAll(/unexpected db-open: (\S.*?)(?: route | frame | \(|$)/gm)].map((m) => m[1]);
+  ok(l7.code === 1 && dbOpen.length > 0 && dbOpen.every((f) => /rekordbox-sync[\\/]master\.db\.tmp$/.test(f)), `L7: db-open, only of the own copy, and exit 1 (exit ${l7.code}, db-open ${dbOpen.join(", ")}): ${JSON.stringify(l7.m && l7.m.results)}`);
   // L8: a decoy stands for the outside; only the partition reaches it
   const decoy = { accepted: 0 };
   const server = http.createServer((q, s) => { s.end("decoy"); });
