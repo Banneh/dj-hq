@@ -140,3 +140,7 @@ button.co-in:hover { background: var(--surface); }
 /* the Find dialog after a look in the active playlist only: why, and the way on to SoundCloud */
 .ex-more { display: flex; align-items: center; gap: var(--sp-2); justify-content: space-between; padding: 10px 4px 2px; }
 .ex-more .hint { color: var(--text-3); font-size: var(--fs-meta); }
+/* the delete question: the notes around its list, and a recording no copy of which stays */
+.co-del-note { margin: 0 0 var(--sp-3); color: var(--text-2); }
+.co-del-list + .co-del-note { margin: var(--sp-3) 0 0; }
+.co-del-list .fi.co-none { color: var(--amber); }

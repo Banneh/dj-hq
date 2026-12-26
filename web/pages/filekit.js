@@ -22,15 +22,18 @@ function whenText(ms, now = Date.now()) {
 }
 
 /** polls GET /api/run/progress every 700 ms and hands `cb` the run `which` ('files' | 'find') while it goes;
- *  returns what stops the polling */
-function runFollow(which, cb) {
+ *  `ended` gets its state once when it no longer does (for a run nothing here waits for). Returns what stops
+ *  the polling */
+function runFollow(which, cb, ended = null) {
   let on = true, asking = false;
   const timer = setInterval(async () => {
     if (asking || !on) return;
     asking = true;
     try {
       const r = await (await fetch('/api/run/progress')).json();
-      if (on && r && r[which] && r[which].running) cb(r[which]);
+      const s = on && r && r[which];
+      if (s && s.running) cb(s);
+      else if (s && ended) { on = false; clearInterval(timer); ended(s); }
     } catch { /* asked again next time */ }
     asking = false;
   }, 700);
@@ -44,8 +47,9 @@ function fkRepAct(id, what) { const r = FK_REPS.get(id); if (r) r.act(what); }
 /** The report of a bulk action on the page `id`: one block above the list, with the look and the words of
  *  Prepare's report. It stays while other pages are open, until it is closed or the next run starts.
  *  busy({ text, done, total, stop }) is the run going (it repaints only itself), show({ text, tone, undo,
- *  backups, items }) its end: `text` a sentence or a list of them, `tone` 'green' | 'amber' | 'red',
- *  `undo` the refs for Undo, `backups` the run Restore originals opens at, `items` every error line. */
+ *  backups, items, action }) its end: `text` a sentence or a list of them, `tone` 'green' | 'amber' | 'red',
+ *  `undo` the refs for Undo, `backups` the run Restore originals opens at, `items` every error line,
+ *  `action` one more button ({ label, icon, run }). */
 function runReport({ id }) {
   const dom = 'fk-rep-' + id;
   let s = null;
@@ -65,9 +69,9 @@ function runReport({ id }) {
       s = { busy: true, text, done, total, stop, stopping: !!(s && s.busy && s.stopping) };
       paint();
     },
-    show({ text, tone = 'green', undo = [], backups = '', items = [] }) {
+    show({ text, tone = 'green', undo = [], backups = '', items = [], action = null }) {
       s = { busy: false, text: [].concat(text).filter(Boolean).join(' '), tone,
-        undo: (Array.isArray(undo) ? undo : [undo]).filter(Boolean), backups, items, open: false, undoing: false };
+        undo: (Array.isArray(undo) ? undo : [undo]).filter(Boolean), backups, items, action, open: false, undoing: false };
       paint();
     },
     close() { s = null; paint(); },
@@ -78,6 +82,7 @@ function runReport({ id }) {
       if (what === 'close') return api.close();
       if (what === 'details') { s.open = !s.open; return paint(); }
       if (what === 'backups') return void openBackups(s.backups);
+      if (what === 'action') return void (s.action && s.action.run());
       if (what === 'undo' && s.undo.length && !s.undoing) {
         const mine = s;
         mine.undoing = true; paint();
@@ -97,6 +102,7 @@ function runReport({ id }) {
           stop ? `<div class="acts">${stop}</div>` : ''}</div></div>`;
       }
       const acts = [
+        s.action ? btn('action', '', icon(s.action.icon) + esc(s.action.label)) : '',
         s.undo.length ? btn('undo', '', icon('undo') + esc(t('common.undo')), s.undoing ? ' disabled' : '') : '',
         s.backups ? btn('backups', '', icon('history') + esc(t('backups.open'))) : '',
         s.items.length ? btn('details', ' btn-ghost', esc(t(s.open ? 'prepare.rep.hide' : 'prepare.rep.details')), ` aria-expanded="${s.open}"`) : '',

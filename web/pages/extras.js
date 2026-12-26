@@ -298,7 +298,7 @@ function exRow(f, i, k) {
       <div class="t-meta" role="gridcell">
         <div class="t-title"><span title="${esc(f.title)}">${esc(f.title)}</span>${
           f.edited ? `<span class="co-edited" title="${esc(t('tags.editedTip'))}">${esc(t('tags.edited'))}</span>` : ''}${
-          f.dup ? tag(tn('coll.dup.tag', f.dup.n), f.dup.keep ? 'outline' : 'warn', 'copy',
+          f.dup ? tag(t(f.dup.keep ? 'coll.dup.stays' : 'coll.dup.extra'), f.dup.keep ? 'outline' : 'warn', 'copy',
             t(f.dup.keep ? 'coll.dup.tipKeep' : 'coll.dup.tip', { list: f.dup.others.join(' · ') })) : ''}${
           f.check_name ? issueTag({ kind: 'name', label: t('tags.issue.name'), tip: ncTip(f), click: `coCheckName(${i})` }) : ''}${
           undoChip(f.last_undo)}</div>
@@ -466,16 +466,40 @@ async function markNoSc(i, on) {
 /** the files being deleted (their names): their rows are dimmed and inert, an edit form open on one closes,
  *  and they are not offered again, until the answer is in and the list is read anew */
 const CO_DELETING = new Set();
-/** Delete files no playlist uses (they go to DJ HQ's backups; Undo brings back what the report lists).
- *  Cancel has the focus; Delete closes the dialog at once, a toast says the files are being deleted. */
-async function coDelete(fs) {
+/** the question lists this many files by name, then how many more */
+const CO_DEL_SHOWN = 200;
+/** the dialog's list: each file with its length and, for a copy, which copies of the recording stay
+ *  (the members of its group this delete leaves), else that none does */
+function coDelList(fs) {
+  const going = new Set(fs.map(f => f.name));
+  const stays = new Map();   // group -> the files that stay
+  for (const f of COLL.files) {
+    if (!f.dup || going.has(f.name) || CO_DELETING.has(f.name)) continue;
+    const l = stays.get(f.dup.group);
+    if (l) l.push(f.disp); else stays.set(f.dup.group, [f.disp]);
+  }
+  const note = f => {
+    if (!f.dup) return '';
+    const left = stays.get(f.dup.group);
+    return left ? `<span class="fi">${esc(t('coll.del.keeps', { list: left.join(' · ') }))}</span>`
+      : `<span class="fi co-none">${icon('alert')}${esc(t('coll.del.none'))}</span>`;
+  };
+  const rows = fs.slice(0, CO_DEL_SHOWN).map(f => `<div class="opt">${icon('music', 'lead')}<span class="opt-main"><span class="fn" title="${esc(f.path)}">${esc(f.disp)}</span>${note(f)}</span><span class="dur">${esc(f.dur)}</span></div>`).join('');
+  const more = fs.length - CO_DEL_SHOWN;
+  return `<div class="optlist co-del-list">${rows}</div>${more > 0 ? `<p class="co-del-note">${esc(t('coll.del.more', { n: I18N.num(more) }))}</p>` : ''}`;
+}
+/** Delete files no playlist uses (they go to DJ HQ's backups; Undo and Restore originals bring them back).
+ *  A file a playlist uses is left out and counted. Cancel has the focus; Delete closes the dialog at once,
+ *  the run shows its count on the page and in Tasks, and the report says how it went. `spares`: these are
+ *  the extra copies, so the app keeps one of each recording whatever happens meanwhile */
+async function coDelete(fs, { spares = false } = {}) {
+  const used = fs.filter(f => f && (f.in || []).length).length;
   fs = fs.filter(f => f && !(f.in || []).length && !CO_DELETING.has(f.name));
   if (!fs.length) return;
   const sure = await dialog({
     title: esc(tn('coll.del.title', fs.length)),
     sub: th('coll.del.sub'),
-    body: `<div class="optlist co-del-list">${fs.map(f => `<div class="opt">${icon('music', 'lead')}<span class="opt-main"><span class="fn" title="${esc(f.path)}">${esc(f.disp)}</span>${
-      f.dup ? `<span class="fi">${esc(t('coll.del.keeps', { list: f.dup.others.join(' · ') }))}</span>` : ''}</span><span class="dur">${esc(f.dur)}</span></div>`).join('')}</div>`,
+    body: (used ? `<p class="co-del-note">${esc(t('coll.del.used', { n: I18N.num(used) }))}</p>` : '') + coDelList(fs),
     foot: `<span class="spacer"></span><button class="btn" data-close>${esc(t('common.cancel'))}</button>
            <button class="btn btn-danger" data-a="go">${icon('trash')}${esc(tn('coll.del.go', fs.length))}</button>`,
     open(dlg, done) {
@@ -487,24 +511,35 @@ async function coDelete(fs) {
   const names = fs.map(f => f.name);
   for (const n of names) { CO_DELETING.add(n); if (CO_PICK.has(n)) CO_PICK.toggle(n); }
   if (names.some(n => 'x' + n === EDIT_ID)) EDIT_ID = null;
+  const text = t('coll.del.run');
+  CO_REP.busy({ text, total: names.length });
   render();
-  toast(t('coll.del.deleting'), false, 20000, null, 'info');
-  let rep = null, failed = null;
+  let rep = null, failed = null, follow = null;
   try {
-    const v = await api('/api/collection/delete', { files: names });
+    const v = await qTask(text, async task => {
+      follow = runFollow('files', p => {
+        task.done = p.done; task.total = p.total; qRender();
+        CO_REP.busy({ text, done: p.done, total: p.total });
+      });
+      const got = await api('/api/collection/delete', spares ? { files: names, keep_copy: true } : { files: names });
+      const r = got.delete_report || {};
+      if (!r.done && (r.error_items || []).length) { task.status = 'failed'; task.msg = errLine(r.error_items[0]); }
+      return got;
+    }, { run: true });
     rep = v.delete_report || {}; delete v.delete_report;
     DATA = v;
   } catch (e) { failed = e; }
+  if (follow) follow();
   try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
   for (const n of names) CO_DELETING.delete(n);
+  if (failed) CO_REP.show({ text: t('coll.del.failed') + ' ' + errText(failed), tone: 'red' });
+  else {
+    const errs = rep.error_items || [], n = rep.done || 0;
+    CO_REP.show({ text: !errs.length ? t('coll.del.done', { done: I18N.num(n) })
+      : n ? t('coll.del.partial', { done: I18N.num(n), n: I18N.num(errs.length) }) : t('coll.del.failed'),
+      tone: !errs.length ? 'green' : n ? 'amber' : 'red', undo: rep.undo, backups: n ? rep.run : '', items: errs });
+  }
   render(); inboxChanged();
-  if (failed) return void toast(t('coll.del.failed') + ' ' + errText(failed), true);
-  const errs = rep.error_items || [], n = rep.done || 0;
-  if (!errs.length) return void toast(t('coll.del.done', { done: I18N.num(n) }), false, 0, undoAction(rep.undo));
-  // every failure, one line each after the counts (the toast holds no list of its own)
-  const lines = errs.map(x => errLine(x)).join(' · ');
-  toast((n ? t('coll.del.partial', { done: I18N.num(n), n: I18N.num(errs.length) }) : t('coll.del.failed')) + ' ' + lines,
-    true, 0, undoAction(rep.undo));
 }
 /** the unmatched copies of the duplicates the list shows now ("Show", the search and "In" apply), without those being deleted */
 const coSpares = () => CO_SHOW.apply(coScope()).filter(f => coSpare(f) && !CO_DELETING.has(f.name) && coMatches(f, Q.trim().toLowerCase()));
@@ -538,31 +573,70 @@ async function exUnpin(i, u, anchor) {
     } });
   }
 }
+/* ---------- Find all ---------- */
+const CO_FIND_REP = runReport({ id: 'find' });
+const CO_FIND_ASK = 300;   // more files than this are asked about first
+let CO_FINDING = false, CO_FIND_SEEN = false;
+/** a file Find all can look up: one of the open ones the list shows now ("In", Show and the search), in its order */
+const coFindable = f => coOpen(f) && !CO_DELETING.has(f.name);
+const coFindCount = () => COLL && !COLL.error ? CO_SHOW.apply(coScope()).filter(f => coFindable(f) && coMatches(f, Q.trim().toLowerCase())).length : 0;
+const coFindBusy = (done, total) => CO_FIND_REP.busy({ text: t('extras.findAll.run'), done, total,
+  stop: () => api('/api/find-all/stop', {}).catch(e => toast(t('common.error', { msg: errText(e) }), true)) });
 async function findAll() {
-  const b = $('#btn-findall');
-  // the spinner takes the icon's place and the label and count stay, so the button keeps its width (as Rescan does);
-  // "Searching SoundCloud…" is read out
-  let report = null;
-  if (b) { b.disabled = true; b.setAttribute('aria-label', t('common.searching')); const ic = b.querySelector('svg.ic'); if (ic) ic.outerHTML = '<span class="spin ib-scanning"></span>'; }
+  if (CO_FINDING) return;
+  const files = coRows(Q.trim().toLowerCase()).filter(coFindable).map(f => f.name);
+  if (!files.length) return;
+  if (files.length > CO_FIND_ASK && !await uiConfirm({ title: t('extras.findAll.ask', { n: I18N.num(files.length) }),
+    body: `<p>${th('extras.findAll.askText')}</p>`, ok: t('extras.findAll.button'), icon: 'search', safe: true })) return;
+  if (CO_FINDING) return;
+  CO_FINDING = true;
+  coFindBusy(0, files.length);
+  render();
+  const stop = runFollow('find', p => coFindBusy(p.done, p.total || files.length));
+  let report = null, failed = null;
   try {
-    DATA = await api('/api/find-all', {});
-    const r = DATA.find_report || {};
-    const errs = r.error_items && r.error_items.length ? r.error_items : (r.errors || []);
-    const parts = [];
-    parts.push(r.found ? tn('extras.findAll.found', r.found) : t('extras.findAll.none'));
-    if (r.in_playlist) parts.push(tn('extras.findAll.inPlaylist', r.in_playlist));
-    if (r.unsure) parts.push(tn('extras.findAll.unsure', r.unsure));
-    if (r.none) parts.push(t('extras.findAll.notOnSc', { n: I18N.num(r.none) }));
-    if (r.left) parts.push(tn('coll.findAllLeft', r.left));
-    if (errs.length) parts.push(t('extras.findAll.failed', { n: I18N.num(errs.length), err: errLine(errs[0]) }));
-    report = { msg: parts.join(' · '), err: !!errs.length, decide: (r.found || 0) + (r.unsure || 0) + (r.in_playlist || 0) > 0 };
-  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
-  await loadCollection({ quiet: true });
-  render();   // the new rows show at once, the toast after them
-  if (report) toast(report.msg, report.err, report.decide ? 8000 : 0,
-    report.decide ? { label: t('extras.findAll.show'), icon: 'chevronRight', onclick: coShowDecide } : undefined);
+    const v = await api('/api/find-all', { files });
+    report = v.find_report || {}; delete v.find_report;
+    DATA = v;
+  } catch (e) { failed = e; }
+  stop();
+  await coFindEnd(report, failed);
 }
-/** the toast's Show: the files Find all left to decide, on the collection page (any "In" and search cleared) */
+/** the run is over: the list read anew and the report in place of the count */
+async function coFindEnd(report, failed) {
+  try { await loadCollection({ quiet: true }); } catch { /* the view is enough */ }
+  CO_FINDING = false;
+  if (failed) CO_FIND_REP.show({ text: t('common.error', { msg: errText(failed) }), tone: 'red' });
+  else if (report) CO_FIND_REP.show(coFindReport(report));
+  else CO_FIND_REP.close();
+  if (PAGE === 'collection' || (!busy() && !MENU)) render();
+}
+function coFindReport(r) {
+  const errs = r.error_items && r.error_items.length ? r.error_items : (r.errors || []);
+  const parts = [];
+  parts.push(r.found ? tn('extras.findAll.found', r.found) : t('extras.findAll.none'));
+  if (r.in_playlist) parts.push(tn('extras.findAll.inPlaylist', r.in_playlist));
+  if (r.unsure) parts.push(tn('extras.findAll.unsure', r.unsure));
+  if (r.none) parts.push(t('extras.findAll.notOnSc', { n: I18N.num(r.none) }));
+  if (r.left) parts.push(tn('coll.findAllLeft', r.left));
+  if (errs.length) parts.push(t('extras.findAll.failed', { n: I18N.num(errs.length), err: errLine(errs[0]) }));
+  const how = r.stopped ? t(r.stopped === 'offline' ? 'extras.findAll.offline' : 'extras.findAll.stopped',
+    { done: I18N.num(r.looked || 0), total: I18N.num(r.total || 0) }) : '';
+  return { text: [how, parts.join(' · ')], tone: errs.length || r.stopped === 'offline' ? 'amber' : 'green', items: errs,
+    action: (r.found || 0) + (r.unsure || 0) + (r.in_playlist || 0) > 0 ? { label: t('extras.findAll.show'), icon: 'chevronRight', run: coShowDecide } : null };
+}
+/** a search started before the window was loaded again goes on in the app: shown again, with its end */
+async function coResumeFind() {
+  CO_FIND_SEEN = true;
+  let p = null;
+  try { p = await api('/api/run/progress'); } catch { return; }
+  if (!p || !p.find || !p.find.running || CO_FINDING) return;
+  CO_FINDING = true;
+  coFindBusy(p.find.done, p.find.total);
+  if (PAGE === 'collection') render();
+  const stop = runFollow('find', x => coFindBusy(x.done, x.total), x => { stop(); coFindEnd(x.report, null); });
+}
+/** the report's Show: the files Find all left to decide, on the collection page (any "In" and search cleared) */
 function coShowDecide() {
   CIN = ''; CO_SHOW.set(['decide']); Q = '';
   const q = $('#q'); if (q) q.value = '';
@@ -793,6 +867,7 @@ PAGES.collection = {
   // files may have changed on other pages or in other apps meanwhile)
   onShow: () => {
     if (!COLL || COLL.error) loadCollection(); else if (!COLL_BUSY) loadCollection({ quiet: true });
+    if (!CO_FIND_SEEN) coResumeFind();
     if (typeof syncPageShown === 'function') syncPageShown();   // sync.js: files only in the cloud, folders not here (its notes on top)
   },
   sub: () => {
@@ -806,16 +881,15 @@ PAGES.collection = {
     return factsHtml(parts);
   },
   actions: () => {
-    const open = COLL && !COLL.error ? COLL.files.filter(coOpen) : [];
-    const todo = open.filter(f => !f.look).length;   // never looked up (or renamed since)
+    const open = coFindCount();   // what Find all would look up: its badge, and no button for none
     // on Duplicates: delete the copies no playlist uses, keeping one of each recording
     const spares = COLL && !COLL.error && CO_SHOW.has('dups') ? coSpares().length : 0;
     if (spares) return `<button class="btn" onclick="loadCollection()" ${COLL_BUSY ? 'disabled' : ''} title="${esc(t('coll.rescanTip'))}">${COLL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>`
-      + `<button class="btn btn-danger" onclick="coDelete(coSpares())" title="${esc(t('coll.del.sparesTip'))}">${icon('trash')}${esc(t('coll.del.spares'))}${badge(spares)}</button>`;
+      + `<button class="btn btn-danger" onclick="coDelete(coSpares(), { spares: true })" title="${esc(t('coll.del.sparesTip'))}">${icon('trash')}${esc(t('coll.del.spares'))}${badge(spares)}</button>`;
     // Find all is the main button only while the list shows what it works on; Rescan keeps its label and width while it scans, as on Downloads
     const main = CO_SHOW.has('unmatched') || CO_SHOW.has('decide');
     return `<button class="btn" onclick="loadCollection()" ${COLL_BUSY ? `disabled aria-label="${esc(t('inbox.scanningShort'))}"` : ''} title="${esc(t('coll.rescanTip'))}">${COLL_BUSY ? '<span class="spin ib-scanning"></span>' : icon('folderSearch')}${esc(t('common.rescan'))}</button>`
-      + (open.length && !scOff() ? `<button class="btn${main ? ' btn-primary' : ''}" id="btn-findall" onclick="findAll()" title="${esc(t(todo ? 'extras.findAll.tip' : 'extras.findAll.tipAgain'))}">${icon('search')}${esc(t('extras.findAll.button'))}${todo ? badge(todo) : ''}</button>` : '');
+      + (open && !scOff() ? `<button class="btn${main ? ' btn-primary' : ''}" id="btn-findall" onclick="findAll()"${CO_FINDING ? ' disabled' : ''} title="${esc(t('extras.findAll.tip'))}">${icon('search')}${esc(t('extras.findAll.button'))}${badge(open)}</button>` : '');
   },
   tools: () => {
     if (!COLL || COLL.error) return '';
@@ -824,14 +898,15 @@ PAGES.collection = {
   },
   get search() { return t('coll.search'); },
   body: q => {
+    const coReports = () => CO_FIND_REP.html() + CO_REP.html();
     exKeepDraft();
     COLL_WIN = null;
     CO_KEYS = CO_PICKABLE = [];
     const table = (inner, count = 1) => `<div class="table" id="co-list" role="grid" aria-label="${esc(t('app.nav.collection'))}" aria-multiselectable="true" aria-rowcount="${count}">${inner}</div>`;
-    if (!COLL) return CO_REP.html() + `<div class="table"><div class="empty"><span class="spin ib-spin"></span><p>${th('coll.sub.scanning')}</p></div></div>`;
-    if (COLL.error) return CO_REP.html() + `<div class="table">${coHead()}${emptyHtml({ ico: 'alert', title: th('coll.failedTitle'), text: errHtml(COLL.err || COLL.error),
+    if (!COLL) return coReports() + `<div class="table"><div class="empty"><span class="spin ib-spin"></span><p>${th('coll.sub.scanning')}</p></div></div>`;
+    if (COLL.error) return coReports() + `<div class="table">${coHead()}${emptyHtml({ ico: 'alert', title: th('coll.failedTitle'), text: errHtml(COLL.err || COLL.error),
       acts: `<button class="btn" onclick="loadCollection()">${icon('refresh')}${esc(t('common.tryAgain'))}</button>` })}</div>`;
-    if (!COLL.roots.length) return CO_REP.html() + `<div class="table">${emptyHtml({ ico: 'folder', title: th('coll.noRootsTitle'), text: th('coll.noRootsText'),
+    if (!COLL.roots.length) return coReports() + `<div class="table">${emptyHtml({ ico: 'folder', title: th('coll.noRootsTitle'), text: th('coll.noRootsText'),
       acts: `<button class="btn btn-primary" onclick="go('settings')">${icon('settings')}${esc(t('app.libMenu.settings'))}</button>` })}</div>`;
     const files = coRows(q);
     CO_KEYS = files.map(f => f.name);
@@ -842,7 +917,7 @@ PAGES.collection = {
     const empty = COLL.files.length
       ? emptyHtml(emptyOf('search', 'tags.empty.noFiles', q ? 'common.tryOtherSearch' : 'tags.empty.filter'))
       : emptyHtml(emptyOf('folder', 'coll.emptyTitle', 'coll.emptyText'));
-    return CO_REP.html() + listCount({ shown: files.length, total: coScope().length, unit: 'files', filter: CO_SHOW, pick: CO_PICK })
+    return coReports() + listCount({ shown: files.length, total: coScope().length, unit: 'files', filter: CO_SHOW, pick: CO_PICK })
       + table(`${coHead()}${rows || empty}`, files.length + 1);
   },
   after: () => { coPaint(); if (!COLL_WIN && $('#co-list')) CO_NAV.sync(); },

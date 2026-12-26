@@ -44,14 +44,19 @@ function dupGroups(files) {
   return groups;
 }
 
-/** a transform of the collection view; `o` is read at every call: { dups, pending, multi, twins, noFolders, looks } */
+/** a transform of the collection view; `o` is read at every call: { dups, triple, pending, multi, twins, noFolders, looks } */
 const collectionView = (o = {}, ctx = {}) => ({
   transform(_req, res) {
     const j = res && res.json;
     if (!j || j.error || !Array.isArray(j.files)) return res;
     const out = JSON.parse(JSON.stringify(j));
     if (o.noFolders) return { ...res, json: { ...out, roots: [], files: [], total: 0, unmatched: 0, untagged: 0, incompatible: 0, dups: 0, dups_pending: 0, cloud_only: 0 } };
-    const groups = o.dups ? dupGroups(out.files) : [];
+    let groups = o.dups ? dupGroups(out.files) : [];
+    // one recording three times: the copy a playlist uses and two that none does
+    if (o.triple) {
+      const used = out.files.find(isUsed), spare = out.files.filter((f) => !isUsed(f));
+      groups = [[used, ...spare.slice(0, 2)]];
+    }
     // what a state "found" or "deleted"
     const DELETED = ctx.deleted || new Set(), FOUND = ctx.found || new Map();
     for (const f of out.files) { const c = FOUND.get(f.name); if (c) f.found = { id: c.id, url: c.url, title: c.title, user: c.user, dur: "8:12" }; }
@@ -112,7 +117,7 @@ async function collection(win, { empty = false } = {}) {
 /** leave the page and the data as they were found: no overlay, no filter, no search, no edit, no toast */
 async function reset(win) {
   await closeAll(win);
-  await win.js(`CO_SHOW.set([]); CO_SORT.set(''); CO_PICK.clear(); CO_REP.close(); CIN = ''; Q = ''; EDIT_ID = null; const q = document.getElementById('q'); if (q) q.value = '';
+  await win.js(`CO_SHOW.set([]); CO_SORT.set(''); CO_PICK.clear(); CO_REP.close(); CO_FIND_REP.close(); CIN = ''; Q = ''; EDIT_ID = null; const q = document.getElementById('q'); if (q) q.value = '';
     clearTimeout(COLL_DUPS_T); go('all'); COLL = null; return true;`);
   await win.tick(8000);
 }
@@ -148,13 +153,15 @@ const PAGE_LAYERS = ["core", "min", "stress", "stress-min", "large"];
 /** a dialog, menu, popover or toast over files */
 const OVER_LAYERS = ["core", "min", "stress", "stress-min"];
 
-/** click the dialog's confirm button and wait for the page's toast */
+/** click the dialog's confirm button and wait for the report above the list */
 async function confirmDelete(win) {
   await win.waitFor(".dialog [data-a=go]");
   await win.click(".dialog [data-a=go]");
-  await until(win, "document.querySelector('#toast.show')");
+  await until(win, "CO_REP.state && !CO_REP.state.busy && document.querySelector('#fk-rep-collection .note')");
   await win.tick(500);   // the dialog's own closing timer
 }
+const delAsk = "const f = COLL.files.find(f => f.unmatched && !f.dup); if (!f) throw new Error('no unmatched file'); coDelete([f]); return true;";
+const REP = "#fk-rep-collection";
 
 // ---------------------------------------------------------------- the delete routes
 
@@ -164,7 +171,7 @@ const deleteDone = (deleted) => async (req) => {
   const names = (req.body && req.body.files) || [];
   for (const n of names) deleted.add(n);
   const v = await RUN.api("/api/rescan");
-  v.delete_report = { done: names.length, undo: [{ key: "f:" + names[0], at: 1 }], errors: [], error_items: [] };
+  v.delete_report = { done: names.length, run: "del-shot", undo: [{ key: "f:" + names[0], at: 1 }], errors: [], error_items: [] };
   return { json: v };
 };
 /** a delete that fails for its file: the file is gone from the folder already */
@@ -181,7 +188,7 @@ const deletePartly = async (req) => {
   const names = (req.body && req.body.files) || [];
   const v = await RUN.api("/api/rescan");
   const bad = names.slice(1).map((n) => baseName(n));
-  v.delete_report = { done: 1, undo: [{ key: "f:" + names[0], at: 1 }], errors: bad.map((n) => n + ": no longer in the collection"),
+  v.delete_report = { done: 1, run: "del-shot", undo: [{ key: "f:" + names[0], at: 1 }], errors: bad.map((n) => n + ": no longer in the collection"),
     error_items: bad.map((name) => ({ name, code: "delete_gone", vars: { name }, text: name + ": no longer in the collection" })) };
   return { json: v };
 };
@@ -445,26 +452,22 @@ module.exports = {
       routes: { "POST /api/find": findWith(CANDIDATES, { sc_searched: true, saved: true }) },
       async enter(win) { await collection(win); await found(win); },
       assert: both(shows(".dialog .optlist .opt"), showsText(".dialog .ex-more", "t('extras.find.saved')")), leave: reset },
-    // Find all done: the toast counts what it found and offers the files to decide
-    { id: "COL-08i", kind: "toast", profile: "typical", layers: [...OVER_LAYERS, "palettes"], covers: ["findAll#toast"],
+    // Find all done: the report counts what it found and offers the files to decide
+    { id: "COL-08i", kind: "page", profile: "typical", layers: [...PAGE_LAYERS, "palettes"], covers: [],
       routes: { "POST /api/find-all": findAllDone, "POST /api/collection/view": collectionView({ looks: true }) },
       async enter(win) {
         await collection(win);
         await win.click("#btn-findall");
-        await until(win, "document.querySelector('#toast.show .toast-act')");
+        await until(win, "document.querySelector('#fk-rep-find [data-a=action]')");
       },
-      assert: both(shows("#toast.show .toast-act"), showsText("#toast.show .toast-act", "t('extras.findAll.show')"),
-        showsText("#toast.show", "tn('extras.findAll.unsure', 3)")), leave: reset },
+      assert: both(showsText("#fk-rep-find [data-a=action]", "t('extras.findAll.show')"), showsText("#fk-rep-find", "tn('extras.findAll.unsure', 3)")), leave: reset },
 
     // ---- COL-09: delete files
-    { id: "COL-09a", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#dialog"],
-      async enter(win) {
-        await collection(win);
-        await win.js(`const f = COLL.files.find(f => f.unmatched && !f.dup); if (!f) throw new Error('no unmatched file'); coDelete([f]); return true;`);
-      },
+    { id: "COL-09a", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete"],
+      async enter(win) { await collection(win); await win.js(delAsk); },
       assert: both(shows(".dialog .co-del-list .opt"), showsText(".dialog", "tn('coll.del.title', 1)"), shows(".dialog .btn-danger"),
         pageIs("document.querySelectorAll('.dialog .co-del-list .opt').length === 1", "the list does not hold one file")), leave: reset },
-    { id: "COL-09b", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#dialog"],
+    { id: "COL-09b", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete"],
       routes: { "POST /api/collection/view": collectionView({ dups: true }) },
       async enter(win) {
         await collection(win);
@@ -474,7 +477,7 @@ module.exports = {
       assert: both(shows(".dialog .co-del-list .opt"), showsText(".dialog", "tn('coll.del.title', coSpares().length)"),
         pageIs("document.activeElement && document.activeElement.matches('.dialog [data-close]')", "Cancel does not have the focus"),
         pageIs("document.querySelectorAll('.dialog .co-del-list .opt').length > 1 && document.querySelector('.dialog .co-del-list .fi')", "the list does not hold the copies with what stays")), leave: reset },
-    { id: "COL-09c", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#done"],
+    { id: "COL-09c", kind: "page", profile: "typical", layers: OVER_LAYERS, covers: [],
       async enter(win) {
         const deleted = new Set();
         win.route("POST /api/collection/delete", deleteDone(deleted));
@@ -484,43 +487,45 @@ module.exports = {
         await win.click("#ph-actions .btn-danger");
         await confirmDelete(win);
       },
-      assert: both(shows("#toast.show .toast-act"), showsText("#toast.show", "t('coll.del.done', { done: I18N.num(window.coDeleting) })"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")),
+      assert: both(shows(REP + " [data-a=undo]"), shows(REP + " [data-a=backups]"), showsText(REP, "t('coll.del.done', { done: I18N.num(window.coDeleting) })"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")),
       leave: reset },
-    // every file failed: the report's errors, no count of deleted files
-    { id: "COL-09d", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#partial"],
+    // every file failed: no count of deleted files and no Undo
+    { id: "COL-09d", kind: "page", profile: "typical", layers: OVER_LAYERS, covers: [],
       routes: { "POST /api/collection/delete": deleteFails },
       async enter(win) {
         await collection(win);
-        await win.js(`const f = COLL.files.find(f => f.unmatched && !f.dup); if (!f) throw new Error('no unmatched file'); coDelete([f]); return true;`);
+        await win.js(delAsk);
         await confirmDelete(win);
       },
-      assert: both(shows("#toast.show.err"), showsText("#toast.show", "t('coll.del.failed')"), pageIs("!document.querySelector('.dialog')", "the dialog is still open")),
+      assert: both(showsText(REP, "t('coll.del.failed')"), shows(REP + " [data-a=details]"), pageIs("!document.querySelector('#fk-rep-collection [data-a=undo]')", "an Undo for nothing deleted")),
       leave: reset },
-    // some deleted, some not: both counts, the failures by name, Undo for the ones deleted
-    { id: "COL-09e", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#partial"],
+    // some deleted, some not: both counts, Undo for the ones deleted, the failures under Details
+    { id: "COL-09e", kind: "page", profile: "typical", layers: OVER_LAYERS, covers: [],
       routes: { "POST /api/collection/delete": deletePartly, "POST /api/collection/view": collectionView({ dups: true }) },
       async enter(win) {
         await collection(win);
         await win.js(`CO_SHOW.set(['dups']); renderTop(); window.coDeleting = coSpares().length; return true;`);
         await win.click("#ph-actions .btn-danger");
         await confirmDelete(win);
+        await win.click(REP + " [data-a=details]");
       },
-      assert: both(shows("#toast.show.err .toast-act"), showsText("#toast.show", "t('coll.del.partial', { done: I18N.num(1), n: I18N.num(window.coDeleting - 1) })")),
+      assert: both(shows(REP + " [data-a=undo]"), shows(REP + " .pp-rep-list li"), showsText(REP, "t('coll.del.partial', { done: I18N.num(1), n: I18N.num(window.coDeleting - 1) })")),
       leave: reset },
     // no answer at all: nothing is said about the files beyond that
-    { id: "COL-09f", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#failed"],
+    { id: "COL-09f", kind: "page", profile: "typical", layers: OVER_LAYERS, covers: [],
       routes: { "POST /api/collection/delete": () => ({ status: 500, json: { error: "delete_gone", vars: { name: "x" } } }) },
       async enter(win) {
         await collection(win);
-        await win.js(`const f = COLL.files.find(f => f.unmatched && !f.dup); if (!f) throw new Error('no unmatched file'); coDelete([f]); return true;`);
+        await win.js(delAsk);
         await confirmDelete(win);
       },
-      assert: both(shows("#toast.show.err"), showsText("#toast.show", "t('coll.del.failed')"), pageIs("!document.querySelector('#toast.show .toast-act')", "an Undo for nothing deleted")),
+      assert: both(showsText(REP, "t('coll.del.failed')"), pageIs("!document.querySelector('#fk-rep-collection [data-a=undo]')", "an Undo for nothing deleted")),
       leave: reset },
-    // Delete pressed, the answer not in yet: no dialog; the files' rows are busy and inert, also the one whose
-    // edit form was open, and they are not offered again
-    { id: "COL-09g", kind: "toast", profile: "typical", layers: OVER_LAYERS, covers: ["coDelete#deleting"],
-      routes: { "POST /api/collection/view": collectionView({ dups: true }) },
+    // Delete pressed, the answer not in yet: no dialog; the count goes above the list; the files' rows are busy and
+    // inert, also the one whose edit form was open, and they are not offered again
+    { id: "COL-09g", kind: "page", profile: "typical", layers: OVER_LAYERS, covers: [],
+      routes: { "POST /api/collection/view": collectionView({ dups: true }),
+        "GET /api/run/progress": () => ({ json: { files: { running: true, kind: "delete", done: 1, total: 2, run: "del-shot" }, find: { running: false } } }) },
       async enter(win) {
         await collection(win);
         await win.js(`CO_SHOW.set(['dups']); renderTop(); window.coDeleting = coSpares().length; exEdit(COLL.files.indexOf(coSpares()[0])); return true;`);
@@ -529,9 +534,10 @@ module.exports = {
         await win.waitFor(".dialog [data-a=go]");
         await win.click(".dialog [data-a=go]");
         await hold.waitFor(1);
-        await win.tick(500);   // the dialog's own closing timer
+        await win.tick(1500);   // the dialog's closing timer and a poll of the count
+        await until(win, "document.querySelector('#fk-rep-collection .fk-n')");
       },
-      assert: both(showsText("#toast.show", "t('coll.del.deleting').replace('…', '')"), pageIs("!document.querySelector('.dialog')", "the dialog is still open"),
+      assert: both(showsText(REP, "t('coll.del.run')"), showsText(REP + " .fk-n", "t('fk.of', { done: I18N.num(1), total: I18N.num(2) })"), pageIs("!document.querySelector('.dialog')", "the dialog is still open"),
         pageIs("window.coDeleting > 0 && document.querySelectorAll('#page-body .tr.ex-row[aria-busy=\"true\"][inert]').length === window.coDeleting", "the rows of the files being deleted are not busy and inert"),
         pageIs("!document.querySelector('#page-body .tr-edit')", "an edit form is open on a file being deleted"),
         pageIs("coSpares().length === 0 && !document.querySelector('#ph-actions .btn-danger')", "Delete unmatched copies still counts them")),
@@ -608,6 +614,49 @@ module.exports = {
         await win.waitFor(".dialog [data-a=ok]");
       },
       assert: both(shows(".dialog [data-a=ok]"), showsText(".dialog", "tn('coll.ask.convert', 2, { player: ((DATA.devices || []).find(d => d.id === DATA.device) || {}).label || '' })")),
+      leave: reset },
+    // three copies of one recording: two go, the one a playlist uses stays and is named under each
+    { id: "COL-11d", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: [],
+      routes: { "POST /api/collection/view": collectionView({ triple: true }) },
+      async enter(win) {
+        await collection(win);
+        await win.js(`CO_SHOW.set(['dups']); renderTop(); return true;`);
+        await win.click("#ph-actions .btn-danger");
+        await win.waitFor(".dialog .co-del-list .fi");
+      },
+      assert: both(pageIs("document.querySelectorAll('.dialog .co-del-list .opt').length === 2 && document.querySelectorAll('.dialog .co-del-list .fi').length === 2 && !document.querySelector('.dialog .co-none')", "not two files that each name what stays"),
+        pageIs("(() => { const going = [...document.querySelectorAll('.dialog .co-del-list .fn')].map(e => e.textContent); const keep = COLL.files.find(f => f.dup && f.dup.keep).disp; return !going.includes(keep) && [...document.querySelectorAll('.dialog .co-del-list .fi')].every(e => e.textContent.includes(keep)); })()", "the copy that stays is listed to go, or not named")),
+      leave: reset },
+    // Find all running: the count and Stop above the list, the button off
+    { id: "COL-11e", kind: "page", profile: "typical", layers: [...OVER_LAYERS, "palettes"], covers: [],
+      routes: { "POST /api/collection/view": collectionView({ looks: true }) },
+      async enter(win) {
+        await collection(win);
+        // only now: a run reported when the page is first shown would be taken up as one already going
+        win.route("GET /api/run/progress", () => ({ json: { files: { running: false }, find: { running: true, done: 3, total: 10 } } }));
+        win.hold("POST /api/find-all");
+        await win.click("#btn-findall");
+        await win.held("POST /api/find-all").waitFor(1);
+        await win.tick(1500);
+        await until(win, "document.querySelector('#fk-rep-find [data-a=stop]') && document.querySelector('#fk-rep-find .fk-n')");
+      },
+      assert: both(showsText("#fk-rep-find", "t('extras.findAll.run')"), shows("#fk-rep-find [data-a=stop]"),
+        pageIs("document.querySelector('#btn-findall').disabled", "Find all is not off while it runs")),
+      async leave(win) {
+        win.held("POST /api/find-all").releaseAll({ status: 500, json: { error: "find_running" } });
+        await win.idle();
+        await reset(win);
+      } },
+    // more than 300 files: asked first, with their number, and Cancel has the focus
+    { id: "COL-11h", kind: "dialog", profile: "typical", layers: OVER_LAYERS, covers: ["findAll"],
+      async enter(win) {
+        await collection(win);
+        await win.js(`const src = COLL.files.find(coFindable) || COLL.files[0];
+          for (let k = 0; k < 301; k++) COLL.files.push({ ...src, name: src.name + '#' + k, unmatched: true, found: null, no_sc: false, in: [] });
+          renderTop(); findAll(); return true;`);
+        await win.waitFor(".dialog [data-a=ok]");
+      },
+      assert: both(showsText(".dialog", "t('extras.findAll.askText')"), pageIs("document.activeElement && document.activeElement.matches('.dialog [data-close]')", "Cancel does not have the focus")),
       leave: reset },
   ],
   missing: [],

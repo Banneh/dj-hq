@@ -797,6 +797,61 @@ test('the edit form of a Collection file stays on its file, with what is typed, 
   }
 });
 
+/** the Collection page with these files (no.dir, one root) and every dialog noted and answered `yes` */
+function collectionPage(files, yes = true) {
+  const P = withPages(page('en'));
+  const coll = { files, roots: [{ id: 'r1', path: '/m' }] };
+  P.server['POST /api/collection/view'] = () => ({ status: 200, json: coll });
+  P.server['POST /api/collection/delete'] = () => ({ status: 200, json: { ...P.view, delete_report: { done: 1, error_items: [], undo: [] } } });
+  P.ctx.__coll = P.run('JSON').parse(JSON.stringify(coll));
+  P.ctx.__yes = yes;
+  P.run(`var ASKED = []; dialog = async o => { ASKED.push(o); return __yes; }; uiConfirm = async o => { ASKED.push(o); return __yes; };
+    inboxChanged = () => {}; COLL = __coll; PAGE = 'collection'; CO_SHOW.set([]); CIN = ''; Q = '';`);
+  P.sent = url => P.calls.filter(c => c[1] === url).map(c => plain(c[2]));
+  return P;
+}
+const collFile = (n, more = {}) => ({ name: '/m/' + n + '.wav', path: '/m/' + n + '.wav', base: n + '.wav', disp: n + '.wav', artist: n, title: 'Song', dur: '3:00', in: [], unmatched: true, ...more });
+
+test('the delete question names what stays of each recording, and never a file that goes', async () => {
+  const dup = keep => ({ dup: { group: 1, n: 3, keep, others: [] } });
+  const P = collectionPage([collFile('Stays', { ...dup(true), in: [{ lib: 'l', name: 'P' }], unmatched: false }), collFile('CopyB', dup(false)), collFile('CopyC', dup(false))], false);
+  await P.run('coDelete(COLL.files.slice())');
+  const body = P.run('ASKED[0].body');
+  assert.ok(/Left out because a playlist uses them: 1\./.test(body), 'the used file is not counted: ' + body);
+  assert.strictEqual(body.split('Stays: Stays.wav<').length, 3, 'each copy does not name the one that stays: ' + body);
+  assert.ok(!/Stays: [^<]*Copy[BC]\.wav/.test(body), 'a file that goes is named as staying');
+  assert.strictEqual(P.sent('/api/collection/delete').length, 0, 'Cancel sent the delete');
+  // all of a recording going: said so, under each
+  P.run('COLL.files[0].in = []; ASKED = []');
+  await P.run('coDelete(COLL.files.slice())');
+  assert.strictEqual(P.run('ASKED[0].body').split('No copy of this recording stays').length, 4);
+});
+
+test('Delete unmatched copies asks to keep a copy; a delete of picked files does not', async () => {
+  const dup = keep => ({ dup: { group: 1, n: 2, keep, others: [] } });
+  const P = collectionPage([collFile('A', dup(true)), collFile('B', dup(false))]);
+  await P.run('coDelete(coSpares(), { spares: true })');
+  await P.run('coDelete([COLL.files[0]])');
+  assert.deepStrictEqual(P.sent('/api/collection/delete'), [{ files: ['/m/B.wav'], keep_copy: true }, { files: ['/m/A.wav'] }]);
+});
+
+test('Find all takes the open files the list shows, in its order, and asks first above 300', async () => {
+  const files = [collFile('Alpha', { added: 1 }), collFile('Beta', { added: 3 }), collFile('Gamma', { added: 2 }),
+    collFile('Used', { unmatched: false, in: [{ lib: 'l', name: 'P' }] }), collFile('Found', { found: { id: 1 } })];
+  const P = collectionPage(files);
+  P.server['POST /api/find-all'] = () => ({ status: 200, json: { ...P.view, find_report: { found: 0, error_items: [], total: 3, looked: 3, stopped: null } } });
+  await P.run('findAll()');
+  P.run(`Q = 'mm'`);
+  assert.strictEqual(P.run('coFindCount()'), 1, 'the badge is not the number of files it would take');
+  await P.run('findAll()');
+  assert.deepStrictEqual(P.sent('/api/find-all'), [{ files: ['/m/Beta.wav', '/m/Gamma.wav', '/m/Alpha.wav'] }, { files: ['/m/Gamma.wav'] }]);
+  assert.strictEqual(P.run('ASKED.length'), 0, 'a few files were asked about');
+  P.run(`Q = ''; for (let k = 0; k < 301; k++) COLL.files.push({ ...COLL.files[0], name: '/m/x' + k + '.wav' }); __yes = false;`);
+  await P.run('findAll()');
+  assert.strictEqual(P.run('ASKED.length'), 1);
+  assert.strictEqual(P.sent('/api/find-all').length, 2, 'searched without a yes');
+});
+
 test('the toast after Write tags offers Undo for names kept from the files, also when no file was written', () => {
   const P = withPages(page('en'));
   P.run(`toast = (msg, isErr, ms, action) => { __P.toasts.push([String(msg), !!isErr, action ? 'undo' : '']); };`);

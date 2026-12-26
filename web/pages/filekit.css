@@ -2,6 +2,6 @@
 .pp-rep.fk-rep { margin: 0 0 var(--sp-3); }
 .pp-rep.fk-rep[hidden] { display: none; }
 .fk-rep .note .spin { flex: none; }
-.fk-n { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--text-2); }
+.fk-n { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--text-2); word-spacing: -.3em; }
 .fk-bar { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
 .fk-bar i { display: block; height: 100%; background: var(--accent); }
