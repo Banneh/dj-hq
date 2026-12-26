@@ -545,6 +545,31 @@ test("a newer edit of a waiting track goes with it; an emptied draft and Cancel 
   assert.deepStrictEqual(inDb(c), []);
 });
 
+test("a waiting save carries what was confirmed: another list brought by sync waits no longer and is not written", async () => {
+  core.STATE.cues = {}; core.STATE.cue_base = {}; core.STATE.phr_draft = {}; core.STATE.rb_wait = {};
+  const a = track(), b = track(), c = track();
+  opened();
+  for (const f of [a, b, c]) await save(f, [hot(0, 1000)]);
+  // what the sync's apply does with a list made on another computer
+  core.STATE.cues[a] = [hot(0, 1000), mem(2000)];
+  core.STATE.cues[b] = [hot(0, 1000), mem(2000)];
+  // an edit here after that is not a confirmation of the list that came: it does not bring the save back
+  await draft(b, [hot(0, 1000), mem(2500)]);
+  assert.strictEqual(flags(b), null);
+  closed();
+  await core.rbWaitRun();
+  assert.deepStrictEqual([inDb(a), inDb(b), inDb(c)], [[], [], [[1, 1000]]]);
+  assert.deepStrictEqual([flags(a), (await view(a)).state, (await view(b)).state], [null, "unsaved", "unsaved"]);
+  // the list the same as the confirmed one keeps waiting
+  opened();
+  await save(a, [hot(0, 3000)]);
+  core.STATE.cues[a] = [hot(0, 3000)];
+  assert.strictEqual((await pending()).files[a].wait.cues, true);
+  closed();
+  await core.rbWaitRun();
+  assert.deepStrictEqual(inDb(a), [[1, 3000]]);
+});
+
 test("another error stays on the entry, which waits no longer", async () => {
   const a = track();
   opened();
@@ -777,7 +802,7 @@ function fill(f) {
   core.STATE.cues ||= {}; core.STATE.cue_base ||= {}; core.STATE.cue_prev ||= {}; core.STATE.phr_draft ||= {}; core.STATE.rb_wait ||= {};
   core.STATE.cues[f] = [hot(0, 100)]; core.STATE.cue_base[f] = [];
   core.STATE.cue_prev[f] = { cues: [mem(5)], base: null }; core.STATE.phr_draft[f] = { edits: [{ beat: 1, from: 1 }], sha: "x" };
-  core.STATE.rb_wait[f] = { at: 1, cues: { seen: [] } };
+  core.STATE.rb_wait[f] = { at: 1, cues: { seen: [], list: [hot(0, 100)] } };
   core.saveState();
 }
 const has = (st, f) => MAPS.filter((m) => st[m]?.[f]);

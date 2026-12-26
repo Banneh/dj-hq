@@ -8436,8 +8436,9 @@ export const sameCues = (a: TrackCue[], b: TrackCue[]) => cueSig(a) === cueSig(b
  * from rekordbox" replaced, `phr_draft` phrases not saved yet, `rb_wait` what waits for rekordbox to close. */
 interface CuePrev { cues: TrackCue[] | null; base: TrackCue[] | null }
 export interface PhraseDraft { edits: { beat: number; from: number; kind?: number }[]; sha: string }
-/** `seen`: rekordbox's cues as the page showed them at Save; `error`: why the last try failed (that part waits no longer) */
-interface RbWait { at: number; cues?: { seen: TrackCue[] }; phr?: true; error?: string }
+/** `seen`: rekordbox's cues as the page showed them at Save; `list`: the cues confirmed by that Save (or changed here
+ *  since); `error`: why the last try failed (that part waits no longer) */
+interface RbWait { at: number; cues?: { seen: TrackCue[]; list: TrackCue[] }; phr?: true; error?: string }
 /** a waiting entry as the page gets it */
 interface WaitFlags { cues?: true; phr?: true; error?: string }
 const baseMap = (): Record<string, TrackCue[]> => (STATE as any).cue_base || ((STATE as any).cue_base = {});
@@ -8509,7 +8510,20 @@ function dropWait(p: string, part?: "cues" | "phr"): void {
 function putWait(p: string, part: "cues" | "phr", seen?: TrackCue[]): void {
   const w = waitMap()[p] || (waitMap()[p] = { at: Date.now() });
   delete w.error;
-  if (part === "cues") w.cues = { seen: cleanCues(seen) }; else w.phr = true;
+  if (part === "cues") w.cues = { seen: cleanCues(seen), list: cleanCues(cueMap()[p] || []) }; else w.phr = true;
+}
+/** a waiting save carries the cues the user confirmed: a draft that is no longer them (sync brought another list) waits
+ *  no more and shows as not saved or to decide. True when it was taken off: the caller saves. */
+function checkWait(p: string): boolean {
+  const w = waitMap()[p], draft = cueMap()[p];
+  if (!w?.cues || (draft && sameCues(draft, w.cues.list || []))) return false;
+  dropWait(p, "cues");
+  return true;
+}
+/** a change of the draft made here goes with its waiting save */
+function followWait(p: string): void {
+  const w = waitMap()[p];
+  if (w?.cues) w.cues.list = cleanCues(cueMap()[p] || []);
 }
 
 /** rekordbox's cues (and, for `phrasesFor`, the phrase analysis) of many files, by path; a file it doesn't have is not there */
@@ -8532,6 +8546,7 @@ function draftStates(paths: string[]): { map: Map<string, FileDraft>; changed: b
   const map = new Map<string, FileDraft>();
   let changed = false;
   for (const p of own) {
+    changed = checkWait(p) || changed;
     const r = read.get(p), look = lookAt(p, r ? r.cues : null);
     changed = changed || look.changed;
     map.set(p, { cues: look.state, phr: phraseState(phr[p], r ? r.sha : undefined), wait: waitFlags(p), rb: r ? r.cues : null });
@@ -8552,8 +8567,8 @@ export function trackOf(data: any): any {
   const ce = STATE.dur_cache[p], tags: any[] = Array.isArray(ce?.[4]) ? ce![4] : [];
   const hint = { artist: String(tags[0] || ""), title: String(tags[1] || ""), dur: Number(ce?.[2]) || 0 };
   const rb = RB_TRACK ? RB_TRACK.info(p, hint) : { in_rb: false, cues: [], grid: null, error: "rb_driver_missing" };
-  const look = lookAt(p, rbCuesIn(rb));
-  if (look.changed) saveState();
+  const look = lookAt(p, rbCuesIn(rb)), stale = checkWait(p);
+  if (look.changed || stale) saveState();
   const draft = phraseDraftMap()[p], sha = rb.error || !rb.in_rb ? undefined : rb.phrases?.sha ?? null;
   return { path: p, cues: look.state === "newer" ? null : cueMap()[p] || null, state: look.state, prev: !!prevMap()[p], wait: waitFlags(p),
     phr_draft: draft || null, phr_state: phraseState(draft, sha),
@@ -8582,6 +8597,7 @@ function keepDraft(p: string, cues: TrackCue[], seen: TrackCue[] | null): void {
  *  `take`: "rb" sets the draft aside (rekordbox's cues show), "back" brings it back. `cues: null` drops everything. */
 export function setTrackCues(data: any): any {
   const p = trackFile(data);
+  checkWait(p);   // before this change: a list that came from elsewhere is not confirmed by an edit of it
   if (data.take === "rb") {
     if (cueMap()[p]) {
       prevMap()[p] = { cues: cueMap()[p], base: baseMap()[p] || null };
@@ -8602,6 +8618,7 @@ export function setTrackCues(data: any): any {
     // a waiting track stays on the list with the newer edit; removing every cue is asked first, so it leaves it
     if (!cues.length || waitMap()[p]?.error) dropWait(p, "cues");
   }
+  followWait(p);
   saveState();
   return { cues: cueMap()[p] || null, prev: !!prevMap()[p], wait: waitFlags(p) };
 }
@@ -8858,7 +8875,9 @@ export async function setMemoryCues(data: any, since = rbOffs()): Promise<any> {
       out.written += add.length;   // the cues written, as the toast counts them
       if (r.undo) out.undo.push(...r.undo);
     } else {
+      checkWait(s.p);
       cueMap()[s.p] = cues;
+      followWait(s.p);
       // a new draft starts from rekordbox's cues (none for a file it doesn't have; unknown where it can't be read)
       if (!own) { if (read || !info.error) baseMap()[s.p] = cleanCues(read || []); else delete baseMap()[s.p]; }
       delete prevMap()[s.p];
@@ -8994,6 +9013,7 @@ export async function rbWaitRun(): Promise<void> {
   RB_TRACK.fresh?.();
   for (const [p, w] of Object.entries(waitMap())) {
     if (!rbSwitchOn() || since !== rbOffs()) return;
+    if (checkWait(p)) saveState();
     if (!w.cues && !w.phr) continue;
     if ((await saveDraft(p, w.cues ? w.cues.seen : null, !!w.phr, since)).stop) return;
   }

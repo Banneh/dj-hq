@@ -103,8 +103,10 @@ Narrow/Widen keep the beat at the play head; metronome `kcTick` from kpLoop; tap
 renamed, converted or moved file keeps them, `PATH_KEYED`, `syncfiles.remapRecords`, `syncmusic` `spellings`):
 `cues` the draft; `cue_base` the cues rekordbox had when the draft was started; `cue_prev` `{cues, base}`, what "Use
 cues from rekordbox" or cues taken from another copy replaced, until the next edit or save; `phr_draft` `{edits, sha}`,
-phrases not saved, `sha` = the analysis they were made on; `rb_wait` `{at, cues?: {seen}, phr?: true, error?}`, what
-waits for rekordbox to close, `seen` = rekordbox's cues as the page showed them at Save.
+phrases not saved, `sha` = the analysis they were made on; `rb_wait` `{at, cues?: {seen, list}, phr?: true, error?}`, what
+waits for rekordbox to close, `seen` = rekordbox's cues as the page showed them at Save, `list` = the cues that Save
+confirmed (changes made here go with it). A draft that is no longer `list`, such as one sync brought, waits no more
+(`checkWait`, before every read and write of the entry).
 `core.cueState(draft, base, rb)` says where a draft stands, lists compared by what rekordbox would hold (`cueSig`:
 kind, pad, time, loop end, comment, palette colour, auto loop):
 
