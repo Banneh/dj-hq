@@ -561,11 +561,11 @@ holds one audio file, or `inboxSameName`: the score's name part is full; the tit
 (`exactWords`: any alphabet, signs over letters kept, only "Original" / "Extended Mix" left out) with nothing
 beside it but the track's artists (`onlyArtists`; where the tags give the artist and the whole title, accents of
 Latin letters may be missing from the name); `versionSig` of both names agrees (`sameVersion`); no tag of
-the file names another artist or version; a tag names an artist as a whole name among the track's, never a part of
-one), `exact` (`inboxExact`: `same_name` and the file's unrounded length surely within 2 s of the track's (`dur_ms`,
-SoundCloud's own; a row with whole seconds only may be up to a second longer, so the second is unsure),
+the file names another artist or version; every artist tag names one of the track's artists as a whole name, never a
+part of one, and "/" joins names only with spaces around it), `exact` (`inboxExact`: `same_name` and the file's unrounded length surely within 2 s of the track's (`dur_ms`,
+the source's own; a row with whole seconds only may be up to a second longer, so the second is unsure),
 and, but for a Free DL's own file, no other track it could be (`couldBeExact`); of tracks the score cannot tell apart the matcher
-takes the one the name is surely of; `dur_diff` over 2 s is rounded up), `best` (per track: exact first,
+takes the one the name is surely of, and of those one whose length fits; `dur_diff` over 2 s is rounded up), `best` (per track: exact first,
 then `betterFile`, then the newer `added`), `rivals`, `added` (`fileAdded`), `move_error` (`MOVE_ERRORS`, in memory).
 Auto-move and `inboxMoveAll` take `exact && best` with `action === "move"` only. After a move for a track the other
 files listed for it (`LAST_INBOX`) are marked `spare` and answered in `spares` while the track has a file.

@@ -10304,7 +10304,8 @@ function inboxMatcher(dir: string, files: InboxFile[], all: PlTrack[], marks: Re
     const o = dlOriginAt(orig, f.zip ? path.join(dir, f.zip) : f.path), t = o && byId.get(heir.get(o.track) ?? o.track);
     if (t && !not.has(String(t.id)) && (!f.zip || zipPick.get(f.zip)?.[0] === f.path))
       return [t, f.zip ? Math.max(0.6, zipPick.get(f.zip)![1]) : 1, true, bestTrackNames(f.matchNames, f.dur, [t], tnames)[2]];
-    const surely = (x: PlTrack) => inboxSameName(f, x, shownName(shown.get(x.id)!, STATE.edits[String(x.id)]), 1);
+    // of tracks that score alike: one the name is surely of, and of those one whose length fits too
+    const surely = (x: PlTrack) => !inboxSameName(f, x, shownName(shown.get(x.id)!, STATE.edits[String(x.id)]), 1) ? 0 : inboxExact(f, x, true) ? 2 : 1;
     const [bt, s, name] = bestTrackNames(f.matchNames, f.dur, not.size ? tracks.filter((x) => !not.has(String(x.id))) : tracks, tnames, surely);
     return [bt, s, false, name];
   };
@@ -10312,12 +10313,12 @@ function inboxMatcher(dir: string, files: InboxFile[], all: PlTrack[], marks: Re
 
 /** the track a file's names fit best, scored like matchFiles; `tnames`: trackMatchNames of the
  *  tracks (built once by the caller; a track missing from it is built here). `prefer`: of tracks that
- *  score alike, the one it says (names in other alphabets all score alike) */
-function bestTrackNames(names: string[], dur: number, tracks: PlTrack[], tnames?: Map<TrackId, string[]>, prefer?: (t: PlTrack) => boolean): [PlTrack | null, number, number] {
+ *  score alike, the one it ranks highest (names in other alphabets all score alike) */
+function bestTrackNames(names: string[], dur: number, tracks: PlTrack[], tnames?: Map<TrackId, string[]>, prefer?: (t: PlTrack) => number): [PlTrack | null, number, number] {
   let best: PlTrack | null = null, bestS = 0, bestName = 0;
   for (const t of tracks) {
     const name = nameScore(names, tnames?.get(t.id) || trackMatchNames([t]).get(t.id)!), s = name + durBonus(dur, t.dur);
-    if (s > bestS || (s === bestS && best && prefer && prefer(t) && !prefer(best))) { best = t; bestS = s; bestName = name; }
+    if (s > bestS || (s === bestS && best && prefer && prefer(t) > prefer(best))) { best = t; bestS = s; bestName = name; }
   }
   return [best, Math.round(bestS * 100) / 100, bestName];
 }
@@ -10437,7 +10438,8 @@ function inboxSameName(f: InboxFile, t: PlTrack, shown: { artist: string; title:
   if ((namePart < 0.999 && !tagged) || !names.some((n) => exactName(n, shown.title, artists, tagged) || exactName(n, title, artists, tagged))) return false;
   // a tag names the artist as a whole, or as one of the names it joins: "Justice System" is not "Justice"
   const by = said(0), whole = new Set(artists.map(compact));
-  if (by.length && !by.some((v) => [v, ...v.split(/[;/\0]/).flatMap(nameParts)].some((n) => whole.has(compact(n))))) return false;
+  // (every one of them; a "/" joins names only with spaces around it: "AC/DC" is one)
+  if (!by.every((v) => [v, ...v.split(/;|\0|\s\/\s/).flatMap(nameParts)].some((n) => whole.has(compact(n))))) return false;
   return !said(1).some((v) => { const s = versionSig(v, artists); return !!(s.strict || s.plain) && !sameVersion(version, s); });
 }
 

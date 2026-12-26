@@ -681,6 +681,38 @@ test("tags that agree in full let a file name without the accents be exact", asy
   for (const [title, file] of [["Прилив", "Отлив"], ["Søn", "Sæn"], ["Мой", "Мои"]]) assert.strictEqual(await exact(title, file), false, `${title} / ${file}`);
 });
 
+/** the WAV gets an ID3 tag naming `artist`, next to what ffmpeg wrote into its INFO list */
+function withId3(p, artist) {
+  const tag = require("../dist/id3").buildId3v23(artist, "", ""), head = Buffer.alloc(8);
+  head.write("id3 ", 0); head.writeUInt32LE(tag.length, 4);
+  const out = Buffer.concat([fs.readFileSync(p), head, tag, Buffer.alloc(tag.length & 1)]);
+  out.writeUInt32LE(out.length - 8, 4);
+  fs.writeFileSync(p, out);
+}
+
+test("every artist tag of the file must agree, and AC/DC is one name", async () => {
+  const exact = async (user, info, id3) => {
+    const w = await fresh([[1, user, "Tide", 30]]);
+    const p = audio(path.join(w.inbox, "Tide.wav"), 30, ["-metadata", `artist=${info}`]);
+    if (id3) withId3(p, id3);
+    return (await post("/api/inbox")).items[0].exact;
+  };
+  assert.strictEqual(await exact("Justice", "Justice", "Somebody Else"), false);
+  assert.strictEqual(await exact("Justice", "Somebody Else", "Justice"), false);
+  assert.strictEqual(await exact("Justice", "Justice", "Justice & Simian"), true);
+  assert.strictEqual(await exact("AC", "AC/DC"), false);
+  assert.strictEqual(await exact("AC/DC", "AC/DC"), true);
+  assert.strictEqual(await exact("Justice", "Simian / Justice"), true);
+});
+
+test("of two tracks alike in name, the download is the one whose length it fits", async () => {
+  const w = await fresh([[1, "Velour Static", "Tide", 32], [2, "Velour Static", "Tide", 32]]);
+  const tracks = core.STATE.libraries[0].playlist.tracks;
+  tracks[0].dur_ms = 32100; tracks[1].dur_ms = 32900;
+  audio(path.join(w.inbox, "Velour Static - Tide.wav"), 34.6);
+  assert.deepStrictEqual((await post("/api/inbox")).items.map((i) => [i.id, i.exact]), [["2", true]]);
+});
+
 test("of a WAV and an MP3 for one track the WAV is best; the other stays as a spare until Undo", async () => {
   for (const order of [["mp3", "wav"], ["wav", "mp3"]]) {
     const w = await fresh([[1, "Velour Static", "Tide", 30]]);
