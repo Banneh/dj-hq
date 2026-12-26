@@ -233,6 +233,8 @@ account keeps the track data (`LikesSnap.tracks`) of the ids still liked, in the
 (`false` after each read). `likedTracks` returns the data only when it is fresh, else fetches every liked id
 (40 per `tracks?ids=` request) once per read of the list, so a title or a Free DL link SoundCloud changed shows on the
 Likes page after each read, forced or quiet. `setLiked` leaves `fresh` as it is. A read for another account starts with none.
+`scLikesCheck`'s answer has `capped`: how many likes were read when there are more than the 1,000 a list is cut
+at, else 0.
 
 **music folders in a cloud drive** — `setSyncHooks`, `fileLease` (leases from syncmusic.ts; it also holds the files
 from the background reads, `holdFiles`, see duplicates).

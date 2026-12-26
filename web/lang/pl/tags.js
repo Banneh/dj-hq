@@ -9,7 +9,6 @@ I18N.add('pl', 'tags', {
     searching: 'Szukam…',
     queued: 'W kolejce',
     queuedTip: 'Ten utwór zaraz będzie szukany na SoundCloud i Bandcamp',
-    notFound: 'Nie znaleziono',
     notFoundTip: 'Sprawdzono: {where}. Kiedy ponowić, ustawisz w Ustawienia > Szukanie linków',
     waiting: 'Przenieś',
     upgradeWaiting: 'Podmień',
@@ -264,8 +263,5 @@ I18N.add('pl', 'tags', {
     noTracks: 'Żaden utwór nie pasuje',
     noFiles: 'Żaden plik nie pasuje',
     filter: 'W tym filtrze nic nie ma.',
-  },
-  chip: {
-    all: 'Wszystkie',
   },
 });

@@ -11,7 +11,6 @@ I18N.add('en', 'tags', {
     searching: 'Searching…',
     queued: 'In the queue',
     queuedTip: 'This track is about to be looked up on SoundCloud and Bandcamp',
-    notFound: 'Not found',
     notFoundTip: 'Looked up on {where}. Settings > Finding links says when it is tried again',
     waiting: 'Move in',
     upgradeWaiting: 'Upgrade',
@@ -243,8 +242,5 @@ I18N.add('en', 'tags', {
     noTracks: 'No tracks match',
     noFiles: 'No files match',
     filter: 'Nothing in this filter.',
-  },
-  chip: {
-    all: 'All',
   },
 });
