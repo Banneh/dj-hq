@@ -683,7 +683,7 @@ export function startServer(opts: ServerOpts): Promise<http.Server> {
             if (data.dead !== false) void linksearch.start().catch(() => { /* the search has its own errors */ });
             return v;
           });
-          case "/api/seen":     return route(() => core.markSeen());
+          case "/api/seen":     return route(() => core.markSeen(data));
           // "Forget this track" on a row of a track that vanished from SoundCloud: {id, lib?}
           case "/api/gone/forget": return route(() => core.goneForget(data));
           case "/api/find":     return route(() => core.findTrack(data));

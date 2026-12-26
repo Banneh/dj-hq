@@ -209,7 +209,10 @@ I18N.add('en', 'playlist', {
     sinceStart: '{what} since tracking began',
     markSeen: 'Mark all as seen',
     markSeenTip: 'Clear the New list',
-    markedSeen: 'Marked all as seen',
+    markedSeen: {
+      one: 'Marked {n} track as seen',
+      other: 'Marked {n} tracks as seen',
+    },
     upToDate: 'You’re up to date',
     upToDateText: 'Tracks added to the playlist and files that arrive in your folder show up here.',
   },

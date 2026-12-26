@@ -225,7 +225,12 @@ I18N.add('pl', 'playlist', {
     sinceStart: '{what} od początku śledzenia',
     markSeen: 'Oznacz wszystko jako przejrzane',
     markSeenTip: 'Wyczyść listę Nowe',
-    markedSeen: 'Oznaczono wszystko jako przejrzane',
+    markedSeen: {
+      one: 'Oznaczono {n} utwór jako przejrzany',
+      few: 'Oznaczono {n} utwory jako przejrzane',
+      many: 'Oznaczono {n} utworów jako przejrzane',
+      other: 'Oznaczono {n} utworu jako przejrzane',
+    },
     upToDate: 'Wszystko przejrzane',
     upToDateText: 'Tu pojawią się utwory dodane do playlisty i pliki, które trafią do twojego folderu.',
   },

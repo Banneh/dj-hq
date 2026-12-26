@@ -203,6 +203,26 @@ test("the collection is chosen in the sidebar and stays chosen when a playlist i
   assert.deepStrictEqual([v.scope, v.libraries.length, core.STATE.active], ["all", 1, "_all"]);
 });
 
+test("Mark all as seen can be undone while nothing marked the list since", async () => {
+  await post("/api/library", { op: "select", id: "lib1" });
+  const lib = core.STATE.libraries.find((l) => l.id === "lib1");
+  lib.seen_mark = 1000;
+  const v = await post("/api/seen", {});
+  assert.deepStrictEqual(v.seen_was, { lib: "lib1", was: 1000, mark: lib.seen_mark });
+  const back = await post("/api/seen", { undo: v.seen_was });
+  assert.deepStrictEqual([back.unchanged, back.seen_mark, lib.seen_mark], [undefined, 1000, 1000]);
+  // marked again in between: the old Undo changes nothing
+  const first = await post("/api/seen", {});
+  await new Promise((r) => setTimeout(r, 5));
+  const second = await post("/api/seen", {});
+  const old = await post("/api/seen", { undo: first.seen_was });
+  assert.deepStrictEqual([old.unchanged, lib.seen_mark], [true, second.seen_was.mark]);
+  const mark = second.seen_was.mark;
+  for (const was of [-1, "0", null, undefined, mark, mark + 1]) await refused("/api/seen", { undo: { lib: "lib1", was, mark } }, "bad_request");
+  assert.strictEqual(lib.seen_mark, mark);
+  assert.strictEqual((await post("/api/seen", { undo: { lib: "no such playlist", was: 0, mark: 1 } })).unchanged, true);
+});
+
 test("the last playlist goes only through the wizard's setup removal", async () => {
   const keep = { libraries: core.STATE.libraries, active: core.STATE.active };
   try {

@@ -9421,10 +9421,27 @@ export async function inboxMoveAll(): Promise<any> {
 /** "<file>: <message>", unless the message names the file already */
 const withName = (name: string, msg: string) => String(msg).startsWith(name + ":") ? String(msg) : `${name}: ${msg}`;
 
-export async function markSeen(): Promise<any> {
-  requireLib().seen_mark = Date.now();
+/** "Mark all as seen": the open playlist's New list starts from now. The answer says what the mark was before
+ *  (`seen_was`), and `{ undo: seen_was }` puts it back while nothing has marked the list since; otherwise the view
+ *  answers `unchanged`. No history line: this is a mark, not a change of a track */
+export async function markSeen(data?: any): Promise<any> {
+  const undo = data?.undo;
+  if (undo) {
+    const { was, mark } = undo;
+    if (!Number.isFinite(was) || was < 0 || !(was < mark)) throw appError("bad_request", "the mark to go back to must be a time before the one set");
+    const lib = STATE.libraries.find((l) => l.id === undo.lib);
+    const same = !lib || lib.seen_mark !== mark;
+    if (!same) { lib!.seen_mark = was; saveState(); }
+    const view = await buildView();
+    if (same) view.unchanged = true;
+    return view;
+  }
+  const lib = requireLib(), was = lib.seen_mark || 0;
+  lib.seen_mark = Date.now();
   saveState();
-  return buildView();
+  const view = await buildView();
+  view.seen_was = { lib: lib.id, was, mark: lib.seen_mark };
+  return view;
 }
 
 /** Set artist / title by hand (empty both = back to the derived ones). With `confirm`,

@@ -328,6 +328,18 @@ module.exports = {
     st("NEW-01c", "page", LIST_EMPTY, ["page:new"], `go('new'); __pls.search('zzzqx'); return true;`,
       both(onPage("new"), key("#page-body .empty h4", "tags.empty.noTracks"))),
 
+    // Mark all as seen says how many and offers Undo
+    { id: "NEW-02a", kind: "toast", profile: "typical", layers: DLG_EMPTY, covers: ["markSeen"],
+      async enter(win) {
+        await win.js(`go('new'); __pls.saved = DATA; return true;`);
+        const view = await win.js(`return __pls.view(DATA.tracks.map((r) => ({ ...r, is_new: false, is_new_file: false })))`);
+        win.route("POST /api/seen", () => ({ json: { ...view, seen_was: { lib: "sample", was: 0, mark: 1 } } }));
+        await win.js(`markSeen(); return true;`);
+        await win.waitFor('.toast .toast-act');
+      },
+      assert: both(shows(".toast .toast-act"), async (win) => (await win.js(`return document.querySelector('.toast span').textContent === tn('playlist.new.markedSeen', __pls.saved.tracks.filter((r) => r.is_new || r.is_new_file).length)`)) || "the toast does not say how many were marked"),
+      leave: reset },
+
     // ---- Missing ----
     page("MIS-01a", "missing", { layers: [...LIST, "palettes", "focus", "plain-titlebar"], leave: reset }),
     st("MIS-10a", "page", LIST, ["page:missing"], `go('missing'); MV_SHOW.set(['free', 'buy']); MV_SORT.set('title'); return true;`,

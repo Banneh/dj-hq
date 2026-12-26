@@ -478,7 +478,8 @@ columns, base64, LRU 40; `round` picks the rounded or exact guessed grid, defaul
 
 **downloads inbox** — `scanInbox`, `scanInboxZips`, `inboxMatcher`, `inboxView`, `inboxMove`,
 `inboxMoveOne` (calls the rekordbox hook `setRbHook`), `inboxMoveAll`, `inboxFind`,
-`setInboxHidden`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen`,
+`setInboxHidden`, `noteDownload` (dl_origin), `moveFile`, `resolveMoveDest`, `inboxDir`; also `markSeen` (/api/seen: answers
+`seen_was` `{lib, was, mark}`; `{undo: seen_was}` restores `was` only while the library's mark is still `mark`),
 `setEdit` (/api/edit: a track id, or a file name found among the view's `loose` rows; `lib` names the
 playlist whose row Collection shows, so that name saved as it is changes nothing).
 A download with a `dl_origin` record (`dlOriginKey`: the scanned path, either Unicode form) belongs to that

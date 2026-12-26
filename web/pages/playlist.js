@@ -912,7 +912,7 @@ PAGES.new = {
     return DATA.seen_mark ? th('playlist.new.since', { what, date: fmtDate(DATA.seen_mark) }) : th('playlist.new.sinceStart', { what });
   },
   actions: () => DATA.new_count ? `<button class="btn" onclick="markSeen()" title="${esc(t('playlist.new.markSeenTip'))}">${icon('eye')}${esc(t('playlist.new.markSeen'))}</button>` : '',
-  tools: () => DATA.tracks.length ? NW_SORT.select() : '',
+  tools: () => nwRows().length ? NW_SORT.select() : '',
   body: q => {
     const all = nwRows();
     const rows = NW_SORT.apply(all.filter(r => matchesQ(r, q)));
@@ -925,6 +925,20 @@ PAGES.new = {
   after: () => NW_LIST.nav.sync(),
 };
 async function markSeen() {
-  try { DATA = await api('/api/seen', {}); render(); toast(t('playlist.new.markedSeen')); }
-  catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+  const n = nwRows().length;
+  try {
+    const v = await api('/api/seen', {});
+    const was = v.seen_was; delete v.seen_was;
+    DATA = v; render();
+    toast(tn('playlist.new.markedSeen', n), false, 0, was && { label: t('common.undo'), onclick: () => undoSeen(was) });
+  } catch (e) { toast(t('common.error', { msg: errText(e) }), true); }
+}
+/** the mark back to where it was; `unchanged`: the list was marked again meanwhile, or its playlist is gone */
+async function undoSeen(was) {
+  try {
+    const v = await api('/api/seen', { undo: was });
+    const same = v.unchanged; delete v.unchanged;
+    DATA = v; render();
+    if (!same) toast(t('common.undone'));
+  } catch (e) { toast(t('common.undoFailed', { msg: errText(e) }), true); }
 }
