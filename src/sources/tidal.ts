@@ -346,11 +346,11 @@ async function list(rawUrl: string): Promise<TidalListed> {
 
 // ---------------- merge ----------------
 
-/** "PT1H2M3S" in seconds; 0 when it is none */
+/** "PT1H2M3S" in seconds, a fraction kept; 0 when it is none */
 export function isoSeconds(v: unknown): number {
   const m = String(v ?? "").match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/);
   if (!m) return 0;
-  return Math.round((Number(m[1] || 0) * 24 + Number(m[2] || 0)) * 3600 + Number(m[3] || 0) * 60 + Number(m[4] || 0));
+  return (Number(m[1] || 0) * 24 + Number(m[2] || 0)) * 3600 + Number(m[3] || 0) * 60 + Number(m[4] || 0);
 }
 
 /** the smallest cover file at least 300 px wide, else the largest; https only; "" when there is none */
@@ -375,10 +375,11 @@ function trackRow(id: string, resources: Record<string, any>): Omit<PlTrack, "ad
   const version = typeof a!.version === "string" ? a!.version.trim() : "";
   const album = refs(t, "albums").map((r) => resources[r.type + ":" + r.id]).find(isObj);
   const art = refs(album, "coverArt").map((r) => resources[r.type + ":" + r.id]).find(isObj);
+  const secs = isoSeconds(a!.duration);
   return {
     id: "tidal:" + id,
     title: version && !title.toLowerCase().includes(version.toLowerCase()) ? `${title} (${version})` : title,
-    user: names[0], pub_artist: names.join(", "), dur: isoSeconds(a!.duration), url: trackUrl(id),
+    user: names[0], pub_artist: names.join(", "), dur: Math.round(secs), ...(secs % 1 ? { dur_ms: Math.round(secs * 1000) } : {}), url: trackUrl(id),
     art: coverOf(art?.attributes?.files),
   };
 }

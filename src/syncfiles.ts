@@ -124,6 +124,20 @@ export function collapsePairs(pairs: RemapPair[]): RemapPair[] {
   return [...dest.values()].filter((p) => p.from !== p.to);
 }
 
+/** The Undo of a move out of the downloads folder follows a file that got another name: where it is (`at`), and,
+ *  when the file it replaced had that very name, where that one goes back (`kept[0]`) */
+export function followUndos(history: Record<string, { at?: number; undo?: any }[]>, to: ReadonlyMap<string, string>): boolean {
+  let changed = false;
+  for (const list of Object.values(history)) for (const { undo: u } of list) {
+    const now = u?.type === "move" ? to.get(u.at) : undefined;
+    if (now === undefined) continue;
+    if (Array.isArray(u.kept) && u.kept[0] === u.at) u.kept = [now, u.kept[1]];
+    u.at = now;
+    changed = true;
+  }
+  return changed;
+}
+
 /** Apply moves to the records of `st` (in place). `ready(pair)`: the file is at its new place on
  *  this computer now (the cloud client has synced it); a pair that isn't is `deferred`, to be
  *  tried again later. Moves happen at once, as a set (a swap of two names works). A record the
@@ -168,6 +182,7 @@ export function remapRecords(st: RemapState, pairs: RemapPair[], o: { ready?: (p
   if (st.sets && typeof st.sets === "object" && remapSets(st.sets, to)) changed = true;
   if (st.history && typeof st.history === "object") {
     const h = st.history, back: [string, { at: number }[]][] = [];
+    if (followUndos(h, to)) changed = true;
     for (const [from, dest] of to) {
       const k = "f:" + from;
       if (!Array.isArray(h[k])) continue;

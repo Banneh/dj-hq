@@ -10,7 +10,7 @@ lists them. Each paragraph below is one section, in file order.
 **ffmpeg binaries** — `FFMPEG`/`FFPROBE` (ffmpeg-static/ffprobe-static, asarUnpack'd), `run()` with
 timeouts, `CHILDREN` and `LIVE_TMP` (killed/removed in `shutdown`).
 
-**state** — interfaces `PlTrack` (`dur` whole seconds, `dur_ms` SoundCloud's own length; `was`: `Former`, the old uploads a row stands in for, see rule E), `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
+**state** — interfaces `PlTrack` (`dur` whole seconds, `dur_ms` the source's own length, from SoundCloud, Apple Music and a TIDAL fraction; `was`: `Former`, the old uploads a row stands in for, see rule E), `Playlist`, `CollectionRoot {id:"r1".., path, subfolders?}`,
 `Collection {roots, last_target?, move_target?}`, `Library` (one SoundCloud playlist; `dir/dirs/subfolders`
 are legacy pre-collection fields; `former_ids`: libraries joined into this one, or removed copies of its
 playlist, whose originals it reads (sync's `unjoinLate` moves a joined one's back with its playlist); `AppState.retired_ids`
@@ -444,11 +444,19 @@ records pruned since), `sync` (syncmusic hook). A line that names kept files (`k
 `undoMove` does all of it or nothing: it looks at everything first (the file, the replaced one's backup and its
 place, the downloads folder; `undo_no_old`, `undo_old_taken`, `undo_no_folder`), makes a missing subfolder again, and
 puts back what it moved when a later step fails. A file converted on the way in goes back as it came: the line's
-`wav` names that backup (for a line from before, the conversion record does), the converted file goes to
-`replaced/`. A file out of a zip goes to `replaced/` only while the zip holds its very bytes (`zipStillHolds`); else
+`wav` names that backup (null: not converted; for a line of 4.1.0 only a conversion record made in that very move does),
+the converted file goes to `replaced/`. A file out of a zip goes to `replaced/` only while the zip holds its very bytes (`zipStillHolds`); else
 it goes into the downloads folder as a file of its own. Emptying the backups marks a line `lost`, which refuses.
 What it is about to do is saved on the line first (`doing`, `UndoPlan`), so one the app was killed in goes on where it
 was (`stillDue` settles a half or second copy): at start (`finishUndos`, queued by the server) or by the next Undo.
+Nothing of it counts as made while a folder it concerns is away, and what left the collection only where the file is
+seen at its new place.
+Before anything, the file at `at` must be the one that was moved (`checkMovedFile`: size and time, as moved or as
+DJ HQ's own last write left them (`own`, set by `restamp` and `convertedStamp`), else the audio checksum `sum`; a
+line without one only when DJ HQ wrote tags, a cover or a key into it or converted it since; `undo_file_other`).
+A file that gets another name (`moveRecords`, `syncfiles.remapRecords`) takes the line along (`followUndos`), except a
+download converted on its way in. A rolled back Undo notes the time a file has now where a disk refused to keep it
+(`keepTime`).
 Other row actions here: `setDlDead`, `setAssign`/`assignFile`.
 
 **file names** — `renameFiles`/`renameOne`/`renamePlanOf` (one pattern, `renameTo`; the playlist's files,
@@ -561,11 +569,11 @@ holds one audio file, or `inboxSameName`: the score's name part is full; the tit
 (`exactWords`: any alphabet, signs over letters kept, only "Original" / "Extended Mix" left out) with nothing
 beside it but the track's artists (`onlyArtists`; where the tags give the artist and the whole title, accents of
 Latin letters may be missing from the name); `versionSig` of both names agrees (`sameVersion`); no tag of
-the file names another artist or version; a tag names an artist as a whole name among the track's, never a part of
-one), `exact` (`inboxExact`: `same_name` and the file's unrounded length surely within 2 s of the track's (`dur_ms`,
-SoundCloud's own; a row with whole seconds only may be up to a second longer, so the second is unsure),
+the file names another artist or version; every artist tag names one of the track's artists as a whole name, never a
+part of one, and "/" joins names only with spaces around it), `exact` (`inboxExact`: `same_name` and the file's unrounded length surely within 2 s of the track's (`dur_ms`,
+the source's own; a row with whole seconds only may be up to a second longer, so the second is unsure),
 and, but for a Free DL's own file, no other track it could be (`couldBeExact`); of tracks the score cannot tell apart the matcher
-takes the one the name is surely of; `dur_diff` over 2 s is rounded up), `best` (per track: exact first,
+takes the one the name is surely of, and of those one whose length fits; `dur_diff` over 2 s is rounded up), `best` (per track: exact first,
 then `betterFile`, then the newer `added`), `rivals`, `added` (`fileAdded`), `move_error` (`MOVE_ERRORS`, in memory).
 Auto-move and `inboxMoveAll` take `exact && best` with `action === "move"` only. After a move for a track the other
 files listed for it (`LAST_INBOX`) are marked `spare` and answered in `spares` while the track has a file.

@@ -712,6 +712,17 @@ test("a playlist is read into rows in TIDAL's order, and what is asked of TIDAL 
   } finally { unwire(); }
 });
 
+test("a length with a fraction of a second is kept to the millisecond", async () => {
+  const f = fx("playlist-basic");
+  const items = f.pages[0].doc.included.filter((x) => x.type === "tracks");
+  items[0].attributes.duration = "PT6M12.4S";
+  const { server } = wire({ [f.id]: f });
+  try {
+    const [a] = td.tidal.merge(await td.tidal.list(link(f.id)), null).playlist.tracks;
+    assert.deepStrictEqual([a.dur, a.dur_ms], [372, 372400]);
+  } finally { unwire(); }
+});
+
 test("two reads of one link at once share one run, and a read can be merged more than once", async () => {
   const f = fx("playlist-basic");
   const { server } = wire({ [f.id]: f });
