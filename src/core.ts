@@ -222,16 +222,28 @@ function stampedIds(p: string): string[] {
   const stamp = exactStamp(p);
   return stamp ? Object.entries(STATE.backups_of || {}).filter(([, b]) => b.files?.[p] === stamp).map(([id]) => id) : [];
 }
-/** DJ HQ's own rewrite replaced `p`: to the backups of the ids in `was` (stampedIds(p), asked before)
- *  it is still the same file (renameParked). Only once it did: a replace that fails changes nothing */
-function restamp(p: string, was: string[]): void {
-  for (const id of was) setStamp(id, p, exactStamp(p));
+/** what is known of `p` as it is now, asked before DJ HQ rewrites or converts it (restamp, convertedStamp):
+ *  the ids whose backups it is the file of, and the Undo lines of the moves that brought it */
+function stamped(p: string): { ids: string[]; moves: any[] } {
+  const now = fileStamp(p);
+  const moves = now ? Object.values(STATE.history || {}).flat().map((e) => e.undo as any)
+    .filter((u) => u?.type === "move" && u.at === p && (u.stamp === now || u.own === now)) : [];
+  return { ids: stampedIds(p), moves };
 }
-/** a conversion made the file `dst` of `src`: the records of `was` (stampedIds(src), asked before)
+/** DJ HQ's own write made `p`: a move that brought the file still knows it (checkMovedFile) */
+const ownWrite = (moves: any[], p: string) => { for (const u of moves) u.own = fileStamp(p); };
+/** DJ HQ's own rewrite replaced `p`: to the backups of `was` (stamped(p), asked before)
+ *  it is still the same file (renameParked). Only once it did: a replace that fails changes nothing */
+function restamp(p: string, was: ReturnType<typeof stamped>, made: string[] = []): void {
+  for (const id of [...was.ids, ...made]) setStamp(id, p, exactStamp(p));
+  ownWrite(was.moves, p);
+}
+/** a conversion made the file `dst` of `src`: the records of `was` (stamped(src), asked before)
  *  say so of `dst` now, and so do the ids this conversion made a backup of `src` under (`made`) */
-function convertedStamp(src: string, dst: string, was: string[], made: string[]): void {
-  for (const id of was) setStamp(id, src, "");
-  for (const id of [...was, ...made]) setStamp(id, dst, exactStamp(dst));
+function convertedStamp(src: string, dst: string, was: ReturnType<typeof stamped>, made: string[]): void {
+  for (const id of was.ids) setStamp(id, src, "");
+  for (const id of [...was.ids, ...made]) setStamp(id, dst, exactStamp(dst));
+  ownWrite(was.moves, dst);
 }
 /** `from` was renamed to `to`: the record of an id goes with the file when that is still the one the
  *  record is of (answered true), else it goes */
@@ -3669,7 +3681,7 @@ async function writeTags(p: string, artist: string, title: string, genre: string
     if (newKey !== undefined && (readKeyInfo(tmp).key || null) !== (newKey || null))
       throw appError("key_not_written", "the key did not come out in the file's tag, so the file was left as it was");
     await keepFileMeta(p, tmp);
-    const was = stampedIds(p);
+    const was = stamped(p);
     fs.renameSync(tmp, p);   // in here: a rename that fails (a locked file) leaves no copy behind
     restamp(p, was);
   } catch (e) {
@@ -3816,7 +3828,7 @@ async function writePicture(p: string, pic: Picture): Promise<void> {
       throw appError("art_check_failed", "the copy with the picture did not come out as planned, left untouched");
     if ((await audioMd5(tmp)) !== md5) throw appError("audio_would_change", "audio data would change, left untouched");
     await keepFileMeta(p, tmp);
-    const was = stampedIds(p);
+    const was = stamped(p);
     fs.renameSync(tmp, p);
     restamp(p, was);
   } catch (e) {
@@ -6454,9 +6466,9 @@ async function convertRun(only?: string, files?: string[], picked?: boolean): Pr
         if (!isAiff) plainWav(tmp);
       }
       await keepFileMeta(f.path, tmp);
-      const was = stampedIds(f.path), stamp = fileStamp(f.path);
+      const was = stamped(f.path), stamp = fileStamp(f.path);
       fs.renameSync(tmp, f.path);
-      restamp(f.path, made ? [...was, lib.id] : was);
+      restamp(f.path, was, made ? [lib.id] : []);
       converted = true;
       noteConversion(kept, f.path, f.path);
       await refreshCache(f.path);
@@ -6604,7 +6616,7 @@ async function toCopy(lib: Library, f: LocalFile, sr: number, bits: number, fmt:
     doneTmp(tmp);
     throw e;
   } finally { LIVE_TMP.delete(tmp); }
-  const was = stampedIds(src);
+  const was = stamped(src);
   let kept = "", made: string[] = [];
   try {
     if (!keep) await dropOriginal(src);
@@ -6775,7 +6787,7 @@ export async function wavToAiff(lib: Library, key: string, o: { from?: string; m
   //   later file (a new download of the same name): it becomes the backup, the older one goes to replaced/;
   // - otherwise the backup is the original a Convert on the Prepare page kept: it stays the backup
   //   (Restore originals puts that original back) and this WAV goes to replaced/.
-  const was = stampedIds(src);
+  const was = stamped(src);
   let made: string[] = [];
   let kept = "";   // the file that holds this WAV's original afterwards ("": it was not kept)
   /** the WAV to `to` in the backups, recorded first */
@@ -7805,13 +7817,14 @@ function undoWatch(u: any): string | null {
   const p = u.type === "rename" ? u.to : u.type === "original" || u.type === "restore" ? u.file : u.type === "move" ? u.at : u.type === "sync" ? u.watch : null;
   return typeof p === "string" && path.isAbsolute(p) && typeof u.stamp === "string" ? p : null;
 }
-/** throws when the file at the path of a move's line is not the one that was moved: its size and time are others,
- *  and so is its audio (a line of 4.1.0 holds no `sum`: then only what DJ HQ wrote into it since explains them) */
+/** throws when the file at the path of a move's line is not the one that was moved: its size and time are others
+ *  than then and than after DJ HQ's own last write (`own`), and so is its audio (a line of 4.1.0 holds no `sum`:
+ *  then only what DJ HQ wrote into it since explains them) */
 async function checkMovedFile(u: any, since: number): Promise<void> {
   const at = String(u.at), now = fileStamp(at), name = path.basename(at);
-  if (!now || typeof u.stamp !== "string" || now === u.stamp) return;
+  if (!now || typeof u.stamp !== "string" || now === u.stamp || now === u.own) return;
   if (u.sum ? await audioMd5(at).catch(() => "") === u.sum
-    : (STATE.history?.["f:" + at] || []).some((x) => x.at > since && ["tags", "art", "key", "key_off"].includes(x.kind))) return;
+    : (STATE.history?.["f:" + at] || []).some((x) => x.at > since && ["tags", "art", "key", "key_off", "convert", "aiff"].includes(x.kind))) return;
   throw appError("undo_file_other", `${name}: this is not the file that was moved in, so nothing was moved`, { name });
 }
 /** answers the name of a file whose newer cues stayed in DJ HQ */
@@ -8159,7 +8172,7 @@ async function undoTags(u: any, confirmChanged: boolean): Promise<void> {
     if (!md5 || md5 !== await audioMd5(p)) throw appError("audio_would_change", "audio data would change, left untouched");
     if (!confirmChanged && await fileSha(p) !== u.after) throw appError("undo_file_changed", `${name} was changed since; undo it anyway?`, { name });
     await keepFileMeta(p, tmp);
-    const was = stampedIds(p);
+    const was = stamped(p);
     fs.renameSync(tmp, p);
     restamp(p, was);
   } catch (e) {

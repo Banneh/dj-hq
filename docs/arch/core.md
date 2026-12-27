@@ -451,8 +451,9 @@ What it is about to do is saved on the line first (`doing`, `UndoPlan`), so one 
 was (`stillDue` settles a half or second copy): at start (`finishUndos`, queued by the server) or by the next Undo.
 Nothing of it counts as made while a folder it concerns is away, and what left the collection only where the file is
 seen at its new place.
-Before anything, the file at `at` must be the one that was moved (`checkMovedFile`: size and time, else the audio
-checksum `sum`; a line without one only when DJ HQ wrote tags, a cover or a key into it since; `undo_file_other`).
+Before anything, the file at `at` must be the one that was moved (`checkMovedFile`: size and time, as moved or as
+DJ HQ's own last write left them (`own`, set by `restamp` and `convertedStamp`), else the audio checksum `sum`; a
+line without one only when DJ HQ wrote tags, a cover or a key into it or converted it since; `undo_file_other`).
 A file that gets another name (`moveRecords`, `syncfiles.remapRecords`) takes the line along (`followUndos`), except a
 download converted on its way in. A rolled back Undo notes the time a file has now where a disk refused to keep it
 (`keepTime`).
