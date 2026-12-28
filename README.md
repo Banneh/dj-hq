@@ -75,7 +75,9 @@ work there without any playlist.
   survive), and exports a rekordbox playlist. In the whole collection it changes
   only the files or the folder you pick.
 - **Set builder** (beta) plans a set in phases with an energy range, shows what
-  fits next by key, BPM and energy, and plays transitions on two decks.
+  fits next by key, BPM and energy, and plays transitions on two decks. The
+  transitions you set save by themselves, and **Undo change** goes back one
+  step.
 - Every file can be **previewed** in the app.
 - **Sync between computers** keeps your settings, playlists and what DJ HQ
   knows about your files the same on every computer you use, through a folder
@@ -106,8 +108,8 @@ three playlists is still one file.
   often the same MP3, is in the row's **⋯** menu.
 - **New** collects tracks added to the playlist and files that arrived in your
   folder since you last looked.
-- **Not in playlist** finds the track for files that aren't in the playlist yet,
-  so you can add them there.
+- **Collection** finds the track for files that are in no playlist yet (**Show >
+  In no playlist**), so you can add them to one.
 - On **Discover** you add or like what you hear with one click. Clicking a
   cover anywhere in DJ HQ plays the track there.
 
@@ -189,9 +191,9 @@ one you had. **⋯ > What's new…** (also in Settings) shows the whole list any
 On the first start, click **Set up DJ HQ**. A few steps follow:
 
 1. **rekordbox.** DJ HQ looks for your rekordbox library and reads it. Reading
-   never changes it. Writing stays off until you turn on **Let DJ HQ write to the
-   rekordbox database**; DJ HQ backs up the database first and writes only while
-   rekordbox is closed.
+   never changes it. Writing stays off until you turn on **Update rekordbox
+   together with my files**; DJ HQ backs up the database first and writes only
+   while rekordbox is closed.
 2. **Your music folders.** DJ HQ proposes folders from your rekordbox library.
    Pick them, or click **Add a folder**. DJ HQ only reads them until you ask it to
    change a file.
@@ -269,18 +271,21 @@ that isn't in your folder, with the links to get it.
   not sure of, are listed on **Suggestions** in the sidebar. Each one says why:
   another version, another length, the same name on another page or a similar
   name. Play it or open it, then pick **Use this link** or **Not this track**.
-  The message that follows has **Undo**. A Bandcamp suggestion plays in
-  Bandcamp's own player in the corner, a SoundCloud one as a click on a track's
-  artwork does.
+  The message that follows has **Undo**. At most three are shown for a track at
+  first, with a button for the rest. On Missing, a track without a link has the
+  button **Find link**, or **Suggestions** when some were found. A Bandcamp
+  suggestion plays in Bandcamp's own player in the corner, a SoundCloud one as a
+  click on a track's artwork does.
 - **Beatport.** DJ HQ also asks MusicBrainz, an open music database, whether it knows the track's Beatport page. **⋯ > Search on Beatport** opens Beatport's own search in your browser.
 
 **To work through the list**
 
-1. Use the chips above the list to narrow it down: tracks with a free download,
-   with a shop link, or with no link at all. Above the tracks without a link, a
-   line says how many were not found, are in the queue, have a link that stopped
-   working or were not looked up yet. A track whose file already waits in
-   Downloads is not counted there.
+1. Use **Show** above the list to narrow it down: tracks with a free download,
+   with a shop link, with no link at all or with a name to check. You can pick
+   several at once, and **Clear** brings the whole list back. Above the tracks
+   without a link, a line says how many were not found, are in the queue, have a
+   link that stopped working or were not looked up yet. A track whose file
+   already waits in Downloads is not counted there.
 2. Click **Free DL** or **Buy**. The link opens in your browser (a blue button
    downloads by itself); the file ends up in your Downloads folder as usual.
 3. Switch to **Downloads** in the sidebar once a few files have landed, and
@@ -292,25 +297,27 @@ that isn't in your folder, with the links to get it.
 
 **Work through** (top right) takes the list one track at a time: artwork, the
 links, and a watch on your Downloads folder. Open the link, grab the file in
-your browser, and when it lands DJ HQ offers **Move into collection** and steps to
-the next track. Enter opens the link, the arrow keys step, N parks a track as
-not available, Esc closes.
+your browser, and when it lands DJ HQ offers **Move into collection** and steps
+to the next track. When the new file has another name, **Use this file** takes
+it for this track. DJ HQ asks before a file you have is replaced. Enter opens
+the link, the arrow keys step, N parks a track as not available, Esc closes.
 
 **Other things you can do here**
 
 - **Copy links** puts every track on screen on your clipboard, one per line:
   artist and title, a tab, then the link. Handy for a shopping session.
-- Click a track's status pill to change it by hand. **Not available on
-  SoundCloud now** parks a track in a quiet section at the bottom; it comes
-  back on its own the moment a link appears for it. **Back to automatic**
-  undoes any manual status.
+- Change a track's status by hand in its **⋯** menu, or click the status where
+  the row shows one. **Not available now** parks a track in a quiet section at
+  the bottom; it comes back on its own the moment a link appears for it. **Back
+  to automatic** undoes any manual status.
 - The **⋯** at the end of a row opens the track on SoundCloud, copies its
   links, matches a file by hand, or lets you fix the artist and title.
 - Click the artwork to hear the track on SoundCloud without leaving the list.
   The row of the playing track is marked, and `N` and `P` play the next and the
   previous track of the list (see [Discover](#discover-soundcloud-inside-the-app)).
 
-<p align="center"><img src="docs/screens/status-menu.png" width="420" alt="The status menu: Have, Missing, Not available on SoundCloud now, or back to automatic"></p>
+<p align="center"><img src="docs/screens/status-menu.png" width="420" alt="The
+status menu: Have, Missing, Not available now, or back to automatic"></p>
 
 ### Have: tracks already in your folder
 
@@ -331,9 +338,9 @@ needs attention:
 
 **Check file** opens the uncertain matches one at a time, with the reason and a
 preview: **This is it** confirms the file, **Not this file** keeps it from the
-track for good, **Pick another…** opens the file list. The same steps are under
-the Check file chip on Have and in **More actions** on Prepare for player.
-Two copies of one recording (a WAV and its AIFF, the same file in two
+track for good, **Pick another…** opens the file list. The same steps are on
+Have, under **Show > Check file**, and in **More actions** on Prepare for
+player. Two copies of one recording (a WAV and its AIFF, the same file in two
 folders, or two files both named exactly like the track and no more than 1 s
 apart) don't count as a doubt: the track gets the better one, lossless before
 MP3 and WAV or AIFF before FLAC; between equals it keeps the file it has (and
@@ -342,12 +349,12 @@ takes the AIFF of a renamed pair when AIFF instead of WAV is on).
 A row's **Undo** button names the kind of change it takes back (Undo rename,
 Undo match), and its tooltip says the change in full.
 
-The **Needs tags**, **Needs convert** and **Lossless available** chips above
-the list show only those tracks. While any file still needs tags, a notice above the
-playlist lists how many and offers **Write tags** right there, so you don't
-have to go to Prepare for player for that. A file that needs the same work but
-isn't in the playlist is mentioned under the list, with a link to Not in
-playlist.
+**Show** above the list picks which tracks you see: **Lossless available**,
+**Needs tags**, **Needs convert**, **Check name** and **Check file**, several at
+once if you like. While any file still needs tags, a notice above the playlist
+lists how many and offers **Write tags** right there, so you don't have to go to
+Prepare for player for that. A file that needs tags but is in no playlist is on
+the Collection page, under **Show > Tags and names**.
 
 The small play button in front of a file name plays a preview in the app; a
 player bar appears at the bottom with a seek line you can click or drag, and
@@ -420,7 +427,7 @@ title on hover opens the track in your browser instead. To open everything in
 the browser, switch **Opening tracks** in Settings; the arrow then becomes a
 play button for SoundCloud inside the app.
 
-While you're signed in, **Add to playlist** on Not in playlist is one click
+While you're signed in, **Add to playlist** on the Collection page is one click
 too, instead of a trip to the site. **Sign out…** in Settings forgets the
 session.
 
@@ -437,55 +444,66 @@ so, and you use soundcloud.com next to DJ HQ instead.
 ### Your Likes
 
 Every track the signed-in SoundCloud account has liked, checked against the
-files in your collection. **Still to get** lists the liked tracks that are
-in none of your folders, with the same Free DL and Buy links as Missing. **In
-your folders** are the ones you already have, through the playlist, a found
-file, or a file with the same name and length anywhere in your collection. **Not in the
-playlist** are those missing from the active playlist, each with an **Add**
-button. The list is cached for a few minutes; **Refresh** reads it from
-SoundCloud again. A playlist that follows your Likes is this list by
-definition, so Add is hidden while it is the active one.
+files in your collection. **Show** picks what you see. **Still to get** lists
+the liked tracks that are in none of your folders, with the same Free DL and Buy
+links as Missing. **In your collection** are the ones you already have, through
+the playlist, a found file, or a file with the same name and length anywhere in
+your collection. **Not in the playlist** are those missing from the active
+playlist, each with an **Add** button; the message that follows has **Undo**.
+The list is cached for a few minutes; **Refresh** reads it from SoundCloud
+again. A playlist that follows your Likes is this list by definition, so Add is
+hidden while it is the active one.
 
 ### New: what changed since you last looked
 
 ![The New list: tracks added to the playlist and files that arrived in your folder](docs/screens/new.png)
 
 Tracks added to the playlist (**New**) and files that arrived in your folder
-(**New file**) collect here until you press **Mark all as seen**. Treat it as
-the to-do list for tagging, converting and importing into rekordbox. When a
-refresh finds changes, a short notice tells you how many tracks were added or
-removed.
+(**New file**) collect here until you press **Mark all as seen**. **Undo** in
+the message that follows takes that back. Treat it as the to-do list for
+tagging, converting and importing into rekordbox. When a refresh finds changes,
+a short notice tells you how many tracks were added or removed.
 
 ### Downloads: moving new files into your collection
 
-![The Downloads list: files that match a playlist track, each with a Move into collection button](docs/screens/downloads.png)
+![The Downloads list: files that match a playlist track, each with a Move to the
+collection button](docs/screens/downloads.png)
 
 DJ HQ watches your Downloads folder. Audio files there are compared
 with the playlist the same way your collection is, and the ones that match a track
 show up here.
 
 1. Check the row: it shows which track the file belongs to, whether the length
-   matches, and whether it's an MP3.
-2. Click **Move into collection**. The file is moved as it is, no renaming, and
-   linked to the track. It disappears from Missing and appears in Have.
+   matches, and whether it's an MP3. When it is not that track, choose **⋯ > Not
+   this track**.
+2. Click **Move to the collection**. The file is moved as it is, no renaming,
+   and linked to the track. It disappears from Missing and appears in Have.
 3. For a lossless download of a track you only had as an MP3, the button reads
-   **Upgrade**. The old MP3 goes to the backup folder, not the bin.
-4. **Move all** does the whole list at once, after telling you how many files
-   are upgrades.
+   **Swap for lossless**, and the row names the file it replaces. The old MP3
+   goes to the backup folder, not the bin. When your collection has another file
+   for the track, **Use this file instead…** in the row's **⋯** menu asks before
+   it replaces that file. Nothing takes the place of a file you have without
+   your yes.
+4. **Move exact** moves all the sure matches at once. It first shows which files
+   would be replaced and which are only close matches, with what differs. The
+   close ones stay in Downloads unless you choose **Move all**. The report has
+   **Undo** and **Restore originals**.
 
-Audio that matches no track in the playlist is listed below, under **Not in
-the playlist**. **Move** puts such a file into your collection as it is; it
-shows up on the Collection page. **Find on SoundCloud** searches for the track
-first: pick the right candidate and the file moves in matched to it, and, with
-the box ticked (signed in on Discover), the track goes into the playlist on
-SoundCloud in the same step, so it lands in Have right away. If the candidate
-is already in the playlist, the file is matched to that track.
+Audio that matches no track in the playlist is listed below, under **Not in the
+playlist**. **Move** puts such a file into your collection as it is; it shows up
+on the Collection page. To move several, tick them and use the bar at the
+bottom; **Other folder…** there puts them somewhere else than usual. **Find on
+SoundCloud** searches for the track first: pick the right candidate and the file
+moves in matched to it, and, with the box ticked (signed in on Discover), the
+track goes into the playlist on SoundCloud in the same step, so it lands in Have
+right away. If the candidate is already in the playlist, the file is matched to
+that track, and DJ HQ asks first when you already have a file for it.
 
-A file you don't want to see there can be hidden: open the arrow next to
-**Move** and choose **Don't show**. Hidden files are listed under **Hidden**, a
-folded group below; **Show again** brings one back. The file stays in your
-Downloads folder, and if it later matches a playlist track it shows up with
-that match as usual.
+A file you don't want to see on this page can be hidden: open its **⋯** menu and
+choose **Don't show**. Hidden files are listed under **Hidden**, a folded group
+below; **Show again** brings one back. The file stays in your Downloads folder,
+and if a file hidden under **Not in the playlist** later matches a playlist
+track it shows up with that match as usual.
 
 Bandcamp purchases arrive as zips; DJ HQ looks inside them, lists the tracks
 that belong to the playlist (tagged "from Album.zip") and unpacks only those,
@@ -494,31 +512,35 @@ then click **Rescan**. Files that are already in your collection by name are
 counted but not listed.
 
 With **Move exact matches into the collection automatically** turned on in
-Settings, a download whose name and length match a track exactly moves in on its
-own within a minute, and the app tells you. Fuzzy matches and upgrades always wait
-for your click.
+Settings, a download that is surely one of your tracks moves in on its own
+within a minute, and the app tells you. Sure means the same artist, title and
+version, a length within 2 seconds and no other track it could be, or a file
+from the track's own Free DL. Close matches always wait for your click, and so
+does every file that would replace one you have.
 
 ### Not in playlist: files SoundCloud doesn't know about
 
 ![The Not in playlist list, with Find on SoundCloud for each file](docs/screens/not-in-playlist.png)
 
-Tracks in your folder that match nothing in the playlist. The aim is to add
-them to the playlist, so that the playlist keeps listing all your tracks.
+Tracks in your folder that match nothing in your playlists. They are on the
+**Collection** page, under **Show > In no playlist**. The aim is to add them to
+the playlist, so that the playlist keeps listing all your tracks.
 
-1. Click **Find all** to search SoundCloud for every file at once. Sure matches
-   are accepted automatically; the rest are left for you. Each row says what is
-   left to decide: **Choose** (some tracks fit), **Confirm** (the file looks like
-   a track of the playlist) or **Search again** (nothing fit, with **Not on
-   SoundCloud?** under it). The **To decide** filter lists them, and Find opens
-   with what Find all saw. The next Find all looks up the files it has not seen
-   first, then the oldest look.
-2. For the rest, click **Find on SoundCloud**. Candidates are listed with their
-   length and how well they match; a candidate already in the playlist is
-   marked, and picking it links the file to that track. If nothing fits, edit
-   the search text: shorter works better, so drop the remix part.
-3. Pick a candidate. The row now shows the found track and an **Add to
-   playlist** button, which opens it on SoundCloud so you can add it to the
-   playlist yourself.
+1. Click **Find all** to search SoundCloud for every file the list shows. DJ HQ
+   asks first when there are more than 300. **Stop** ends the search and keeps
+   what it found. Sure matches are accepted automatically; the rest are left for
+   you. Each row says what is left to decide: **Choose** (some tracks fit),
+   **Confirm** (the file looks like a track of the playlist) or **Search again**
+   (nothing fit, with **Not on SoundCloud?** under it). **Show > SoundCloud
+   results** lists them, and Find opens with what Find all saw.
+2. For the rest, click the button in the row, or choose **⋯ > Find on
+   SoundCloud…**. Candidates are listed with their length and how well they
+   match; a candidate already in the playlist is marked, and picking it links
+   the file to that track. If nothing fits, edit the search text: shorter works
+   better, so drop the remix part.
+3. Pick a candidate. The row now shows the found track. When you are signed in
+   on Discover, **Add to playlist** adds it with one click; otherwise **Open on
+   SoundCloud** opens it, so you can add it to the playlist yourself.
 4. On the next refresh the file is matched to its track automatically and
    leaves this list.
 
@@ -529,15 +551,22 @@ SoundCloud** (or the same button in the Find dialog): Find all skips it from the
 on and its row shows the mark instead of Find. **⋯ > Look for it on SoundCloud
 again** takes the mark off.
 
-**Duplicates** on the Collection page lists the copies of one recording, found
-by their audio, whatever their names, tags or formats: files of one length whose
-sound matches (three short bits of each, compared band by band). The first look
-at a collection fingerprints its files in the background, which takes a while.
-Each copy names the others; the one a
-playlist uses (else the best file) is the one that stays. **Delete unmatched
-copies** deletes the others that no playlist uses, after showing the list, and
-**⋯ > Delete file…** deletes any file in no playlist. Deleted files go to DJ HQ's
-backups, so Undo puts them back; emptying the backups removes them for good.
+The Collection page shows the date each file was added, its key, length and
+playlists, newest first. Click a column's name to sort by it. Tick files and the
+bar at the bottom offers **Write tags**, **Rename**, **Convert** and **Delete…**
+for just those. The report that follows has **Undo**.
+
+**Show > Duplicates** on the Collection page lists the copies of one recording,
+found by their audio, whatever their names, tags or formats: files of one length
+whose sound matches (three short bits of each, compared band by band). The first
+look at a collection fingerprints its files in the background, which takes a
+while. Each copy names the others; the one a playlist uses (else the best file)
+is the one that stays. **Delete unmatched copies** deletes the others that no
+playlist uses, after showing the list. Each one is first compared, as a whole
+recording, with a copy that stays; if they differ, it is not deleted. **⋯ >
+Delete file…** deletes any file in no playlist. Deleted files go to DJ HQ's
+backups, so **Undo** or **Restore originals** puts them back; emptying the
+backups removes them for good.
 
 ### Track analysis
 
@@ -552,15 +581,15 @@ tracks (title, artist, key and BPM) stays beside the deck on both. In a narrow
 window the list sits right under the deck's transport, so you can pick a track
 without scrolling past the piano; once a track is chosen, **Collapse list**
 folds it and **Show track list** brings it back. In the list the arrow keys,
-Home and End move, Enter or Space plays the track. Its rekordbox filters show
-only when rekordbox's analysis can be read on this computer.
+Page Up, Page Down, Home and End move, Enter or Space plays the track. Its
+rekordbox filters show only when rekordbox's analysis can be read on this
+computer.
 
-On such a computer the list's filter (the button above the list, "All 8")
-also has a **rekordbox playlists** group: choose one of your rekordbox playlists
-and the same list shows its tracks, in the playlist's order. A track that is
-not a file of your collection stays in its place, dimmed, with the reason, and
-the deck's ◀ ▶ skip it. The playlist you chose is remembered. Nothing is
-written to rekordbox.
+On such a computer the **Tracks** button above the list also has a **rekordbox
+playlists** group: choose one of your rekordbox playlists and the same list
+shows its tracks, in the playlist's order. A track that is not a file of your
+collection stays in its place, dimmed, with the reason, and the deck's ◀ ▶ skip
+it. The playlist you chose is remembered. Nothing is written to rekordbox.
 
 Choose a track: it plays in the **deck** at the top (the player bar at the
 bottom steps aside on this page). The deck
@@ -621,15 +650,21 @@ the deck under the waveform, and what is on lights up:
   number in DJ HQ and in rekordbox, waiting, saving, saved, or why it failed),
   with one lit button. **Save cues to rekordbox** puts the cues into rekordbox's
   database (rekordbox closed; master.db is backed up once a session first).
-  Only what changed is touched, and Undo puts every row back as it was. When the
-  track has no cues in DJ HQ but rekordbox has some, the button is **Remove cues
-  from rekordbox** and asks first. A file that isn't in rekordbox yet gets **Add
-  to rekordbox**. **Use cues from rekordbox** takes rekordbox's cues back into
-  DJ HQ, and **Export XML** writes them as a rekordbox XML instead. Your edits
-  are kept for each file on its own. With **Settings › Keys › Save cues into
-  rekordbox by themselves** a change goes in a moment later without the button,
-  only for the file you edited and only while that setting is on (it waits while
-  rekordbox is open and says so; each save keeps its Undo).
+  While rekordbox is open the save waits, and DJ HQ writes it by itself once
+  rekordbox is closed, also when you have moved on to another track. Only what
+  changed is touched, and Undo puts every row back as it was. When the track has
+  no cues in DJ HQ but rekordbox has some, the button is **Remove cues from
+  rekordbox** and asks first. A file that isn't in rekordbox yet gets **Add to
+  rekordbox**. **Use cues from rekordbox** takes rekordbox's cues back into DJ
+  HQ, and **Export XML** writes them as a rekordbox XML instead. Your edits are
+  kept for each file on its own, also after you close DJ HQ. A line above the
+  list says how many files have unsaved cues, and **Save all** saves them
+  together. When the cues in rekordbox changed in the meantime, nothing is
+  overwritten and you decide: **Save my cues** or **Use cues from rekordbox**.
+  With **Settings › Cues › Save cues into rekordbox by themselves** a change
+  goes in a moment later without the button, only for the file you edited and
+  only while that setting is on (it waits while rekordbox is open and says so;
+  each save keeps its Undo).
 - When rekordbox has the same recording under another path (a backup copy, say),
   a card lists those paths with their cues and **Take these cues** copies them.
 - **Phrases**: rekordbox's phrase analysis (Intro, Up, Down, Chorus, Outro, Verse,
@@ -640,15 +675,18 @@ the deck under the waveform, and what is on lights up:
   to bars, Shift to beats) and right-click a phrase for the same menu. **Save to
   rekordbox** writes them into rekordbox's analysis file of the track (rekordbox
   closed; the old file goes to `rekordbox-backups/anlz/` first, Undo brings it
-  back). rekordbox has no phrase editor and its XML carries no phrases; analysing
-  the track again in rekordbox replaces them.
+  back). Phrases you have not saved are kept with the file, and a save waits for
+  rekordbox to close, as with cues. rekordbox has no phrase editor and its XML
+  carries no phrases; analysing the track again in rekordbox replaces them.
 
 The deck's head shows the file's whole path. On the Key tab, **Cues** in **View**
 hides the cues on its waveform.
 
 The deck goes through the same list: previous / next (Alt+← / Alt+→, the media
-keys) and the queue as a menu (Alt+↑). The list's filter (all, no key, differs
-from rekordbox, analysed, not in rekordbox) is a picker with each one's count.
+keys) and the queue as a menu (Alt+↑). **Show** above the list picks what it
+lists: files with no key, with another key than rekordbox's, analysed by
+rekordbox, not in rekordbox, without cues or not saved in rekordbox, several at
+once if you like. **Sort** changes the order.
 
 **Sync with rekordbox** (Settings › rekordbox collection): off, or every 1, 5, 15
 or 30 minutes. With it on, DJ HQ reads keys, BPM, analysis and cues from its own
@@ -662,9 +700,9 @@ after a new copy. **Sync now** takes one at once.
 
 ![The Prepare for player page: target player, tags, compatibility, rekordbox export and the files that still need something](docs/screens/prepare.png)
 
-1. **Pick your player** at the top. Everything below adapts to what it can
-   play, as Pioneer's manuals list it (the XDJ-700 is held to 16-bit: in
-   practice it refuses 24-bit files):
+1. **Pick your player** at the top, with **Change**. Everything below adapts to
+   what it can play, as Pioneer's manuals list it (the XDJ-700 is held to
+   16-bit: in practice it refuses 24-bit files):
 
    | Player | WAV, AIFF | FLAC | ALAC | Highest rate |
    | --- | --- | --- | --- | --- |
@@ -692,11 +730,11 @@ after a new copy. **Sync now** takes one at once.
    punctuation), the file's spelling stays. When it has a different artist or
    title in its tags, **Write tags** first lists those files, each with what is
    in the tags now and what would be written, and you choose for the whole list:
-   - **Keep the files' tags**: the artist and title in the tags stay, and DJ HQ
-     shows them from now on too. A missing artist or title is filled in, and
-     the genre becomes the playlist name.
-   - **Write DJ HQ's tags**: the artist, title and genre from DJ HQ replace the
-     ones in the tags.
+   - **Keep names from files**: the artist and title in the tags stay, and DJ HQ
+     shows them from now on too. A missing artist or title is filled in, and the
+     genre becomes the playlist name.
+   - **Use names from DJ HQ**: the artist, title and genre from DJ HQ replace
+     the ones in the tags.
    - **Cancel**: nothing is written.
 
    Only the tags change, the files on disk are never renamed or moved. To
@@ -747,24 +785,29 @@ after a new copy. **Sync now** takes one at once.
    player can't take stays in its format. A format the player can't read at
    all (FLAC, ALAC or OGG on some players, an MP3 at an odd rate) becomes an
    AIFF or WAV file (as your conversion rules say) with the same names, key
-   and cover. With **Keep rekordbox in step with my files** on (Settings >
-   rekordbox collection), your rekordbox collection follows the new files;
-   without it, update your rekordbox export afterwards with **Update a
-   rekordbox export…** in Settings > File conversion rules.
-   Converting for a player always keeps the originals. **Restore originals**
-   (in **More actions**, and in Settings > Backups) lists them by playlist and
-   by conversion, and undoes one file or a whole conversion. The converted file
-   it replaces goes to the backups. The report stays on the page until you
-   close it: what was converted, left alone by the rules or failed, and which
-   files got a new extension. Its **Undo conversion…** opens that conversion in
-   the list.
+   and cover. Before anything is converted, a window says how many files keep
+   their name, how many become another format with a new name, and how much
+   space the originals take. **Stop** finishes the file it is on and leaves the
+   rest as they are. With **Update rekordbox together with my files** on
+   (Settings > rekordbox collection), your rekordbox collection follows the new
+   files; without it, update your rekordbox export afterwards with **Update a
+   rekordbox export…** in Settings > File conversion rules. Converting for a
+   player always keeps the originals. **Restore originals** (in **More
+   actions**, and in Settings > Backups) lists them by playlist and by
+   conversion, and undoes one file or a whole conversion. The converted file it
+   replaces goes to the backups. **Restore originals** also brings back files
+   you deleted from the collection or replaced with a download. The report stays
+   on the page until you close it: what was converted, left alone by the rules
+   or failed, and which files got a new extension. Its **Undo conversion…**
+   opens that conversion in the list.
 4. **Export XML** writes a rekordbox playlist with every matched file and
    shows you how to import it. In rekordbox: *Preferences > Advanced >
    Database > rekordbox xml*, browse to the file once; a *rekordbox xml* item
    then appears in the tree, and right-clicking the playlist there offers
    **Import Playlist**. Tracks already in your rekordbox collection keep their cues and
    grids. Export again whenever the playlist changes; the file path stays the
-   same.
+   same. When DJ HQ writes to rekordbox itself (see below), this step is **Save
+   new files to rekordbox** instead, and **Export XML** is in **More actions**.
 
 <p align="center"><img src="docs/screens/export-dialog.png" width="480" alt="The export dialog with the file path and the three rekordbox import steps"></p>
 
@@ -776,14 +819,17 @@ any other beat stay where they are, and the file as it was is kept next to it.
 Afterwards import the tracks from the *rekordbox xml* node again (*Import To
 Collection*, answer **Yes**).
 
-The bar at the top holds the actions that have files to take, each with
-their number, and **More actions** holds every action of the page. The
-**Files needing attention** list under it shows the files that still need
-tags or conversion, each with its artwork, a play button and what it needs.
+The page shows these actions as steps, in the order to do them, each with the
+number of files left, and highlights the next one. **Rename files** is a step
+too, and **More actions** holds the rest. The **Files needing attention** list
+under the steps shows the files that still need something, each with its
+artwork, a play button and what it needs. In a playlist, **Show** and the search
+box above the list also narrow down which files a step takes. In the whole
+collection, tick the files or pick a folder, and use the bar at the bottom.
 
 #### Changes saved into rekordbox
 
-With **Keep rekordbox in step with my files** on (Settings > rekordbox
+With **Update rekordbox together with my files** on (Settings > rekordbox
 collection), a file that DJ HQ moves, renames, converts or restores is updated
 in rekordbox too, and the track keeps its playlists, cue points and grid. With
 rekordbox closed this happens by itself. If rekordbox was open, the changes wait
@@ -795,6 +841,12 @@ key, beat grid and cue points for them. DJ HQ asks before it adds them, until
 you choose to remember the answer. Settings > rekordbox collection holds that
 choice.
 
+With the switch off, DJ HQ only reads rekordbox. It writes nothing there, no
+cues, phrases or playlists either, and it can't undo what it wrote before until
+you turn the switch on again. With it on, **Undo** puts a change in rekordbox
+back, unless the same cues, phrases or playlists were changed in rekordbox
+since; then nothing is overwritten.
+
 ### Appearance, search and the sidebar
 
 ![DJ HQ in dark mode](docs/screens/missing-dark.png)
@@ -805,8 +857,13 @@ choice.
   dark and "follow the system".
 - The search box filters the current list by artist, title or file name. Press
   `/` to jump to it.
+- **Show** above a list picks what it lists, with several filters at once, and
+  **Clear** takes them off. **Sort** or a click on a column's name changes the
+  order. The arrow keys, Page Up, Page Down, Home and End move through a list.
+- The window can't be made smaller than 1440 x 800, unless your screen is
+  smaller.
 - The **?** button in the top right opens the Guide for the page you're on: what
-  every row, tag, button and chip means and what to do with it, in more detail
+  every row, tag, button and filter means and what to do with it, in more detail
   than the tour. Press `?` for the same thing.
 - The card at the top of the sidebar shows the active playlist and how many of
   its tracks are in your collection; the counts next to each list are live.
@@ -827,35 +884,37 @@ choice.
 
 ![Settings: the collection folders, the folder for new tracks, and the watched downloads folder with auto-move](docs/screens/settings.png)
 
-The gear at the bottom of the sidebar. The cards are in four groups; the index on
+The gear at the bottom of the sidebar. The cards are in six groups; the index on
 the left lists each group's cards and lights the one you are reading.
 **Collection**: the collection folders and the folder for new tracks, the
-watched downloads folder and the switch for moving exact matches
-automatically, AIFF instead of WAV (see
+watched downloads folder and the switch for moving exact matches automatically.
+**Playlists**, when a playlist is chosen: its link, its own folder for new
+tracks, **Remove this playlist…** and how often the playlist is checked.
+**Files**: the conversion rules, with AIFF instead of WAV (see
 [below](#aiff-instead-of-wav-and-moving-a-folder)), and backups (how much space
-the originals of converted files and replaced MP3s take, with a **Clean up
-backups…** button once you're sure you won't need them). **This playlist**:
-the active playlist's link, its own folder for new tracks, and **Remove this
-playlist…**. **Integrations**, among others: **Use SoundCloud** (see
-[Integrations](#integrations)), the account signed in
-on Discover (sign out, and the switch that likes every track you add), where
-tracks open (Discover or your browser), and moving or backing up your setup
-(**Export configuration…** and **Import configuration…**). **Application**:
-how often the playlist is checked, appearance, language, keyboard shortcuts,
-[sync between computers](#sync-between-computers), and updates.
+the originals of converted files and the replaced and deleted files take, with a
+**Clean up backups…** button once you're sure you won't need them). **Track
+analysis**: key and waveform, and cues. **Integrations**, among others: **Use
+SoundCloud** (see [Integrations](#integrations)), the rekordbox collection, the
+account signed in on Discover (sign out, and the switch that likes every track
+you add) and where tracks open (Discover or your browser). **Application**:
+appearance, language, keyboard shortcuts, [sync between
+computers](#sync-between-computers), moving or backing up your setup (**Export
+configuration…** and **Import configuration…**) and updates.
 
 Each setting is saved when you change it, and a line next to it says
 **Saved** (with the value, when you have typed something newer meanwhile) or
 that it could not be saved, so you can try again.
 
 **Keyboard shortcuts.** **Change shortcuts…** opens every key you can change:
-the player and its queue, search and the Guide, Discover, and the piano and the
-cues on Track analysis. Click a key, then press the new one, on its own or with
-any of Shift, Alt / Option, Ctrl and Cmd (e.g. Cmd+→ for a beat jump); only the
-keys the app and the system can't do without (Cmd+Q, Cmd+W, Cmd+C, Cmd+V, Cmd+X,
-Cmd+A, Cmd+Z, Cmd+Tab, Cmd+Space; Ctrl on Windows) are refused. A menu
-key you take (Cmd+M minimise, Cmd+H hide, Cmd+R reload, zoom, full screen) then
-does your shortcut instead. Esc cancels. At the top is a piano with a letter on each key:
+the player and its queue, search and the Guide, the pages in the sidebar,
+Discover, rekordbox playlists, Set builder, and the piano and the cues on Track
+analysis. Click a key, then press the new one, on its own or with any of Shift,
+Alt / Option, Ctrl and Cmd (e.g. Cmd+→ for a beat jump); only the keys the app
+and the system can't do without (Cmd+Q, Cmd+W, Cmd+C, Cmd+V, Cmd+X, Cmd+A,
+Cmd+Z, Cmd+Tab, Cmd+Space; Ctrl on Windows) are refused. A menu key you take
+(Cmd+M minimise, Cmd+H hide, Cmd+R reload, zoom, full screen) then does your
+shortcut instead. Esc cancels. At the top is a piano with a letter on each key:
 click a key of the piano and press the letter that should play it. A key that
 another action already has swaps with it once you confirm (a small window says
 which action has it now and which key it gets instead), and a key that would
@@ -866,15 +925,14 @@ from Ctrl, Option / Alt, Shift and Cmd, alone or together: held with the cue's
 key it deletes that cue (with hot cues on 1, W, 2, 3, E and Shift as the delete
 modifier, Shift+1 deletes hot cue A, Shift+W hot cue B). The memory cue deleted
 is the one at the play head or the nearest before it. On the Key tab the piano's
-letters come first; on Grid & cues the cue keys do. Each key has its own undo button,
-and **Restore all defaults** brings back the keys DJ HQ came with. Every hint
-in the app shows the keys as you set them, and the **?** on Track analysis
-lists them in groups. Your keys are the same on every computer: a key with Cmd
-on a Mac is that key with Ctrl on Windows (Ctrl on a Mac stays Ctrl,
-and the Windows key stays itself). A key that another system keeps for
-itself (Alt+F4 on Windows, Shift+Cmd+3 on a
-Mac) still works here and gets a warning mark in the editor that says where it
-may not.
+letters come first; on Grid & cues the cue keys do. Each key has its own undo
+button, and **Restore all defaults** asks first, then brings back the keys DJ HQ
+came with. Every hint in the app shows the keys as you set them, and the **?**
+on Track analysis lists them in groups. Your keys are the same on every
+computer: a key with Cmd on a Mac is that key with Ctrl on Windows (Ctrl on a
+Mac stays Ctrl, and the Windows key stays itself). A key that another system
+keeps for itself (Alt+F4 on Windows, Shift+Cmd+3 on a Mac) still works here and
+gets a warning mark in the editor that says where it may not.
 
 **Language.** DJ HQ comes in English and Polish. On **Automatic** it follows
 your computer's language: Polish on a Polish system, English on any other.
@@ -907,8 +965,8 @@ conversion, backups and restore work the same in every folder.
 
 Files in subfolders are listed with their subfolder too, for example
 `2024/Artist - Title.wav`. On the Collection page, **In** lists every folder and
-subfolder that holds files: pick one together with **No playlist** to see the
-files there that match nothing in your playlists.
+subfolder that holds files: pick one together with **Show > In no playlist** to
+see the files there that match nothing in your playlists.
 
 ### AIFF instead of WAV, and moving a folder
 
@@ -916,11 +974,12 @@ Settings > **File conversion rules** sets one rule per format: WAV → AIFF, AIF
 always to AIFF or WAV or only when the player can't read them (Prepare › Convert), and MP3 / AAC / OGG
 only when the player can't read them. An "always" rule works when a file is moved into the collection
 and with **Apply now…**. **Originals after conversion by these rules** keeps the originals in the
-backups (Undo and Restore originals work), moves them to the trash, or deletes them. Converting for a
-player always keeps them. Choosing **Delete** asks first (**Enable permanent deletion**): nothing is
-deleted then, but from the next conversion by the rules on each original is deleted for good once its
-new file is checked, with no Undo. Now and then DJ HQ offers
-to clean up backups that have grown past 1 GB.
+backups (Undo and Restore originals work), moves them to the trash, or deletes
+them. You choose this on each computer separately. Converting for a player
+always keeps them. Choosing **Delete** asks first (**Enable permanent
+deletion**): nothing is deleted then, but from the next conversion by the rules
+on each original is deleted for good once its new file is checked, with no Undo.
+Now and then DJ HQ offers to clean up backups that have grown past 1 GB.
 
 rekordbox shows cover art for AIFF files and not for WAV files, so DJ HQ can
 turn WAV files into AIFF files with the same audio at the same sample rate and
@@ -928,17 +987,18 @@ bit depth: switch on **Convert new WAV files to AIFF** in Settings > AIFF
 instead of WAV for new downloads, or use **Convert WAV files to AIFF…** there
 for the files you have. Each copy is compared with its WAV before the WAV goes
 to the backups. **Restore originals** on the Prepare page undoes it: the WAV
-comes back and the AIFF goes to the backups. With **Keep rekordbox in step with
-my files** on, the rekordbox collection follows. Without it, rekordbox sees
+comes back and the AIFF goes to the backups. With **Update rekordbox together
+with my files** on, the rekordbox collection follows. Without it, rekordbox sees
 new files without cue points: export your collection in rekordbox with File >
 Export Collection in xml format, choose that file with **Update a rekordbox
-export…**, and import from the new file DJ HQ writes next to it the playlists
-it names (tracks that are in no playlist come in through All Tracks). If you moved or renamed a collection folder, add it
-at its new place with **Add folder** in Settings > Collection folders, then
-remove the old row with its **×**. No files are moved, and a track matched to a
-file in the old folder keeps its match when the collection has a file of the
-same name, also with another extension. That way, when the AIFF copies are in
-another collection folder, you can remove the folder with the WAV files.
+export…**, and import from the new file DJ HQ writes next to it the playlists it
+names (tracks that are in no playlist come in through All Tracks). If you moved
+or renamed a collection folder, add it at its new place with **Add folder** in
+Settings > Collection folders, then remove the old row with its **×**. No files
+are moved, and a track matched to a file in the old folder keeps its match when
+the collection has a file of the same name, also with another extension. That
+way, when the AIFF copies are in another collection folder, you can remove the
+folder with the WAV files.
 
 ### More than one playlist
 
@@ -1053,13 +1113,14 @@ syncing; whatever is off stays on that computer as it is:
   the cue points and beat grids you drafted.
 
 Only on each computer: where your music folders and your downloads folder are,
-the rekordbox connection, cue autosave, the history with Undo, and the
-originals DJ HQ kept. Files are recorded by their music folder and their path
-inside it, never by a full path, so the folders can be anywhere on each
-computer, on a Mac and a Windows PC alike. A file is found again when its name
-differs in upper and lower case or in how its accented letters are stored, by
-its name alone when its folder is laid out another way, and by its size and
-length when more than one file has that name.
+the rekordbox connection, cue autosave, what happens to the originals after a
+conversion by the rules, the history with Undo, and the originals DJ HQ kept.
+Files are recorded by their music folder and their path inside it, never by a
+full path, so the folders can be anywhere on each computer, on a Mac and a
+Windows PC alike. A file is found again when its name differs in upper and lower
+case or in how its accented letters are stored, by its name alone when its
+folder is laid out another way, and by its size and length when more than one
+file has that name.
 
 **Day to day.** DJ HQ syncs by itself: a few seconds after a change, when its
 window comes to the front, and when the cloud drive brings something new;
@@ -1136,8 +1197,8 @@ finds them there. In such a folder:
 ## Tips and troubleshooting
 
 - **A match is wrong.** Click the file name under the track and pick the right
-  file, or choose *No file*. The status pill lets you set Have or Missing by
-  hand.
+  file, or choose *No file*. The row's **⋯** menu lets you set Have or Missing
+  by hand.
 - **No Free DL or Buy button on a track.** The uploader set no purchase link
   and wrote none in the description, and the link search did not find the track on SoundCloud or Bandcamp. If SoundCloud
   shows a Free DL button on the track's page, open the track on the Discover page once and the
@@ -1152,9 +1213,9 @@ finds them there. In such a folder:
 - **"SoundCloud wants to check you are human".** SoundCloud's bot protection
   put a check (a captcha) on the Discover page. Open Discover, solve it, and
   playing, Add and the heart work again.
-- **A download doesn't show up.** Zips and unfinished downloads are ignored:
-  unzip, let it finish, then **Rescan**. A file whose name already exists in
-  your folder counts as "already in your collection".
+- **A download doesn't show up.** Unfinished downloads are ignored: let it
+  finish, then **Rescan**. A file whose name already exists in your folder
+  counts as "already in your collection".
 - **rekordbox still shows the old bit depth after converting.** That column is
   cached. Right-click the track and choose *Analyze Track* (hot cues survive),
   or ignore it: playback uses the real file.
@@ -1180,9 +1241,9 @@ finds them there. In such a folder:
 
 **DJ HQ is careful with your files.** Tag writes copy the audio bit for bit and
 verify it before replacing the file; on any doubt the original stays untouched.
-Conversions back up the original first and verify the length afterwards, and
-backups are never deleted. A download is moved, not copied: nothing is left
-behind in Downloads. Keep your own backups as well.
+Conversions for your player back up the original first and verify the length
+afterwards, and backups stay until you empty them. A download is moved, not
+copied: nothing is left behind in Downloads. Keep your own backups as well.
 
 **Where things live.** The app keeps its data in the OS user-data folder,
 `~/Library/Application Support/DJ HQ` on macOS and `%APPDATA%\DJ HQ` on
@@ -1192,7 +1253,7 @@ Windows. Running from source uses the project folder instead. In there:
 | --- | --- |
 | `djhq.db` | the database: playlists and their snapshots, the collection folders, manual matches, edits, "new" marks, settings and appearance (`djhq.db-journal` sits next to it while DJ HQ runs) |
 | `originals/<playlist>/` | originals backed up before a conversion (`<playlist>` is the playlist's internal id) |
-| `originals/<playlist>/replaced/` | MP3s replaced by a lossless download |
+| `originals/<playlist>/replaced/` | files replaced by a download and files you deleted from the collection |
 | `rekordbox.xml` | the last rekordbox export |
 | `link-lookups.json` | what the link search found on SoundCloud, the near misses and the pages you took or refused |
 | `backups/` | copies of `djhq.db` from before each configuration import (the last five, and all of the past week) and before a sync changed something here (`<time>-before-sync.djhq.db`, the last five) |
@@ -1391,8 +1452,8 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `GET /api/state` | | current view |
 | `GET /api/libraries` | | every playlist's numbers (not a view): `{libraries: [{id, tracks, have, missing, snap_at, same: [{id, how}]}]}`; the numbers are `null` for a playlist never fetched; `same` names the other playlists with the same SoundCloud link (`how: "link"`) or exactly the same tracks (`how: "tracks"`) |
 | `GET /api/app` | | app version, platform and whether it runs packaged (not a view) |
-| `POST /api/rblib` | `{op: "tree"}` · `{op: "list", id}` · `{op: "collection", only?: "orphans"}` | the rekordbox library, read only, also while rekordbox runs (not a view, not queued): `tree` answers `{source: "live"\|"copy", at, cloud, missing, nodes, tags}` (folders and playlists with their counts; an intelligent playlist's rules as `smart: {match, rules}`, or `null` when they can't be read; My Tag categories with values and counts), `tree` also answers `ver`, `collection: {n, orphans}` and `edit: {on, cloud, schema}`; `list` answers a playlist's `{id, ver, rows}` in rekordbox's order, each row with its song row `sid`, the collection file it is (`file`, or `null`) and whether the file exists; `collection` answers `{id: "*all" \| "*none", rows}`, every track of rekordbox's collection (with `in_pl`, the number of playlists it is in) or only those in no playlist |
-| `POST /api/rblib/edit` | `{op: "add" \| "remove" \| "reorder" \| "create" \| "rename" \| "move" \| "delete", ver, …}` | change rekordbox's playlists (needs the rekordbox connection on and rekordbox closed: `rb_running` otherwise, never queued; refused for a library with Cloud Library Sync traces and for intelligent and rekordbox's own lists); one action is one write and one Undo (history key `rb:lib`). `ver` is the tree's or the list's `ver` the page read (`rb_pl_changed` when rekordbox changed meanwhile). Answers the tree, the target's `list` for an op on tracks, `added`/`skipped` and `undo: [ref]`, or `unchanged: true` |
+| `POST /api/rblib` | `{op: "tree"}` · `{op: "list", id}` · `{op: "collection", only?: "orphans"}` | the rekordbox library, read only, also while rekordbox runs (not a view, not queued): `tree` answers `{source: "live"\|"copy", at, cloud, missing, nodes, tags}` (folders and playlists with their counts; an intelligent playlist's rules as `smart: {match, rules}`, or `null` when they can't be read; My Tag categories with values and counts), `tree` also answers `ver`, `collection: {n, orphans}`, `edit: {on, cloud, schema}` and `last_undo: {key: "rb:lib", at, kind, vars}` (the last change of the playlists that `POST /api/undo` can take back, or `null`); `list` answers a playlist's `{id, ver, rows}` in rekordbox's order, each row with its song row `sid`, the collection file it is (`file`, or `null`) and whether the file exists; `collection` answers `{id: "*all" \| "*none", rows}`, every track of rekordbox's collection (with `in_pl`, the number of playlists it is in) or only those in no playlist |
+| `POST /api/rblib/edit` | `{op: "add" \| "remove" \| "reorder" \| "create" \| "rename" \| "move" \| "delete", ver, …}` | change rekordbox's playlists (needs the rekordbox connection on, `rb_off` otherwise, and rekordbox closed, `rb_running` otherwise, never queued; refused for a library with Cloud Library Sync traces and for intelligent and rekordbox's own lists); one action is one write and one Undo (history key `rb:lib`). `ver` is the tree's or the list's `ver` the page read (`rb_pl_changed` when rekordbox changed meanwhile). Answers the tree, the target's `list` for an op on tracks, `added`/`skipped` and `undo: [ref]`, or `unchanged: true` |
 | `POST /api/refresh` | | fetch the playlist, then the view (with `fetch_report: {unreadable, gone}`: tracks SoundCloud wouldn't hand out, and tracks found gone from SoundCloud since the last fetch; the row of a gone track stays, with `gone` (ms when it was noticed)) |
 | `POST /api/gone/forget` | `{id, lib?}` | take a gone track's row off the playlist (default: the active one); adds `undo_ref`, or `unchanged` when it isn't there; a track that is not gone is refused with `bad_request`; no file is touched |
 | `POST /api/rescan` | | rescan the collection folders |
@@ -1412,8 +1473,9 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `POST /api/config/import/apply` | `{plan, folders: [[main, extra \| null, …] per library], confirm_replace?, no_files?: [library index], machine?}` | saves a copy of `djhq.db` in `backups/`, replaces the playlists, the collection folders and settings, answers the view with `import_report`; refuses with `confirm_replace`, `no_files_found`, `folder_*`, `job_active`, `store_blocked` (nothing can be saved right now) |
 | `GET /api/file?path=` | | streams a local audio file for the preview (collection and downloads folders only) |
 | | | file keys (`file`, `name`) are relative to the collection folder, `/`-separated; files of an extra folder carry its name in front |
-| `POST /api/backups` | | the kept originals of every playlist, the active one first: `{libs: [{id, name, active, groups: [{run, at, kind, device, files: [{id, name, from_ext, to_ext, bytes, state}]}], other: {files, bytes}}], bytes}`; `groups` are the conversions, newest first (`earlier`: originals without a record); `state` is `can`, `back`, `twin` or `folder` (not a view) |
-| `POST /api/restore` | `{ids?}` | puts originals back (adds `restore_report`): without `ids` every one of the active playlist, with `ids` (from `/api/backups`) exactly those that can be, of any playlist; a different file in an original's place is copied to `originals/<lib>/replaced/` first |
+| `POST /api/backups` | | the kept originals of every playlist, the active one first: `{libs: [{id, name, active, groups: [{run, at, kind, device, files: [{id, name, from_ext, to_ext, bytes, state}]}], other: {files, bytes}}], bytes}`; `groups` are the conversions, the files deleted from the collection (`kind: "deleted"`) and those a download replaced (`kind: "replaced"`), newest first (`earlier`: originals without a record); `state` is `can`, `back`, `taken`, `twin` or `folder` (not a view) |
+| `POST /api/restore` | `{ids?}` | puts originals back (adds `restore_report`): without `ids` every one of the active playlist, with `ids` (from `/api/backups`) exactly those that can be, of any playlist; a different file in an original's place is moved to `originals/<lib>/replaced/` first; deleted and replaced files come back only with `ids`, and never over another file |
+| `POST /api/undo` | `{refs: [{key, at}], confirm_changed?}` | takes back changes DJ HQ logged (the `undo` references other calls answer), the last given first, each only while it is the newest one of its item; adds `undo_report: {done, errors, error_items, changed?, kept?}`. A change in rekordbox needs the connection on (`rb_off` otherwise) and is refused when the same thing changed there since (`undo_cues_changed`, `undo_phrases_changed`, `undo_pl_changed`) |
 | `POST /api/clean-backups` | `{loose?}` | deletes the active playlist's backups (adds `clean_report`); `loose`: the originals of the files in no playlist instead |
 | `POST /api/override` | `{id, status: "have" \| "missing" \| "na" \| null}` | status override / not available now |
 | `POST /api/assign` | `{id, file}` (`""` = no file, `null` = automatic) | pin a file to a track |
@@ -1427,20 +1489,32 @@ POST also only when its `Origin` is one of those (or absent, as with `curl`).
 | `POST /api/proposals` | `{id, url, say: "yes" \| "no" \| null}` | use a suggested link, say a page is not this track, or take either back; the view plus `proposal_was` (the answer replaced), `unchanged` when nothing changed |
 | `POST /api/beatport/start` · `GET /api/beatport/progress` | | ask MusicBrainz for the Beatport pages of the active playlist's missing tracks, in the background: `{running, done, total, found, error, paused_until}` (not a view, not queued) |
 | `POST /api/beatport/reject` | `{id}` | the Beatport link is not this track: removed, and that page is not offered again |
-| `POST /api/seen` | | mark all as seen |
-| `POST /api/tag` | `{preview?, replace?, keep_file?, seen?, all?, only?, loose?}` | write tags (adds `tag_report`; files whose own different name would be replaced are left and listed in `kept` unless `replace`, or `keep_file` makes their names hand edits first; both apply only to the previewed replaces whose `sig` is in `seen`); `preview` writes nothing and answers `{writes, replaces}`; `all` takes every file of the active playlist, tagged or not (preview and `tag_report` add `left`: tagged files whose rewrite would lose something; `tag_report` also `all`, `total` and `changed`: files that changed on disk during the run), one run at a time: meanwhile every `/api/tag`, convert, restore and clean-backups is refused with code `tag_running` |
-| `GET /api/tag/progress` | | `{running, kind, done, total, report, run, started}` of the `all` run, of `/api/art`, `/api/aiff` or `/api/convert` (`kind` `tags`, `art`, `aiff` or `convert`; not queued; `report`: the last run's report; `run`: the id of the attempt that started it, `started`: when; a refused request changes neither) |
+| `POST /api/seen` | `{undo?}` | mark all as seen; adds `seen_was: {lib, was, mark}`, and the same sent back as `undo` brings the marks back (`unchanged` when they changed since) |
+| `POST /api/tag` | `{preview?, replace?, keep_file?, seen?, all?, only?, loose?, files?, picked?}` | write tags (`files` cuts the run down to those files, with `picked: true` it takes exactly them, from any playlist or none; adds `tag_report`; files whose own different name would be replaced are left and listed in `kept` unless `replace`, or `keep_file` makes their names hand edits first; both apply only to the previewed replaces whose `sig` is in `seen`); `preview` writes nothing and answers `{writes, replaces}`; `all` takes every file of the active playlist, tagged or not (preview and `tag_report` add `left`: tagged files whose rewrite would lose something; `tag_report` also `all`, `total` and `changed`: files that changed on disk during the run), one run at a time: meanwhile every `/api/tag`, convert, restore and clean-backups is refused with code `tag_running` |
+| `GET /api/tag/progress` | | `{running, kind, done, total, report, run, started, stopping}` of the `all` run, of `/api/art`, `/api/aiff` or `/api/convert` (`kind` `tags`, `art`, `aiff` or `convert`; not queued; `report`: the last run's report; `run`: the id of the attempt that started it, `started`: when; a refused request changes neither) |
+| `POST /api/tag/stop` | `{run}` | stops the conversion going under that id (`/api/convert` or `/api/aiff`) before its next file; answers `{stopping}`, and the run's report has `cancelled: true` and `left` (not a view, not queued) |
+| `GET /api/run/progress` | | how far a delete, a bulk move and Find all are: `{files: {running, kind: "delete" \| "move", done, total, run, stop}, find: {running, done, total, stop, report}}` (not a view, not queued) |
 | `POST /api/art` | `{preview?}` | Add cover art: the track's SoundCloud artwork (500x500, then 300x300, then the stored link, each step only on a 404/410) goes into each matched file that is tagged, has an ID3v2.3/2.4 tag DJ HQ writes and no picture; adds `art_report` `{done, errors, error_items, changed, total, left, offline?}` (`offline`: files not tried after three links in a row failed to download); `preview` writes and downloads nothing and answers `{writes, wav, left}` (`left` by reason: `has_pic`, `untagged`, `format`, `no_art`, `extra`; the view's `art` has the same counts). One file-writing run at a time with Write tags in every file: while it runs those calls are refused with `art_running`, and it is refused with `tag_running` during theirs |
-| `POST /api/convert` | `{run?, only?}` | convert for the player: the open playlist's files and the files in no playlist (adds `convert_report`, with `loose` and `loose_backup_dir` when files in no playlist were converted; the originals are always kept, those of files in no playlist under `originals/_loose/`); `only`: the key of one file (a loose or a playlist's), and the report then has `undo`; `run`: the caller's id for this attempt (letters, digits, `.:_-`, at most 64), echoed in `/api/tag/progress` |
-| `POST /api/aiff` | `{preview?}` | Convert WAV files to AIFF (16, 24 and 32 bit PCM only, same rate and depth; tags, cover and the other tag frames carried; decoded audio compared before the WAV goes to the backups); adds `aiff_report` `{done, total, kept, errors, error_items, changed, backup_dir}`; `preview` answers `{wav, convert, skip: {format, exists}, kept, bytes, free_bytes, backup_dir}` (`kept`: the files that stay WAV, with the reason). `POST /api/restore` undoes a conversion: the WAV back, the AIFF to `originals/<lib>/replaced/`. An every-file run like `/api/art` (`kind` `aiff` in `/api/tag/progress`, refused with `aiff_running` meanwhile). The view's `aiff` is `{on, wav}` |
+| `POST /api/convert` | `{run?, only?, files?, picked?, preview?}` | convert for the player: the open playlist's files and the files in no playlist, or with `files` those of them (`picked: true`: exactly them, from any playlist) (adds `convert_report`, with `loose` and `loose_backup_dir` when files in no playlist were converted; the originals are always kept, those of files in no playlist under `originals/_loose/`); `only`: the key of one file (a loose or a playlist's), and the report then has `undo`; `run`: the caller's id for this attempt (letters, digits, `.:_-`, at most 64), echoed in `/api/tag/progress`; `preview` changes nothing and answers `{total, same, renamed: [{from, to, n}], blocked, kept_rules, cloud_only, loose, bytes, loose_bytes, free_bytes, backup_dir, loose_backup_dir, rb_lost}` |
+| `POST /api/aiff` | `{preview?}` | Convert WAV files to AIFF (16, 24 and 32 bit PCM only, same rate and depth; tags, cover and the other tag frames carried; decoded audio compared before the WAV goes to the backups); adds `aiff_report` `{done, total, kept, errors, error_items, changed, backup_dir}`; `preview` answers `{wav, convert, skip: {format, exists}, kept, bytes, free_bytes, backup_dir, rb_lost}` (`kept`: the files that stay WAV, with the reason; `rb_lost`: how many of the files that get a new name rekordbox has). `POST /api/restore` undoes a conversion: the WAV back, the AIFF to `originals/<lib>/replaced/`. An every-file run like `/api/art` (`kind` `aiff` in `/api/tag/progress`, refused with `aiff_running` meanwhile). The view's `aiff` is `{on, wav}` |
 | `POST /api/aiff/rekordbox` | `{pick: true}` · `{path}` | writes `<export> AIFF.xml` (`<export> moved.xml` when no WAV became an AIFF) next to a collection exported from rekordbox, with converted or moved tracks pointing at their new files (cue points and grids kept, cue-less duplicates left out, an entry of the new file that has cue points of its own kept and listed in the playlists instead, changed playlists renamed with the same suffix); answers `{file, out, total, remapped, wav_to_aiff, folder_moved, missing, missing_names, dropped, own_cues, cues, no_cues, playlists, loose, suffix}` (`out` null when nothing needed it; `loose`: remapped tracks no playlist lists) |
 | `POST /api/find` | `{file, q?, broad?}` | SoundCloud candidates for a local file (not a view); without `broad`, and for the file's own query, what Find all saw of it (`saved: true`) |
 | `POST /api/found` | `{file, track \| null}` | remember / forget the picked track |
-| `POST /api/find-all` | | search unresolved files (300 a run, the unseen and the oldest first), accept sure matches, keep what is left to decide for each row |
-| `POST /api/inbox` | | downloads that match the playlist (`items`), audio that matches nothing (`unmatched`) and such audio hidden with Don't show (`hidden`), including tracks inside zips (not a view; carries `moved` when auto-move acted) |
-| `POST /api/inbox-move` · `/api/inbox-move-all` | `{file, id?, zip?, track?}` · | move downloads into the collection (unpacks from a zip when `zip` is given); without `id` the file is moved as it is, `track` (a search result) remembers it as found for that track |
+| `POST /api/find-all` | `{files?}` | search unresolved files (exactly `files`, in that order; without it 300 a run, the unseen and the oldest first), accept sure matches, keep what is left to decide for each row; adds `find_report: {total, looked, found, in_playlist, unsure, none, left, stopped, errors, error_items}`; one at a time (`find_running`) |
+| `POST /api/find-all/stop` | | ends that search after the file it is on and keeps what it found; answers `{find}` as in `/api/run/progress` (not a view, not queued) |
+| `POST /api/collection/delete` | `{files, keep_copy?}` | moves collection files to the backups (adds `delete_report: {done, undo, errors, error_items, run, stopped?}`); a file a playlist uses stays (`delete_used`); with `keep_copy` a file goes only when a copy that stays holds the whole recording (`delete_last_copy`, `delete_not_copy` otherwise); refused with `files_running` while another delete or bulk move goes |
+| `POST /api/collection/delete/stop` | | ends that delete after the file it is on; answers `{files}` as in `/api/run/progress` (not a view, not queued) |
+| `POST /api/inbox` | | downloads that match the playlist (`items`), audio that matches nothing (`unmatched`), files of a track that has another file already (`spares`) and those hidden with Don't show (`hidden`), including tracks inside zips (not a view; carries `moved` when auto-move acted). An item says `exact` (a sure match), `best` (the best of the files for its track), `rivals`, `added` (when it was downloaded) and, when it would replace a file, `cur_file` and `cur_stamp` |
+| `POST /api/inbox-move` | `{file, id?, zip?, entry?, zip_stamp?, track?, dest?, replace?, replace_stamp?}` | move a download into the collection (unpacks from a zip when `zip` is given); without `id` the file is moved as it is, `track` (a search result) remembers it as found for that track; `dest`: another folder of the collection. A move that would take the place of a file changes nothing and is refused with `would_replace` (`vars` has the file as `key` and its `stamp`) until it is sent again with those as `replace` and `replace_stamp` |
+| `POST /api/inbox-move-many` | `{items: [{file, id?, zip?, entry?, zip_stamp?, replace?, replace_stamp?}], dest?}` | the same for several files; one that can't go stays and the others go on; adds `inbox_report: {done, replaced, moved, errors, error_items, aiff_kept, undo, run}` |
+| `POST /api/inbox-move-all` | | moves only the sure matches that replace nothing; adds `inbox_report` |
+| `POST /api/inbox/not` | `{file, zip?, entry?, id, on?}` | this download is not that track: it is not matched with it again (`on: false` takes that back); adds `undo_ref`, or `unchanged` |
 | `POST /api/inbox-find` | `{file, zip?, q?}` | search SoundCloud for an unmatched download, scored like `/api/find` |
-| `POST /api/inbox/hide` | `{file, zip?, hidden}` | Don't show (`hidden: true`) or Show again (`hidden: false`) for an unmatched download; a hidden one is listed in the inbox's `hidden` instead of `unmatched`, and the app forgets it once the file leaves the downloads folder |
+| `POST /api/inbox/hide` | `{file, zip?, id?, hidden}` | Don't show (`hidden: true`) or Show again (`hidden: false`) for a download, with `id` for one shown with that track; a hidden one is listed in the inbox's `hidden` instead, and the app forgets it once the file leaves the downloads folder |
+| `POST /api/track/cues` | `{path, cues, base?}` · `{path, take: "rb" \| "back"}` | keep DJ HQ's cues of a file, not yet in rekordbox (`base`: rekordbox's cues as they were read); `take: "rb"` sets them aside for rekordbox's, `"back"` brings them back (not a view, not queued) |
+| `POST /api/track/phrase-draft` | `{path, edits: [{beat, from, kind?}] \| null, sha}` | keep the phrases being edited, not yet in rekordbox; `sha` is the analysis they were made on, `null` drops them (not a view, not queued) |
+| `POST /api/track/rb-write` · `/api/track/phrases` | `{path, cues, seen?, wait?}` · `{path, phrases, sha, wait?}` | write the cues or the phrases into rekordbox; needs the connection on (`rb_off`); `rb_cues_changed` when rekordbox's cues are no longer `seen`, `rb_phrases_changed` when its analysis is not `sha`; with `wait: true` and rekordbox open they are kept, written once it closes, and the answer is `{waiting: true}` (not a view) |
+| `POST /api/track/pending` | `{op: "state"}` · `{op: "save"}` · `{op: "cancel", path?, part?: "cues" \| "phr"}` | what is not saved in rekordbox yet: `state` answers `{files: {[path]: {cues, phr, wait}}, unsaved, ask, wait, running}`; `save` writes every file that loses nothing, or lets it wait for rekordbox to close, and answers `{saved, waiting, ask, failed, undo}` (`rb_off` when the connection is off); `cancel` ends the wait of one file or of all (not a view) |
 | `POST /api/export-xml` | | write `rekordbox.xml` (returns path and counts) |
 | `POST /api/reveal` · `/api/pick-folder` | `{path}` · | Electron only |
 | `POST /api/sc/status` | | Discover: who is signed in (`session`: `in`, `out` or `unavailable`; `signed_in: null` with `session: "unavailable"` and the reason in `session_error` when the session or the account could not be read; `signed_in: false` only with no session at all or when SoundCloud refuses it), what the embedded player is playing and `captcha` (SoundCloud's bot check is up in the view). The answer does not wait long for a slow session (`session_error: "sc_slow"`; what the player has is in it all the same) unless the body has `wait: true` (not a view; `available: false` headless) |
@@ -1477,13 +1551,14 @@ them, and in local beta builds, they are ad-hoc signed.
 
 ### Out of scope
 
-Spotify and Apple Music playlists, and private playlists read through a SoundCloud
+Spotify playlists, and private playlists read through a SoundCloud
 sign-in instead of their share link. A download gate opens in your browser. With
-**Keep rekordbox in step with my files** on (Settings > Integrations), DJ HQ adds the
-tracks it moves into the collection and updates the tracks whose files it renames,
-converts or restores (the file's path, type, size and format). It writes only while
-rekordbox is closed, after a backup of the database. It never removes a track, and
-playlists, cue points and grids stay. Issues and PRs welcome.
+**Update rekordbox together with my files** on (Settings > Integrations), DJ HQ
+adds the tracks it moves into the collection and updates the tracks whose files
+it renames, converts or restores (the file's path, type, size and format). It
+writes only while rekordbox is closed, after a backup of the database. It never
+removes a track, and playlists, cue points and grids stay. Issues and PRs
+welcome.
 
 ## License
 

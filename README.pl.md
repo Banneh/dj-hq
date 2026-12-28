@@ -70,6 +70,7 @@ odtwarzacz** działają tam bez żadnej playlisty.
   rekordbox. W całej kolekcji zmienia tylko pliki albo folder, który wybierzesz.
 - **Kreator setów** (beta) planuje set w fazach z zakresem energii, pokazuje, co
   pasuje dalej po tonacji, BPM i energii, i gra przejścia na dwóch deckach.
+  Ustawione przejścia zapisują się same, a **Cofnij zmianę** cofa o jeden krok.
 - Każdy plik można **odsłuchać** w aplikacji.
 - **Synchronizacja między komputerami** sprawia, że twoje ustawienia, playlisty
   i to, co DJ HQ wie o twoich plikach, są takie same na każdym komputerze,
@@ -103,8 +104,8 @@ trzech playlistach, to nadal jeden plik.
   **⋯** wiersza.
 - **Nowe** zbiera utwory dodane do playlisty i pliki, które trafiły do twojego
   folderu od ostatniego razu.
-- **Spoza playlisty** znajduje utwór dla plików, których jeszcze nie ma na
-  playliście, żeby można było je tam dodać.
+- **Kolekcja** znajduje utwór dla plików, których nie ma jeszcze na żadnej
+  playliście (**Pokaż > Bez playlisty**), żeby można było je dodać.
 - W **Discover** jednym kliknięciem dodajesz albo lubisz to, czego słuchasz.
   Kliknięcie okładki w dowolnym miejscu DJ HQ odtwarza tam utwór.
 
@@ -190,9 +191,9 @@ Przy pierwszym uruchomieniu kliknij **Skonfiguruj DJ HQ**. Potem jest kilka
 kroków:
 
 1. **rekordbox.** DJ HQ szuka twojej biblioteki rekordboxa i ją czyta. Czytanie
-   nigdy jej nie zmienia. Zapis jest wyłączony, dopóki nie włączysz **Pozwól
-   DJ HQ zapisywać w bazie rekordboxa**; DJ HQ najpierw robi kopię bazy
-   i zapisuje tylko wtedy, gdy rekordbox jest zamknięty.
+   nigdy jej nie zmienia. Zapis jest wyłączony, dopóki nie włączysz **Aktualizuj
+   rekordboxa razem z moimi plikami**; DJ HQ najpierw robi kopię bazy i zapisuje
+   tylko wtedy, gdy rekordbox jest zamknięty.
 2. **Foldery z muzyką.** DJ HQ proponuje foldery z twojej biblioteki
    rekordboxa. Wybierz je albo kliknij **Dodaj folder**. DJ HQ tylko je czyta,
    dopóki nie poprosisz go o zmianę pliku.
@@ -277,15 +278,20 @@ ma w twoim folderze, z linkami, pod którymi go zdobędziesz.
   skąd ta niepewność: inna wersja, inna długość, ta sama nazwa na innej stronie
   albo podobna nazwa. Posłuchaj jej albo ją otwórz, a potem wybierz **Użyj tego
   linku** albo **To nie ten utwór**. W komunikacie, który się pojawi, jest
-  **Cofnij**. Propozycja z Bandcamp gra w odtwarzaczu Bandcamp w rogu,
-  a z SoundCloud tak jak po kliknięciu okładki utworu.
+  **Cofnij**. Przy utworze widać najpierw najwyżej trzy propozycje, a przycisk
+  pod nimi pokazuje resztę. Na stronie Brakujące utwór bez linku ma przycisk
+  **Znajdź link** albo **Propozycje**, jeśli jakieś się znalazły. Propozycja
+  z Bandcamp gra w odtwarzaczu Bandcamp w rogu, a z SoundCloud tak jak po
+  kliknięciu okładki utworu.
 
 **Jak przejść przez listę**
 
-1. Zawęź listę filtrami nad nią: utwory z darmowym pobieraniem, z linkiem do
-   sklepu albo bez żadnego linku. Nad utworami bez linku wiersz mówi, ilu nie
-   znaleziono, ile czeka w kolejce, ilu link przestał działać, a ilu jeszcze nie
-   sprawdzono. Utwór, którego plik czeka już w Pobranych, się tam nie liczy.
+1. Zawęź listę przyciskiem **Pokaż** nad nią: utwory z darmowym pobieraniem,
+   z linkiem do sklepu, bez żadnego linku albo z nazwą do sprawdzenia. Możesz
+   wybrać kilka naraz, a **Wyczyść** przywraca całą listę. Nad utworami bez
+   linku wiersz mówi, ilu nie znaleziono, ile czeka w kolejce, ilu link przestał
+   działać, a ilu jeszcze nie sprawdzono. Utwór, którego plik czeka już
+   w Pobranych, się tam nie liczy.
 2. Kliknij **Za darmo** albo **Kup**. Link otworzy się w przeglądarce
    (niebieski przycisk pobiera sam); plik jak zwykle trafi do folderu Pobrane.
 3. Gdy pobierze się kilka plików, przejdź na pasku bocznym do **Pobrane**
@@ -298,24 +304,27 @@ ma w twoim folderze, z linkami, pod którymi go zdobędziesz.
 **Przejdź po kolei** (w prawym górnym rogu) pokazuje listę po jednym utworze:
 okładka, linki i obserwowanie folderu Pobrane. Otwórz link, pobierz plik
 w przeglądarce, a gdy się pojawi, DJ HQ zaproponuje **Przenieś do kolekcji**
-i przejdzie do następnego utworu. Enter otwiera link, strzałki przechodzą
-między utworami, N odkłada utwór jako niedostępny, Esc zamyka.
+i przejdzie do następnego utworu. Gdy nowy plik ma inną nazwę, **Użyj tego
+pliku** bierze go do tego utworu. Zanim plik, który masz, zostanie zastąpiony,
+DJ HQ pyta. Enter otwiera link, strzałki przechodzą między utworami, N odkłada
+utwór jako niedostępny, Esc zamyka.
 
 **Co jeszcze można tu zrobić**
 
 - **Kopiuj linki** kopiuje do schowka każdy utwór widoczny na ekranie, po
   jednym w wierszu: wykonawca i tytuł, tabulator, a potem link. Przydaje się na zakupy.
-- Kliknij status utworu, żeby zmienić go ręcznie. **Teraz niedostępny na
-  SoundCloud** odkłada utwór do osobnej sekcji na dole; wraca sam, gdy tylko
-  pojawi się dla niego link. **Przywróć ustawienie automatyczne** cofa każdy status
-  ustawiony ręcznie.
+- Status utworu zmienisz ręcznie w jego menu **⋯** albo klikając status tam,
+  gdzie wiersz go pokazuje. **Teraz niedostępny** odkłada utwór do osobnej
+  sekcji na dole; wraca sam, gdy tylko pojawi się dla niego link. **Przywróć
+  ustawienie automatyczne** cofa każdy status ustawiony ręcznie.
 - **⋯** na końcu wiersza otwiera utwór na SoundCloud, kopiuje jego linki,
   ręcznie dopasowuje plik albo pozwala poprawić wykonawcę i tytuł.
 - Kliknij okładkę, żeby posłuchać utworu na SoundCloud bez opuszczania listy.
   Wiersz grającego utworu jest zaznaczony, a `N` i `P` odtwarzają następny
   i poprzedni utwór z listy (zobacz [Discover](#discover-soundcloud-w-aplikacji)).
 
-<p align="center"><img src="docs/screens/status-menu.png" width="420" alt="Menu statusu: Mam, Brak, Teraz niedostępny na SoundCloud albo powrót do automatycznego"></p>
+<p align="center"><img src="docs/screens/status-menu.png" width="420" alt="Menu
+statusu: Mam, Brak, Teraz niedostępny albo powrót do automatycznego"></p>
 
 ### Mam: utwory, które już są w twoim folderze
 
@@ -336,23 +345,25 @@ coś wymaga uwagi:
 
 **Sprawdź plik** pokazuje niepewne dopasowania jedno po drugim, z powodem i
 odsłuchem: **To ten** potwierdza plik, **To nie ten plik** na stałe odsuwa go od
-utworu, **Wybierz inny…** otwiera listę plików. Te same kroki są pod filtrem
-Sprawdź plik na stronie Mam i w menu **Więcej działań** na stronie Przygotuj na
-odtwarzacz. Dwie kopie tego samego nagrania (plik WAV i jego AIFF albo ten sam
-plik w dwóch folderach albo dwa pliki nazwane dokładnie jak utwór, różniące się
-długością najwyżej o 1 s) nie są powodem do wątpliwości: utwór dostaje lepszą,
-bezstratną przed MP3, a WAV lub AIFF przed FLAC; spośród równych zostaje plik,
-który już ma (a przy włączonym AIFF zamiast WAV — AIFF z pary o różnych nazwach).
+utworu, **Wybierz inny…** otwiera listę plików. Te same kroki są na stronie Mam,
+pod **Pokaż > Sprawdź plik**, i w menu **Więcej działań** na stronie Przygotuj
+na odtwarzacz. Dwie kopie tego samego nagrania (plik WAV i jego AIFF albo ten
+sam plik w dwóch folderach albo dwa pliki nazwane dokładnie jak utwór, różniące
+się długością najwyżej o 1 s) nie są powodem do wątpliwości: utwór dostaje
+lepszą, bezstratną przed MP3, a WAV lub AIFF przed FLAC; spośród równych zostaje
+plik, który już ma (a przy włączonym AIFF zamiast WAV — AIFF z pary o różnych
+nazwach).
 
 Przycisk **Cofnij** w wierszu mówi, jaki rodzaj zmiany cofa (Cofnij zmianę
 nazwy, Cofnij dopasowanie), a jego podpowiedź opisuje tę zmianę w całości.
 
-Filtry **Wymaga tagów**, **Do konwersji** i **Dostępny bezstratny**
-nad listą pokazują tylko takie utwory. Dopóki jakiś plik wymaga tagów,
-informacja nad playlistą mówi, ile ich jest, i od razu proponuje **Zapisz
-tagi**, więc nie trzeba w tym celu przechodzić do Przygotuj na odtwarzacz.
-Plik, który wymaga tego samego, ale nie jest na playliście, jest wymieniony
-pod listą, z linkiem do strony Spoza playlisty.
+**Pokaż** nad listą wybiera, które utwory widać: **Dostępny bezstratny**,
+**Wymaga tagów**, **Do konwersji**, **Nazwa do sprawdzenia** i **Sprawdź plik**,
+także kilka naraz. Dopóki jakiś plik wymaga tagów, informacja nad playlistą
+mówi, ile ich jest, i od razu proponuje **Zapisz tagi**, więc nie trzeba w tym
+celu przechodzić do Przygotuj na odtwarzacz. Plik, który wymaga tagów, ale nie
+jest na żadnej playliście, jest na stronie Kolekcja, pod **Pokaż > Tagi
+i nazwy**.
 
 Mały przycisk odtwarzania przed nazwą pliku włącza odsłuch w aplikacji; na
 dole pojawia się pasek odtwarzania z osią czasu, którą można kliknąć albo
@@ -427,9 +438,9 @@ otwiera utwór w przeglądarce. Żeby wszystko otwierać w przeglądarce, przeł
 **Otwieranie utworów** w Ustawieniach; strzałka zmieni się wtedy w przycisk
 odtwarzania na SoundCloud w aplikacji.
 
-Po zalogowaniu **Dodaj do playlisty** na stronie Spoza playlisty też
-działa jednym kliknięciem, bez otwierania strony SoundCloud. **Wyloguj się…**
-w Ustawieniach usuwa sesję.
+Po zalogowaniu **Dodaj do playlisty** na stronie Kolekcja też działa jednym
+kliknięciem, bez otwierania strony SoundCloud. **Wyloguj się…** w Ustawieniach
+usuwa sesję.
 
 Od czasu do czasu ochrona SoundCloud przed botami prosi o udowodnienie, że
 jesteś człowiekiem, i pokazuje na stronie weryfikację (captcha). Dopóki nie
@@ -445,15 +456,15 @@ strona o tym mówi, a soundcloud.com otwierasz wtedy obok DJ HQ.
 ### Twoje polubienia
 
 Każdy utwór polubiony przez zalogowane konto SoundCloud, porównany z plikami
-w twojej kolekcji. **Do zdobycia** wypisuje polubione utwory,
-których nie ma w żadnym z twoich folderów, z tymi samymi linkami Za darmo
-i Kup co na stronie Brakujące. **W twoich folderach** to te, które już masz:
-przez playlistę, przez znaleziony plik albo przez plik o tej samej nazwie
+w twojej kolekcji. **Pokaż** wybiera, co widać. **Do zdobycia** wypisuje
+polubione utwory, których nie ma w żadnym z twoich folderów, z tymi samymi
+linkami Za darmo i Kup co na stronie Brakujące. **W kolekcji** to te, które już
+masz: przez playlistę, przez znaleziony plik albo przez plik o tej samej nazwie
 i długości gdziekolwiek w kolekcji. **Spoza playlisty** to te, których brakuje
-na aktywnej playliście, każdy z przyciskiem **Dodaj**. Lista jest
-przechowywana przez kilka minut; **Odśwież** czyta ją ponownie z SoundCloud.
-Playlista, która śledzi twoje polubienia, z definicji jest tą listą, więc
-gdy jest aktywna, przycisk Dodaj jest ukryty.
+na aktywnej playliście, każdy z przyciskiem **Dodaj**; w komunikacie, który się
+pojawi, jest **Cofnij**. Lista jest przechowywana przez kilka minut; **Odśwież**
+czyta ją ponownie z SoundCloud. Playlista, która śledzi twoje polubienia,
+z definicji jest tą listą, więc gdy jest aktywna, przycisk Dodaj jest ukryty.
 
 ### Nowe: co się zmieniło od ostatniego razu
 
@@ -461,9 +472,10 @@ gdy jest aktywna, przycisk Dodaj jest ukryty.
 
 Utwory dodane do playlisty (**Nowy**) i pliki, które trafiły do twojego
 folderu (**Nowy plik**), zbierają się tutaj, dopóki nie klikniesz **Oznacz
-wszystko jako przejrzane**. Traktuj to jako listę zadań: zapisanie tagów,
-konwersja i import do rekordbox. Gdy odświeżanie znajdzie zmiany, krótka
-informacja mówi, ile utworów dodano albo usunięto.
+wszystko jako przejrzane**. To kliknięcie możesz cofnąć przyciskiem **Cofnij**.
+Traktuj to jako listę zadań: zapisanie tagów, konwersja i import do rekordbox.
+Gdy odświeżanie znajdzie zmiany, krótka informacja mówi, ile utworów dodano albo
+usunięto.
 
 ### Pobrane: nowe pliki do kolekcji
 
@@ -474,29 +486,37 @@ z playlistą tak samo jak pliki w twojej kolekcji, a te, które pasują do utwor
 pojawiają się tutaj.
 
 1. Sprawdź wiersz: pokazuje, do którego utworu należy plik, czy zgadza się
-   długość i czy jest to plik MP3.
+   długość i czy jest to plik MP3. Gdy to nie ten utwór, wybierz **⋯ > To nie
+   ten utwór**.
 2. Kliknij **Przenieś do kolekcji**. Plik jest przenoszony bez zmian, bez
    zmiany nazwy, i łączony z utworem. Znika ze strony Brakujące i pojawia się na stronie Mam.
 3. Dla bezstratnego pliku do utworu, który był tylko w MP3, przycisk brzmi
-   **Podmień na bezstratny**. Stary plik MP3 trafia do folderu kopii
-   zapasowych, nie do kosza.
-4. **Przenieś wszystkie** przenosi całą listę naraz, po informacji, ile z tych
-   plików to podmiany na bezstratne.
+   **Podmień na bezstratny**, a wiersz podaje plik, który zostanie zastąpiony.
+   Stary plik MP3 trafia do folderu kopii zapasowych, nie do kosza. Gdy
+   w kolekcji jest inny plik do tego utworu, **Użyj tego pliku…** w menu **⋯**
+   wiersza pyta, zanim go zastąpi. Nic nie zajmuje miejsca pliku, który masz,
+   bez twojej zgody.
+4. **Przenieś dokładne** przenosi naraz wszystkie pewne dopasowania. Najpierw
+   pokazuje, które pliki zostaną zastąpione, a które dopasowania są tylko
+   bliskie i czym się różnią. Bliskie zostają w Pobranych, chyba że wybierzesz
+   **Przenieś wszystkie**. W raporcie są **Cofnij** i **Przywróć oryginały**.
 
-Pliki audio, które nie pasują do żadnego utworu z playlisty, są wypisane
-niżej, w sekcji **Spoza playlisty**. **Przenieś** przenosi taki plik bez zmian
-do twojej kolekcji; pojawia się na stronie Kolekcja. **Znajdź na
-SoundCloud** najpierw szuka utworu: wybierz właściwy wynik, a plik trafi do
-kolekcji dopasowany do niego, a przy zaznaczonym polu (po zalogowaniu na
-Discover) utwór w tym samym kroku trafi na playlistę na SoundCloud, więc od
-razu pojawi się w Mam. Jeśli wynik jest już na playliście, plik zostaje
-dopasowany do tego utworu.
+Pliki audio, które nie pasują do żadnego utworu z playlisty, są wypisane niżej,
+w sekcji **Spoza playlisty**. **Przenieś** przenosi taki plik bez zmian do
+twojej kolekcji; pojawia się na stronie Kolekcja. Żeby przenieść kilka, zaznacz
+je i użyj paska na dole; **Inny folder…** na nim przenosi je w inne miejsce niż
+zwykle. **Znajdź na SoundCloud** najpierw szuka utworu: wybierz właściwy wynik,
+a plik trafi do kolekcji dopasowany do niego, a przy zaznaczonym polu (po
+zalogowaniu na Discover) utwór w tym samym kroku trafi na playlistę na
+SoundCloud, więc od razu pojawi się w Mam. Jeśli wynik jest już na playliście,
+plik zostaje dopasowany do tego utworu, a gdy masz już do niego plik, DJ HQ
+najpierw pyta.
 
-Plik, którego nie chcesz tam widzieć, możesz ukryć: otwórz strzałkę obok
-**Przenieś** i wybierz **Nie pokazuj**. Ukryte pliki są w zwiniętej grupie
-**Ukryte** poniżej; **Pokaż ponownie** przywraca plik na listę. Plik zostaje
-w folderze Pobrane, a jeśli później będzie pasował do utworu z playlisty,
-pojawi się przy tym dopasowaniu jak zwykle.
+Plik, którego nie chcesz widzieć na tej stronie, możesz ukryć: otwórz jego menu
+**⋯** i wybierz **Nie pokazuj**. Ukryte pliki są w zwiniętej grupie **Ukryte**
+poniżej; **Pokaż ponownie** przywraca plik na listę. Plik zostaje w folderze
+Pobrane, a jeśli plik ukryty w sekcji **Spoza playlisty** będzie później pasował
+do utworu z playlisty, pojawi się przy tym dopasowaniu jak zwykle.
 
 Zakupy z Bandcamp przychodzą jako archiwa zip; DJ HQ zagląda do nich,
 wypisuje utwory z playlisty (z oznaczeniem „z Album.zip”) i rozpakowuje tylko
@@ -505,36 +525,40 @@ pomijane; poczekaj, aż się skończy, i kliknij **Skanuj**. Pliki,
 które są już w twojej kolekcji pod tą samą nazwą, są policzone, ale nie są
 wypisane.
 
-Gdy w Ustawieniach jest włączone **Automatycznie przenoś dokładne dopasowania
-do kolekcji**, pobrany plik, którego nazwa i długość dokładnie pasują do
-utworu, sam trafia do kolekcji w ciągu minuty, a aplikacja o tym informuje.
-Przybliżone dopasowania i podmiany na bezstratne zawsze czekają na twoje
-kliknięcie.
+Gdy w Ustawieniach jest włączone **Automatycznie przenoś dokładne dopasowania do
+kolekcji**, pobrany plik, który na pewno jest jednym z twoich utworów, sam
+trafia do kolekcji w ciągu minuty, a aplikacja o tym informuje. To znaczy, że
+zgadza się wykonawca, tytuł i wersja, długość różni się najwyżej o 2 sekundy,
+a plik nie pasuje do żadnego innego utworu, albo że plik pochodzi z Free DL tego
+utworu. Bliskie dopasowania zawsze czekają na twoje kliknięcie, tak samo jak
+każdy plik, który zastąpiłby ten, który masz.
 
 ### Spoza playlisty: pliki, których SoundCloud nie zna
 
 ![Lista Spoza playlisty z przyciskiem Znajdź na SoundCloud przy każdym pliku](docs/screens/not-in-playlist.png)
 
-Utwory w twoim folderze, które nie pasują do niczego na playliście. Chodzi
-o to, żeby dodać je do playlisty, tak aby playlista nadal obejmowała wszystkie
-twoje utwory.
+Utwory w twoim folderze, które nie pasują do niczego na twoich playlistach. Są
+na stronie **Kolekcja**, pod **Pokaż > Bez playlisty**. Chodzi o to, żeby dodać
+je do playlisty, tak aby playlista nadal obejmowała wszystkie twoje utwory.
 
-1. Kliknij **Znajdź wszystkie**, żeby wyszukać na SoundCloud wszystkie pliki
-   naraz. Pewne dopasowania są od razu przyjmowane, reszta czeka na twój
-   wybór. Każdy wiersz mówi, co zostało do rozstrzygnięcia: **Wybierz** (pasuje
-   kilka utworów), **Potwierdź** (plik wygląda na utwór z playlisty) albo
-   **Szukaj ponownie** (nic nie pasuje, a pod spodem jest **Nie ma na
-   SoundCloud?**). Filtr **Do decyzji** je zbiera, a okno wyszukiwania otwiera
-   się z tym, co znalazło „Znajdź wszystkie”. Kolejne „Znajdź wszystkie” bierze
-   najpierw pliki, których jeszcze nie widziało, potem te z najstarszym
-   wyszukiwaniem.
-2. Dla pozostałych kliknij **Znajdź na SoundCloud**. Wyniki są wypisane
-   z długością i stopniem dopasowania; wynik, który już jest na playliście,
-   jest oznaczony, a jego wybór łączy plik z tym utworem. Jeśli nic nie pasuje,
-   zmień wyszukiwany tekst: krótszy działa lepiej, więc usuń część z remiksem.
-3. Wybierz wynik. Wiersz pokazuje teraz znaleziony utwór i przycisk **Dodaj do
-   playlisty**, który otwiera go na SoundCloud, żeby można było samodzielnie
-   dodać go do playlisty.
+1. Kliknij **Znajdź wszystkie**, żeby wyszukać na SoundCloud wszystkie pliki,
+   które pokazuje lista. Gdy jest ich ponad 300, DJ HQ najpierw pyta.
+   **Zatrzymaj** kończy szukanie i zachowuje to, co znaleziono. Pewne
+   dopasowania są od razu przyjmowane, reszta czeka na twój wybór. Każdy wiersz
+   mówi, co zostało do rozstrzygnięcia: **Wybierz** (pasuje kilka utworów),
+   **Potwierdź** (plik wygląda na utwór z playlisty) albo **Szukaj ponownie**
+   (nic nie pasuje, a pod spodem jest **Nie ma na SoundCloud?**). **Pokaż >
+   Wyniki z SoundCloud** je zbiera, a okno wyszukiwania otwiera się z tym, co
+   znalazło „Znajdź wszystkie”.
+2. Dla pozostałych kliknij przycisk w wierszu albo wybierz **⋯ > Znajdź na
+   SoundCloud…**. Wyniki są wypisane z długością i stopniem dopasowania; wynik,
+   który już jest na playliście, jest oznaczony, a jego wybór łączy plik z tym
+   utworem. Jeśli nic nie pasuje, zmień wyszukiwany tekst: krótszy działa
+   lepiej, więc usuń część z remiksem.
+3. Wybierz wynik. Wiersz pokazuje teraz znaleziony utwór. Po zalogowaniu na
+   Discover **Dodaj do playlisty** dodaje go jednym kliknięciem; bez logowania
+   **Otwórz na SoundCloud** otwiera go, żeby można było samodzielnie dodać go do
+   playlisty.
 4. Przy następnym odświeżeniu plik zostanie automatycznie dopasowany do
    utworu i zniknie z tej listy.
 
@@ -545,16 +569,23 @@ SoundCloud** (albo tym samym przyciskiem w oknie wyszukiwania): „Znajdź wszys
 odtąd go pomija, a w wierszu zamiast przycisku wyszukiwania widać oznaczenie.
 **⋯ > Szukaj go znów na SoundCloud** zdejmuje oznaczenie.
 
-Filtr **Duplikaty** w Kolekcji pokazuje kopie jednego nagrania, rozpoznane po
-dźwięku, niezależnie od nazwy, tagów i formatu: pliki tej samej długości, których
-dźwięk się zgadza (trzy krótkie fragmenty, porównane pasmo po paśmie). Przy
-pierwszym otwarciu aplikacja liczy odciski plików w tle, co chwilę trwa. Każda
-kopia wymienia pozostałe; zostaje ta z playlisty, a jeśli
-żadna nie jest w playliście, najlepszy plik. **Usuń niedopasowane kopie** usuwa
-pozostałe, których nie używa żadna playlista (najpierw pokazuje listę), a
-**⋯ > Usuń plik…** usuwa dowolny plik spoza playlist. Usunięte pliki trafiają do
-kopii zapasowych DJ HQ, więc Cofnij je przywraca; opróżnienie kopii usuwa je na
-dobre.
+Strona Kolekcja pokazuje przy każdym pliku datę dodania, tonację, długość
+i playlisty, a na początku są najnowsze pliki. Kliknij nazwę kolumny, żeby
+według niej sortować. Zaznacz pliki, a pasek na dole zaproponuje **Zapisz
+tagi**, **Zmień nazwy**, **Konwertuj** i **Usuń…** tylko dla nich. W raporcie,
+który się pojawi, jest **Cofnij**.
+
+**Pokaż > Duplikaty** w Kolekcji pokazuje kopie jednego nagrania, rozpoznane po
+dźwięku, niezależnie od nazwy, tagów i formatu: pliki tej samej długości,
+których dźwięk się zgadza (trzy krótkie fragmenty, porównane pasmo po paśmie).
+Przy pierwszym otwarciu aplikacja liczy odciski plików w tle, co chwilę trwa.
+Każda kopia wymienia pozostałe; zostaje ta z playlisty, a jeśli żadna nie jest
+w playliście, najlepszy plik. **Usuń niedopasowane kopie** usuwa pozostałe,
+których nie używa żadna playlista (najpierw pokazuje listę). Każda jest
+wcześniej porównywana w całości z kopią, która zostaje; jeśli się różnią, nie
+jest usuwana. **⋯ > Usuń plik…** usuwa dowolny plik spoza playlist. Usunięte
+pliki trafiają do kopii zapasowych DJ HQ, więc **Cofnij** albo **Przywróć
+oryginały** je przywraca; opróżnienie kopii usuwa je na dobre.
 
 ### Analiza utworu
 
@@ -568,16 +599,16 @@ Zakładki **Klucz** oraz **Grid i cue** są obok tytułu strony; lista utworów
 (tytuł, wykonawca, klucz i BPM) zostaje obok decku na obu. W wąskim oknie lista
 jest tuż pod transportem decku, więc utwór wybierzesz bez przewijania za
 pianino; po wyborze **Zwiń listę** ją chowa, a **Pokaż listę utworów** przywraca.
-Na liście strzałki, Home i End przesuwają zaznaczenie, a Enter albo Spacja
-odtwarza utwór. Jej filtry rekordboxa widać tylko wtedy, gdy analizę rekordboxa
-da się odczytać na tym komputerze.
+Na liście strzałki, Page Up, Page Down, Home i End przesuwają zaznaczenie,
+a Enter albo Spacja odtwarza utwór. Jej filtry rekordboxa widać tylko wtedy, gdy
+analizę rekordboxa da się odczytać na tym komputerze.
 
-Na takim komputerze filtr listy (przycisk nad listą, "Wszystkie 8") ma też
-grupę **Playlisty rekordboxa**: wybierz jedną ze swoich playlist rekordboxa,
-a ta sama lista pokaże jej utwory w kolejności playlisty. Utwór, który nie jest
-plikiem z Twojej kolekcji, zostaje na swoim miejscu, przyciemniony, z powodem,
-a ◀ ▶ w decku go pomijają. Wybrana playlista jest zapamiętywana. Nic nie jest
-zapisywane w rekordboxie.
+Na takim komputerze przycisk **Utwory** nad listą ma też grupę **Playlisty
+rekordboxa**: wybierz jedną ze swoich playlist rekordboxa, a ta sama lista
+pokaże jej utwory w kolejności playlisty. Utwór, który nie jest plikiem z Twojej
+kolekcji, zostaje na swoim miejscu, przyciemniony, z powodem, a ◀ ▶ w decku go
+pomijają. Wybrana playlista jest zapamiętywana. Nic nie jest zapisywane
+w rekordboxie.
 
 Wybierz utwór: zagra w **decku** u góry (dolny pasek odtwarzacza na tej stronie
 się chowa). Deck pokazuje
@@ -622,7 +653,7 @@ waveformem, a to, co włączone, się podświetla:
   slotów, puste z przerywaną ramką (klik w pusty albo **+ Memory cue**, Alt+M, dodaje cue). Każdy cue może być pętlą, mieć opis (widać go w rekordboxie i na
   odtwarzaczach) i kolor (prawy klik); jedna pętla z memory cue może być
   **AUTO**, czyli włącza się sama po załadowaniu utworu.
-- **Zaproponuj cue** proponuje do trzech cue dla utworu, zawsze na tych samych padach: pętlę na 4 takty na końcu intra (hot cue A), pierwsze miejsce po niej, w którym gra wszystko (hot cue B), i pętlę na 32 takty pod koniec (hot cue C, też memory cue z **AUTO**). Zajęty pad nie jest nigdy używany ani nadpisywany, a osobna linijka mówi, gdy w utworze nie ma miejsca na dane cue. Gdy drugie cue ma wcześniejszą propozycję, przełącznik **Po A** i **Przed A** wybiera między nimi. Posłuchaj każdego, przesuń o długość skoku i dodaj te, które chcesz.
+- **Zaproponuj cue** proponuje cue dla utworu według szablonu cue. Wbudowany daje do trzech, zawsze na tych samych padach: pętlę na 4 takty na końcu intra (hot cue A), pierwsze miejsce po niej, w którym gra wszystko (hot cue B), i pętlę na 8 taktów pod koniec (hot cue C, też memory cue z **AUTO**). W **Ustawienia > Cue** możesz zrobić własne szablony: każda reguła stawia cue albo pętlę na pętli intra, tam, gdzie gra wszystko, na pętli końcowej albo na frazie z rekordboxa (pierwszy Chorus, ostatnie Outro), z przesunięciem w taktach, padem, memory cue, **AUTO**, kolorem i komentarzem; playlista może mieć własny szablon. Zajęty pad nie jest nigdy używany ani nadpisywany, a osobna linijka mówi, gdy w utworze nie ma miejsca na dane cue. Gdy drugie cue ma wcześniejszą propozycję, przełącznik **Po A** i **Przed A** wybiera między nimi. Posłuchaj każdego, przesuń o długość skoku i dodaj te, które chcesz.
 - **Pętla**, **beat jump** (od 1 beatu do 32 taktów, Shift+← / Shift+→, długość
   Shift+↑ / Shift+↓) i **kwantyzacja** to opisane grupy i trzymają się gridu.
   Po zaznaczeniu **Pętla = skok** pętla i beat jump mają jedną długość (od 1/4
@@ -638,17 +669,22 @@ waveformem, a to, co włączone, się podświetla:
 - Pasek na dole mówi jednym zdaniem, jaki jest stan cue tego pliku (ile ich jest
   w DJ HQ i w rekordboxie, czekanie, zapisywanie, zapisano albo dlaczego się nie
   udało), i ma jeden podświetlony przycisk. **Zapisz cue w rekordboxie** wpisuje
-  cue do bazy rekordboxa (rekordbox zamknięty; przed pierwszą zmianą w sesji kopia
-  master.db). Zmienia się tylko to, co zmieniłeś, a Cofnij przywraca każdy wiersz
-  takim, jaki był. Gdy utwór nie ma cue w DJ HQ, a rekordbox je ma, przycisk to
-  **Usuń cue z rekordboxa** i najpierw pyta. Plik, którego nie ma jeszcze
-  w rekordboxie, ma **Dodaj do rekordboxa**. **Użyj cue z rekordboxa** bierze cue
-  z rekordboxa z powrotem do DJ HQ, a **Eksport XML** zapisuje cue jako XML
-  rekordboxa. Twoje zmiany są przechowywane osobno dla każdego pliku. Z **Ustawienia
-  › Klucze › Zapisuj cue w rekordboxie samo** zmiana trafia tam chwilę później,
-  bez przycisku, tylko dla pliku, który edytowałeś, i tylko gdy to ustawienie jest
-  włączone (czeka, gdy rekordbox jest otwarty, i mówi o tym; każdy zapis ma swoje
-  Cofnij).
+  cue do bazy rekordboxa (rekordbox zamknięty; przed pierwszą zmianą w sesji
+  kopia master.db). Gdy rekordbox jest otwarty, zapis czeka, a DJ HQ zrobi go
+  sam po zamknięciu rekordboxa, także gdy masz już otwarty inny utwór. Zmienia
+  się tylko to, co zmieniłeś, a Cofnij przywraca każdy wiersz takim, jaki był.
+  Gdy utwór nie ma cue w DJ HQ, a rekordbox je ma, przycisk to **Usuń cue
+  z rekordboxa** i najpierw pyta. Plik, którego nie ma jeszcze w rekordboxie, ma
+  **Dodaj do rekordboxa**. **Użyj cue z rekordboxa** bierze cue z rekordboxa
+  z powrotem do DJ HQ, a **Eksportuj XML** zapisuje cue jako XML rekordboxa.
+  Twoje zmiany są przechowywane osobno dla każdego pliku, także po zamknięciu DJ
+  HQ. Wiersz nad listą mówi, ile plików ma niezapisane cue, a **Zapisz
+  wszystkie** zapisuje je razem. Gdy cue w rekordboxie zmieniły się
+  w międzyczasie, nic nie jest nadpisywane i decydujesz ty: **Zapisz moje cue**
+  albo **Użyj cue z rekordboxa**. Z **Ustawienia › Cue › Zapisuj cue
+  w rekordboxie samo** zmiana trafia tam chwilę później, bez przycisku, tylko
+  dla pliku, który edytowałeś, i tylko gdy to ustawienie jest włączone (czeka,
+  gdy rekordbox jest otwarty, i mówi o tym; każdy zapis ma swoje Cofnij).
 - Gdy rekordbox ma to samo nagranie pod inną ścieżką (np. kopię zapasową), karta
   pokazuje te ścieżki z ich cue, a **Weź te cue** je przenosi.
 - **Frazy**: analiza fraz rekordboxa (Intro, Up, Down, Chorus, Outro, Verse,
@@ -659,16 +695,19 @@ waveformem, a to, co włączone, się podświetla:
   frazy (przyciąga do taktów, z Shift do beatów), a prawy klik na frazie daje to
   samo menu. **Zapisz w rekordboxie** wpisuje je do pliku analizy utworu w
   rekordboxie (rekordbox zamknięty; stary plik najpierw trafia do
-  `rekordbox-backups/anlz/`, Cofnij go przywraca). rekordbox nie ma edytora fraz,
-  a jego XML fraz nie przenosi; ponowna analiza utworu w rekordboxie je zastąpi.
+  `rekordbox-backups/anlz/`, Cofnij go przywraca). Niezapisane frazy są
+  przechowywane przy pliku, a zapis czeka na zamknięcie rekordboxa, tak jak przy
+  cue. rekordbox nie ma edytora fraz, a jego XML fraz nie przenosi; ponowna
+  analiza utworu w rekordboxie je zastąpi.
 
 Nagłówek decku pokazuje całą ścieżkę pliku. Na zakładce Klucz **Cue** w **Widok**
 ukrywa cue na jej waveformie.
 
 Deck przechodzi przez tę samą listę: poprzedni / następny (Alt+← / Alt+→,
-klawisze multimedialne) i kolejka jako menu (Alt+↑). Filtr listy (wszystkie, bez
-klucza, inny niż w rekordboxie, przeanalizowane, poza rekordboxem) to rozwijany
-wybór z liczbą przy każdej pozycji.
+klawisze multimedialne) i kolejka jako menu (Alt+↑). **Pokaż** nad listą
+wybiera, co na niej widać: pliki bez klucza, z innym kluczem niż w rekordboxie,
+przeanalizowane, spoza rekordboxa, bez cue albo niezapisane w rekordboxie, także
+kilka naraz. **Sortuj** zmienia kolejność.
 
 **Synchronizacja z rekordboxem** (Ustawienia › Kolekcja rekordbox): wyłączona albo
 co 1, 5, 15 lub 30 minut. Gdy jest włączona, DJ HQ czyta klucze, BPM, analizę i
@@ -682,9 +721,9 @@ kopii. **Synchronizuj teraz** robi kopię od razu.
 
 ![Strona Przygotuj na odtwarzacz: docelowy odtwarzacz, tagi, zgodność, eksport do rekordbox i pliki, które jeszcze czegoś wymagają](docs/screens/prepare.png)
 
-1. **Wybierz swój odtwarzacz** na górze. Kroki poniżej zależą od tego, co on
-   odtwarza, według instrukcji Pioneera (dla XDJ-700 obowiązuje 16 bitów: w
-   praktyce odrzuca pliki 24-bitowe):
+1. **Wybierz swój odtwarzacz** na górze, przyciskiem **Zmień**. Kroki poniżej
+   zależą od tego, co on odtwarza, według instrukcji Pioneera (dla XDJ-700
+   obowiązuje 16 bitów: w praktyce odrzuca pliki 24-bitowe):
 
    | Odtwarzacz | WAV, AIFF | FLAC | ALAC | Najwyższa częstotliwość |
    | --- | --- | --- | --- | --- |
@@ -713,11 +752,11 @@ kopii. **Synchronizuj teraz** robi kopię od razu.
    interpunkcja), zostaje pisownia z pliku. Gdy ma w tagach innego wykonawcę
    lub tytuł, **Zapisz tagi** najpierw wypisuje te pliki, każdy z tym, co jest
    teraz w tagach, i tym, co zostałoby zapisane, a ty wybierasz dla całej listy:
-   - **Zostaw tagi z plików**: wykonawca i tytuł w tagach zostają, a DJ HQ też
-     będzie je odtąd pokazywać. Brakujący wykonawca lub tytuł zostanie
+   - **Zachowaj nazwy z plików**: wykonawca i tytuł w tagach zostają, a DJ HQ
+     też będzie je odtąd pokazywać. Brakujący wykonawca lub tytuł zostanie
      uzupełniony, a gatunkiem stanie się nazwa playlisty.
-   - **Zapisz tagi z DJ HQ**: wykonawca, tytuł i gatunek z DJ HQ zastąpią te w
-     tagach.
+   - **Użyj nazw z DJ HQ**: wykonawca, tytuł i gatunek z DJ HQ zastąpią te
+     w tagach.
    - **Anuluj**: nic nie zostanie zapisane.
 
    Zmieniają się tylko tagi, pliki na dysku nigdy nie zmieniają nazwy ani
@@ -726,9 +765,9 @@ kopii. **Synchronizuj teraz** robi kopię od razu.
    zapisywane dokładnie tak, jak je wpisano, bez pytania. Tak samo nazwa
    zostawiona w oknie **Sprawdź nazwy**, gdy pokazywało ono inną nazwę z pliku.
 
-   **Zapisz we wszystkich plikach**, w menu **Więcej działań**, zapisuje nazwy
-   jeszcze raz w każdym pliku z playlisty, także w tych, które już liczą się
-   jako otagowane: to naprawa na wypadek, gdy inna aplikacja uszkodziła albo
+   **Zapisz tagi we wszystkich plikach**, w menu **Więcej działań**, zapisuje
+   nazwy jeszcze raz w każdym pliku z playlisty, także w tych, które już liczą
+   się jako otagowane: to naprawa na wypadek, gdy inna aplikacja uszkodziła albo
    usunęła tagi, a DJ HQ tego nie zauważył. Obowiązują te same zasady, dźwięk
    zostaje nietknięty, a przycisk na bieżąco liczy pliki. Nazwy, które plik już
    ma, zostają w nim tak, jak są. Otagowany plik, w którym zapis straciłby coś
@@ -773,25 +812,31 @@ kopii. **Synchronizuj teraz** robi kopię od razu.
    Format, którego odtwarzacz w ogóle nie czyta (na niektórych FLAC, ALAC
    albo OGG, MP3 o nietypowej częstotliwości), staje się plikiem AIFF albo WAV
    (zgodnie z regułami konwersji) z tymi samymi nazwami, tonacją i okładką.
-   Gdy włączone jest **Aktualizuj rekordboxa razem z plikami** (Ustawienia >
-   Kolekcja rekordbox), kolekcja rekordboxa przechodzi na nowe pliki; bez tego
-   zaktualizuj potem eksport rekordbox przyciskiem **Zaktualizuj eksport z
-   rekordbox…** w Ustawienia > Reguły konwersji plików.
-   Przy konwersji dla odtwarzacza DJ HQ zawsze zachowuje oryginały. **Przywróć
-   oryginały** (w menu **Więcej działań** i w Ustawienia > Kopie zapasowe)
-   pokazuje je według playlist i konwersji i cofa jeden plik albo całą
-   konwersję. Przekonwertowany plik, który znika z kolekcji, trafia do kopii
-   zapasowych. Raport zostaje na stronie, dopóki go nie zamkniesz: co
-   przekonwertowano, co pominięto według reguł, co się nie udało i które pliki
-   dostały nowe rozszerzenie. Przycisk **Cofnij konwersję…** w raporcie otwiera
-   tę konwersję na liście.
+   Zanim zacznie się konwersja, okno mówi, ile plików zachowa nazwę, ile zmieni
+   format i dostanie nową nazwę oraz ile miejsca zajmą oryginały. **Zatrzymaj**
+   kończy bieżący plik, a resztę zostawia bez zmian. Gdy włączone jest
+   **Aktualizuj rekordboxa razem z moimi plikami** (Ustawienia > Kolekcja
+   rekordbox), kolekcja rekordboxa przechodzi na nowe pliki; bez tego
+   zaktualizuj potem eksport rekordbox przyciskiem **Zaktualizuj eksport
+   z rekordbox…** w Ustawienia > Reguły konwersji plików. Przy konwersji dla
+   odtwarzacza DJ HQ zawsze zachowuje oryginały. **Przywróć oryginały** (w menu
+   **Więcej działań** i w Ustawienia > Kopie zapasowe) pokazuje je według
+   playlist i konwersji i cofa jeden plik albo całą konwersję. Przekonwertowany
+   plik, który znika z kolekcji, trafia do kopii zapasowych. **Przywróć
+   oryginały** przywraca też pliki usunięte z kolekcji i zastąpione pobranymi.
+   Raport zostaje na stronie, dopóki go nie zamkniesz: co przekonwertowano, co
+   pominięto według reguł, co się nie udało i które pliki dostały nowe
+   rozszerzenie. Przycisk **Cofnij konwersję…** w raporcie otwiera tę konwersję
+   na liście.
 4. **Eksportuj XML** zapisuje playlistę rekordbox ze wszystkimi dopasowanymi
    plikami i pokazuje, jak ją zaimportować. W rekordbox: *Preferences >
    Advanced > Database > rekordbox xml*, raz wskaż ten plik; w drzewie pojawi
    się pozycja *rekordbox xml*, a kliknięcie tam playlisty prawym przyciskiem
    da opcję **Import Playlist**. Utwory, które już są w twojej kolekcji rekordbox,
    zachowują punkty cue i siatki. Eksportuj ponownie przy każdej zmianie
-   playlisty; ścieżka pliku się nie zmienia.
+   playlisty; ścieżka pliku się nie zmienia. Gdy DJ HQ sam zapisuje
+   w rekordboxie (zobacz niżej), ten krok to **Zapisz nowe pliki
+   w rekordboxie**, a **Eksportuj XML** jest w menu **Więcej działań**.
 
 <p align="center"><img src="docs/screens/export-dialog.png" width="480" alt="Okno eksportu ze ścieżką pliku i trzema krokami importu w rekordbox"></p>
 
@@ -803,14 +848,17 @@ uderzenie wcześniej, na „1”. Punkty cue na innych uderzeniach zostają na
 miejscu, a plik sprzed zmiany zostaje obok. Potem zaimportuj utwory z węzła
 *rekordbox xml* jeszcze raz (*Import To Collection*, odpowiedz **Yes**).
 
-Pasek na górze ma działania, które mają pliki do zrobienia, każde z ich
-liczbą, a **Więcej działań** mieści wszystkie działania strony. Lista
-**Pliki wymagające uwagi** pod nim pokazuje pliki, które wciąż wymagają tagów
-albo konwersji, każdy z okładką, przyciskiem odtwarzania i tym, czego wymaga.
+Strona pokazuje te działania jako kroki, w kolejności wykonywania, każdy
+z liczbą plików, które zostały, i wyróżnia następny. Krokiem jest też **Zmień
+nazwy plików**, a reszta jest w menu **Więcej działań**. Lista **Pliki
+wymagające uwagi** pod krokami pokazuje pliki, które wciąż czegoś wymagają,
+każdy z okładką, przyciskiem odtwarzania i tym, czego wymaga. W playliście
+**Pokaż** i pole wyszukiwania nad listą zawężają też to, które pliki bierze
+krok. W całej kolekcji zaznacz pliki albo wybierz folder i użyj paska na dole.
 
 #### Zmiany zapisywane w rekordboxie
 
-Gdy włączone jest **Aktualizuj rekordboxa razem z plikami** (Ustawienia >
+Gdy włączone jest **Aktualizuj rekordboxa razem z moimi plikami** (Ustawienia >
 Kolekcja rekordbox), plik, który DJ HQ przenosi, przemianowuje, konwertuje albo
 przywraca, jest aktualizowany także w rekordboxie, a utwór zachowuje playlisty,
 punkty cue i siatkę. Przy zamkniętym rekordboxie dzieje się to od razu. Jeśli
@@ -822,6 +870,12 @@ Z nowymi utworami jest inaczej, bo autoanaliza rekordboxa może ustawić im
 własną tonację, siatkę i punkty cue. DJ HQ pyta, zanim je doda, dopóki nie
 zapamiętasz odpowiedzi. Ten wybór jest w Ustawienia > Kolekcja rekordbox.
 
+Przy wyłączonym przełączniku DJ HQ tylko czyta rekordboxa. Niczego tam nie
+zapisuje, także cue, fraz i playlist, a tego, co zapisał wcześniej, nie cofnie,
+dopóki nie włączysz przełącznika z powrotem. Przy włączonym **Cofnij** wycofuje
+zmianę w rekordboxie, chyba że te same cue, frazy albo playlisty zmieniły się
+tam od tego czasu; wtedy nic nie jest nadpisywane.
+
 ### Wygląd, wyszukiwanie i pasek boczny
 
 ![DJ HQ w trybie ciemnym](docs/screens/missing-dark.png)
@@ -832,6 +886,10 @@ zapamiętasz odpowiedzi. Ten wybór jest w Ustawienia > Kolekcja rekordbox.
   trybem jasnym, ciemnym i „jak w systemie”.
 - Pole wyszukiwania filtruje bieżącą listę po wykonawcy, tytule albo nazwie
   pliku. Naciśnij `/`, żeby do niego przejść.
+- **Pokaż** nad listą wybiera, co na niej widać, także kilka filtrów naraz,
+  a **Wyczyść** je zdejmuje. **Sortuj** albo kliknięcie nazwy kolumny zmienia
+  kolejność. Strzałki, Page Up, Page Down, Home i End przechodzą po liście.
+- Okna nie da się zmniejszyć poniżej 1440 x 800, chyba że ekran jest mniejszy.
 - Przycisk **?** w prawym górnym rogu otwiera Przewodnik po stronie, na której
   jesteś: co znaczy każdy wiersz, oznaczenie, przycisk i filtr oraz co z nimi
   zrobić, dokładniej niż oprowadzanie. To samo daje naciśnięcie `?`.
@@ -855,55 +913,58 @@ zapamiętasz odpowiedzi. Ten wybór jest w Ustawienia > Kolekcja rekordbox.
 
 ![Ustawienia: foldery kolekcji, folder na nowe utwory i obserwowany folder pobranych z automatycznym przenoszeniem](docs/screens/settings.png)
 
-Zębatka na dole paska bocznego. Karty są podzielone na cztery grupy; spis po lewej
-pokazuje karty każdej grupy i podświetla tę, którą czytasz.
-**Kolekcja**: foldery kolekcji i folder na nowe utwory, obserwowany folder
-pobranych i przełącznik automatycznego przenoszenia dokładnych dopasowań, AIFF
-zamiast WAV (zobacz [niżej](#aiff-zamiast-wav-i-przeniesienie-folderu)) oraz
-kopie zapasowe (ile miejsca zajmują oryginały przekonwertowanych plików
-i zastąpione pliki MP3, z przyciskiem **Wyczyść kopie zapasowe…**, gdy masz
-pewność, że nie będą potrzebne). **Ta playlista**: link aktywnej playlisty,
-jej własny folder na nowe utwory i **Usuń tę playlistę…**. **Integracje**,
-między innymi: **Korzystaj z SoundCloud** (zob. [Integracje](#integracje)),
-konto SoundCloud zalogowane na Discover (wylogowanie
-i przełącznik, który dodaje do polubień każdy dodany utwór), gdzie otwierają
-się utwory (Discover albo przeglądarka) oraz przenoszenie i kopia konfiguracji
-(**Eksportuj konfigurację…** i **Importuj konfigurację…**). **Aplikacja**: jak
-często sprawdzana jest playlista, wygląd, język, skróty klawiszowe,
-[synchronizacja między komputerami](#synchronizacja-między-komputerami)
-i aktualizacje.
+Zębatka na dole paska bocznego. Karty są podzielone na sześć grup; spis po lewej
+pokazuje karty każdej grupy i podświetla tę, którą czytasz. **Kolekcja**:
+foldery kolekcji i folder na nowe utwory, obserwowany folder pobranych i
+przełącznik automatycznego przenoszenia dokładnych dopasowań. **Playlisty**, gdy
+jest wybrana playlista: jej link, jej własny folder na nowe utwory, **Usuń tę
+playlistę…** i to, jak często playlista jest sprawdzana. **Pliki**: reguły
+konwersji, w tym AIFF zamiast WAV (zobacz
+[niżej](#aiff-zamiast-wav-i-przeniesienie-folderu)), oraz kopie zapasowe (ile
+miejsca zajmują oryginały przekonwertowanych plików oraz pliki zastąpione i
+usunięte, z przyciskiem **Wyczyść kopie zapasowe…**, gdy masz pewność, że nie
+będą potrzebne). **Analiza utworu**: tonacja i przebieg oraz cue.
+**Integracje**, między innymi: **Korzystaj z SoundCloud** (zob.
+[Integracje](#integracje)), kolekcja rekordboxa, konto SoundCloud zalogowane na
+Discover (wylogowanie i przełącznik, który dodaje do polubień każdy dodany
+utwór) oraz to, gdzie otwierają się utwory (Discover albo przeglądarka).
+**Aplikacja**: wygląd, język, skróty klawiszowe, [synchronizacja między
+komputerami](#synchronizacja-między-komputerami), przenoszenie i kopia
+konfiguracji (**Eksportuj konfigurację…** i **Importuj konfigurację…**) oraz
+aktualizacje.
 
 Każde ustawienie zapisuje się, gdy je zmienisz, a wiersz obok mówi **Zapisano**
 (z wartością, jeśli w międzyczasie wpisałeś coś nowszego) albo że nie udało się
 go zapisać, żebyś mógł spróbować ponownie.
 
 **Skróty klawiszowe.** **Zmień skróty…** otwiera wszystkie klawisze, które
-możesz zmienić: odtwarzacz i jego kolejkę, wyszukiwanie i Przewodnik, Discover
-oraz pianino i cue w Analizie utworu. Kliknij klawisz, a potem naciśnij nowy,
-sam albo z dowolnymi z: Shift, Alt / Option, Ctrl, Cmd (np. Cmd+→ dla beat jump);
-odrzucone są tylko klawisze, bez których aplikacja i system się nie obejdą (Cmd+Q,
-Cmd+W, Cmd+C, Cmd+V, Cmd+X, Cmd+A, Cmd+Z, Cmd+Tab, Cmd+Space; na Windows
-z Ctrl). Klawisz z menu, który zajmiesz (Cmd+M minimalizuj, Cmd+H ukryj, Cmd+R
-przeładuj, powiększenie, pełny ekran), robi wtedy Twój skrót. Esc anuluje. Na górze jest pianino z literą na każdym
-klawiszu: kliknij klawisz pianina i naciśnij literę, która ma go grać. Klawisz,
-który ma już inna akcja, zamienia się z nią po potwierdzeniu (małe okno mówi,
-która akcja go teraz ma i jaki klawisz dostanie w zamian), a taki, którego nie
-da się zamienić (nuty nie zagrasz z Alt), zostaje odrzucony z wyjaśnieniem
-dlaczego. Każdy hot cue A–H ma własny klawisz (na start Alt+1…8), tak samo
-memory cue (Alt+M). Usuwanie to modyfikator, który wybierasz spośród Ctrl,
-Option / Alt, Shift i Cmd, pojedynczo albo razem: przytrzymany z klawiszem cue
-usuwa to cue (przy hot cue na 1, W, 2, 3, E i Shift jako modyfikatorze usuwania
-Shift+1 usuwa hot cue A, Shift+W hot cue B). Usuwany memory cue to ten w miejscu
-odtwarzania albo najbliższy przed nim. Na zakładce Klucz pierwszeństwo mają
-litery pianina, na zakładce Grid i cue klawisze cue. Każdy klawisz ma własny przycisk cofnięcia,
-a **Przywróć wszystkie domyślne** przywraca klawisze, z którymi przyszedł DJ HQ.
-Wszystkie podpowiedzi w aplikacji pokazują klawisze tak, jak je ustawisz,
-a **?** w Analizie utworu wypisuje je w grupach. Klawisze są te same na każdym
-komputerze: klawisz z Cmd na Macu to ten sam klawisz z Ctrl na Windows
-(Ctrl na Macu zostaje Ctrl, a klawisz Windows też się nie zmienia). Klawisz,
-który inny system zajmuje dla siebie (Alt+F4 na Windows, Shift+Cmd+3 na Macu),
-działa tutaj, a znak
-ostrzeżenia w edytorze mówi, gdzie może nie działać.
+możesz zmienić: odtwarzacz i jego kolejkę, wyszukiwanie i Przewodnik, strony na
+pasku bocznym, Discover, playlisty rekordboxa, Kreator setów oraz pianino i cue
+w Analizie utworu. Kliknij klawisz, a potem naciśnij nowy, sam albo z dowolnymi
+z: Shift, Alt / Option, Ctrl, Cmd (np. Cmd+→ dla beat jump); odrzucone są tylko
+klawisze, bez których aplikacja i system się nie obejdą (Cmd+Q, Cmd+W, Cmd+C,
+Cmd+V, Cmd+X, Cmd+A, Cmd+Z, Cmd+Tab, Cmd+Space; na Windows z Ctrl). Klawisz
+z menu, który zajmiesz (Cmd+M minimalizuj, Cmd+H ukryj, Cmd+R przeładuj,
+powiększenie, pełny ekran), robi wtedy Twój skrót. Esc anuluje. Na górze jest
+pianino z literą na każdym klawiszu: kliknij klawisz pianina i naciśnij literę,
+która ma go grać. Klawisz, który ma już inna akcja, zamienia się z nią po
+potwierdzeniu (małe okno mówi, która akcja go teraz ma i jaki klawisz dostanie
+w zamian), a taki, którego nie da się zamienić (nuty nie zagrasz z Alt), zostaje
+odrzucony z wyjaśnieniem dlaczego. Każdy hot cue A–H ma własny klawisz (na start
+Alt+1…8), tak samo memory cue (Alt+M). Usuwanie to modyfikator, który wybierasz
+spośród Ctrl, Option / Alt, Shift i Cmd, pojedynczo albo razem: przytrzymany
+z klawiszem cue usuwa to cue (przy hot cue na 1, W, 2, 3, E i Shift jako
+modyfikatorze usuwania Shift+1 usuwa hot cue A, Shift+W hot cue B). Usuwany
+memory cue to ten w miejscu odtwarzania albo najbliższy przed nim. Na zakładce
+Klucz pierwszeństwo mają litery pianina, na zakładce Grid i cue klawisze cue.
+Każdy klawisz ma własny przycisk cofnięcia, a **Przywróć wszystkie domyślne**
+najpierw pyta, a potem przywraca klawisze, z którymi przyszedł DJ HQ. Wszystkie
+podpowiedzi w aplikacji pokazują klawisze tak, jak je ustawisz, a **?**
+w Analizie utworu wypisuje je w grupach. Klawisze są te same na każdym
+komputerze: klawisz z Cmd na Macu to ten sam klawisz z Ctrl na Windows (Ctrl na
+Macu zostaje Ctrl, a klawisz Windows też się nie zmienia). Klawisz, który inny
+system zajmuje dla siebie (Alt+F4 na Windows, Shift+Cmd+3 na Macu), działa
+tutaj, a znak ostrzeżenia w edytorze mówi, gdzie może nie działać.
 
 **Język.** DJ HQ działa po angielsku i po polsku. Przy ustawieniu
 **Automatycznie** aplikacja używa języka twojego komputera: po polsku
@@ -937,9 +998,10 @@ Tagi, konwersja, kopie zapasowe i przywracanie działają tak samo w każdym
 folderze.
 
 Pliki w podfolderach są wypisane razem z podfolderem, na przykład
-`2024/Artist - Title.wav`. Na stronie Kolekcja lista **W** pokazuje każdy folder
-i podfolder z plikami: wybierz jeden razem z filtrem **Bez playlisty**, żeby
-zobaczyć leżące tam pliki, które nie pasują do niczego w Twoich playlistach.
+`2024/Artist - Title.wav`. Na stronie Kolekcja lista **Zakres** pokazuje każdy
+folder i podfolder z plikami: wybierz jeden razem z **Pokaż > Bez playlisty**,
+żeby zobaczyć leżące tam pliki, które nie pasują do niczego w Twoich
+playlistach.
 
 ### AIFF zamiast WAV i przeniesienie folderu
 
@@ -947,11 +1009,13 @@ Ustawienia > **Reguły konwersji plików** to jedna reguła na format: WAV → A
 zawsze na AIFF lub WAV albo tylko wtedy, gdy odtwarzacz ich nie czyta (Przygotuj › Konwertuj), oraz
 MP3 / AAC / OGG tylko wtedy, gdy odtwarzacz ich nie czyta. Reguła „zawsze” działa przy przenoszeniu
 pliku do kolekcji i po kliknięciu **Zastosuj teraz…**. **Oryginały po konwersji według tych reguł**
-zostają w kopiach zapasowych (działa Cofnij i Przywróć oryginały), trafiają do Kosza albo są usuwane.
-Konwersja dla odtwarzacza zawsze je zachowuje. Wybór **Usuń** najpierw pyta (**Włącz trwałe
-usuwanie**): nic nie jest wtedy usuwane, ale od następnej konwersji według reguł każdy oryginał jest
-usuwany na zawsze, gdy nowy plik zostanie sprawdzony, bez Cofnij. Co jakiś czas DJ HQ proponuje
-wyczyszczenie kopii zapasowych, gdy przekroczą 1 GB.
+zostają w kopiach zapasowych (działa Cofnij i Przywróć oryginały), trafiają do
+Kosza albo są usuwane. Wybierasz to osobno na każdym komputerze. Konwersja dla
+odtwarzacza zawsze je zachowuje. Wybór **Usuń** najpierw pyta (**Włącz trwałe
+usuwanie**): nic nie jest wtedy usuwane, ale od następnej konwersji według reguł
+każdy oryginał jest usuwany na zawsze, gdy nowy plik zostanie sprawdzony, bez
+Cofnij. Co jakiś czas DJ HQ proponuje wyczyszczenie kopii zapasowych, gdy
+przekroczą 1 GB.
 
 rekordbox pokazuje okładki plików AIFF, a plików WAV nie, dlatego DJ HQ może
 zamieniać pliki WAV na pliki AIFF z tym samym dźwiękiem, tą samą
@@ -960,19 +1024,19 @@ do AIFF** w Ustawienia > Reguły konwersji plików dla nowych pobranych plików 
 tam przycisku **Konwertuj pliki WAV do AIFF…** dla plików, które już masz.
 Każda kopia jest porównywana z plikiem WAV, zanim plik WAV trafi do kopii
 zapasowych. **Przywróć oryginały** na stronie Przygotuj to cofa: plik WAV
-wraca, a plik AIFF trafia do kopii zapasowych. Gdy włączone jest
-**Aktualizuj rekordboxa razem z plikami**, kolekcja rekordboxa idzie za tym.
-Bez tego rekordbox widzi potem nowe pliki bez punktów cue: wyeksportuj kolekcję w rekordbox przez Plik >
-Eksportuj kolekcję w formacie xml, wybierz ten plik przyciskiem **Zaktualizuj
-eksport z rekordbox…** i zaimportuj z nowego pliku, który DJ HQ zapisuje obok,
-playlisty, które wymienia (utwory spoza playlist trafiają do kolekcji rekordbox przez
-Wszystkie utwory). Jeśli folder kolekcji został
-przeniesiony albo zmieniono jego nazwę, dodaj go w nowym miejscu przyciskiem
-**Dodaj folder** w Ustawienia > Foldery kolekcji, a potem usuń stary wiersz
-przyciskiem **×**. Żadne pliki nie są przenoszone, a utwór dopasowany do pliku
-w starym folderze zachowa dopasowanie, gdy w kolekcji jest plik o tej samej
-nazwie, także z innym rozszerzeniem. Dzięki temu, gdy kopie AIFF są w innym
-folderze kolekcji, możesz usunąć folder z plikami WAV.
+wraca, a plik AIFF trafia do kopii zapasowych. Gdy włączone jest **Aktualizuj
+rekordboxa razem z moimi plikami**, kolekcja rekordboxa idzie za tym. Bez tego
+rekordbox widzi potem nowe pliki bez punktów cue: wyeksportuj kolekcję
+w rekordbox przez Plik > Eksportuj kolekcję w formacie xml, wybierz ten plik
+przyciskiem **Zaktualizuj eksport z rekordbox…** i zaimportuj z nowego pliku,
+który DJ HQ zapisuje obok, playlisty, które wymienia (utwory spoza playlist
+trafiają do kolekcji rekordbox przez Wszystkie utwory). Jeśli folder kolekcji
+został przeniesiony albo zmieniono jego nazwę, dodaj go w nowym miejscu
+przyciskiem **Dodaj folder** w Ustawienia > Foldery kolekcji, a potem usuń stary
+wiersz przyciskiem **×**. Żadne pliki nie są przenoszone, a utwór dopasowany do
+pliku w starym folderze zachowa dopasowanie, gdy w kolekcji jest plik o tej
+samej nazwie, także z innym rozszerzeniem. Dzięki temu, gdy kopie AIFF są
+w innym folderze kolekcji, możesz usunąć folder z plikami WAV.
 
 ### Więcej niż jedna playlista
 
@@ -1099,14 +1163,14 @@ jakie jest:
   na SoundCloud” oraz przygotowane punkty cue i siatki beatów.
 
 Tylko na danym komputerze: położenie folderów z muzyką i folderu Pobrane,
-połączenie z rekordboxem, automatyczny zapis cue, historia z Cofnij oraz
-oryginały zachowane przez DJ HQ. Pliki są zapisywane pod swoim folderem
-z muzyką i ścieżką wewnątrz niego, nigdy pełną ścieżką, więc foldery mogą
-leżeć gdziekolwiek na każdym komputerze, tak samo na Macu, jak i na komputerze
-z Windows. Plik zostaje odnaleziony także wtedy, gdy jego nazwa różni się
-wielkością liter albo sposobem zapisu liter z akcentami, po samej nazwie, gdy
-jego folder jest inaczej ułożony, a po rozmiarze i długości, gdy tę samą nazwę
-ma więcej niż jeden plik.
+połączenie z rekordboxem, automatyczny zapis cue, to, co dzieje się
+z oryginałami po konwersji według reguł, historia z Cofnij oraz oryginały
+zachowane przez DJ HQ. Pliki są zapisywane pod swoim folderem z muzyką i ścieżką
+wewnątrz niego, nigdy pełną ścieżką, więc foldery mogą leżeć gdziekolwiek na
+każdym komputerze, tak samo na Macu, jak i na komputerze z Windows. Plik zostaje
+odnaleziony także wtedy, gdy jego nazwa różni się wielkością liter albo sposobem
+zapisu liter z akcentami, po samej nazwie, gdy jego folder jest inaczej ułożony,
+a po rozmiarze i długości, gdy tę samą nazwę ma więcej niż jeden plik.
 
 **Na co dzień.** DJ HQ synchronizuje sam: kilka sekund po zmianie, gdy jego
 okno wraca na wierzch, i gdy dysk w chmurze przyniesie coś nowego;
@@ -1192,8 +1256,8 @@ a DJ HQ je tam znajduje. W takim folderze:
 ## Wskazówki i rozwiązywanie problemów
 
 - **Dopasowanie jest złe.** Kliknij nazwę pliku pod utworem i wybierz
-  właściwy plik albo *Bez pliku*. Status pozwala ręcznie ustawić Mam albo
-  Brak.
+  właściwy plik albo *Bez pliku*. Menu **⋯** wiersza pozwala ręcznie ustawić Mam
+  albo Brak.
 - **Utwór nie ma przycisku Za darmo ani Kup.** Wgrywający nie ustawił linku do
   zakupu i nie podał go w opisie, a szukanie linków nie znalazło utworu na SoundCloud ani na Bandcamp. Jeśli SoundCloud
   pokazuje na stronie utworu przycisk Free DL, otwórz utwór raz na stronie Discover, a przycisk
@@ -1208,10 +1272,9 @@ a DJ HQ je tam znajduje. W takim folderze:
 - **„SoundCloud chce sprawdzić, czy jesteś człowiekiem”.** Ochrona SoundCloud
   przed botami pokazała weryfikację (captcha) na stronie Discover. Otwórz
   Discover, rozwiąż ją, a odtwarzanie, Dodaj i serce znowu zadziałają.
-- **Pobrany plik się nie pojawia.** Archiwa zip i niedokończone pobieranie są
-  pomijane: rozpakuj, poczekaj, aż pobieranie się skończy, i kliknij
-  **Skanuj**. Plik, którego nazwa już istnieje w twoim folderze,
-  liczy się jako „już w kolekcji”.
+- **Pobrany plik się nie pojawia.** Niedokończone pobieranie jest pomijane:
+  poczekaj, aż się skończy, i kliknij **Skanuj**. Plik, którego nazwa już
+  istnieje w twoim folderze, liczy się jako „już w kolekcji”.
 - **rekordbox po konwersji wciąż pokazuje starą głębię bitową.** Ta kolumna
   jest zapamiętana. Kliknij utwór prawym przyciskiem i wybierz *Analyze Track*
   (punkty hot cue przetrwają) albo to zignoruj: odtwarzanie używa prawdziwego
@@ -1240,10 +1303,11 @@ a DJ HQ je tam znajduje. W takim folderze:
 
 **DJ HQ ostrożnie obchodzi się z twoimi plikami.** Zapis tagów kopiuje dźwięk
 bit w bit i sprawdza go przed zastąpieniem pliku; przy jakiejkolwiek
-wątpliwości oryginał zostaje nietknięty. Konwersja najpierw zapisuje oryginał
-w kopii zapasowej, a potem sprawdza długość, i kopie zapasowe nigdy nie są
-usuwane. Pobrany plik jest przenoszony, a nie kopiowany: w folderze Pobrane
-nic po nim nie zostaje. Mimo to rób własne kopie zapasowe.
+wątpliwości oryginał zostaje nietknięty. Konwersja dla odtwarzacza najpierw
+zapisuje oryginał w kopii zapasowej, a potem sprawdza długość. Kopie zapasowe
+zostają, dopóki ich nie wyczyścisz. Pobrany plik jest przenoszony, a nie
+kopiowany: w folderze Pobrane nic po nim nie zostaje. Mimo to rób własne kopie
+zapasowe.
 
 **Gdzie co jest.** Aplikacja trzyma dane w systemowym folderze danych
 użytkownika: `~/Library/Application Support/DJ HQ` na macOS
@@ -1254,7 +1318,7 @@ folderu projektu. W środku:
 | --- | --- |
 | `djhq.db` | baza danych: playlisty i ich kopie, foldery kolekcji, ręczne dopasowania, zmienione nazwy, oznaczenia nowości, ustawienia i wygląd (`djhq.db-journal` leży obok, gdy DJ HQ działa) |
 | `originals/<playlist>/` | oryginały zapisane przed konwersją (`<playlist>` to wewnętrzny identyfikator playlisty) |
-| `originals/<playlist>/replaced/` | pliki MP3 zastąpione przez pobrane pliki bezstratne |
+| `originals/<playlist>/replaced/` | pliki zastąpione przez pobrane i pliki usunięte z kolekcji |
 | `rekordbox.xml` | ostatni eksport rekordbox |
 | `link-lookups.json` | co szukanie linków znalazło na SoundCloud, podobne strony oraz te, które przyjąłeś albo odrzuciłeś |
 | `backups/` | kopie `djhq.db` sprzed każdego importu konfiguracji (ostatnie pięć i wszystkie z ostatniego tygodnia) oraz sprzed zmian wprowadzonych przez synchronizację (`<time>-before-sync.djhq.db`, ostatnie pięć) |
@@ -1324,14 +1388,14 @@ logowania (wyłączysz je w Ustawienia > Szukanie linków).
 
 ## Poza zakresem
 
-Playlisty ze Spotify i Apple Music oraz prywatne playlisty czytane przez
+Playlisty ze Spotify oraz prywatne playlisty czytane przez
 logowanie do SoundCloud zamiast przez link udostępniania. Bramka pobierania
-otwiera się w przeglądarce. Z włączonym **Aktualizuj rekordboxa razem z plikami**
-(Ustawienia > Integracje) DJ HQ dopisuje utwory przeniesione do kolekcji
-i aktualizuje utwory, których pliki zmienia, konwertuje lub przywraca (ścieżkę,
-typ, rozmiar i format pliku). Zapisuje tylko przy zamkniętym rekordboxie, po
-zrobieniu kopii bazy. Nigdy nie usuwa utworu, a playlisty, punkty cue i siatki
-zostają. Zgłoszenia i PR-y mile widziane.
+otwiera się w przeglądarce. Z włączonym **Aktualizuj rekordboxa razem z moimi
+plikami** (Ustawienia > Integracje) DJ HQ dopisuje utwory przeniesione do
+kolekcji i aktualizuje utwory, których pliki zmienia, konwertuje lub przywraca
+(ścieżkę, typ, rozmiar i format pliku). Zapisuje tylko przy zamkniętym
+rekordboxie, po zrobieniu kopii bazy. Nigdy nie usuwa utworu, a playlisty,
+punkty cue i siatki zostają. Zgłoszenia i PR-y mile widziane.
 
 ## Szczegóły techniczne
 
