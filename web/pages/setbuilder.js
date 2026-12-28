@@ -979,13 +979,14 @@ function sbHintAll() {
 function sbHintList() {
   const h = sbHintAll();
   if (h.why) return h;
-  const { set, all } = h;
-  // until the menu is used for this slot, Show starts by the plan, with the key choices kept from before
+  const { set, all } = h, used = sbUsed(set);
+  // until the menu is used for this slot, Show starts by the plan, with the key choices kept from before; the plan's
+  // choice gives way when only tracks already in the set would be left
   if (SB.hintOwn !== SB.slot) {
-    const band = sbHintBand();
-    SB_SHOW.set([...(all.some(x => sbInBand(x, band)) ? ['phase'] : []), ...sbHintKeys()]);
+    const band = sbHintBand(), free = all.filter(x => !used.has(x.track.path));
+    SB_SHOW.set([...((free.length ? free : all).some(x => sbInBand(x, band)) ? ['phase'] : []), ...sbHintKeys()]);
   }
-  const shown = SB_SHOW.apply(all), used = sbUsed(set);
+  const shown = SB_SHOW.apply(all);
   const free = shown.filter(x => !used.has(x.track.path)), held = shown.filter(x => used.has(x.track.path));
   const allUsed = all.every(x => used.has(x.track.path));
   const open = SB.usedOpen.has(set.id) ? SB.usedOpen.get(set.id) : allUsed;

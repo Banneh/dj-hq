@@ -5344,6 +5344,20 @@ test("page: with a set plan Show starts on Energy in the phase where the band ho
   assert.deepStrictEqual(copy([shownOn(p), offered()]), [["down"], ["up", "same", "down", "fit", "joker"]]);
 });
 
+test("page: Energy in the phase doesn't start on where it would leave only tracks already in the set", async () => {
+  const p = await planWorld({ names: ["a", "b", "c", "d", "e"] });
+  p.run(`for (const path of SB.files.keys()) if (path.split("/").pop()[0] === "e") SB.energy[path] = { e: 3, parts: { step: 4000, e: [5] } }; sbPaint();`);
+  await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
+  await p.chooseSlot(4);
+  for (let i = 0; i < 6 && !p.run("sbHintAll().all.some((x) => x.track.energy === 8 && sbInBand(x, sbHintBand()))"); i++) await act(p, "sbPlanBaseStep(1)");
+  const h = p.run("sbHintList()");
+  // the band holds b and c (8), both in the set; e (3) is the one track to add
+  assert.ok(p.run("sbHintAll().all.filter((x) => sbInBand(x, sbHintBand())).length") > 0, "the band holds hints");
+  assert.deepStrictEqual(shownOn(p), []);
+  assert.deepStrictEqual(copy(letters(h.free)), ["e"]);
+  assert.ok(!p.$("#sbl-hint-list").textContent.includes("setbuilder.hints.noneFilter"));
+});
+
 test("page: a drag of a block's edge or of an edge of its band writes the plan once on release; Escape drops it", async () => {
   const p = await planWorld();
   await act(p, `sbPlanPut(${p.S(PLAN_MIN)})`);
