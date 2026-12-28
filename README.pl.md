@@ -913,22 +913,25 @@ tam od tego czasu; wtedy nic nie jest nadpisywane.
 
 ![Ustawienia: foldery kolekcji, folder na nowe utwory i obserwowany folder pobranych z automatycznym przenoszeniem](docs/screens/settings.png)
 
-Zębatka na dole paska bocznego. Karty są podzielone na cztery grupy; spis po lewej
-pokazuje karty każdej grupy i podświetla tę, którą czytasz.
-**Kolekcja**: foldery kolekcji i folder na nowe utwory, obserwowany folder
-pobranych i przełącznik automatycznego przenoszenia dokładnych dopasowań, AIFF
-zamiast WAV (zobacz [niżej](#aiff-zamiast-wav-i-przeniesienie-folderu)) oraz
-kopie zapasowe (ile miejsca zajmują oryginały przekonwertowanych plików oraz
-pliki zastąpione i usunięte, z przyciskiem **Wyczyść kopie zapasowe…**, gdy masz
-pewność, że nie będą potrzebne). **Ta playlista**: link aktywnej playlisty, jej
-własny folder na nowe utwory i **Usuń tę playlistę…**. **Integracje**, między
-innymi: **Korzystaj z SoundCloud** (zob. [Integracje](#integracje)), konto
-SoundCloud zalogowane na Discover (wylogowanie i przełącznik, który dodaje do
-polubień każdy dodany utwór), gdzie otwierają się utwory (Discover albo
-przeglądarka) oraz przenoszenie i kopia konfiguracji (**Eksportuj
-konfigurację…** i **Importuj konfigurację…**). **Aplikacja**: jak często
-sprawdzana jest playlista, wygląd, język, skróty klawiszowe, [synchronizacja
-między komputerami](#synchronizacja-między-komputerami) i aktualizacje.
+Zębatka na dole paska bocznego. Karty są podzielone na sześć grup; spis po lewej
+pokazuje karty każdej grupy i podświetla tę, którą czytasz. **Kolekcja**:
+foldery kolekcji i folder na nowe utwory, obserwowany folder pobranych i
+przełącznik automatycznego przenoszenia dokładnych dopasowań. **Playlisty**, gdy
+jest wybrana playlista: jej link, jej własny folder na nowe utwory, **Usuń tę
+playlistę…** i to, jak często playlista jest sprawdzana. **Pliki**: reguły
+konwersji, w tym AIFF zamiast WAV (zobacz
+[niżej](#aiff-zamiast-wav-i-przeniesienie-folderu)), oraz kopie zapasowe (ile
+miejsca zajmują oryginały przekonwertowanych plików oraz pliki zastąpione i
+usunięte, z przyciskiem **Wyczyść kopie zapasowe…**, gdy masz pewność, że nie
+będą potrzebne). **Analiza utworu**: tonacja i przebieg oraz cue.
+**Integracje**, między innymi: **Korzystaj z SoundCloud** (zob.
+[Integracje](#integracje)), kolekcja rekordboxa, konto SoundCloud zalogowane na
+Discover (wylogowanie i przełącznik, który dodaje do polubień każdy dodany
+utwór) oraz to, gdzie otwierają się utwory (Discover albo przeglądarka).
+**Aplikacja**: wygląd, język, skróty klawiszowe, [synchronizacja między
+komputerami](#synchronizacja-między-komputerami), przenoszenie i kopia
+konfiguracji (**Eksportuj konfigurację…** i **Importuj konfigurację…**) oraz
+aktualizacje.
 
 Każde ustawienie zapisuje się, gdy je zmienisz, a wiersz obok mówi **Zapisano**
 (z wartością, jeśli w międzyczasie wpisałeś coś nowszego) albo że nie udało się
@@ -1269,10 +1272,9 @@ a DJ HQ je tam znajduje. W takim folderze:
 - **„SoundCloud chce sprawdzić, czy jesteś człowiekiem”.** Ochrona SoundCloud
   przed botami pokazała weryfikację (captcha) na stronie Discover. Otwórz
   Discover, rozwiąż ją, a odtwarzanie, Dodaj i serce znowu zadziałają.
-- **Pobrany plik się nie pojawia.** Archiwa zip i niedokończone pobieranie są
-  pomijane: rozpakuj, poczekaj, aż pobieranie się skończy, i kliknij
-  **Skanuj**. Plik, którego nazwa już istnieje w twoim folderze,
-  liczy się jako „już w kolekcji”.
+- **Pobrany plik się nie pojawia.** Niedokończone pobieranie jest pomijane:
+  poczekaj, aż się skończy, i kliknij **Skanuj**. Plik, którego nazwa już
+  istnieje w twoim folderze, liczy się jako „już w kolekcji”.
 - **rekordbox po konwersji wciąż pokazuje starą głębię bitową.** Ta kolumna
   jest zapamiętana. Kliknij utwór prawym przyciskiem i wybierz *Analyze Track*
   (punkty hot cue przetrwają) albo to zignoruj: odtwarzanie używa prawdziwego
@@ -1386,7 +1388,7 @@ logowania (wyłączysz je w Ustawienia > Szukanie linków).
 
 ## Poza zakresem
 
-Playlisty ze Spotify i Apple Music oraz prywatne playlisty czytane przez
+Playlisty ze Spotify oraz prywatne playlisty czytane przez
 logowanie do SoundCloud zamiast przez link udostępniania. Bramka pobierania
 otwiera się w przeglądarce. Z włączonym **Aktualizuj rekordboxa razem z moimi
 plikami** (Ustawienia > Integracje) DJ HQ dopisuje utwory przeniesione do

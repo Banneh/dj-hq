@@ -884,22 +884,23 @@ since; then nothing is overwritten.
 
 ![Settings: the collection folders, the folder for new tracks, and the watched downloads folder with auto-move](docs/screens/settings.png)
 
-The gear at the bottom of the sidebar. The cards are in four groups; the index on
+The gear at the bottom of the sidebar. The cards are in six groups; the index on
 the left lists each group's cards and lights the one you are reading.
 **Collection**: the collection folders and the folder for new tracks, the
-watched downloads folder and the switch for moving exact matches
-automatically, AIFF instead of WAV (see
+watched downloads folder and the switch for moving exact matches automatically.
+**Playlists**, when a playlist is chosen: its link, its own folder for new
+tracks, **Remove this playlist…** and how often the playlist is checked.
+**Files**: the conversion rules, with AIFF instead of WAV (see
 [below](#aiff-instead-of-wav-and-moving-a-folder)), and backups (how much space
 the originals of converted files and the replaced and deleted files take, with a
-**Clean up backups…** button once you're sure you won't need them). **This
-playlist**: the active playlist's link, its own folder for new tracks, and
-**Remove this playlist…**. **Integrations**, among others: **Use SoundCloud**
-(see [Integrations](#integrations)), the account signed in on Discover (sign
-out, and the switch that likes every track you add), where tracks open (Discover
-or your browser), and moving or backing up your setup (**Export configuration…**
-and **Import configuration…**). **Application**: how often the playlist is
-checked, appearance, language, keyboard shortcuts, [sync between
-computers](#sync-between-computers), and updates.
+**Clean up backups…** button once you're sure you won't need them). **Track
+analysis**: key and waveform, and cues. **Integrations**, among others: **Use
+SoundCloud** (see [Integrations](#integrations)), the rekordbox collection, the
+account signed in on Discover (sign out, and the switch that likes every track
+you add) and where tracks open (Discover or your browser). **Application**:
+appearance, language, keyboard shortcuts, [sync between
+computers](#sync-between-computers), moving or backing up your setup (**Export
+configuration…** and **Import configuration…**) and updates.
 
 Each setting is saved when you change it, and a line next to it says
 **Saved** (with the value, when you have typed something newer meanwhile) or
@@ -1212,9 +1213,9 @@ finds them there. In such a folder:
 - **"SoundCloud wants to check you are human".** SoundCloud's bot protection
   put a check (a captcha) on the Discover page. Open Discover, solve it, and
   playing, Add and the heart work again.
-- **A download doesn't show up.** Zips and unfinished downloads are ignored:
-  unzip, let it finish, then **Rescan**. A file whose name already exists in
-  your folder counts as "already in your collection".
+- **A download doesn't show up.** Unfinished downloads are ignored: let it
+  finish, then **Rescan**. A file whose name already exists in your folder
+  counts as "already in your collection".
 - **rekordbox still shows the old bit depth after converting.** That column is
   cached. Right-click the track and choose *Analyze Track* (hot cues survive),
   or ignore it: playback uses the real file.
@@ -1550,7 +1551,7 @@ them, and in local beta builds, they are ad-hoc signed.
 
 ### Out of scope
 
-Spotify and Apple Music playlists, and private playlists read through a SoundCloud
+Spotify playlists, and private playlists read through a SoundCloud
 sign-in instead of their share link. A download gate opens in your browser. With
 **Update rekordbox together with my files** on (Settings > Integrations), DJ HQ
 adds the tracks it moves into the collection and updates the tracks whose files
