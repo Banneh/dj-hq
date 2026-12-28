@@ -6,6 +6,16 @@ I18N.add('pl', 'news', {
   subSince: 'Twoja poprzednia wersja to {version}. Oto, co się od niej zmieniło. Tę listę otworzysz ponownie z menu ⋯.',
   menu: 'Co nowego…',
   v: {
+    '4_2_0': {
+      i1: '<b>Jedno menu Pokaż</b>: filtry nad listami są teraz w jednym menu i możesz włączyć kilka naraz. Więcej list da się sortować, a strzałki przechodzą po wierszach.',
+      i2: '<b>Kolekcja</b>: zaznacz wiele plików i razem zapisz im tagi, zmień nazwy, przekonwertuj je albo usuń. Możesz sortować po dacie dodania. Usunięte pliki trafiają do kopii zapasowych, a Cofnij je przywraca.',
+      i3: '<b>Bezpieczniejsze Pobrane</b>: DJ HQ pyta, zanim pobrany plik zastąpi ten, który masz. Sam przenosi tylko plik z tym samym wykonawcą, nazwą i wersją co utwór i prawie tą samą długością.',
+      i4: '<b>Cue, które na ciebie czekają</b>: Analiza utworu trzyma niezapisane cue każdego utworu i ma przycisk <b>Zapisz wszystkie</b>. Gdy rekordbox jest otwarty, DJ HQ czeka i zapisuje je po jego zamknięciu. Jeśli cue zmieniły się też w rekordboxie, wybierasz, które zostają.',
+      i5: '<b>rekordbox nietknięty, gdy tego chcesz</b>: przy połączeniu wyłączonym w Ustawieniach DJ HQ nic nie zapisuje w bazie rekordboxa.',
+      i6: '<b>Przygotuj na odtwarzacz</b>: przed konwersją widzisz, co stanie się z plikami, i możesz ją zatrzymać między plikami.',
+      i7: '<b>Kreator setów</b>: przejścia zapisują się same, a Cofnij zmianę cofa je krok po kroku.',
+      i8: '<b>Sprawdź jedno ustawienie, jeśli synchronizujesz komputery</b>: co dzieje się z oryginałami po konwersji, ustawiasz teraz na każdym komputerze osobno, a DJ HQ wrócił do ich zachowywania.',
+    },
     '4_1_0': {
       i1: '<b>Playlisty z YouTube, TIDAL i Apple Music</b>: wklej link do playlisty, a DJ HQ porówna ją z twoją kolekcją i będzie sprawdzać zmiany. Playlisty z YouTube i Apple Music muszą być publiczne, a w TIDAL logujesz się na swoje konto. DJ HQ tylko je czyta i trzyma na tym komputerze. Apple Music pokazuje najwyżej 300 pierwszych utworów playlisty.',
       i2: '<b>Plan seta (beta)</b>: w Kreatorze setów podziel set na fazy z długością i zakresem energii, a podpowiedzi pokażą utwory pasujące do fazy.',

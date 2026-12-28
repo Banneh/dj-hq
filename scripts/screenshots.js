@@ -28,7 +28,7 @@ app.whenReady().then(async () => {
   const server = await startServer({ dataDir: DATA, port: 0, pickFolder: async () => null, reveal: () => {}, packaged: true });
   const port = server.address().port;
   const win = new BrowserWindow({
-    width: 1240, height: 808, useContentSize: true, show: false,
+    width: 1440, height: 900, useContentSize: true, show: false,
     backgroundColor: "#f2f2ef", webPreferences: { backgroundThrottling: false },
   });
   const wc = win.webContents;

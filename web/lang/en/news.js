@@ -6,6 +6,16 @@ I18N.add('en', 'news', {
   subSince: 'Your last version was {version}. Here is what changed since then. You can open this list again from the ⋯ menu.',
   menu: 'What’s new…',
   v: {
+    '4_2_0': {
+      i1: '<b>One Show menu</b>: the filters above the lists are now in one menu, and you can turn on several at once. More lists can be sorted, and the arrow keys move through them.',
+      i2: '<b>Collection</b>: pick many files and write tags, rename, convert or delete them together. You can sort by the date added. Deleted files go to the backups, and Undo puts them back.',
+      i3: '<b>Safer Downloads</b>: DJ HQ asks before a download replaces a file you have. By itself it moves in only a file with the same artist, name and version as the track, and nearly the same length.',
+      i4: '<b>Cues that wait for you</b>: Track analysis keeps the unsaved cues of every track and has <b>Save all</b>. If rekordbox is open, DJ HQ waits and saves them when you close it. If the cues changed in rekordbox too, you choose which ones stay.',
+      i5: '<b>rekordbox stays untouched when you say so</b>: with the connection turned off in Settings, DJ HQ writes nothing to rekordbox’s database.',
+      i6: '<b>Prepare for player</b>: before a conversion you see what will happen to your files, and you can stop it between files.',
+      i7: '<b>Set builder</b>: transitions save by themselves, and Undo change takes them back one step at a time.',
+      i8: '<b>Check one setting if you sync computers</b>: what happens to originals after conversion is now set on each computer, and it is back to keeping them.',
+    },
     '4_1_0': {
       i1: '<b>Playlists from YouTube, TIDAL and Apple Music</b>: paste a playlist link and DJ HQ compares it with your collection and keeps checking it for changes. YouTube and Apple Music playlists have to be public; for TIDAL you sign in to your account. DJ HQ only reads them, and they stay on this computer. Apple Music shows no more than the first 300 tracks of a playlist.',
       i2: '<b>Set plan (beta)</b>: in Set builder, split a set into phases with a length and an energy range, and the hints show tracks that fit the phase.',
